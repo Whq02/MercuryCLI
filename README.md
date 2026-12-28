@@ -45,10 +45,7 @@
 
 An agent reads and edits files, runs shell commands, steps through tests and debuggers and checks the results. You pick the model provider, the model and what the agent may do. A new session is told how the last one ended and what it was last asked, and reads your pinned rules; `/handoff` ends a session with a note for the next one and starts it.
 
-<picture>
-  <source media="(min-resolution: 1.5dppx)" srcset="https://raw.githubusercontent.com/Whq02/MercuryCLI/main/docs/media/structural-search-edit-2-0-2x.gif">
-  <img alt="Structural search that found 3 calls to console.log by shape in 3 files and structural edit that rewrote them to logger.debug in dry run and then made the change" src="https://raw.githubusercontent.com/Whq02/MercuryCLI/main/docs/media/structural-search-edit-2-0.gif">
-</picture>
+![The entire Mercury window as a lead and 4 crewmates fix an invoice CSV that is 6 cents high. The crew rail fills up, the 4 crewmates post their findings, and the lead checks the fix and responds with 13 of 13 passing tests.](docs/media/crew-invoice-fix.gif)
 
 Mercury is open source under Apache License 2.0.
 
