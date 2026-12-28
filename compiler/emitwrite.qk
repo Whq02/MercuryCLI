@@ -165,7 +165,9 @@ function take(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, tak
     return at
   }
   if (taken >= 0) {
-    emitexpr.value(t, b, p, t.nodes[id].kids[1])
+    const key = t.nodes[id].kids[1]
+    emitexpr.value(t, b, p, key)
+    emitexpr.hold(t, p, key)
     ilist.save(p, taken + at)
   }
   return at + 1
@@ -365,7 +367,12 @@ function current(t: schema.Tree, mut p: schema.Piece, id: int) {
 function bind(t: schema.Tree, mut p: schema.Piece, value: int, slot: int, ty: int) {
   if (typekey.heap(ty)) {
     holds.keep(t, p, value)
-    holds.declare(p, slot)
+    if (p.breakTo >= 0 && ty == typekey.STRING && fresh.owned(t, value)) {
+      p.ops.push(holds.tag(holds.REPEAT))
+      ilist.save(p, slot)
+    } else {
+      holds.declare(p, slot)
+    }
   } else {
     ilist.save(p, slot)
   }

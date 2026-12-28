@@ -5,8 +5,6 @@ const TERMS = [
   "noun:worktree pin",
   "noun:review receipt",
   "noun:worktree preflight",
-  "noun:effort ladder",
-  "max",
   "noun:ownership command",
   "noun:no such file or directory",
   "realpath",

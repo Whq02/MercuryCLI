@@ -297,7 +297,7 @@ function hourly(found: Placement): float {
 
 function runOf(member: Member, machine: string, group: string, target: string, limits: Limits): cloudSeat.SeatRun {
   const launch = member.launch
-  return { agentId: launch.agentId, callId: launch.callId, name: member.name, team: launch.team, description: launch.description, prompt: launch.prompt, on: launch.on, wanted: launch.wanted, allowed: launch.allowed, background: launch.background, resumed: member.purse != "", machine, group, target, repo: member.repo, commit: member.commit, rest: member.rest, chat: member.chat, room: member.room, modelUsd: member.account.perCall ? limits.modelUsd : null, maxCalls: limits.maxCalls }
+  return { agentId: launch.agentId, callId: launch.callId, name: member.name, team: launch.team, description: launch.description, prompt: launch.prompt, on: launch.on, wanted: launch.wanted, effortChosen: launch.effortChosen, allowed: launch.allowed, background: launch.background, resumed: member.purse != "", machine, group, target, repo: member.repo, commit: member.commit, rest: member.rest, chat: member.chat, room: member.room, modelUsd: member.account.perCall ? limits.modelUsd : null, maxCalls: limits.maxCalls }
 }
 
 function rooms(share: Member[]): Map<string, sharedMachine.Room> {
@@ -440,20 +440,19 @@ function launchAll(launches: cloudSeat.SeatLaunch[]): Launched[] uses files, she
   return out
 }
 
-function resumeCloudCrewmate(record: cloudSeat.CloudSeatRecord, message: string, callId: string, allowed: bool): string uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
-  const on = callModelRouter.open(record.model, "") catch (e: callModelRouter.Refused) {
+function resumeCloudCrewmate(agentId: string, message: string, callId: string, allowed: bool, next: resumeCrewmateCall.Next | null, interrupt: bool): string uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
+  if (interrupt) {
+    cloudSeat.stopAndWait(agentId)
+  }
+  const record = cloudSeat.cloudSeatRecordOf(agentId) ?? fail crewResult.refusal(crewResultWords.CLOUD_RECORD)
+  const wanted = next?.wanted ?? crew.current(record.name)?.wanted ?? ""
+  const on = next?.on ?? callModelRouter.open(record.model, wanted) catch (e: callModelRouter.Refused) {
     fail tools.Refused { why: callModelRouter.words(e) }
   }
   accountSlots.readAccounts(anthropicUsageState.anthropicSubscriptionType(), anthropicUsageState.accountEmail())
-  const launch: cloudSeat.SeatLaunch = { agentId: record.agentId, callId, name: record.name, description: record.description, team: record.team, captain: false, background: true, prompt: message, on, wanted: "", allowed, cwd: record.repo, cloud: null }
+  const launch: cloudSeat.SeatLaunch = { agentId: record.agentId, callId, name: record.name, description: record.description, team: record.team, captain: false, background: true, prompt: message, on, wanted, effortChosen: next?.effortChosen ?? crew.seatFacts(record.name)?.effortChosen, allowed, cwd: record.repo, cloud: null }
   const back = cloudSeat.broughtBack(record)
   const each: Member = { launch, name: record.name, ask: { target: record.target }, room: record.room, account: accountOf(on), repo: record.repo, commit: back.lastHead ?? headOf(record.repo), rest: back.lastRest ?? "", chat: back.lastChat ?? "", purse: record.group }
   group([each])
   return crew.outputFile(record.name)
-}
-
-function interruptCloudCrewmate(agentId: string, message: string, callId: string, allowed: bool): string uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
-  cloudSeat.stopAndWait(agentId)
-  const record = cloudSeat.cloudSeatRecordOf(agentId) ?? fail crewResult.refusal(crewResultWords.CLOUD_RECORD)
-  return resumeCloudCrewmate(record, message, callId, allowed)
 }

@@ -102,7 +102,7 @@ function ownProgram(path: string): bool uses files, shell {
   return program.kind == "file" && (program.owner == user || user == 0 && folder.owner == 0)
 }
 
-function handToOldLauncher(base: string | null, selected: string, given: string[]): int | null uses files, shell, secrets {
+function handToOldLauncher(base: string | null, selected: string, variable: string, given: string[]): int | null uses files, shell, screen, secrets {
   if (base == null || theirStore.explicitStore() || shell.env("QUICKSILVER_HANDED_TO_1_1") == "1") return null
   const style = filesPath.style()
   const folders = [shell.env("MERCURY_VERSIONS_DIR") ?? "", paths.join(style, selected, "versions"), paths.join(style, base, "versions")]
@@ -111,6 +111,7 @@ function handToOldLauncher(base: string | null, selected: string, given: string[
   if (program == null) return null
   const env = shell.environ()
   env.set("QUICKSILVER_HANDED_TO_1_1", "1")
+  screen.error(`Mercury 1.1.11 starts, because ${variable} names a folder that Mercury 2.0 does not take over. To start Mercury 2.0, remove the variable.`)
   const ran = shell.run([program, ...given], { inherit: true, env }) catch { return null }
   return ran.code
 }
@@ -143,7 +144,7 @@ function prepare(given: string[]): int | null uses files, shell, screen, secrets
       shell.setenv("MERCURY_VERSIONS_DIR", null)
       return null
     }
-    const code = handToOldLauncher(old, selected, given)
+    const code = handToOldLauncher(old, selected, previous != "" ? "MERCURY_CONFIG_DIR" : "MERCURY_HOME", given)
     if (code != null) return code
     const base = windows ? "%USERPROFILE%\\.mercury" : "$HOME/.mercury"
     if (previous != "") {

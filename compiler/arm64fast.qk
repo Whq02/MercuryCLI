@@ -9,6 +9,7 @@ const LOSE = 8
 const POKE = 9
 const VREAD = 10
 const VPOKE = 11
+const GAIN = 12
 const KIND = 15
 
 function inline(mut a: schema.Code, mut s: arm64.Stack, n: int, text: string): bool {
@@ -277,12 +278,22 @@ function gain(mut a: schema.Code, mut s: arm64.Stack) {
     return
   }
   const r = arm64.value(a, s, item, 0)
+  if (s.frame == 0) {
+    increment(a, r)
+  } else {
+    const code = site(GAIN, r, 0, 0, 0, 0)
+    note(a, s, code)
+    arm64.fixup(a, assembly.BRANCH26, shared(a, code), 0x94000000)
+  }
+  arm64.hold(s, arm64.VALUE | (r << 4))
+}
+
+function increment(mut a: schema.Code, r: int) {
   arm64.word(a, 0xb40000a0 | r)
   field(a, 0xf9400010, layout.SHARED, r)
   arm64.word(a, 0xb7f80070)
   arm64.word(a, 0x91000610)
   field(a, 0xf9000010, layout.SHARED, r)
-  arm64.hold(s, arm64.VALUE | (r << 4))
 }
 
 function lose(mut a: schema.Code, mut s: arm64.Stack) {
@@ -434,6 +445,11 @@ function stub(mut a: schema.Code, code: int) {
     dwarf.frame(a, 0, 16)
     arm64.call(a, kind == GET ? "rt_list.get" : kind == SPOT ? "rt_list.spot" : kind == READ ? "wasm.read" : "rt_search.code")
     arm64.word(a, 0xd4200000)
+    return
+  }
+  if (kind == GAIN) {
+    increment(a, l)
+    arm64.word(a, 0xd65f03c0)
     return
   }
   if (kind == LOSE) {

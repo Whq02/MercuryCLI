@@ -12,6 +12,23 @@ function finish(mut functions: schema.Piece[], own: bool): string {
   return holds.lower(functions, own)
 }
 
+function reviewOnly(t: schema.Tree): bool {
+  return t.reviewing && !t.target.debug && !t.target.proved
+}
+
+function edges(p: schema.Piece): schema.Piece {
+  let q = piece(p.name, p.argc, p.slots)
+  q.shows = p.shows
+  q.library = p.library
+  for (const word of p.ops) {
+    const code = word & 127
+    if (code == opcode.CALL || code == opcode.FUNC || code == opcode.INTR || code == opcode.AWAIT || code == opcode.SPAWN || code == opcode.NAMED) {
+      ilist.copy(q, p, word)
+    }
+  }
+  return q
+}
+
 function batch(input: Input, span: Span): Batch uses clock {
   const t = input.tree
   let functions: schema.Piece[] = []
@@ -26,6 +43,9 @@ function batch(input: Input, span: Span): Batch uses clock {
     }
   }
   const error = finish(functions, t.target.own)
+  if (reviewOnly(t)) {
+    for (let i = 0; i < functions.length; i += 1) { functions[i] = edges(functions[i]) }
+  }
   return { functions: functions, cost: cost, error: error }
 }
 
@@ -101,6 +121,7 @@ function close(mut t: schema.Tree, mut b: schema.Table, mut functions: schema.Pi
       shapes.push({ id: arm, keys: keys, heap: heap })
     }
   }
+  arenas.entries(t, generated)
   closures.lift(t, b, generated, shapes)
   times.mark(timing, "closures")
   const held = finish(generated, t.target.own)
@@ -133,10 +154,14 @@ function close(mut t: schema.Tree, mut b: schema.Table, mut functions: schema.Pi
   if (showing != "") {
     t.error = showing
   }
+  if (reviewOnly(t)) {
+    return { functions: [], shapes: [], scheduled: false, own: false, views: dwarfvalues.table() }
+  }
   for (const piece of shows) {
     functions.push(piece)
   }
   wrapMain(t, functions, b.mains.length == 0 ? -1 : b.mains[0])
+  holds.protect(t, functions)
   const views = t.target.debug ? dwarfvalues.resolve(t, b, functions) : dwarfvalues.table()
   return { functions: functions, shapes: shapes, scheduled: scheduled, own: t.doors.names.has("files.image"), views: views }
 }
@@ -169,7 +194,7 @@ function wrapMain(t: schema.Tree, mut functions: schema.Piece[], start: int) {
 }
 
 function piece(name: string, argc: int, slots: int): schema.Piece {
-  return { name: name, library: false, argc: argc, slots: slots, ops: [], texts: [""], wide: [], shows: [], labels: 0, breakTo: -1, continueTo: -1, aims: new Map(), held: -1, handler: -1, exits: [], given: [], lifts: [], lends: [], locals: [], caught: [], blind: 0, jobBytes: 0, jobCalls: [], holding: [], anchors: new Map() }
+  return { name: name, library: false, argc: argc, slots: slots, ops: [], texts: [""], wide: [], shows: [], labels: 0, breakTo: -1, continueTo: -1, aims: new Map(), held: -1, handler: -1, exits: [], given: [], lifts: [], lends: [], locals: [], caught: [], blind: 0, jobBytes: 0, jobCalls: [], holding: [], temporary: [], anchors: new Map() }
 }
 
 function lowered(t: schema.Tree, b: schema.Table, fn: int): schema.Piece {

@@ -337,6 +337,9 @@ function signInPause(fault: dialog.Fault, target: route.Target): crewmatePause.P
   if (fault.kind != "auth" || (fault.status == null && target.family == "local") || !live.wire) {
     return null
   }
+  if (fault.status == null && fault.message == prompts.STORE_UNREADABLE) {
+    return { why: crewmatePause.STORE_UNREADABLE, words: fault.message }
+  }
   return { why: crewmatePause.SIGN_IN_ENDED, words: crewmatePause.withoutPrefix(fault.message), status: fault.status, credential: signInRefusal.credentialInUse(target), otherProvider: live.target?.family == target.family ? null : true }
 }
 

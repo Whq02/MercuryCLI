@@ -1,7 +1,11 @@
 function send(fd: handle, ptr: block, size: number): int {
+  return deliver(fd, ptr, size, false)
+}
+
+function deliver(fd: handle, ptr: block, size: number, painting: bool): int {
   let done = 0
   while (done < size) {
-    const wrote = rt_os.write(fd, ptr + done, size - done)
+    const wrote = rt_os.writeTo(fd, ptr + done, size - done, painting)
     if (wrote <= 0) {
       return wrote < 0 ? wrote : -5
     }

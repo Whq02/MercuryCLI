@@ -590,6 +590,12 @@ function restartDaemon(by: string, persistent: bool, dir: string | null): Restar
     waitForState("absent")
     return startedHere(at, persistent, `daemon v${d.version} stopped`, first.client)
   }
+  return ensureDaemon.changing(() => restartServing(first, d, by)) catch {
+    return { state: "restarting", line: "another process starts the daemon" }
+  }
+}
+
+function restartServing(first: DaemonHandshakeVerdict, d: DaemonVersionFacts, by: string): RestartReceipt uses files, shell, network, clock, secrets, random, screen {
   const reply = restartWhenIdleAsk(by)
   if (!reply.ok || jsonvalue.textAt(reply.fields, "op") != "restart-when-idle") {
     return { state: "refused", line: `daemon v${d.version} refused the restart \u{2014} ${reply.ok ? "unexpected reply" : reply.error}` }
@@ -702,6 +708,12 @@ function moveDaemonToDeployedBuild(by: string, given: handover.DeployedRuntimeV1
   if (first.heal == "operator") {
     return moveStopLine(old, to, "it predates the version handshake and cannot restart itself")
   }
+  return ensureDaemon.changing(() => moveServing(first, by, runtime, old, to)) catch {
+    return { state: "moving", line: "background daemon: another process starts the daemon" }
+  }
+}
+
+function moveServing(first: DaemonHandshakeVerdict, by: string, runtime: handover.DeployedRuntimeV1, old: string, to: string): DaemonMoveReceipt uses files, shell, network, clock, secrets, random, screen {
   const firstTry = moveAsk(first, by, runtime, old, to)
   if (firstTry != null) {
     return firstTry

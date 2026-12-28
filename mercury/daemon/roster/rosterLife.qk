@@ -113,7 +113,14 @@ function handleExit(short: string, generation: int, exitCode: int) uses files, s
     return
   }
   if (plan.kind == "respawn") {
-    stampCrash(short, crashWords(code, signal == null ? null : `SIG${signal}`, plan.keptText, true), true)
+    let reason = crashWords(code, signal == null ? null : `SIG${signal}`, plan.keptText, true)
+    if (h?.longLived?.unresponsive == true) {
+      reason = "The chat did not answer. Mercury starts it again."
+      const rec = seatState.liveRecordByShort(short)
+      const record = rec == null ? null : revive.concourseTranscriptPath(rec)
+      if (record != null) chatNews.tellPerson(record, reason)
+    }
+    stampCrash(short, reason, true)
     tellCrashed(short)
     respawnLater(short, plan.token, plan.delayMs)
   }

@@ -7,6 +7,9 @@ function versionLine(): string {
 }
 
 function effortInvalid(value: string): string {
+  if (value.trim() != "" && relayBoard.cloudSeat() != null) {
+    return ""
+  }
   return effortLadder.normalizeEffortLevelString(value) == null && !gptPins.WIRE_EFFORT_WORDS.includes(value) && value != gptPins.PERSISTENT ? effortLadder.parseCliEffortRefusal(value, effortLadder.EFFORT_LEVELS) : ""
 }
 

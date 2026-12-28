@@ -158,12 +158,8 @@ function within(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const index = ilist.temp(p)
   const outside = ilist.label(p)
   const done = ilist.label(p)
-  emitexpr.value(t, b, p, receiver)
-  if (emitcall.root(t, b, receiver) < 0 && emitcall.writes(t, b, offset, -1)) {
-    emitexpr.hold(t, p, receiver)
-  }
   ilist.save(p, list)
-  emitexpr.value(t, b, p, offset)
+  emitexpr.argument(t, b, p, offset)
   copies.keep(p, index)
   copies.apply(p, ">=", 0)
   ilist.zero(p, outside)

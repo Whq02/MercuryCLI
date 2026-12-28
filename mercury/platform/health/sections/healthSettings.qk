@@ -158,9 +158,18 @@ function defaultModel(): healthReport.CheckResult uses files, shell, secrets {
 function keybindings(): healthReport.CheckResult uses files, shell {
   const warnings = loadUserBindings.loadKeybindingsSyncWithWarnings().warnings
   if (warnings.length == 0) {
-    return { status: "ok", evidence: "no keybinding-file warnings this session" }
+    return { status: "ok", evidence: "no keybinding errors or warnings" }
   }
-  return { status: "warn", evidence: `${warnings.length} keybinding warning(s) \u{2014} first: ${utf8.slice(warnings[0].message, 0, 140)}`, fix: "Fix the named binding in the keybindings settings file." }
+  const ordered = warnings.filter(row => row.warning.severity == "error").concat(warnings.filter(row => row.warning.severity == "warning"))
+  const mixed = warnings.some(row => row.file != warnings[0].file)
+  const lines = ordered.map(row => {
+    const issue = row.warning
+    const file = mixed ? `${row.file}: ` : ""
+    const context = issue.context == null ? "" : `${issue.context}: `
+    return utf8.slice(strings.oneLine(sliceAnsi.stripAnsi(`${file}${issue.severity}: ${context}${issue.message}`)), 0, 180)
+  })
+  const evidence = `${loadUserBindings.warningSummary(warnings)} \u{2014} ${lines.slice(0, 3).join("; ")}`
+  return { status: "warn", evidence, detail: lines.slice(3).join("\n"), fix: "Correct the listed entries in keybindings.json and run /health again." }
 }
 
 function hiddenCharacters(): healthReport.CheckResult uses files, shell {

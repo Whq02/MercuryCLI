@@ -315,6 +315,7 @@ function routeControlRequest(conn: int, line: string): string uses files, shell,
     return json.stringify(pong)
   }
   if (op == "hello") {
+    owner.hearsWindowBuild(conn, jsonvalue.textAt(raw, "clientBuildTree"))
     debugLog.logForDebugging(`[daemon] hello from client v${jsonvalue.textAt(raw, "clientVersion") == "" ? "?" : jsonvalue.textAt(raw, "clientVersion")} proto ${jsonvalue.intOf(raw.get("proto")) ?? -1} (this daemon v${controlSocket.currentVersion()} proto ${protocol.MERCURY_DAEMON_PROTO})`, "debug")
     const predecessors = handover.predecessorPids()
     const hello: Hello = {

@@ -126,7 +126,7 @@ You do not have to do anything. Before the context is full, Mercury writes a sum
 
 | The screen says | What to do |
 | --- | --- |
-| `Context left until auto-compact: 8%` | Nothing. |
+| `auto-compact in 13k tokens` | Nothing. The number tells you how many more tokens the chat can use before Mercury writes a summary. |
 | `Context low (4% remaining)   auto-compact is off` | Type `/compact`, or turn on `Auto-compact` in `/config`. |
 | `Context overflowed` … `folded and retried` | Nothing. Mercury made a summary and sent your prompt again. |
 | `Prompt is too long` | Make the prompt shorter, type `/clear`, or choose a model with a larger context in `/model`. |
@@ -256,4 +256,4 @@ You can also write the file yourself. `/keybindings` opens `keybindings.json` in
 }
 ```
 
-`command:diff` runs `/diff`. `null` removes a default key. Mercury reads the file when you save it. If it finds an error, the chat says `1 keybinding error found — /health shows the details`. To get the default keys back, delete the file.
+`command:diff` runs `/diff`. `null` removes a default key. Mercury reads the file when you save it. If it finds an error, the chat names the file, for example `1 keybinding error in user keybindings.json`. `/health` shows the details. To get the default keys back, delete the file.

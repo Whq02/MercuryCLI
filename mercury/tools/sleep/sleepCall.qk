@@ -64,6 +64,7 @@ function sleepCall(given: json.Value, use: tool.Use): dialog.Part uses shell, cl
   let newInput = false
   let woken = false
   let armed = false
+  if (use.seat == "") hostAskLiveness.noteParked()
   while (clock.awake() - start < ms) {
     const ticket = sleepTicket()
     heeds(use.seat, ticket)
@@ -88,6 +89,7 @@ function sleepCall(given: json.Value, use: tool.Use): dialog.Part uses shell, cl
     armed = armed || tracked > 0 && now - start <= TRACKED_ARM_GRACE_MS
     clock.wait(ticket, max(1, min(start + ms - now, boardStore.wakeIn(boardSeam.agentOf(use.seat), seen, clock.now()))))
   }
+  if (use.seat == "") hostAskLiveness.noteSettled()
   const elapsed = clock.awake() - start
   const elapsedFloat: float = elapsed
   const sleptSeconds = Math.round(elapsedFloat / 1000.0)

@@ -22,6 +22,10 @@ function closeStream(mut stream: driver.Stream) uses files, shell, clock, networ
 
 
 function credentialRefusal(target: route.Target, problem: modelaccess.Unsigned): dialog.Reply uses files, shell, secrets {
+  const trouble = callModelRouter.storeProblem(target, problem)
+  if (trouble != "") {
+    return withRetry.unreadReply(trouble, true)
+  }
   if (problem.missing != true) {
     return withRetry.problem("auth", problem.why)
   }
@@ -111,7 +115,7 @@ function read(target: route.Target, request: dialog.Request, show: bool, account
   let quietIn = clock.NO_DEADLINE
   while (!stream.done && !chanted) {
     const ticket = readTicket()
-    if (crew.halted(request.seat ?? "", ticket) || relayServer.dropped(request.relayCall ?? 0, ticket) || bounded && foldBound.expired(request.seat ?? "", clock.now())) break
+    if (withRetry.stopped(request, ticket) || bounded && foldBound.expired(request.seat ?? "", clock.now())) break
     if (crewmateWatch.resendOwed(crewmate, ticket)) {
       debugLog.logForDebugging(`runAgent: ${crew.agentOf(crewmate)} stalled request \u{2014} retrying the same request once on ${request.model}`, "warn")
       closeStream(stream)

@@ -266,8 +266,12 @@ function awaitSuccessor(oldPid: int | null, limitMs: int): EnsureDaemonOutcome |
     if (usable(v) && v.daemon?.pid != oldPid) {
       return usableNow(v.daemon?.pid)
     }
-    if (v.state == "absent" && planeHold().state == "clear") {
-      return null
+    if (v.state == "absent") {
+      const hold = planeHold()
+      const next = oldPid == null ? null : handshake.handoverAskedOf(oldPid)
+      if (hold.state == "clear" || (hold.pid == shell.self() && (next == null || !pidAlive.pidAlive(next)))) {
+        return null
+      }
     }
     const remaining = deadline - clock.awake()
     if (remaining <= 0) {
@@ -315,26 +319,43 @@ function startedUnderLock(sPath: string, ownerName: string, birth: Birth, limitM
   return awaitSpawnedUsable(spawned, limitMs)
 }
 
+function underStartLock<T, D>(start: (path: string, owner: string) => T uses D): T uses files, shell, clock, random, D fails files.Locked | files.NotFound | files.Denied {
+  const path = startLockPath()
+  const lock = files.lock(path)
+  const owner = `start-${shell.self()}-${numerals.hex(random.bytes(4))}`
+  const mine: StartLockMeta = { owner, pid: shell.self(), startedAt: clock.now() }
+  daemonHome.publishInDaemonHome("the daemon start lock", path, json.stringify(mine))
+  try {
+    return start(path, owner)
+  } finally {
+    if (readStartLockMeta(path)?.owner == owner) {
+      daemonHome.removed(path)
+    }
+    files.unlock(lock)
+  }
+}
+
+function changing<T, D>(change: () => T uses D): T uses files, shell, clock, random, D fails files.Locked {
+  return underStartLock((_path, _owner) => change()) catch (e: files.NotFound | files.Denied) {
+    return change()
+  }
+}
+
 function healed(birth: Birth, limitMs: int): EnsureDaemonOutcome | null uses files, shell, network, clock, random, secrets, screen {
   const dep = awaitDeparture(limitMs)
   if (dep.outcome != "clear") {
     return dep.outcome == "timeout" ? otherStartTimedOut(dep, limitMs) : null
   }
   daemonHome.ensureDaemonHomeDir(daemonHome.daemonDir())
-  const sPath = startLockPath()
-  const ownerName = `start-${shell.self()}-${numerals.hex(random.bytes(4))}`
-  const lock = files.lock(sPath) catch {
+  return underStartLock((path, owner) => startedUnderLock(path, owner, birth, limitMs)) catch {
     const waited = awaitUsableOrGone(limitMs)
     return waited.outcome == "timeout" ? otherStartTimedOut(waited, limitMs) : null
   }
-  const mine: StartLockMeta = { owner: ownerName, pid: shell.self(), startedAt: clock.now() }
-  daemonHome.publishInDaemonHome("the daemon start lock", sPath, json.stringify(mine))
-  const outcome = startedUnderLock(sPath, ownerName, birth, limitMs)
-  if (readStartLockMeta(sPath)?.owner == ownerName) {
-    daemonHome.removed(sPath)
-  }
-  files.unlock(lock)
-  return outcome
+}
+
+function afterHeal(found: handshake.DaemonHandshakeVerdict, limitMs: int): EnsureDaemonOutcome | null uses files, shell, network, clock, random, secrets, screen {
+  const pid = found.daemon?.pid
+  return handshake.healDaemonVersion(found, `screen ${shell.self()}`).state == "restarting" ? awaitSuccessor(pid, limitMs) : usableNow(pid)
 }
 
 function looked(birth: Birth, limitMs: int): EnsureDaemonOutcome | null uses files, shell, network, clock, random, secrets, screen {
@@ -344,11 +365,16 @@ function looked(birth: Birth, limitMs: int): EnsureDaemonOutcome | null uses fil
     return res.outcome == "timeout" ? otherStartTimedOut(res, limitMs) : null
   }
   if (usable(found)) {
-    const pid = found.daemon?.pid
-    if (found.state == "matched" || handshake.healDaemonVersion(found, `screen ${shell.self()}`).state != "restarting") {
-      return usableNow(pid)
+    if (found.state == "matched") {
+      return usableNow(found.daemon?.pid)
     }
-    const successor = awaitSuccessor(pid, limitMs)
+    if (found.heal != "restart-when-idle") {
+      return afterHeal(found, limitMs)
+    }
+    const successor = changing(() => afterHeal(found, limitMs)) catch {
+      pace.beat(DAEMON_QUICK_POLL_MS, "another client is changing the daemon")
+      return null
+    }
     if (successor != null) {
       return successor
     }

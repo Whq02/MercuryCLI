@@ -87,9 +87,13 @@ function unread(target: route.Target, account: string, kind: string): string use
     }
     return ""
   } catch (e: modelaccess.Unsigned) {
-    const why = e.missing == true && roadList.unread(target.family) ? prompts.STORE_UNREADABLE : e.why
-    return why == prompts.STORE_UNREADABLE || why == prompts.STORE_EXPOSED ? unreadWords(target, why) : ""
+    return storeProblem(target, e)
   }
+}
+
+function storeProblem(target: route.Target, problem: modelaccess.Unsigned): string uses secrets, files, shell {
+  const why = problem.missing == true ? roadList.storeProblem(target.family) : problem.why
+  return why == prompts.STORE_UNREADABLE || why == prompts.STORE_EXPOSED ? unreadWords(target, why) : ""
 }
 
 door function exposedWords(): string uses shell, files, secrets {
@@ -116,6 +120,10 @@ door function open(model: string, effort: string): Opened uses shell, secrets, f
   }
   const login = signedIn(opened.target)
   if (login != "") {
+    const trouble = roadList.storeProblem(opened.target.family)
+    if (trouble != "") {
+      fail Refused { kind: "keychain", model: opened.selector, effort: opened.effort, login: unreadWords(opened.target, trouble) }
+    }
     fail Refused { kind: "signin", model: opened.selector, effort: opened.effort, login }
   }
   return opened

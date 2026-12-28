@@ -320,7 +320,8 @@ function scpArguments(target: SshTarget): string[] uses files, shell fails hostS
 function pinPodSshTarget(id: string, target: SshTarget, command: string) : SshTarget uses files, shell fails hostStore.HostFailed {
   const pinnedHostsFile = target.pinnedHostsFile ?? hostStore.podKnownHostsFile(id)
   const held = files.read(pinnedHostsFile) catch {
-    ""
+    files.NotFound => ""
+    files.Denied => fail hostStore.HostFailed { message: `Mercury cannot read ${pinnedHostsFile}. The file did not change.`, hostKeyReadDenied: true }
   }
   if (held == "") {
     files.write(pinnedHostsFile, "") catch {

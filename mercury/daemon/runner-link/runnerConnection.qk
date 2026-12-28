@@ -17,7 +17,9 @@ type BootMark = { since: int, wait: string, marks: int }
 
 type Connection = { short: string, peer: int, startedAt: int, initialized: json.Value, initState: "waiting" | "done" | "failed", loaded: "unknown" | "waiting" | "yes" | "no", closed: bool, mark: BootMark | null, logs: string[] }
 
-type QueueAck = { accepted: bool, reason: string, pending: bool }
+type Receipt = { peer: int, id: int }
+
+type QueueAck = { accepted: bool, reason: string, pending: bool, receipt?: Receipt }
 
 let connections: Map<string, Connection> = new Map()
 
@@ -359,15 +361,25 @@ function deliver(short: string, row: json.Value, confirmWritten: bool): QueueAck
   }
   try {
     const answer = peer.requestTracked(c.peer, "queue/add", row, wireMethods.deadlineOf("queue/add"), confirmWritten && wirecore.text(row, "id") != "")
-    const accepted = wirecore.at(answer, "accepted")
-    if (accepted != null && accepted.kind == "bool" && accepted.bool) {
-      return { accepted: true, reason: "", pending: false }
-    }
-    return { accepted: false, reason: wirecore.text(answer, "reason"), pending: false }
+    return queueAnswer(answer)
   } catch (e: peer.PeerDeadline) {
-    return { accepted: false, reason: "the runner has not confirmed this message", pending: confirmWritten }
+    return { accepted: false, reason: "the runner has not confirmed this message", pending: confirmWritten, receipt: confirmWritten ? { peer: c.peer, id: e.id } : null }
   } catch (e: peer.PeerClosed) {
     return { accepted: false, reason: e.frameWritten ? "the runner has not confirmed this message" : `${e.method}: the peer closed (${e.reason})`, pending: e.frameWritten }
+  } catch (e: wireErrors.RpcError) {
+    return { accepted: false, reason: e.message, pending: false }
+  }
+}
+
+function queueAnswer(answer: json.Value): QueueAck {
+  return { accepted: jsonvalue.isTrue(wirecore.at(answer, "accepted")), reason: wirecore.text(answer, "reason"), pending: false }
+}
+
+function lateAnswer(receipt: Receipt): QueueAck | null uses clock {
+  try {
+    return queueAnswer(peer.answerOf(receipt.peer, receipt.id, "queue/add", null, false))
+  } catch (e: peer.PeerDeadline | peer.PeerClosed) {
+    return null
   } catch (e: wireErrors.RpcError) {
     return { accepted: false, reason: e.message, pending: false }
   }

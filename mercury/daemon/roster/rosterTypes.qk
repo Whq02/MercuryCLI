@@ -50,7 +50,9 @@ type LongLivedSeat = {
   ready?: bool,
   claimedAt?: int,
   claimedSession?: string,
-  crashedAt?: int
+  crashedAt?: int,
+  unresponsive?: bool,
+  slow?: string
 }
 
 type WorkerHandle = { entry: RosterEntry, child: int, childExited: bool, longLived?: LongLivedSeat, releasing: bool, stopping: bool }
@@ -105,7 +107,8 @@ type WireRosterEntry = {
   ready?: bool,
   spawnedAt?: int,
   crashedAt?: int,
-  lastError?: string
+  lastError?: string,
+  slow?: string
 }
 
 type RosterPresence = { alive: bool, present: bool, ready: bool }

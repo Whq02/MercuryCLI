@@ -1,5 +1,6 @@
 type CrewSeat = {
   seatName?: string,
+  effortChosen?: bool,
   sentOn?: string, billingSources?: crewBilling.Source[],
   pause?: crewmatePause.Pause,
   unread?: int,

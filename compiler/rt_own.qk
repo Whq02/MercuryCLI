@@ -44,7 +44,9 @@ function twin(h: block, ptr: map): int {
   }
   const kind = load(shape)
   if (kind == layout.JOB_TAG) {
-    store(ptr + layout.SHARED, held + 1)
+    if (held >= 0 || (load(h + layout.ROOM) & rt_arena.PRIVATE) == 0) {
+      store(ptr + layout.SHARED, held + 1)
+    }
     return ptr
   }
   if (kind >= 0) {

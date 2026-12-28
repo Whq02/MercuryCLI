@@ -71,7 +71,7 @@ const OWN_STARTS = [
   "imagePaste.askedThere", "imagePaste.clipboard", "imagePaste.ownClipboard",
   "imagePath.inWsl",
   "imageWorker.fit",
-  "installLayout.readWindowsScriptPolicies", "installLayout.trial",
+  "installLayout.finishAfterExit", "installLayout.readWindowsScriptPolicies", "installLayout.trial",
   "installPath.runPowerShell", "installPath.startsActiveVersion", "installPath.zshStartupDir",
   "installVerb.handsBack", "installVerb.installAction",
   "interpreters.runProbe",

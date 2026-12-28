@@ -1,0 +1,108 @@
+type Look = { lane: string, used: int, moved: int, waits: bool, inFile: bool }
+
+const LIB_SYSTEM = "/usr/lib/libSystem.B.dylib"
+const USAGE_KIND = 4
+const USAGE_BYTES = 296
+const THREAD_LIST = 6
+const THREAD_FACTS = 5
+const THREAD_BYTES = 112
+const MAC_WAITING = 3
+const MAC_STOPPED = 2
+
+const NTDLL = "ntdll.dll"
+const SYSTEM_PROCESSES = 5
+const ROOM = 1048576
+const MOST_ROOM = 67108864
+const TOO_SMALL = 0xc0000004
+const PROCESS_ROW = 256
+const THREAD_ROW = 80
+const WINDOWS_WAITING = 5
+const OWN_WAITS = [4, 5, 6, 11, 12, 13, 15, 21, 37]
+const FILE_WAITS = [0, 7]
+const NOISE_MS = 20
+
+door function onMac(pid: int): Look | null uses shell fails system.Missing {
+  const room = system.memory(USAGE_BYTES + THREAD_BYTES + 8)
+  const facts = room + USAGE_BYTES
+  const first = facts + THREAD_BYTES
+  const used = shell.usage(pid)
+  const read = used != null
+    && system.call(windowNative.symbol(LIB_SYSTEM, "proc_pid_rusage"), "ppp>i", [pid, USAGE_KIND, room]) == 0
+    && system.call(windowNative.symbol(LIB_SYSTEM, "proc_pidinfo"), "ppppp>i", [pid, THREAD_LIST, 0, first, 8]) == 8
+    && system.call(windowNative.symbol(LIB_SYSTEM, "proc_pidinfo"), "ppppp>i", [pid, THREAD_FACTS, system.word(first, 8), facts, THREAD_BYTES]) == THREAD_BYTES
+  const state = system.word(facts + 24, 4)
+  const look: Look = {
+    lane: `${system.word(facts, 8)} ${system.word(facts + 8, 8)}`,
+    used: used?.worked ?? 0,
+    moved: system.word(room + 48, 8) + system.word(room + 144, 8) + system.word(room + 152, 8) + system.word(room + 232, 8),
+    waits: state != MAC_WAITING && state != MAC_STOPPED,
+    inFile: false,
+  }
+  system.release(room)
+  return read ? look : null
+}
+
+function onLinux(pid: int): Look | null uses files, shell {
+  const used = shell.usage(pid)
+  const stat = files.read(`/proc/${pid}/stat`) catch { return null }
+  const lane = files.read(`/proc/${pid}/schedstat`) catch { return null }
+  const state = stat.slice(stat.lastIndexOf(")") + 2).slice(0, 1)
+  return used == null ? null : { lane, used: used.worked, moved: 0, waits: state != "S" && state != "T", inFile: false }
+}
+
+door function rowsOnWindows(): int uses shell fails system.Missing {
+  let size = ROOM
+  while (size <= MOST_ROOM) {
+    const room = system.memory(size)
+    const status = system.call(windowNative.symbol(NTDLL, "NtQuerySystemInformation"), "pppp>u", [SYSTEM_PROCESSES, room, size, 0])
+    if (status == 0) return room
+    system.release(room)
+    if (status != TOO_SMALL) return 0
+    size = size * 2
+  }
+  return 0
+}
+
+door function onWindows(pid: int): Look | null uses shell fails system.Missing {
+  const room = rowsOnWindows()
+  if (room == 0) return null
+  let row = room
+  while (system.word(row + 80, 8) != pid && system.word(row, 4) != 0) row += system.word(row, 4)
+  let look: Look | null = null
+  if (system.word(row + 80, 8) == pid) {
+    let main = row + PROCESS_ROW
+    for (let i = 1; i < system.word(row + 4, 4); i += 1) {
+      const thread = row + PROCESS_ROW + i * THREAD_ROW
+      if (system.word(thread + 16, 8) < system.word(main + 16, 8)) main = thread
+    }
+    const waiting = system.word(main + 68, 4) == WINDOWS_WAITING
+    const reason = system.word(main + 72, 4)
+    look = {
+      lane: `${system.word(main + 64, 4)}`,
+      used: (system.word(row + 40, 8) + system.word(row + 48, 8)) / 10000,
+      moved: system.word(row + 232, 8) + system.word(row + 240, 8),
+      waits: !waiting || !OWN_WAITS.includes(reason),
+      inFile: waiting && FILE_WAITS.includes(reason),
+    }
+  }
+  system.release(room)
+  return look
+}
+
+function look(pid: int): Look | null uses files, shell {
+  try {
+    switch (files.system()) {
+      case "windows":
+        return onWindows(pid)
+      case "linux":
+        return onLinux(pid)
+    }
+    return onMac(pid)
+  } catch (e: system.Missing) {
+    return null
+  }
+}
+
+function changed(before: Look | null, now: Look | null): bool {
+  return before == null || now == null || now.lane != before.lane || now.moved != before.moved || now.used - before.used >= NOISE_MS
+}

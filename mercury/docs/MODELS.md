@@ -75,7 +75,7 @@ A new model of your account appears in `/model`, and you do not need to update M
 
 ## Change the model in the middle of a chat
 
-The new model gets the full conversation: your prompts, the replies, and each tool call with its result. The reasoning of the old model is not always included. If Mercury removes it, the chat says `Preserved thinking: 1 thinking block written by Haiku 5.5 stays out of the requests to Fable 5.2`.
+The new model gets the full conversation: your prompts, the replies, and each tool call with its result. The reasoning of the old model is not always included. If Mercury removes it, `ctrl+o` shows `Preserved thinking: 1 thinking block written by Haiku 5.5 stays out of the requests to Fable 5.2`.
 
 If the model works, the change waits. The status row shows `Haiku 5.5 → opus` until the turn ends.
 
@@ -175,13 +175,13 @@ A provider keeps the first part of your conversation for a short time. During th
 
 Anthropic keeps the tools, the instructions and the conversation for 5 minutes or for 1 hour. Mercury compares the two with the times between your messages and between your chats, and uses the one that costs less. `/caching` shows the times and prices of each provider. You cannot change values there.
 
-For GPT-5.6 and later with an OpenAI API key, Mercury compares 30 minutes and 12 hours in the same way for the tools and instructions. You can set the time with `routing.openai.promptCacheTtl`: `30m` or `12h`.
+For GPT-5.6 and later with an OpenAI API key, Mercury makes the same comparison for the tools and instructions. It compares 30 minutes and 12 hours. You can set the time with `routing.openai.promptCacheTtl`: `30m` or `12h`.
 
 ## What each step sends to Claude
 
-With a Claude model, Mercury sends the full conversation one time. Each later step sends only what is new. For this, Anthropic keeps the conversation in memory. The data is encrypted and does not go to a disk. Anthropic deletes it one hour after the last use, or earlier.
+With a Claude model, Mercury sends the full conversation one time. Each later step sends only what is new. For this, Anthropic keeps the conversation in memory. Anthropic encrypts the data and does not write it to a disk. Anthropic deletes it one hour after the last use, or earlier.
 
-Anthropic does not include this in zero data retention. If your organization has zero data retention, write this in your settings:
+Anthropic does not include this feature in its Zero Data Retention policy. If your group has Zero Data Retention, write this in your settings:
 
 ```json
 { "routing": { "anthropic": { "messageThreads": false } } }

@@ -30,7 +30,8 @@ door function opened() {
   lastLeft = null
 }
 
-door function connected(): int {
+door function connected(ticket: int = 0): int {
+  jobs.heeds(ticket)
   return sockets.values().filter(socket => socket.greeted != null).length
 }
 

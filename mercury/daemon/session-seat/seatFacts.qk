@@ -56,7 +56,7 @@ function publishSeatFacts(short: string) uses files, shell, screen, network, clo
   }
   const claim = seatState.factsClaimed(short)
   const saturnFacts = saturn.saturnFactsOf(rec)
-  const entry = seatState.rosterRow(short)
+  const entry = roster.row(short)
   const seat = seatState.seatOf(short)
   const answered = seatState.answerOf(seat)
   const answer: json.Value = answered != null && answered.kind == "map" ? answered : skeletonAnswer(rec)
@@ -123,6 +123,8 @@ function publishSeatFacts(short: string) uses files, shell, screen, network, clo
   if (runnerFact != null) {
     facts.set("runner", wirecore.parse(json.stringify(runnerFact)))
   }
+  const slow = entry?.slow
+  if (slow != null) facts.set("slow", jsonvalue.text(slow))
   facts.set("daemonPid", jsonvalue.number(shell.self()))
   seatState.publishActivity(short, null)
   const landed = land(short, claim, rec.sessionId, facts, now, busy)

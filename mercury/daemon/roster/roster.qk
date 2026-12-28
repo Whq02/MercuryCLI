@@ -159,7 +159,16 @@ door function leaving(short: string): bool {
   return h != null && h.entry.outcome == null && h.longLived?.intentionalStop == true
 }
 
-function wireEntry(h: rosterTypes.WorkerHandle, now: int, idleMs: int, maxTurnMs: int): rosterTypes.WireRosterEntry {
+type WireTime = { now: int, idleMs: int, maxTurnMs: int }
+
+function wireTime(): WireTime uses shell, clock {
+  const now = clock.now()
+  const idleMs = retarget.idleWindowMs()
+  const maxTurnMs = longLivedRespawn.getMaxTurnMs(flagRegistry.flagEnv("MERCURY_WORKER_MAX_TURN_MS"))
+  return { now, idleMs, maxTurnMs }
+}
+
+function wireEntry(h: rosterTypes.WorkerHandle, time: WireTime): rosterTypes.WireRosterEntry {
   const entry = h.entry
   let e: rosterTypes.WireRosterEntry = { short: entry.short, sessionId: entry.sessionId, prompt: entry.prompt, source: entry.source, state: entry.state, pid: entry.pid, startedAt: entry.startedAt, cliVersion: entry.cliVersion, outcome: entry.outcome, via: entry.via, cwd: entry.cwd, worktree: entry.worktree }
   const ll = h.longLived
@@ -186,6 +195,7 @@ function wireEntry(h: rosterTypes.WorkerHandle, now: int, idleMs: int, maxTurnMs
   e.ready = ll.ready == true
   e.spawnedAt = ll.claimedAt ?? ll.lastSpawnAt
   e.crashedAt = ll.crashedAt
+  e.slow = ll.slow
   let lastError = ll.lastErrorText ?? ""
   if (lastError == "") {
     lastError = longLivedRespawn.lastStderrLine(ll.stderrTail) ?? ""
@@ -194,22 +204,26 @@ function wireEntry(h: rosterTypes.WorkerHandle, now: int, idleMs: int, maxTurnMs
     e.lastError = lastError
   }
   if (entry.outcome == null) {
-    const busy = !retarget.seatIsIdleAt(ll, now, idleMs, maxTurnMs)
+    const busy = !retarget.seatIsIdleAt(ll, time.now, time.idleMs, time.maxTurnMs)
     e.busy = busy
     e.turnActive = ll.turnActive
     const started = e.turnStartedAt
     if (busy && started != null) {
-      e.turnElapsedMs = max(0, now - started)
+      e.turnElapsedMs = max(0, time.now - started)
     }
   }
   return e
 }
 
+function row(short: string): rosterTypes.WireRosterEntry | null uses shell, clock {
+  const time = wireTime()
+  const h = handleOf(short)
+  return h == null ? null : wireEntry(h, time)
+}
+
 function list(): rosterTypes.WireRosterEntry[] uses shell, clock {
-  const now = clock.now()
-  const idleMs = retarget.idleWindowMs()
-  const maxTurnMs = longLivedRespawn.getMaxTurnMs(flagRegistry.flagEnv("MERCURY_WORKER_MAX_TURN_MS"))
-  return handlesNow().map(h => wireEntry(h, now, idleMs, maxTurnMs))
+  const time = wireTime()
+  return handlesNow().map(h => wireEntry(h, time))
 }
 
 function freshSeat(spec: headlessRun.RunnerChildSpec, cfg: longLivedRespawn.LongLivedRespawnConfig): rosterTypes.LongLivedSeat {
@@ -296,6 +310,8 @@ door function noteSpawned(short: string, child: int, pid: int, now: int): int {
   ll.ready = false
   ll.claimedAt = null
   ll.crashedAt = null
+  ll.unresponsive = null
+  ll.slow = null
   ll.stderrTail = ""
   ll.connected = false
   h.longLived = ll
@@ -312,6 +328,33 @@ function currentSeat(h: rosterTypes.WorkerHandle | null, generation: int): roste
     return null
   }
   return ll
+}
+
+function checkableChild(h: rosterTypes.WorkerHandle | null, generation: int): int | null {
+  const ll = currentSeat(h, generation)
+  if (h == null || ll == null || !childLive(h) || h.stopping || h.releasing || ll.intentionalStop || ll.reconfiguring == true) return null
+  return ll.connected && ll.ready == true && claimedOf(h) != null ? h.child : null
+}
+
+door function noteSlow(short: string, generation: int, words: string | null): bool {
+  const h = handles.get(short)
+  let ll = currentSeat(h, generation)
+  if (h == null || ll == null || ll.slow == words) return false
+  ll.slow = words
+  h.longLived = ll
+  handles.set(short, h)
+  return true
+}
+
+door function endUnresponsive(short: string, generation: int, child: int) uses shell {
+  const h = handles.get(short)
+  let ll = currentSeat(h, generation)
+  if (h == null || ll == null || child != checkableChild(h, generation)) return
+  ll.unresponsive = true
+  ll.lastErrorText = "The chat did not answer."
+  h.longLived = ll
+  handles.set(short, h)
+  shell.stop(child)
 }
 
 door function noteConnected(short: string, generation: int, startInstant: string | null) {

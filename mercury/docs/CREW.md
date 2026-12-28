@@ -111,7 +111,7 @@ The chat gets the report immediately and uses it for its answer. You find the re
 [Crewmate] Count the tests   completed   4 lines ›
 ```
 
-Click the row to open the report. `ctrl+o` opens all reports and all details of the chat. The report is also the last message in the conversation of the crewmate. If a message comes to the crewmate immediately after its report, the chat gets the report and then the answer to that message.
+Click the row to open the report. `ctrl+o` opens all reports and all details of the chat. The report is also the last message in the conversation of the crewmate. If the crewmate gets a message immediately after its report, the chat gets the report and then the answer to that message.
 
 While other crewmates work, the report of a crewmate that is `parked` waits for the next turn of the chat. The same is true for a crewmate that only gave an answer to another crewmate.
 
@@ -173,7 +173,7 @@ If a provider refuses the sign-in or the API key of a crewmate, the crewmate wai
 
 If a usage limit or an ended sign-in stops all crewmates, the chat shows one line. The line names the crewmates, the reason and the time. The agent reads it immediately and can continue the crewmates on a different model.
 
-If the provider refuses the chat in the middle of a turn, or in a turn that a report started, Mercury also continues that turn. The chat shows a line, for example `Mercury continues this turn by itself at 21:28 (in 2h)`. Your next prompt continues it immediately. If the provider ends the limit before that time, the chat and its crewmates continue then.
+If the provider refuses the chat after a turn starts, or in a turn that a report started, Mercury also continues that turn. The chat shows a line, for example `Mercury continues this turn by itself at 21:28 (in 2h)`. Your next prompt continues it immediately. If the provider permits requests before that time, the chat and its crewmates continue then.
 
 To continue now, ask the agent to continue the crewmate on a different model. As an alternative, select the model:
 
@@ -186,15 +186,17 @@ To continue now, ask the agent to continue the crewmate on a different model. As
 Two rows of `/config` limit the number:
 
 - `Crewmates at once` is 16 by default. On a computer with less than 16 GB of memory it is less, but not less than 8. When the usage limit of your plan is near, Mercury starts 8 at most. If the chat starts more crewmates, those crewmates wait: `waiting its turn — 16 of 16 at work`. Each one starts when another crewmate ends.
-- `Seats` is the number of requests to models that can run at the same time, in all your sessions together. A crewmate that gets no seat waits, but your chat does not. If the provider permits fewer requests at the same time, the other crewmates also wait for a seat. `/seats` shows the number. `/seats 8` changes it, and `/seats auto` sets it back to the number for your computer.
+- `Seats` is the number of requests to models that can run at the same time, in all your sessions together. A crewmate that gets no seat waits, but your chat does not. If the provider permits a smaller number of requests at the same time, the other crewmates also wait for a seat. `/seats` shows the number. `/seats 8` changes it, and `/seats auto` sets it back to the number for your computer.
 
 ## Leave the chat or close Mercury
 
 If you go to the Session Manager or to another chat, the crewmates continue. The Session Manager shows `2 crewmates running` below the session.
 
-If you press `ctrl+c` to close Mercury, it tells you first: `2 crewmates still running   ctrl+c again to quit`. When the last Mercury window closes, all crewmates stop.
+If you press `ctrl+c` to close Mercury, it tells you first: `2 crewmates still running   ctrl+c again to quit`.
 
-When you open the chat again with `Continue Last` or `/sessions`, they stay `stopped`. To continue one, press `r` on its row, or tell the agent to resume it. After a crash, or after you update Mercury, they continue from their last step by themselves, and the chat says so: `2 background crewmates continue after a crash`.
+By default, the crewmates stop when you close the last terminal and no phone is connected. To let them continue, set `Work with all windows closed` to `on` in `/config`.
+
+When you open a stopped chat again with `Continue Last` or `/sessions`, the crewmates stay `stopped`. To continue one, press `r` on its row, or tell the agent to resume it. After a crash, or after you update Mercury, they continue from their last step by themselves, and the chat says so: `2 background crewmates continue after a crash`.
 
 Crewmates that finished keep their rows and reports in the saved chat.
 
@@ -207,7 +209,7 @@ Without a worktree, a crewmate changes the files of your project directly, as th
 With its own worktree, it works in a separate copy, and your files stay the same:
 
 - The folder is `.mercury/worktrees/agent-…` in your project. `git worktree list` shows it with its branch, `worktree-agent-…`.
-- The worktree starts as your folder is: from your last commit, with your uncommitted changes. Mercury gives the names of these files to the chat and to the crewmate. A file that a deny rule protects is not in it.
+- The worktree starts as your folder is: from your last commit, with your uncommitted changes. Mercury gives the names of these files to the chat and to the crewmate. The worktree does not include files that a deny rule covers.
 - Files that git ignores, for example `node_modules` or `.env`, are also in the worktree. If the file system cannot share disk space between copies, only the dependency folders are there, as links.
 - The project must be a git repository with a commit. If not, the crewmate does not start: `Could not resolve the worktree base ref HEAD`.
 - In Flow mode and in Default mode, Mercury refuses the changes of the crewmate in your folder and in the other worktrees of the repository: `Writing notes.txt is refused: this lane works in its own worktree`. If it must write in your folder, tell the chat to move the crewmate there.
@@ -219,7 +221,9 @@ git merge worktree-agent-aqiizuja
 git worktree remove .mercury/worktrees/agent-aqiizuja
 ```
 
-When you merge, you get only commits. The chat also gets a command that puts all changes of the crewmate in your files, also uncommitted changes. If the crewmate removed your own uncommitted changes from its worktree, for example with `git stash`, they stay in your files. If the crewmate left uncommitted files, `git worktree remove` refuses. Copy those files first. It also refuses if Mercury stopped while the crewmate worked. Then open a chat in the project. Try again.
+When you merge, you get only commits. The chat also gets a command that puts all changes of the crewmate in your files, also uncommitted changes. If the crewmate removed your own uncommitted changes from its worktree, for example with `git stash`, they stay in your files.
+
+If the crewmate left uncommitted files, `git worktree remove` refuses. Copy those files first. It also refuses if Mercury stopped while the crewmate worked. Then open a chat in the project. Try again.
 
 In each of your projects, Mercury automatically removes a worktree that has nothing to keep: no uncommitted file, and each commit is also on another branch. It does this after seven days on which you use Mercury. If git ignores a new or changed file, for example `out/report.md`, Mercury moves that file to the folder `.mercury/worktrees/agent-aqiizuja.kept`. It does not do this for a folder that your project also has and in which more than 100 MB changed.
 
@@ -246,7 +250,7 @@ If Mercury cannot merge, your branch does not change. The changes are on the bra
 | Reason | What to do |
 | --- | --- |
 | `verify_failed` | Read the output of your command in `.git/mercury-fold/verify/`. Tell the crewmate to fix the error. When it finishes, Mercury tries to merge again. |
-| `target_overlap` | You and the crewmate changed the same lines, and your change is not committed. Commit it. Then tell the chat to merge again. |
+| `target_overlap` | You and the crewmate changed the same lines, and your change is not committed. Make a commit with your change. Then tell the chat to merge again. |
 | `conflicts`, `reconcile_failed` | You and the crewmate changed the same lines. Tell the chat to resolve the conflict and to merge. |
 
 For a conflict, Mercury first starts one more crewmate that tries to resolve it. To disable that, set `fold.autoReconcile` to `false`.
@@ -269,7 +273,7 @@ In Default mode Mercury also asks before a crewmate starts in a folder outside t
 
 ## Other agents and remote computers
 
-`/crew attach` connects an agent program that is on this computer: `codex`, `opencode`, `goose` or `antigravity`. The program uses its own sign-in, tools and permissions. `opencode`, `goose` and `antigravity` can also read the memory of the project, ask the language server of Mercury and rename a symbol with it. Mercury asks you before such a rename, as it does for its own agent.
+`/crew attach` connects an agent program that is on this computer: `codex`, `opencode`, `goose` or `antigravity`. The program uses its own sign-in, tools and permissions. `opencode`, `goose` and `antigravity` can also read the memory of the project, ask the language server of Mercury and rename a symbol with it. Before the program can rename a symbol, Mercury asks you, as it does for its own agent.
 
 - `/crew seats` shows each agent with its identifier and its last reply.
 - `/crew send <id> <prompt>` gives it a task. `/crew cancel <id>` stops that task.

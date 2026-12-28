@@ -62,7 +62,7 @@ function resolveExtensionsBindings(): ExtensionsBindings uses files, shell {
   const file = loadUserBindings.getKeybindingsPath() ?? ""
   const limit = `the extensions board arms single keys \u{2014} rebind it in ${paths.basename(filesPath.style(), file)} under ${paths.dirname(filesPath.style(), file)}`
   let stored: Stored[] = []
-  for (const path of [file, loadUserBindings.getProjectKeybindingsPath()]) {
+  for (const path of [file, loadUserBindings.getProjectKeybindingsPath() ?? ""]) {
     if (path != "") {
       storedIn(path, stored, declined)
     }

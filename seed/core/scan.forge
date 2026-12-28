@@ -57,10 +57,11 @@
  @c #30 = [ @p #0 R ]
  @c #78 = [
   @p b nibble !a @p #1 + b nibble !b
-  @a @b ~ #10 L #0 = [ #5 fail ]
+  @a @b ~ #10 L #0 = [ @p source - #2 - #5 failat ]
   @p #2 + @a #4 < @b ~ R
  ]
- @p @c
+ @c #5c = @c #22 = ~ @c #27 = ~ @c #60 = ~ @c #24 = ~ [ @p @c R ]
+ @p source - #2 - #2b failat
 ;
 
 :quoted
@@ -87,11 +88,14 @@
  (
   @p b #5f = [ @p #1 + !p #1 |
    @p b nibble !d @d @b L [
+    @b #a = [
+     #ccccccccccccccc @n L @n #ccccccccccccccc = #8 @d L & ~ [ #29 fail ]
+    | @n #3c > [ #2a fail ] ]
     @n @b * @d + !n @p #1 + !p #1
    | #0 ]
   ]
  )
- @n G #38 + s @p lexend #2 lexkind
+ @n G #38 + s @p lexend @b #a = @n #8000000000000000 = & [ #6 | #2 ] lexkind
 ;
 
 :opsize

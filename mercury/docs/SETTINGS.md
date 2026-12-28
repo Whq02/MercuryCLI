@@ -26,7 +26,9 @@ You can also ask for it in a chat, for example `never ask me before npm test, in
 | `.mercury/settings.json` in a project | Settings for all users of the project. Add this file to a commit. |
 | `.mercury/settings.local.json` in a project | Your own settings for this project. Git ignores this file. |
 
-On Windows, `~/.quicksilver` is `%LOCALAPPDATA%\Quicksilver`. You cannot move this folder. Mercury ignores `MERCURY_CONFIG_DIR`. If the variable `QUICKSILVER_CONFIG_DIR` names a folder that is not a profile, Mercury does not start and says `Set QUICKSILVER_CONFIG_DIR to ..., or unset it.`
+On Windows, `~/.quicksilver` is `%LOCALAPPDATA%\Quicksilver`. You cannot move this folder. If the variable `QUICKSILVER_CONFIG_DIR` names a folder that is not a profile, Mercury does not start and says `Set QUICKSILVER_CONFIG_DIR to ..., or unset it.`
+
+If `MERCURY_CONFIG_DIR` names a Mercury 1.1 profile, for example `~/.mercury2`, Mercury opens the same profile in 2.0. If `MERCURY_CONFIG_DIR` names a different folder, the `mercury` command starts Mercury 1.1.11 while that version is on your computer. To start Mercury 2.0, remove the variable.
 
 For a second set of settings and sign-ins, make a [profile](SESSIONS.md#profiles).
 
@@ -66,7 +68,7 @@ Your own files, your shell and your administrator decide where your prompts and 
 | a key, or a command that gives a key | `OPENAI_API_KEY`, `credentials.keyCommands` |
 | the account that a run or a chat can change to | `credentials.allowKey`, `credentials.allowSignIn` |
 | a proxy or a certificate | `HTTPS_PROXY`, `NO_PROXY`, `NODE_EXTRA_CA_CERTS`, `SSL_CERT_FILE` |
-| your home folder, or the folder of Mercury | `HOME`, `MERCURY_CONFIG_DIR` |
+| your home folder, or the folder of Mercury 1.1 | `HOME`, `MERCURY_CONFIG_DIR` |
 | your approval of the MCP servers of the project | `kit.trustProjectServers` |
 
 If you need them for one project only, write them in its `.mercury/settings.local.json`. Mercury also ignores them there in two cases:
@@ -228,6 +230,12 @@ When a turn ends while you are in a different window, Mercury uses the bell of t
 { "view": { "ping": false } }
 ```
 
+## Work with all windows closed
+
+By default, your chats stop when you close the last terminal and no phone is connected. To let the chats and their crewmates continue, set `Work with all windows closed` to `on` in `/config`. This setting applies to all projects of the profile.
+
+`/exit` and `/restart` still stop the chat. `mercury daemon stop` stops all chats. See [What stops when you close a window](SESSIONS.md#what-stops-when-you-close-a-window).
+
 ## When the context is full
 
 Before the context is full, Mercury makes a summary of the older part of the chat. Two rows of `/config` control that:
@@ -248,7 +256,7 @@ Two keys in your `settings.json` watch what a chat costs on an API key, in US do
 - `session.warnCost`: when the cost of the chat reaches this value, the chat says so one time.
 - `session.maxCost`: when the cost of the chat reaches this value, the chat sends no more requests. To go on, write a higher value and send your message again.
 
-The chat stops after the reply that reaches the limit, so the cost can be a little higher. For a run, you can also use [`--budget`](AUTOMATION.md).
+The chat stops after the reply that reaches your cost limit. The final cost can be higher, but the difference is small. For a run, you can also use [`--budget`](AUTOMATION.md).
 
 ## Crewmates at once
 

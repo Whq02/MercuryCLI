@@ -96,8 +96,15 @@ function runAgain(sessionId: string, because: string) uses files, shell, screen,
   }
 }
 
-function forgetUnrouted() uses files, shell, screen, clock {
+function forgetUnrouted() uses files, shell, screen, clock, random {
+  let warned: Set<string> = new Set()
   for (const rec of concourseDispatch.readConcourseDispatches().values()) {
+    if (rec.state == "starting" && rec.by == "operator" && rec.deliveredAt == null && rec.heldOp == null && rec.heldReason == null) {
+      concourseDispatch.checkOldMessage(rec, warned) catch (e: storeLock.LockBusy) {
+        daemonLogStamp.say(`[daemon] ${rec.clientMessageId}: the record of the waiting message did not change: ${e.words}`)
+      }
+      continue
+    }
     if (rec.state != "queued" || rec.deliveredAt != null || rec.heldReason != null || rec.workerId != null) {
       continue
     }

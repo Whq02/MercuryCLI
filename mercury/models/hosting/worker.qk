@@ -1059,6 +1059,9 @@ function sshTarget(ctx: JobCtx, api: hostVendors.HostVendor, deadline: int, time
         if (pinned.ok) {
           return pinned.value
         }
+        if (pinned.failure.hostKeyReadDenied == true) {
+          fail pinned.failure
+        }
         last = pinned.failure.message
         keyRefused = regex.test(KEY_REFUSED, last)
         noteStep(ctx, keyAttached ? `waiting for SSH${itemGap.GAP}key attached to the instance${itemGap.GAP}retrying` : keyRefused ? `waiting for SSH${itemGap.GAP}the machine has not accepted the key yet${itemGap.GAP}retrying until it does` : "waiting for SSH")

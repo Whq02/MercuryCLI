@@ -492,7 +492,9 @@ function sent(h: block, crew: block, data: block, from: number, span: number) {
   store(data + FROM, from)
   store(data + SPAN, span)
   store(data + LOW, load(h + layout.STACK_LOW))
-  rt_native.direct(h, load(crew + ENTRY), data, 0, 0)
+  const frame = stackBytes(224)
+  store(frame, data)
+  rt_native.call(h, load(crew + ENTRY), frame)
 }
 
 function calls(h: block, crew: block, data: block) {
@@ -881,6 +883,8 @@ function widened(crew: block, span: number, widest: number): number {
   return wave < least ? least : wave < widest ? wave : widest
 }
 
+const BORROWED_JOB = -0x4000000000000000
+
 function freeze(h: block, frozen: list, root: int): int {
   const todo = rt_list.make(h, 0, 16)
   rt_list.push(h, todo, root)
@@ -889,9 +893,9 @@ function freeze(h: block, frozen: list, root: int): int {
     if (v != 0 && load(v + layout.SHARED) >= 0) {
       rt_list.push(h, frozen, v)
       rt_list.push(h, frozen, load(v + layout.SHARED))
-      store(v + layout.SHARED, layout.PINNED)
       const shape = load(v + layout.SHAPE)
       const kind = shape == 0 ? layout.STRING_TAG : load(shape)
+      store(v + layout.SHARED, kind == layout.JOB_TAG ? BORROWED_JOB : layout.PINNED)
       if (kind > 0) {
         for (let i = 0; i < kind; i += 1) {
           if (load(shape + 16 + i * 16) != 0) {
@@ -931,7 +935,10 @@ function children(h: block, todo: list, at: block, count: number): int {
 function thaw(h: block, frozen: list): int {
   const at = load(frozen + layout.DATA)
   for (let k = 0; k + 1 < load(frozen + layout.LENGTH); k += 2) {
-    store(load(at + k * 8) + layout.SHARED, load(at + k * 8 + 8))
+    const cell = load(at + k * 8) + layout.SHARED
+    const shared = load(cell)
+    const gained = shared < layout.PINNED ? shared - BORROWED_JOB : 0
+    store(cell, load(at + k * 8 + 8) + gained)
   }
   return scrap(h, frozen)
 }

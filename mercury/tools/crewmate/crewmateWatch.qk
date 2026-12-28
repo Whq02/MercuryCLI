@@ -1,6 +1,6 @@
 const DEFAULT_CREWMATE_IDLE_MINUTES = 15
 const DECLARED_RECOVERY_CAP_MS = 600000
-const PROGRESS_TOOLS = ["Bash", "PowerShell", "Skill", "Crewmate", "WebSearch", "Eval"]
+const PROGRESS_TOOLS = ["Bash", "PowerShell", "Skill", "Crewmate", "WebSearch", "Eval", namesSleep.SLEEP_TOOL_NAME]
 
 type Run = { turn: int, limitMs: int, startedAt: clock.Awake, touchedAt: clock.Awake, eventsSeen: int, toolUsesSeen: int, lively: int, inFlight: bool, produced: bool, retried: bool, stoppedAfterRetry: bool, stalled: bool }
 
@@ -113,7 +113,7 @@ door function due(name: string, turn: int): int {
     return -1
   }
   const now = clock.awake()
-  if (run.lively > 0) {
+  if (run.lively > 0 || shellTaskState.commandRunning(name)) {
     runs.set(name, { ...run, touchedAt: max(run.touchedAt, now) })
     return run.limitMs
   }

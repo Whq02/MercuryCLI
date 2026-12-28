@@ -1,6 +1,6 @@
 type RunnerPlace = { id: string, target: hostSsh.SshTarget, workdir: string, worktree: string, program?: string }
 
-type RunnerSeat = { name: string, team?: string, captain?: string }
+type RunnerSeat = { name: string, team?: string, captain?: string, effort: string }
 
 type LaunchRequest = { path: string, bytes: int }
 
@@ -93,8 +93,9 @@ function launchRunner(place: RunnerPlace, launch: RunnerLaunch, stopped: () => b
   const d = place.workdir
   const mac = runnerWorkspace.onMac(place.target)
   const seat = launch.seat
+  const effort = seat == null || seat.effort == "" ? "" : ` --effort ${q(seat.effort)}`
   const seatExports = seat == null ? "" : ` MERCURY_CLOUD_SEAT_NAME=${q(seat.name)}${seat.team == null ? "" : ` MERCURY_CLOUD_SEAT_TEAM=${q(seat.team)}`}${seat.captain == null ? "" : ` MERCURY_CLOUD_SEAT_CAPTAIN=${q(seat.captain)}`}`
-  const inner = `${runnerWorkspace.publishRunnerGroup(place.target, d, "group-agent-run")}; unset MERCURY_RUNNER_ID; ${mac ? `export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"; ` : ""}export MERCURY_CLOUD_HOME=${q(`${d}/home`)} MERCURY_TMPDIR=${q(`${d}/tmp`)} TMPDIR=${q(`${d}/tmp`)} XDG_CACHE_HOME=${q(`${d}/cache`)} MERCURY_CLOUD_RELAY_SOCKET=${q(relaySocketOf(d))} MERCURY_CLOUD_RELAY_FD=3${seatExports}; exec ${q(launch.program)} --secrets ${q(`${d}/home/secrets`)} run --format rows --mode sovereign${launch.codeMode == true ? " --code-mode" : ""} --model ${q(launch.model)}${launch.resumes == true ? ` --resume ${q(cloudChat.there(d))}` : ""} --max-time ${runnerWorkspace.secondsLeft(place.target, d, FINISH_SECONDS)} - <${q(`${d}/prompt`)} >>${q(`${d}/agent.rows`)} 2>>${q(`${d}/agent.err`)} 3<${q(`${d}/capability`)}`
+  const inner = `${runnerWorkspace.publishRunnerGroup(place.target, d, "group-agent-run")}; unset MERCURY_RUNNER_ID; ${mac ? `export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"; ` : ""}export MERCURY_CLOUD_HOME=${q(`${d}/home`)} MERCURY_TMPDIR=${q(`${d}/tmp`)} TMPDIR=${q(`${d}/tmp`)} XDG_CACHE_HOME=${q(`${d}/cache`)} MERCURY_CLOUD_RELAY_SOCKET=${q(relaySocketOf(d))} MERCURY_CLOUD_RELAY_FD=3${seatExports}; exec ${q(launch.program)} --secrets ${q(`${d}/home/secrets`)} run --format rows --mode sovereign${launch.codeMode == true ? " --code-mode" : ""} --model ${q(launch.model)}${effort}${launch.resumes == true ? ` --resume ${q(cloudChat.there(d))}` : ""} --max-time ${runnerWorkspace.secondsLeft(place.target, d, FINISH_SECONDS)} - <${q(`${d}/prompt`)} >>${q(`${d}/agent.rows`)} 2>>${q(`${d}/agent.err`)} 3<${q(`${d}/capability`)}`
   const leader = `${runnerWorkspace.publishRunnerPid(d, "group-agent")}; ${mac ? "caffeinate -i -w $$ & " : ""}cd ${q(place.worktree)}; code=0; ${runnerWorkspace.within(place.target, runnerWorkspace.secondsLeft(place.target, d, 0), 5)} sh -ec ${q(inner)} || code=$?; echo "$code" > ${q(`${d}/agent.exit.part`)}; mv ${q(`${d}/agent.exit.part`)} ${q(`${d}/agent.exit`)}`
   computeTransport.remote(place.target, `set -eu; login=$(umask); umask 077; d=${q(d)}
 unset mercury_relay; IFS= read -r mercury_relay; cat > "$d/prompt"

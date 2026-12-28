@@ -283,12 +283,19 @@ door function layOutCarriedBehind() uses files, shell, network, clock {
 }
 
 function carriedLaidOut(): int uses files, shell, network, clock {
-  const missing = missingPacks().map(plan => plan.key).sort((a, b) => a == "node" ? -1 : b == "node" ? 1 : 0)
+  const plans = missingPacks()
+  if (plans.length == 0) return 0
+  const style = filesPath.style()
+  const vendor = paths.dirname(style, paths.dirname(style, plans[0].destination))
+  const batch = packBoot.claim(vendor, `${product.MERCURY_VERSION}-${hostPlatform()}`)
+  if (batch == null) return 0
+  const missing = plans.map(plan => plan.key).sort((a, b) => a == "node" ? -1 : b == "node" ? 1 : 0)
   for (let i = 0; i < missing.length; i += 1) {
-    noteToolsLeft(missing.length - i)
+    packBoot.progress(batch, missing.length - i)
     ensureCarried(missing[i]) catch (e: AdapterInstall) {}
   }
-  noteToolsLeft(0)
+  packBoot.progress(batch, 0)
+  if (batch.lock != null) files.unlock(batch.lock)
   return 0
 }
 

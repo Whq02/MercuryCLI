@@ -429,17 +429,24 @@ function begin(h: block): int {
   return h
 }
 
-function keeps(h: block): bool {
-  const said = pseudo(h, literal("/proc/self/cmdline"))
-  if (said == 0) {
-    return false
-  }
+function keeps(_h: block): bool {
+  const fd = retrying(OPEN, HERE, literal("/proc/self/cmdline") + layout.TEXT, PRIVATE, 0)
+  if (fd < 0) { return false }
   const word = literal("\x1ecommand-keeper")
   const size = load(word + layout.LENGTH) + 1
-  const from = load(said + layout.LENGTH) - size
-  const ours = from > 0 && load8(said + layout.TEXT + from - 1) == 0 && rt_bytes.compare(said + layout.TEXT + from, word + layout.TEXT, size) == 0
-  rt_heap.free(h, said)
-  return ours
+  const tail = stackBytes(4096)
+  let have = 0
+  let got = read(fd, tail, 4096)
+  while (got > 0) {
+    have += got
+    if (have > size + 1) {
+      rt_bytes.copy(tail, tail + have - size - 1, size + 1)
+      have = size + 1
+    }
+    got = read(fd, tail + have, 4096 - have)
+  }
+  close(fd)
+  return have == size + 1 && load8(tail) == 0 && rt_bytes.compare(tail + 1, word + layout.TEXT, size) == 0
 }
 
 function faulty(h: block, entry: int): int {
@@ -577,6 +584,10 @@ function leave(status: number): int {
 
 function write(fd: handle, ptr: block, size: number): int {
   return retrying(WRITE, fd, ptr, size, 0)
+}
+
+function writeTo(fd: handle, ptr: block, size: number, _painting: bool): int {
+  return write(fd, ptr, size)
 }
 
 function bare(fd: handle, ptr: block, size: number): int {
@@ -938,10 +949,22 @@ function guardian(h: block, fd: handle, saved: int, leave: text) {
   syscall(MOVE, quiet, 0, 0, 0, 0, 0)
   syscall(MOVE, quiet, 1, 0, 0, 0, 0)
   close(quiet)
+  const size = load(leave + layout.LENGTH)
+  let bytes = leave + layout.TEXT
+  const modes = stackBytes(40)
+  rt_bytes.copy(modes, saved, 36)
+  if (size <= 512) {
+    bytes = rt_bytes.copy(stackBytes(512), bytes, size)
+  }
+  const first = h + 65536
+  const end = h + rt_heap.BIG
+  if (load(h + layout.COUNTED) == rt_heap.MANAGED && (bytes >= end || bytes + size <= first)) {
+    discardPages(first, end - first)
+  }
   if (read(2, cell, 1) == 0) {
     const back = retrying(OPEN, HERE, tty, 0x902, 0)
-    write(back, leave + layout.TEXT, load(leave + layout.LENGTH))
-    retrying(IOCTL, back, 0x5402, saved, 0)
+    write(back, bytes, size)
+    retrying(IOCTL, back, 0x5402, modes, 0)
   }
   syscall(EXIT, 0, 0, 0, 0, 0, 0)
 }
@@ -966,7 +989,8 @@ function waitEntry(fd: handle, _pipe: bool): int {
   return (fd & 0xffffffff) | 1 << 32
 }
 
-function waitMany(_h: block, cells: block, count: number, ms: number): int {
+function waitMany(h: block, cells: block, count: number, ms: number): int {
+  if (ms > 0) { retireIdleKeeper(h) }
   return retrying(POLL, cells, count, span(stackBytes(16), ms, 1000000), 0)
 }
 
@@ -1147,6 +1171,7 @@ function nanos(source: int): int {
 }
 
 function pause(h: block, ms: number): int {
+  if (ms > 0) { retireIdleKeeper(h) }
   const time = span(stackBytes(16), ms, 1000000)
   syscall(NAP, time, 0, 0, 0, 0, 0)
   return steady(h) / 1000000
@@ -1251,7 +1276,7 @@ function netRead(h: block, fd: handle, ptr: block, size: number, limit: number):
   return ready < 0 ? ready : timed(retrying(RECEIVE, fd, ptr, size, DONT_WAIT))
 }
 
-function netLanes(_fd: handle): bool {
+function netPaced(_fd: handle): bool {
   return true
 }
 
@@ -1535,23 +1560,25 @@ function terminal(h: block, process: block, cols: number, rows: number): int {
 
 function start(h: block, command: block, env: map, confined: number, folder: block, writes: block): int {
   const shielded = shield(h)
-  const guard = shielded < 0 ? shielded : watch(h)
-  if (guard < 0) {
-    return guard
+  if (shielded < 0) {
+    return shielded
   }
   const vars = env == 0 ? load(h + layout.ENVIRONMENT) : rt_args.environment(h, env)
-  const result = launch(h, command, vars, confined, folder, guard, writes)
+  const result = launch(h, command, vars, confined, folder, writes)
   if (env != 0) { rt_args.spent(h, env, vars) }
   return rt_heap.drained(h, result)
 }
 
-function launch(h: block, command: block, vars: int, confined: number, folder: block, guard: handle, writes: block): int {
+function launch(h: block, command: block, vars: int, confined: number, folder: block, writes: block): int {
   const parts = confined >> 48 & 0x7fff
   const found = parts == 0 ? 0 : rt_heldprocess.located(h, command, vars)
   if (found < 0) {
     return found
   }
   if (found > 0 && found != command) { rt_heap.noted(h, found) }
+  if (load(h + layout.WATCH) == 0) {
+    store(h + layout.WATCH, rt_heap.alloc(h, 16))
+  }
   const process = rt_heap.alloc(h, 64)
   store(process + 48, -1)
   store(process + 56, 0)
@@ -1574,10 +1601,11 @@ function launch(h: block, command: block, vars: int, confined: number, folder: b
   syscall(CONTROL, load(process + 40), 4, 0x800, 0, 0, 0)
   const out = tty ? feed : pipe(h, process, 0)
   const err = pipe(h, process + 8, 0)
+  const guard = feed < 0 ? feed : out < 0 ? out : err < 0 ? err : watch(h)
   const word = pipe(h, words + 48, 0)
   const fence = writes == 0 || word < 0 ? 0 : fenceWords(h, word, writes, parts > 0 ? found : words, parts > 0 ? words + 80 : words + 16)
   const parent = syscall(SELF, 0, 0, 0, 0, 0, 0)
-  const pid = feed < 0 ? feed : out < 0 ? out : err < 0 ? err : word < 0 ? word : syscall(CLONE, VFORK, 0, 0, 0, 0, 0)
+  const pid = guard < 0 ? guard : word < 0 ? word : syscall(CLONE, VFORK, 0, 0, 0, 0, 0)
   if (pid == 0) {
     if (tty) {
       syscall(SESSION, 0, 0, 0, 0, 0, 0)
@@ -1626,6 +1654,7 @@ function launch(h: block, command: block, vars: int, confined: number, folder: b
   close(err)
   const reason = heard(word, load(words + 48), words + 56)
   if (pid < 0) {
+    retireIdleKeeper(h)
     close(load(process))
     close(load(process + 8))
     close(load(process + 40))
@@ -1634,6 +1663,8 @@ function launch(h: block, command: block, vars: int, confined: number, folder: b
     }
     return rt_heap.freed(h, process, pid)
   }
+  const state = load(h + layout.WATCH)
+  store(state + 8, load(state + 8) + 1)
   store(process + 16, pid)
   const opened = syscall(PIDFD, pid, 0, 0, 0, 0, 0)
   const event = unknown(opened) ? NOT_IMPLEMENTED : opened
@@ -1641,6 +1672,7 @@ function launch(h: block, command: block, vars: int, confined: number, folder: b
   const failed = reason < 0 ? reason : event == NOT_IMPLEMENTED ? 0 : event
   if (failed < 0) {
     finish(h, process, true)
+    retireIdleKeeper(h)
     return rt_heap.freed(h, process, failed)
   }
   return process
@@ -2583,7 +2615,8 @@ function secret(h: block, op: int, dir: text, name: text, value: int): int {
 }
 
 function watch(h: block): int {
-  const watched = load(h + layout.WATCH)
+  const state = load(h + layout.WATCH)
+  const watched = load(state)
   const cell = stackBytes(32)
   if (watched != 0) {
     store(cell, watched & 0xffffffff | READABLE)
@@ -2591,8 +2624,8 @@ function watch(h: block): int {
       return watched & 0xffffffff
     }
     close(watched & 0xffffffff)
-    retrying(REAP, watched >> 32, cell, 1, 0)
-    store(h + layout.WATCH, 0)
+    retrying(REAP, watched >> 32, cell, 0, 0)
+    store(state, 0)
   }
   const kept = watching(h, true)
   return kept < 0 ? watching(h, false) : kept
@@ -2606,7 +2639,7 @@ function watching(h: block, afresh: bool): int {
   }
   const mine = high(load(cell) & 0xffffffff)
   const theirs = high(load(cell) >> 32)
-  const pid = mine < 0 ? mine : theirs < 0 ? theirs : syscall(CLONE, 17, 0, 0, 0, 0, 0)
+  const pid = mine < 0 ? mine : theirs < 0 ? theirs : syscall(CLONE, afresh ? VFORK : 17, 0, 0, 0, 0, 0)
   if (pid == 0) {
     if (afresh) {
       syscall(MOVE, theirs, 0, 0, 0, 0, 0)
@@ -2628,7 +2661,7 @@ function watching(h: block, afresh: bool): int {
     retrying(REAP, pid, cell, 0, 0)
     return -5
   }
-  store(h + layout.WATCH, mine | pid << 32)
+  store(load(h + layout.WATCH), mine | pid << 32)
   return mine
 }
 
@@ -2644,11 +2677,23 @@ function enroll(fd: handle, at: slot): int {
 }
 
 function forget(h: block, pid: handle) {
-  const watched = load(h + layout.WATCH)
+  const state = load(h + layout.WATCH)
+  const watched = load(state)
+  const cell = stackBytes(8)
   if (watched != 0) {
-    const cell = stackBytes(8)
     store(cell, -pid)
     retrying(SEND, watched & 0xffffffff, cell, 8, NO_SIGNAL)
+  }
+  store(state + 8, load(state + 8) - 1)
+}
+
+function retireIdleKeeper(h: block) {
+  const state = load(h + layout.WATCH)
+  if (state != 0 && load(state + 8) == 0 && load(state) != 0) {
+    const watched = load(state)
+    store(state, 0)
+    close(watched & 0xffffffff)
+    retrying(REAP, watched >> 32, 0, 0, 0)
   }
 }
 
@@ -2667,14 +2712,15 @@ function warden(h: block, fd: handle) {
   shed(h, 1)
   syscall(PROCESS_OPTION, 15, literal("command-keeper") + layout.TEXT, 0, 0, 0, 0)
   write(0, cell, 8)
-  const words = stackBytes(4096)
-  let groups = rt_heap.alloc(h, 512)
+  const words = stackBytes(512)
+  const first = stackBytes(512)
+  let groups = first
   let room = 64
   let count = 0
   let have = 0
   let got = 1
   while (got > 0) {
-    got = read(0, words + have, 4096 - have)
+    got = read(0, words + have, 512 - have)
     have += got > 0 ? got : 0
     let at = 0
     while (at + 8 <= have) {
@@ -2683,7 +2729,7 @@ function warden(h: block, fd: handle) {
       if (group > 0 && count == room) {
         const wider = rt_heap.alloc(h, room * 16)
         rt_bytes.copy(wider, groups, room * 8)
-        rt_heap.free(h, groups)
+        if (groups != first) { rt_heap.free(h, groups) }
         groups = wider
         room = room * 2
       }
@@ -2708,7 +2754,7 @@ function warden(h: block, fd: handle) {
     count -= 1
     stopGroup(load(groups + count * 8))
   }
-  rt_heap.free(h, groups)
+  if (groups != first) { rt_heap.free(h, groups) }
   syscall(EXIT, 0, 0, 0, 0, 0, 0)
 }
 

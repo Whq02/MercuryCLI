@@ -118,7 +118,7 @@ function folderOf(session: string): string | null uses files, shell {
   }
 }
 
-function draftStands(now: int): bool uses files {
+function draftStands(now: int): bool uses files, clock {
   const draft = chat.draftNow(now)
   if (draft == null) {
     return false
@@ -131,7 +131,7 @@ function draftStands(now: int): bool uses files {
   return kept.text == draft.text && kept.pastedContents.size == draft.pastedContents.size && kept.missingPastes.length == draft.missingPastes.length
 }
 
-function stepped(now: int): bool uses files, shell {
+function stepped(now: int): bool uses files, shell, clock {
   const to = due()
   if (to == null || chat.quietFor(now) < QUIET_MS || !draftStands(now)) {
     return false

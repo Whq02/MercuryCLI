@@ -94,7 +94,7 @@ function streamPause(seat: AppStateStore.Seat): int | null {
 
 function statusRowWarns(seat: AppStateStore.Seat, busy: bool, now: int): bool {
   const s = seat.status
-  return s.hardStopping || s.interrupting || toldRunner(s, now) != null || (busy && (toldWait(s, now) != null || streamPause(seat) != null))
+  return s.hardStopping || s.interrupting || toldRunner(s, now) != null || s.slow != null || (busy && (toldWait(s, now) != null || streamPause(seat) != null))
 }
 
 function toldRunner(s: seatLive.SeatStatusV1, nowMs: int): seatProjections.RunnerStateFactV1 | null {
@@ -150,6 +150,10 @@ function seatStatusLine(seat: AppStateStore.Seat, busy: bool, crew: string, now:
   const runner = toldRunner(s, now)
   if (runner != null) {
     return runnerStatusWords(runner, now)
+  }
+  const slow = s.slow
+  if (slow != null) {
+    return slow
   }
   if (busy) {
     const wait = toldWait(s, now)

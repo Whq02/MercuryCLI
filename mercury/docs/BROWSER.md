@@ -34,7 +34,7 @@ Mercury can show a page as on a phone, in a different time zone, language or col
 
 Mercury can run JavaScript in a page of its own browser, for example to read what the page keeps in `localStorage`. In Flow and in Default mode, it does not do this in the Chrome where you are signed in.
 
-After five minutes without use, the browser closes. At the next request, Mercury opens the same page again. The sign-in and the text in the forms are still there. If a page must stay open, tell Mercury to keep it open. Then it closes only when the chat ends or, after 30 minutes without use, when less than one eighth of the memory of your computer is free.
+After five minutes without use, the browser closes. At the next request, Mercury opens the same page again. The sign-in and the text in the forms are still there. If a page must stay open, tell Mercury to keep it open. It then stays open until the chat ends, with one exception. After 30 minutes without use, it closes if less than one in eight bytes of memory is available on your computer.
 
 If the chat itself stops, for example when you close the window, Mercury opens the page again at the next request in that chat. The sign-in and the text that Mercury wrote in a form are still there. All other data of the page is new.
 

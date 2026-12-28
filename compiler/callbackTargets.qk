@@ -1,0 +1,197 @@
+type Proof = { names: string[], places: string[], through: bool[], calls: int, ordered: bool }
+
+type Sites = { heads: Map<int, int>, values: int[], next: int[] }
+
+function collect(mut sites: Sites, key: int, value: int) {
+  const prior = sites.heads.get(key)
+  sites.heads.set(key, sites.values.length)
+  sites.values.push(value)
+  sites.next.push(prior == null ? -1 : prior)
+}
+
+function carries(t: schema.Tree, b: schema.Table, ty: int, mut types: Map<int, bool>): bool {
+  const form = t.forms[ty]
+  if (form == typekey.FUNCTION) { return true }
+  if (form != typekey.NAMED && form != typekey.LIST) { return false }
+  const known = types.get(ty)
+  if (known != null) { return known }
+  let seen: Map<int, bool> = new Map()
+  const found = memory.callable(t, b, ty, seen)
+  types.set(ty, found)
+  return found
+}
+
+function gather(t: schema.Tree, b: schema.Table, mut types: Map<int, bool>, mut given: Sites, mut invoked: Sites, fn: int, id: int) {
+  if (id < 0) { return }
+  const kind = t.nodes[id].tag
+  const kids = t.nodes[id].kids
+  if (kind == tag.ARROW) {
+    gather(t, b, types, given, invoked, closures.lifted(t, id) ? id : fn, kids[1])
+    return
+  }
+  if (kind == tag.CALL) {
+    const to = t.nodes[id].ref
+    if (to >= 0 && t.nodes[to].tag == tag.FN) {
+      const params = callers.paramsOf(t, to)
+      for (let i = 0; i < params.length; i += 1) {
+        if (carries(t, b, typekey.base(t, t.nodes[params[i]].ty), types)) {
+          collect(given, params[i], i + 1 < kids.length ? kids[i + 1] : -1)
+        }
+      }
+    } else if (t.nodes[id].target == closures.ARROW || t.nodes[id].target == builtin.SORT && kids.length == 2) {
+      collect(invoked, fn, id)
+    }
+  }
+  for (const kid of kids) { gather(t, b, types, given, invoked, fn, kid) }
+}
+
+function targets(t: schema.Tree, given: Sites, inputs: int[], mut sites: int[], mut proof: Proof): int {
+  let queue = inputs
+  let paths: int[] = []
+  let fields: int[] = []
+  let tails: int[] = []
+  let projections: Map<int, int> = new Map()
+  while (paths.length < inputs.length) { paths.push(-1) }
+  let seen: Map<int, bool> = new Map()
+  for (let i = 0; i < queue.length; i += 1) {
+    const id = queue[i]
+    if (id < 0) { return sites[i] }
+    const path = paths[i]
+    const order = t.nodes[sites[i]].target == builtin.SORT
+    const key = ((path + 1) << 32) | (order ? 1 << 62 : 0)
+    if (seen.has(key | id)) { continue }
+    seen.set(key | id, true)
+    const kind = t.nodes[id].tag
+    const kids = t.nodes[id].kids
+    if (kind == tag.NONE_LIT) { continue }
+    if (path < 0 && kind == tag.ARROW && closures.lifted(t, id)) {
+      proof.through.push(order)
+      proof.names.push(closures.ARROW + String(id))
+      proof.places.push(dwarf.spelled(t, t.nodes[sites[i]].tok))
+    } else if (kind == tag.CALL && t.nodes[id].ref >= 0 && t.nodes[t.nodes[id].ref].tag == tag.FN) {
+      const fn = t.nodes[id].ref
+      if (seen.has(key | fn)) { continue }
+      seen.set(key | fn, true)
+      const before = queue.length
+      closures.returns(t, t.nodes[fn].kids[3], queue)
+      if (queue.length == before) { return sites[i] }
+    } else if (kind == tag.MEMBER && t.nodes[id].ref >= 0 && t.nodes[t.nodes[id].ref].tag == tag.FIELD) {
+      const field = t.nodes[id].ref
+      const prior = projections.get(key | field)
+      queue.push(kids[0])
+      if (prior != null) {
+        paths.push(prior)
+      } else {
+        for (let at = path; at >= 0; at = tails[at]) {
+          if (fields[at] == field) { return sites[i] }
+        }
+        projections.set(key | field, fields.length)
+        paths.push(fields.length)
+        fields.push(field)
+        tails.push(path)
+      }
+    } else if (path >= 0 && kind == tag.RECORD_LIT) {
+      const entry = callers.entryOf(t, id, t.nodes[fields[path]].text)
+      const spread = records.spread(t, kids)
+      if (spread > 0 || spread == 0 && records.spread(t, kids.slice(1, kids.length)) >= 0) { return sites[i] }
+      if (entry >= 0) {
+        queue.push(entry)
+        paths.push(tails[path])
+      } else if (spread == 0) {
+        queue.push(t.nodes[kids[0]].kids[0])
+      } else { return sites[i] }
+    } else if (kind == tag.INDEX && t.forms[typekey.base(t, t.nodes[kids[0]].ty)] == typekey.LIST) {
+      queue.push(kids[0])
+    } else if (kind == tag.LIST_LIT) {
+      for (const item of kids) { queue.push(item) }
+    } else if (kind == tag.TERNARY || kind == tag.BINARY && t.nodes[id].text == "??") {
+      queue.push(kids[kids.length - 2])
+      queue.push(kids[kids.length - 1])
+    } else if (kind == tag.NAME || kind == tag.MEMBER) {
+      if (t.nodes[id].ref < 0) { return sites[i] }
+      const ref = closures.origin(t, t.nodes[id].ref)
+      if (t.written.has(ref)) { return sites[i] }
+      const decl = t.nodes[ref].tag
+      if (decl == tag.CONST_DECL || decl == tag.LET_DECL || decl == tag.GLOBAL) {
+        if (t.nodes[ref].kids.length != 2) { return sites[i] }
+        queue.push(t.nodes[ref].kids[1])
+      } else if (decl == tag.PARAM) {
+        if (seen.has(key | ref)) { continue }
+        seen.set(key | ref, true)
+        const first = given.heads.get(ref)
+        if (first == null) { return sites[i] }
+        for (let at = first; at >= 0; at = given.next[at]) { queue.push(given.values[at]) }
+      } else { return sites[i] }
+    } else { return sites[i] }
+    while (sites.length < queue.length) { sites.push(sites[i]) }
+    while (paths.length < queue.length) { paths.push(path) }
+  }
+  return proof.names.length == 0 ? sites[0] : -1
+}
+
+function lifted(t: schema.Tree): bool {
+  for (const id of t.arrows) {
+    if (closures.lifted(t, id)) { return true }
+  }
+  return false
+}
+
+function known(t: schema.Tree, b: schema.Table, live: Map<int, bool>): Map<string, Proof> {
+  let result: Map<string, Proof> = new Map()
+  if (!lifted(t)) { return result }
+  let types: Map<int, bool> = new Map()
+  let given: Sites = { heads: new Map(), values: [], next: [] }
+  let invoked: Sites = { heads: new Map(), values: [], next: [] }
+  for (const root of live.keys()) {
+    const kind = t.nodes[root].tag
+    if (kind == tag.FN || kind == tag.GLOBAL || kind == tag.MEMORY) {
+      gather(t, b, types, given, invoked, root, t.nodes[root].kids[kind == tag.FN ? 3 : 1])
+    }
+  }
+  for (const fn of invoked.heads.keys()) {
+    const first = invoked.heads.get(fn)
+    if (first == null) { continue }
+    let inputs: int[] = []
+    let sites: int[] = []
+    let calls = 0
+    for (let at = first; at >= 0; at = invoked.next[at]) {
+      const site = invoked.values[at]
+      const order = t.nodes[site].target == builtin.SORT
+      if (!order) { calls += 1 }
+      sites.push(site)
+      inputs.push(t.nodes[site].kids[order ? 1 : 0])
+    }
+    let proof: Proof = { names: [], places: [], through: [], calls: calls, ordered: calls < inputs.length }
+    const failed = targets(t, given, inputs, sites, proof)
+    if (failed >= 0) {
+      proof.names = []
+      proof.places = [dwarf.spelled(t, t.nodes[failed].tok)]
+    }
+    const kind = t.nodes[fn].tag
+    if (kind == tag.FN) {
+      const name = entry.isMain(t, fn) ? "main.main" : t.nodes[fn].target
+      result.set(ast.isDoor(t, fn) ? name + doorwrap.BODY : name, proof)
+    } else if (kind == tag.ARROW) {
+      result.set(closures.ARROW + String(fn), proof)
+    } else if (kind == tag.GLOBAL && ast.home(t, fn) >= 0) {
+      result.set(constants.READ + String(ast.home(t, fn)), proof)
+    } else {
+      return new Map()
+    }
+  }
+  return result
+}
+
+function emitted(p: schema.Piece, proofs: Map<string, Proof>): Proof | null {
+  let name = p.name
+  if (name.endsWith("#")) { name = name.slice(0, name.length - 1) }
+  if (name.endsWith(arenas.HERE)) { name = name.slice(0, name.length - arenas.HERE.length) }
+  const proof = proofs.get(name)
+  if (proof == null) { return null }
+  let calls = 0
+  for (const op of p.ops) {
+    if ((op & 127) == opcode.INTR && ilist.text(p, op).startsWith(closures.INVOKE)) { calls += 1 }
+  }
+  if (calls != proof.calls) { return { names: [], places: [], through: [], calls: calls, ordered: proof.ordered } }
+  return proof
+}

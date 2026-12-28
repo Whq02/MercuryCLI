@@ -153,7 +153,7 @@ function slashed(given: string[]): string[] uses files {
   }
   let paths: string[] = []
   for (const path of given) {
-    paths.push(path.split("\\").join("/"))
+    paths.push(path.startsWith("\\\\?\\") ? path : path.split("\\").join("/"))
   }
   return paths
 }

@@ -1,0 +1,377 @@
+const A = 0
+const B = 1
+const C = 2
+const ROWS = 3
+const COLS = 4
+const DEPTH = 5
+const LDA = 6
+const LDB = 7
+const LDC = 8
+const B_COL = 9
+const C_COL = 10
+const LEFT = 11
+const A_ROW = 12
+const B_ROW = 16
+const K = 17
+
+function copy(mut a: schema.Code, dest: int, src: int) {
+  arm64.word(a, 0xaa0003e0 | (src << 16) | dest)
+}
+
+function advance(mut a: schema.Code, dest: int, src: int, stride: int, shift: int) {
+  arm64.word(a, 0x8b000000 | (stride << 16) | (shift << 10) | (src << 5) | dest)
+}
+
+function below(mut a: schema.Code, reg: int, count: int, label: int) {
+  arm64.word(a, 0xf100001f | (count << 10) | (reg << 5))
+  arm64.fixup(a, assembly.BRANCH19, label, 0x5400000b)
+}
+
+function inputs(mut a: schema.Code, vector: bool) {
+  for (let row = 0; row < 4; row += 1) {
+    arm64.word(a, (vector ? 0x3cc10400 : 0xbc404400) | ((A_ROW + row) << 5) | row)
+  }
+}
+
+function accumulate(mut a: schema.Code, width: int, lane: int) {
+  const groups = width == 1 ? 1 : width / 4
+  if (groups == 1) {
+    arm64.word(a, (width == 1 ? 0xbd400000 : 0x3dc00000) | (B_ROW << 5) | 4)
+  } else {
+    arm64.word(a, 0xad400000 | (5 << 10) | (B_ROW << 5) | 4)
+    arm64.word(a, 0xad410000 | (7 << 10) | (B_ROW << 5) | 6)
+  }
+  advance(a, B_ROW, B_ROW, LDB, 0)
+  const index = ((lane & 1) << 21) | ((lane >> 1) << 11)
+  for (let row = 0; row < 4; row += 1) {
+    for (let col = 0; col < groups; col += 1) {
+      const sum = 16 + row * groups + col
+      if (width == 1) {
+        arm64.word(a, 0x1f000000 | (row << 16) | (sum << 10) | (4 << 5) | sum)
+      } else {
+        arm64.word(a, 0x4f801000 | index | (row << 16) | ((4 + col) << 5) | sum)
+      }
+    }
+  }
+}
+
+function loadAlpha(mut a: schema.Code) {
+  arm64.word(a, 0xfd4003e0)
+  arm64.word(a, 0x1e624000)
+}
+
+function store(mut a: schema.Code, width: int, groups: int) {
+  loadAlpha(a)
+  copy(a, A_ROW, C_COL)
+  for (let row = 0; row < 4; row += 1) {
+    const first = 16 + row * groups
+    for (let col = 0; col < groups; col += 1) {
+      const sum = first + col
+      arm64.word(a, (width == 1 ? 0x1e200800 : 0x4f809000) | (sum << 5) | sum)
+    }
+    if (groups == 1) {
+      arm64.word(a, (width == 1 ? 0xbd000000 : 0x3d800000) | (A_ROW << 5) | first)
+    } else {
+      arm64.word(a, 0xad000000 | ((first + 1) << 10) | (A_ROW << 5) | first)
+      arm64.word(a, 0xad010000 | ((first + 3) << 10) | (A_ROW << 5) | (first + 2))
+    }
+    if (row < 3) { advance(a, A_ROW, A_ROW, LDC, 0) }
+  }
+}
+
+function tile(mut a: schema.Code, width: int) {
+  const columns = assembly.fresh(a, 1)
+  const next = assembly.fresh(a, 1)
+  const single = assembly.fresh(a, 1)
+  const finish = assembly.fresh(a, 1)
+  const groups = width == 1 ? 1 : width / 4
+  assembly.place(a, columns)
+  below(a, LEFT, width, next)
+  copy(a, A_ROW, A)
+  for (let row = 1; row < 4; row += 1) {
+    advance(a, A_ROW + row, A_ROW + row - 1, LDA, 0)
+  }
+  copy(a, B_ROW, B_COL)
+  copy(a, K, DEPTH)
+  for (let i = 0; i < 4 * groups; i += 1) {
+    arm64.word(a, 0x4f000400 | (16 + i))
+  }
+  if (width == 16) {
+    const block = assembly.fresh(a, 1)
+    below(a, K, 4, single)
+    assembly.place(a, block)
+    inputs(a, true)
+    for (let lane = 0; lane < 4; lane += 1) { accumulate(a, width, lane) }
+    arm64.word(a, 0xd1001000 | (K << 5) | K)
+    arm64.word(a, 0xf100101f | (K << 5))
+    arm64.fixup(a, assembly.BRANCH19, block, 0x5400000a)
+    arm64.fixup(a, assembly.BRANCH19, finish, 0xb4000000 | K)
+  }
+  assembly.place(a, single)
+  inputs(a, false)
+  accumulate(a, width, 0)
+  arm64.word(a, 0xf1000400 | (K << 5) | K)
+  arm64.fixup(a, assembly.BRANCH19, single, 0x54000001)
+  assembly.place(a, finish)
+  store(a, width, groups)
+  arm64.word(a, 0x91000000 | (width << 12) | (B_COL << 5) | B_COL)
+  arm64.word(a, 0x91000000 | (width << 12) | (C_COL << 5) | C_COL)
+  arm64.word(a, 0xd1000000 | (width << 10) | (LEFT << 5) | LEFT)
+  arm64.fixup(a, assembly.BRANCH26, columns, 0x14000000)
+  assembly.place(a, next)
+}
+
+const QUERY = 9
+const WEIGHT = 13
+
+function dotLoad(mut a: schema.Code, addr: int, reg: int, count: int) {
+  if (count == 2) {
+    arm64.word(a, 0xacc10000 | ((reg + 1) << 10) | (addr << 5) | reg)
+  } else {
+    arm64.word(a, 0x3cc10400 | (addr << 5) | reg)
+  }
+}
+
+function dotStep(mut a: schema.Code, height: int, width: int, count: int) {
+  for (let row = 0; row < height; row += 1) {
+    dotLoad(a, QUERY + row, row * count, count)
+  }
+  const span = height <= 2 ? width : 1
+  const weights = height <= 2 ? 24 : height * count
+  for (let first = 0; first < width; first += span) {
+    for (let col = 0; col < span; col += 1) {
+      dotLoad(a, WEIGHT + first + col, weights + count * col, count)
+    }
+    for (let part = 0; part < count; part += 1) {
+      for (let col = 0; col < span; col += 1) {
+        const weight = weights + count * col + part
+        for (let row = 0; row < height; row += 1) {
+          const sum = 16 + row * width + first + col
+          arm64.word(a, 0x4e20cc00 | (weight << 16) | ((row * count + part) << 5) | sum)
+        }
+      }
+    }
+  }
+}
+
+function dotVectors(mut a: schema.Code, height: int, width: int) {
+  const block = assembly.fresh(a, 1)
+  copy(a, QUERY, A)
+  for (let row = 1; row < height; row += 1) {
+    advance(a, QUERY + row, QUERY + row - 1, LDA, 0)
+  }
+  copy(a, WEIGHT, B)
+  for (let col = 1; col < width; col += 1) {
+    advance(a, WEIGHT + col, WEIGHT + col - 1, LDB, 0)
+  }
+  for (let i = 0; i < height * width; i += 1) {
+    arm64.word(a, 0x4f000400 | (16 + i))
+  }
+  const reduce = assembly.fresh(a, 1)
+  const second = assembly.fresh(a, 1)
+  arm64.word(a, 0xd344fc00 | (DEPTH << 5) | K)
+  arm64.word(a, 0xf27d001f | (DEPTH << 5))
+  arm64.fixup(a, assembly.BRANCH19, second, 0x54000000)
+  assembly.place(a, block)
+  dotStep(a, height, width, 2)
+  assembly.place(a, second)
+  dotStep(a, height, width, 2)
+  arm64.word(a, 0xf1000400 | (K << 5) | K)
+  arm64.fixup(a, assembly.BRANCH19, block, 0x54000001)
+  arm64.word(a, 0xf27e001f | (DEPTH << 5))
+  arm64.fixup(a, assembly.BRANCH19, reduce, 0x54000000)
+  dotStep(a, height, width, 1)
+  assembly.place(a, reduce)
+}
+
+function dotRows(mut a: schema.Code, height: int) {
+  const single = assembly.fresh(a, 1)
+  const finish = assembly.fresh(a, 1)
+  dotVectors(a, height, 4)
+  for (let row = 0; row < height; row += 1) {
+    const sum = 16 + row * 4
+    for (const left of [sum, sum + 2]) {
+      arm64.word(a, 0x6e20d400 | ((left + 1) << 16) | (left << 5) | left)
+    }
+    arm64.word(a, 0x6e20d400 | ((sum + 2) << 16) | (sum << 5) | sum)
+  }
+  arm64.word(a, 0xf2400400 | (DEPTH << 5) | K)
+  arm64.fixup(a, assembly.BRANCH19, finish, 0x54000000)
+  assembly.place(a, single)
+  for (let row = 0; row < height; row += 1) {
+    arm64.word(a, 0xbc404400 | ((QUERY + row) << 5) | row)
+  }
+  for (let col = 0; col < 4; col += 1) {
+    const lane = ((col & 1) << 12) | ((col >> 1) << 30)
+    arm64.word(a, 0x0ddf8000 | lane | ((WEIGHT + col) << 5) | 4)
+  }
+  for (let row = 0; row < height; row += 1) {
+    arm64.word(a, 0x4f801000 | (row << 16) | (4 << 5) | (16 + row * 4))
+  }
+  arm64.word(a, 0xf1000400 | (K << 5) | K)
+  arm64.fixup(a, assembly.BRANCH19, single, 0x54000001)
+  assembly.place(a, finish)
+  loadAlpha(a)
+  for (let row = 0; row < height; row += 1) {
+    const sum = 16 + row * 4
+    arm64.word(a, 0x4f809000 | (sum << 5) | sum)
+    if (row > 0) { advance(a, QUERY, row == 1 ? C : QUERY, LDC, 0) }
+    arm64.word(a, 0x3d800000 | ((row == 0 ? C : QUERY) << 5) | sum)
+  }
+}
+
+function lastColumns(mut a: schema.Code, width: int) {
+  const rows = assembly.fresh(a, 1)
+  const single = assembly.fresh(a, 1)
+  const finish = assembly.fresh(a, 1)
+  assembly.place(a, rows)
+  dotVectors(a, 1, width)
+  for (let col = 0; col < width; col += 1) {
+    const sum = 16 + col
+    arm64.word(a, 0x6e20d400 | (sum << 16) | (sum << 5) | sum)
+    arm64.word(a, 0x7e30d800 | (sum << 5) | sum)
+  }
+  arm64.word(a, 0xf2400400 | (DEPTH << 5) | K)
+  arm64.fixup(a, assembly.BRANCH19, finish, 0x54000000)
+  assembly.place(a, single)
+  arm64.word(a, 0xbc404400 | (QUERY << 5))
+  for (let col = 0; col < width; col += 1) {
+    const sum = 16 + col
+    arm64.word(a, 0xbc404400 | ((WEIGHT + col) << 5) | 1)
+    arm64.word(a, 0x1f010000 | (sum << 10) | sum)
+  }
+  arm64.word(a, 0xf1000400 | (K << 5) | K)
+  arm64.fixup(a, assembly.BRANCH19, single, 0x54000001)
+  assembly.place(a, finish)
+  loadAlpha(a)
+  for (let col = 0; col < width; col += 1) {
+    const sum = 16 + col
+    arm64.word(a, 0x1e200800 | (sum << 5) | sum)
+    arm64.word(a, 0xbd000000 | (col << 10) | (C << 5) | sum)
+  }
+  advance(a, A, A, LDA, 0)
+  advance(a, C, C, LDC, 0)
+  arm64.word(a, 0xf1000400 | (ROWS << 5) | ROWS)
+  arm64.fixup(a, assembly.BRANCH19, rows, 0x54000001)
+}
+
+function transposed(mut a: schema.Code) {
+  const rows = assembly.fresh(a, 1)
+  const tail = assembly.fresh(a, 1)
+  arm64.word(a, 0x91002000 | (DEPTH << 5) | DEPTH)
+  arm64.word(a, 0xf1001000 | (COLS << 5) | COLS)
+  arm64.fixup(a, assembly.BRANCH19, tail, 0x5400000b)
+  assembly.place(a, rows)
+  for (const height of [4, 3, 2, 1]) {
+    const smaller = height == 1 ? tail : assembly.fresh(a, 1)
+    const columns = assembly.fresh(a, 1)
+    if (height > 1) { below(a, ROWS, height, smaller) }
+    assembly.place(a, columns)
+    dotRows(a, height)
+    advance(a, B, B, LDB, 2)
+    arm64.word(a, 0x91004000 | (C << 5) | C)
+    arm64.word(a, 0xf1001000 | (COLS << 5) | COLS)
+    arm64.fixup(a, assembly.BRANCH19, columns, 0x5400000a)
+    if (height == 4) {
+      arm64.word(a, 0xf1001000 | (ROWS << 5) | ROWS)
+      arm64.fixup(a, assembly.BRANCH19, tail, 0x54000000)
+      advance(a, A, A, LDA, 2)
+      advance(a, C, C, LDC, 2)
+      advance(a, C, C, COLS, 2)
+      arm64.fetch(a, COLS, 31, 10 - COLS)
+      arm64.word(a, 0xd1001000 | (COLS << 5) | COLS)
+      arm64.word(a, 0xcb000800 | (COLS << 16) | (C << 5) | C)
+      arm64.fetch(a, B, 31, 10 - B)
+      arm64.fixup(a, assembly.BRANCH26, rows, 0x14000000)
+    } else if (height > 1) {
+      arm64.fixup(a, assembly.BRANCH26, tail, 0x14000000)
+    }
+    if (height > 1) { assembly.place(a, smaller) }
+  }
+  assembly.place(a, tail)
+  const complete = assembly.fresh(a, 1)
+  arm64.word(a, 0xb1001000 | (COLS << 5) | ROWS)
+  arm64.fixup(a, assembly.BRANCH19, complete, 0x54000000)
+  copy(a, COLS, ROWS)
+  arm64.fetch(a, C, 31, 10 - C)
+  arm64.fetch(a, QUERY, 31, 10 - COLS)
+  advance(a, C, C, QUERY, 2)
+  arm64.word(a, 0xcb000800 | (COLS << 16) | (C << 5) | C)
+  arm64.fetch(a, A, 31, 10 - A)
+  arm64.fetch(a, ROWS, 31, 10 - ROWS)
+  for (const width of [3, 2, 1]) {
+    const smaller = width == 1 ? complete : assembly.fresh(a, 1)
+    if (width > 1) { below(a, COLS, width, smaller) }
+    lastColumns(a, width)
+    if (width > 1) {
+      arm64.fixup(a, assembly.BRANCH26, complete, 0x14000000)
+      assembly.place(a, smaller)
+    }
+  }
+  assembly.place(a, complete)
+}
+
+function emit(mut a: schema.Code) {
+  const fallback = assembly.fresh(a, 1)
+  const normal = assembly.fresh(a, 1)
+  const ready = assembly.fresh(a, 1)
+  const rows = assembly.fresh(a, 1)
+  const tail = assembly.fresh(a, 1)
+  const restore = assembly.fresh(a, 1)
+  const done = assembly.fresh(a, 1)
+  for (const reg of [ROWS, COLS, DEPTH]) { arm64.fetch(a, reg, 31, 10 - reg) }
+  arm64.fetch(a, K, 31, 1)
+  arm64.fixup(a, assembly.BRANCH19, normal, 0xb4000000 | K)
+  below(a, COLS, 1, fallback)
+  below(a, DEPTH, 16, fallback)
+  below(a, ROWS, 1, fallback)
+  arm64.fixup(a, assembly.BRANCH19, ready, 0x5400000c)
+  below(a, DEPTH, 48, fallback)
+  arm64.fixup(a, assembly.BRANCH26, ready, 0x14000000)
+  assembly.place(a, normal)
+  below(a, COLS, 4, fallback)
+  below(a, ROWS, 4, fallback)
+  below(a, DEPTH, 1, fallback)
+  assembly.place(a, ready)
+  for (const reg of [A, B, C, LDA, LDB]) { arm64.fetch(a, reg, 31, 10 - reg) }
+  for (let reg = 8; reg < 16; reg += 1) {
+    arm64.word(a, 0xf90003e0 | ((2 * (reg - 8) + 1) << 10) | reg)
+  }
+  arm64.fetch(a, LDC, 31, 2)
+  for (let reg = LDA; reg <= LDC; reg += 1) {
+    arm64.word(a, 0xd37ef400 | (reg << 5) | reg)
+  }
+  arm64.fixup(a, assembly.BRANCH19, rows, 0xb4000000 | K)
+  arm64.word(a, 0x6d000000 | (22 << 15) | (9 << 10) | (31 << 5) | 8)
+  transposed(a)
+  arm64.word(a, 0x6d400000 | (22 << 15) | (9 << 10) | (31 << 5) | 8)
+  arm64.fixup(a, assembly.BRANCH26, restore, 0x14000000)
+  assembly.place(a, rows)
+  copy(a, B_COL, B)
+  copy(a, C_COL, C)
+  copy(a, LEFT, COLS)
+  tile(a, 16)
+  tile(a, 4)
+  tile(a, 1)
+  advance(a, A, A, LDA, 2)
+  advance(a, C, C, LDC, 2)
+  arm64.word(a, 0xd1001000 | (ROWS << 5) | ROWS)
+  below(a, ROWS, 4, tail)
+  arm64.fixup(a, assembly.BRANCH26, rows, 0x14000000)
+  assembly.place(a, tail)
+  for (const reg of [A, C, ROWS]) {
+    arm64.word(a, 0xf90003e0 | ((10 - reg) << 11) | reg)
+  }
+  assembly.place(a, restore)
+  for (let reg = 8; reg < 16; reg += 1) {
+    arm64.word(a, 0xf94003e0 | ((2 * (reg - 8) + 1) << 10) | reg)
+  }
+  arm64.fixup(a, assembly.BRANCH19, done, 0xb4000000 | ROWS)
+  arm64.fixup(a, assembly.BRANCH26, fallback, 0x14000000)
+  assembly.place(a, done)
+  arm64.stack(a, 0x910003ff, 192)
+  arm64.move(a, 0, 0)
+  arm64.move(a, 1, 0)
+  arm64.word(a, 0xd65f03c0)
+  assembly.place(a, fallback)
+}

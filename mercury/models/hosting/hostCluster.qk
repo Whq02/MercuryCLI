@@ -293,6 +293,9 @@ function startHostCluster(api: runpod.RunpodClient, record: hostStore.HostRecord
         const candidate: hostSsh.SshTarget = key == null ? { host: direct.host, port: direct.port, user: direct.username } : { host: direct.host, port: direct.port, user: direct.username, key }
         const held = catch hostSsh.pinPodSshTarget(`${record.id}-${node.id}`, candidate, "true")
         if (!held.ok) {
+          if (held.failure.hostKeyReadDenied == true) {
+            fail held.failure
+          }
           broken = held.failure.message
           break
         }

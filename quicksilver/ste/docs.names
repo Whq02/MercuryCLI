@@ -1,16 +1,20 @@
 # Names of products, companies, systems and languages
 Agent Plugins
+agy
 Alacritty
 Amazon
 Anthropic
 Apache License
 Apple
 Apple silicon
+August
 Azure
 bash
 Bedrock
 Blender
 Brave Search
+Bun
+China
 Chinese
 Chrome
 Chrome for Testing
@@ -33,21 +37,30 @@ Elixir
 English
 Enterprise
 Excel
+express mode
 Fable
+Factory
 Factory Droid
 Fedora
 Firefox
+fish
+Foundry
+Free Tier
+gcloud
 Gemini
 Ghostty
 git
+Go plan
 Google
 Gradle
 Grok
 Haiku
 Homebrew
+Hub token
 Hugging Face
 Hyperstack
 Intel
+January
 Java
 Jev
 Jupyter
@@ -64,12 +77,15 @@ Markdown
 Max
 Mercury
 Meta
+Microsoft Foundry
 Mistral
 Mix
 Modal
+Model Studio
 Moonshot
 Mozilla
 Muse Code
+Neuron
 Notepad
 Nous Portal
 npm
@@ -91,14 +107,17 @@ Rust
 Safetensors
 Scribbr
 SGLang
+Snowflake
 Sonnet
 SQLite
 Stack Overflow
+Switzerland
 Tailscale
 tmux
 Ubuntu
 Ultra
 Verda
+Verda Console
 Vertex
 vim
 Warp
@@ -108,6 +127,8 @@ Wi-Fi
 Windsurf
 Xdebug
 Zed
+Zero Data Retention
+Zhipu
 
 # Names of things of Mercury
 allow rule
@@ -116,10 +137,13 @@ Bank
 composer
 Computer Pilot
 Copyedit
+critter
 deny rule
 Flow
 health check
+Input atlas
 journal
+limit reset
 live view
 Oasis
 verb:pair
@@ -146,20 +170,28 @@ administrator
 balance
 bar
 bell
+biology
 bit
 bot
 browser
 camera
 certificate
 checksum
+cluster
 colour
 compiler
 computer
 container
+controlled English
 cookie
 credit
 data centre
 database
+frontier model
+pay-as-you-go
+pull request
+training
+trial
 verb:debug
 debugger
 deployment
@@ -187,6 +219,7 @@ keyboard
 libraries
 library
 mains power
+memory collector
 metadata
 microphone
 millisecond
@@ -232,6 +265,7 @@ tag
 time zone
 trash
 tunnel
+unsafe code
 verb:upload
 verb:uploads
 virtual environment

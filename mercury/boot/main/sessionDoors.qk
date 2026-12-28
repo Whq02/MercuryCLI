@@ -5,7 +5,7 @@ function runOptions(): commandLine.Option[] {
 }
 
 function runPage(): commandLine.Page {
-  return { usage: `${product.binaryName()} run [options] [prompt]`, words: "Run one prompt without the chat screen. In a folder that you did not trust, it ignores the settings and instructions of the project", arguments: [["prompt", "The prompt. Without one, or with -, Mercury reads the prompt from standard input. With a prompt, the text from a pipe goes with it as context"]], options: runOptions(), commands: [] }
+  return { usage: `${product.binaryName()} run [options] [prompt]`, words: "Run one prompt without the chat screen. In a folder that you did not trust, Mercury still reads the instruction files. It ignores project settings except for deny and ask rules", arguments: [["prompt", "The prompt. Without one, or with -, Mercury reads the prompt from standard input. With a prompt, the text from a pipe goes with it as context"]], options: runOptions(), commands: [] }
 }
 
 function run(rest: string[], root: Map<string, string[]>): int uses files, shell, screen, network, clock, random, secrets, memory {

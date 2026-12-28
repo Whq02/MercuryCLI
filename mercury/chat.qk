@@ -1581,6 +1581,13 @@ door function compacted(history: dialog.Turn[], fold: foldResult.Fold, now: int)
   app.state.live = streamToScreen.start(began == 0 ? now : began)
 }
 
+door function refreshTokenWarning() uses files, shell {
+  if (app == null) {
+    return
+  }
+  app.state.tokenWarning = TokenWarning.ofConversation(app.state.history, app.state.model, chatBook.before(app.state.book).fill)
+}
+
 door function gauged(line: TokenWarning.Line | null) {
   if (app == null) {
     return

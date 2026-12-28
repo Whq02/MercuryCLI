@@ -12,10 +12,6 @@ function told(mut request: dialog.Request, session: chat.Session, line: string, 
   }
 }
 
-function saidLeftOut(history: dialog.Turn[]): bool {
-  return history.some(turn => turn.parts.some(part => part.kind == "text" && part.level == "suggestion" && part.text.startsWith(thinkingBinding.LEFT_OUT)))
-}
-
 function noted(target: route.Target, mut request: dialog.Request, session: chat.Session, reply: dialog.Reply) uses files, shell, screen, clock, random {
   const seat = request.seat ?? ""
   const changes = refusedTools.takeUntold(seat)
@@ -23,8 +19,8 @@ function noted(target: route.Target, mut request: dialog.Request, session: chat.
     told(request, session, change.line, change.leftOut)
   }
   const leftOut = thinkingBinding.takeLeftOut(seat)
-  if (leftOut != null && runtimePosture.canAnswerAsks() && changes.length == 0 && !sentNames.rewritten(request.history) && !saidLeftOut(request.history) && thinkingBinding.firstReceipt(`left out ${seat}`)) {
-    noToolReply.noted(request, session, "suggestion", leftOut)
+  if (leftOut != null && runtimePosture.canAnswerAsks() && changes.length == 0 && !sentNames.rewritten(request.history) && thinkingBinding.firstReceipt(`left out ${seat}`)) {
+    noToolReply.noted(request, session, "info", leftOut)
   }
   if (oauthLifecycle.takeWriteBackNotice()) {
     told(request, session, WRITE_BACK_WARNING)

@@ -48,7 +48,7 @@ function validateKeystroke(keystroke: string, context: string | null): Keybindin
   return []
 }
 
-function validateBlock(block: json.Value, index: int): KeybindingWarning[] {
+function validateBlock(block: json.Value, index: int, defaults: keysTypes.KeybindingBlock[]): KeybindingWarning[] {
   const blockNumber = index + 1
   if (block == null || block.kind != "map") {
     return [{ type: "parse_error", severity: "error", message: `Block ${blockNumber} is not an object` }]
@@ -62,9 +62,6 @@ function validateBlock(block: json.Value, index: int): KeybindingWarning[] {
     context = named.string
     if (!isValidContext(named.string)) {
       warnings.push({ type: "invalid_context", severity: "error", context, message: `Unknown context "${named.string}" in block ${blockNumber}` })
-    } else if (actionGraph.fixedContext(named.string)) {
-      warnings.push({ type: "invalid_context", severity: "warning", context, message: `The keys of "${named.string}" are fixed: block ${blockNumber} has no effect` })
-      return warnings
     }
   }
   const bindings = block.map.get("bindings")
@@ -72,11 +69,17 @@ function validateBlock(block: json.Value, index: int): KeybindingWarning[] {
     warnings.push({ type: "parse_error", severity: "error", context, message: `Block ${blockNumber} is missing a "bindings" object` })
     return warnings
   }
+  const original = defaults.find(row => row.context == context)
   for (const keystroke of Object.keys(bindings.map)) {
+    const action = bindings.map.get(keystroke)
+    if (original != null && action != null && action.kind == "string" && original.bindings.get(keystroke) == action.string) continue
+    if (context != null && actionGraph.fixedContext(context)) {
+      warnings.push({ type: "invalid_context", severity: "warning", context, message: `The keys of "${context}" are fixed: block ${blockNumber} has no effect` })
+      return warnings
+    }
     for (const found of validateKeystroke(keystroke, context)) {
       warnings.push(found)
     }
-    const action = bindings.map.get(keystroke)
     if (action == null) {
       continue
     }
@@ -94,19 +97,6 @@ function validateBlock(block: json.Value, index: int): KeybindingWarning[] {
       warnings.push({ type: "invalid_action", severity: "error", key: keystroke, context, message: `Unknown action "${action.string}" for "${keystroke}"` })
     } else if (actionGraph.fixedAction(action.string)) {
       warnings.push({ type: "invalid_action", severity: "warning", key: keystroke, context, message: `The key of "${action.string}" is fixed: "${keystroke}" has no effect` })
-    }
-  }
-  return warnings
-}
-
-function validateUserConfig(userBlocks: json.Value): KeybindingWarning[] {
-  if (userBlocks == null || userBlocks.kind != "list") {
-    return [{ type: "parse_error", severity: "error", message: "The keybindings file must contain an array of binding blocks" }]
-  }
-  let warnings: KeybindingWarning[] = []
-  for (let index = 0; index < userBlocks.list.length; index += 1) {
-    for (const found of validateBlock(userBlocks.list[index], index)) {
-      warnings.push(found)
     }
   }
   return warnings
@@ -237,9 +227,10 @@ function duplicateKeyOf(context: string, key: string): string {
   return CASE_KEPT_CONTEXTS.includes(context) && bare.length == 1 ? bare : reservedShortcuts.normalizeKeyForComparison(key)
 }
 
-function checkDuplicates(blocks: keysTypes.KeybindingBlock[]): KeybindingWarning[] {
+type SeenBindings = Map<string, Map<string, string | null>>
+
+function checkDuplicates(blocks: keysTypes.KeybindingBlock[], mut seenByContext: SeenBindings): KeybindingWarning[] {
   let warnings: KeybindingWarning[] = []
-  let seenByContext: Map<string, Map<string, string | null>> = new Map()
   for (const block of blocks) {
     let seen: Map<string, string | null> = seenByContext.get(block.context) ?? new Map()
     for (const [key, action] of block.bindings) {
@@ -274,20 +265,18 @@ function checkReservedShortcuts(bindings: keysTypes.ParsedBinding[], system: str
   return warnings
 }
 
-function validateBindings(userBlocks: json.Value, blocks: keysTypes.KeybindingBlock[] | null, system: string): KeybindingWarning[] {
-  let warnings = validateUserConfig(userBlocks)
-  if (blocks != null) {
-    for (const found of checkDuplicates(blocks)) {
-      warnings.push(found)
-    }
-    for (const found of checkReservedShortcuts(keysParser.parseBindings(blocks), system)) {
+function validateBindings(raw: json.Value[], blocks: keysTypes.KeybindingBlock[], defaults: keysTypes.KeybindingBlock[], system: string, mut previous: SeenBindings): KeybindingWarning[] {
+  let warnings: KeybindingWarning[] = []
+  for (let index = 0; index < raw.length; index += 1) {
+    for (const found of validateBlock(raw[index], index, defaults)) {
       warnings.push(found)
     }
   }
+  warnings = warnings.concat(checkDuplicates(blocks, previous)).concat(checkReservedShortcuts(keysParser.parseBindings(blocks), system))
   let seen: string[] = []
   let out: KeybindingWarning[] = []
   for (const w of warnings) {
-    const id = `${w.type}\x00${w.key ?? ""}\x00${w.context ?? ""}`
+    const id = `${w.severity}\x00${w.type}\x00${w.key ?? ""}\x00${w.context ?? ""}`
     if (!seen.includes(id)) {
       seen.push(id)
       out.push(w)

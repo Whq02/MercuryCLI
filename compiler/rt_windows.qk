@@ -581,10 +581,14 @@ function quit(status: number): int {
 }
 
 function write(fd: handle, ptr: block, size: number): int {
+  return writeTo(fd, ptr, size, false)
+}
+
+function writeTo(fd: handle, ptr: block, size: number, painting: bool): int {
   const out = handle(fd)
   const scratch = fd < 3 ? console(heap()) : 0
   if (scratch != 0 && (syscall(GET_CONSOLE_MODE, out, scratch + SCRATCH, 0, 0, 0, 0) & 0xffffffff) != 0) {
-    return shown(out, scratch, ptr, size)
+    return shown(out, scratch, ptr, size, painting)
   }
   return moved(syscall(LWRITE, out, ptr, capped(size), 0, 0, 0))
 }
@@ -593,16 +597,16 @@ function console(h: block): int {
   return rt_screen.consoleBuffer(h, EAR + 56)
 }
 
-function shown(out: int, scratch: int, ptr: block, size: number): int {
-  let take = size < SCRATCH / 2 ? size : SCRATCH / 2
-  while (take < size && take > SCRATCH / 2 - 4 && (load8(ptr + take) & 0xc0) == 0x80) {
+function shown(out: int, scratch: int, ptr: block, size: number, painting: bool): int {
+  const limit = size > SCRATCH / 2 && (painting || rt_screen.taken(heap())) ? capped(size) : SCRATCH / 2
+  let take = size < limit ? size : limit
+  while (take < size && take > limit - 4 && (load8(ptr + take) & 0xc0) == 0x80) {
     take -= 1
   }
-  const units = syscall(MULTI_BYTE_TO_WIDE_CHAR, 65001, 0, ptr, take, scratch, SCRATCH / 2) & 0xffffffff
-  if (units == 0 || (syscall(WRITE_CONSOLE, out, scratch, units, scratch + SCRATCH, 0, 0) & 0xffffffff) == 0) {
-    return failure()
-  }
-  return take
+  const wide = take <= SCRATCH / 2 ? scratch : rt_heap.spare(heap(), take * 2)
+  const units = syscall(MULTI_BYTE_TO_WIDE_CHAR, 65001, 0, ptr, take, wide, take) & 0xffffffff
+  const wrote = units == 0 || (syscall(WRITE_CONSOLE, out, wide, units, scratch + SCRATCH, 0, 0) & 0xffffffff) == 0 ? failure() : take
+  return wide == scratch ? wrote : rt_heap.freed(heap(), wide, wrote)
 }
 
 function openRead(h: block, path: block): int {
@@ -1237,12 +1241,18 @@ function netRead(h: block, fd: handle, ptr: block, size: number, limit: number):
   return socketResult(syscall(RECV, fd, ptr, size, 0, 0, 0))
 }
 
-function netLanes(fd: handle): bool {
+function netPaced(fd: handle): bool {
   return named(fd) == 0
 }
 
 function netHalt(fd: handle) {
-  if (named(fd) == 0) { syscall(SHUT_SOCKET, fd, 2, 0, 0, 0, 0) }
+  const pipe = named(fd)
+  if (pipe == 0) {
+    syscall(SHUT_SOCKET, fd, 2, 0, 0, 0, 0)
+  } else {
+    store(pipe + NAMED_KIND, NAMED_CLOSING)
+    syscall(CANCEL_IO, load(pipe), 0, 0, 0, 0, 0)
+  }
 }
 
 function netClose(fd: handle): int {
@@ -1616,7 +1626,7 @@ const SOCKET_CONTROL = 152
 
 function start(h: block, command: block, env: map, boxed: number, folder: block, writes: block): int {
   const tty = (boxed & 4) != 0
-  const place = folder == 0 ? 0 : pathName(h, folder)
+  const place = folder == 0 ? 0 : folderName(h, folder)
   const confined = boxed & 1
   const shielded = shield(h)
   if (shielded < 0) {
@@ -2390,17 +2400,26 @@ function widen(h: block, path: block): int {
 
 const FULL_PATH_NAME = 186
 
+function devicePath(wide: block): bool {
+  const start = load(wide)
+  return start == 0x005c003f005c005c || start == 0x005c002e005c005c
+}
+
 function pathName(h: block, path: block): int {
   const wide = widen(h, path)
-  if (wide == 0 || rt_bytes.strlen(path) < 248) return wide
-  const start = load(wide)
-  if (start == 0x005c003f005c005c || start == 0x005c002e005c005c) return wide
+  if (wide == 0) return 0
+  const short = rt_bytes.strlen(path) < 248
+  if (short) {
+    if (slash(wide, 0) && slash(wide, 1) || unit(wide, 1) == 58 && slash(wide, 2)) return wide
+  } else if (devicePath(wide)) {
+    return wide
+  }
   const space = syscall(FULL_PATH_NAME, wide, 0, 0, 0, 0, 0) & 0xffffffff
-  if (space == 0 || space > 32768) return wide
+  if (space == 0 || space > 32768 || short && space <= 248) return wide
   const full = rt_heap.scratch(h, space * 2 + 16) + 16
   const used = syscall(FULL_PATH_NAME, wide, space, full, 0, 0, 0) & 0xffffffff
   if (used == 0 || used >= space) return wide
-  if (used < 248) return full
+  if (used < 248 || devicePath(full)) return full
   if ((load(full) & 0xffffffff) == 0x005c005c) {
     store(full - 12, 0x005c003f005c005c)
     store(full - 4, 0x005c0043004e0055)
@@ -2409,6 +2428,15 @@ function pathName(h: block, path: block): int {
   if (unit(full, 1) != 58 || unit(full, 2) != 92) return wide
   store(full - 8, 0x005c003f005c005c)
   return full - 8
+}
+
+function folderName(h: block, path: block): int {
+  const wide = widen(h, path)
+  const space = wide == 0 ? 0 : syscall(FULL_PATH_NAME, wide, 0, 0, 0, 0, 0) & 0xffffffff
+  if (space == 0 || space > 32768) return wide
+  const full = rt_heap.scratch(h, space * 2)
+  const used = syscall(FULL_PATH_NAME, wide, space, full, 0, 0, 0) & 0xffffffff
+  return used == 0 || used >= space ? wide : full
 }
 
 function answered(ok: int): int {
@@ -2719,7 +2747,7 @@ function symlink(h: block, target: block, path: block): int {
 }
 
 function chdir(h: block, path: block): int {
-  const name = pathName(h, path)
+  const name = folderName(h, path)
   return name == 0 ? -2 : answered(syscall(SET_CURRENT_DIRECTORY, name, 0, 0, 0, 0, 0))
 }
 
@@ -2807,10 +2835,7 @@ function unstuck(h: block, source: int, target: int): int {
     return 5
   }
   close(fd)
-  let units = 0
-  while (unit(source, units) != 0) {
-    units += 1
-  }
+  const units = wideLength(source)
   const second = rt_heap.scratch(h, units * 2 + 16)
   rt_bytes.copy(second, source, units * 2)
   store(second + units * 2, 0x0064006c006f002e)
@@ -2823,23 +2848,37 @@ function unstuck(h: block, source: int, target: int): int {
   return failed < 0 ? 5 : failed
 }
 
-function replace(h: block, source: int, target: int): int {
-  const space = syscall(FULL_PATH_NAME, target, 0, 0, 0, 0, 0) & 0xffffffff
-  if (space < 2 || space > 32768) {
-    return -1
+function wideLength(name: block): int {
+  let units = 0
+  while (unit(name, units) != 0) {
+    units += 1
   }
-  const info = rt_heap.scratch(h, space * 2 + 32)
+  return units
+}
+
+function replace(h: block, source: int, target: int): int {
+  let full = target
+  let units = 0
+  if (devicePath(target)) {
+    units = wideLength(target)
+    if (units >= 32768) return -1
+  } else {
+    const space = syscall(FULL_PATH_NAME, target, 0, 0, 0, 0, 0) & 0xffffffff
+    if (space < 2 || space > 32768) return -1
+    full = rt_heap.scratch(h, space * 2)
+    units = syscall(FULL_PATH_NAME, target, space, full, 0, 0, 0) & 0xffffffff
+    if (units == 0 || units >= space) return -1
+  }
+  const info = rt_heap.scratch(h, units * 2 + 32)
   store(info, 3)
   store(info + 8, 0)
-  store(info + 16, space * 2 - 2)
-  if ((syscall(FULL_PATH_NAME, target, space, info + 20, 0, 0, 0) & 0xffffffff) != space - 1) {
-    return -1
-  }
+  store(info + 16, units * 2)
+  rt_bytes.copy(info + 20, full, (units + 1) * 2)
   const fd = moved(syscall(CREATE_WIDE_FILE, source, 0x10000, 7, 0, 3, 0x2200000, 0))
   if (fd < 0) {
     return -1
   }
-  const done = syscall(SET_FILE_INFORMATION, fd, RENAME_INFO_EX, info, 20 + space * 2, 0, 0) & 0xffffffff
+  const done = syscall(SET_FILE_INFORMATION, fd, RENAME_INFO_EX, info, 20 + (units + 1) * 2, 0, 0) & 0xffffffff
   const error = done != 0 ? 0 : syscall(GET_LAST_ERROR, 0, 0, 0, 0, 0, 0) & 0xffffffff
   syscall(CLOSE_HANDLE, fd, 0, 0, 0, 0, 0)
   return error == 1 || error == 50 || error == 87 ? -1 : error
@@ -3197,7 +3236,7 @@ function guardian(h: block, told: block) {
     const out = syscall(CREATE_WIDE_FILE, widen(h, literal("CONOUT$") + layout.TEXT), 0xc0000000, 3, 0, 3, 0, 0)
     let sent = 0
     while (sent < load(told + 24)) {
-      const wrote = shown(out, console(h), told + 48 + sent, load(told + 24) - sent)
+      const wrote = shown(out, console(h), told + 48 + sent, load(told + 24) - sent, false)
       sent = wrote <= 0 ? load(told + 24) : sent + wrote
     }
     consolePages(load(told + 32), load(told + 40))
@@ -3479,6 +3518,7 @@ const NAMED_NAME = 64
 const NAMED_SERVED = 1
 const NAMED_REACHED = 2
 const NAMED_LISTENS = 3
+const NAMED_CLOSING = 4
 const NAMED_ABORTED = -995
 
 function piped(path: text): bool {
@@ -3698,7 +3738,8 @@ function namedRead(h: block, state: block, ptr: block, size: number, limit: numb
 }
 
 function namedWrite(state: block, ptr: block, size: number, limit: number): int {
-  if (load(state + NAMED_KIND) == 0) {
+  const kind = load(state + NAMED_KIND)
+  if (kind == 0 || kind == NAMED_CLOSING) {
     return -9
   }
   const event = syscall(CREATE_EVENT, 0, 1, 0, 0, 0, 0)
@@ -3713,12 +3754,13 @@ function namedWrite(state: block, ptr: block, size: number, limit: number): int 
   store(cell + 32, 0)
   const ok = syscall(WRITE_FILE, load(state), ptr, size, 0, cell, 0) & 0xffffffff
   const begun = ok != 0 ? 0 : failure()
-  if (begun == IO_PENDING && (syscall(WAIT, event, limit, 0, 0, 0, 0) & 0xffffffff) != 0) {
+  if (begun == IO_PENDING && (load(state + NAMED_KIND) == NAMED_CLOSING || (syscall(WAIT, event, limit, 0, 0, 0, 0) & 0xffffffff) != 0)) {
     syscall(CANCEL_IO, load(state), cell, 0, 0, 0, 0)
   }
   const wrote = begun != 0 && begun != IO_PENDING ? begun : (syscall(OVERLAPPED_RESULT, load(state), cell, cell + 32, 1, 0, 0) & 0xffffffff) != 0 ? load(cell + 32) & 0xffffffff : failure()
   close(event)
-  return wrote == NAMED_ABORTED ? -110 : namedGone(wrote) ? -32 : wrote < 0 ? linux(-wrote) : wrote
+  if (wrote == NAMED_ABORTED) return load(state + NAMED_KIND) == NAMED_CLOSING ? -9 : -110
+  return namedGone(wrote) ? -32 : wrote < 0 ? linux(-wrote) : wrote
 }
 
 function namedClose(h: block, state: block): int {
@@ -4110,7 +4152,7 @@ function detach(h: block, command: block, env: map, parts: number, folder: block
     syscall(SET_ENVIRONMENT_VARIABLE, widen(h, literal("QUICKSILVER_COMMAND") + layout.TEXT), given, 0, 0, 0, 0)
   }
   const flags = 0x208 | (vars == 0 ? 0 : 0x400) | (log == 0 ? 0 : 0x80000)
-  const made = syscall(CREATE_PROCESS, parts > 0 ? 0 : app, line, 0, 0, log == 0 ? 0 : 1, flags, vars, folder == 0 ? 0 : pathName(h, folder), cell, cell + 112)
+  const made = syscall(CREATE_PROCESS, parts > 0 ? 0 : app, line, 0, 0, log == 0 ? 0 : 1, flags, vars, folder == 0 ? 0 : folderName(h, folder), cell, cell + 112)
   const failed = (made & 0xffffffff) != 0 ? 0 : failure()
   if (given != 0 && vars == 0) {
     syscall(SET_ENVIRONMENT_VARIABLE, widen(h, literal("QUICKSILVER_COMMAND") + layout.TEXT), prior == 0 ? 0 : widen(h, prior + layout.TEXT), 0, 0, 0, 0)

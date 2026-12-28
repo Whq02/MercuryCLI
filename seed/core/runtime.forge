@@ -85,7 +85,9 @@
 :rtlen D #0 = [ #2 rtstop ] rtvalue rtint ;
 
 :rtstring
- !n !p #18 rtalloc !a #2 @a s @n @a #8 + s @p @a #10 + s @a
+ !n !p @p #ffff & #3 < G #180000 + + !h @h q !a
+ @a [ @a rtdata @p = @a rtvalue @n = & [ @a R ] ]
+ #18 rtalloc !a #2 @a s @n @a #8 + s @p @a #10 + s @a @h s @a
 ;
 
 :rtbyte
@@ -209,12 +211,14 @@
  #ffffffffffffffff rtint
 ;
 
-:rtnew #30 rtalloc !a @a s @a ;
+:rtnew #28 rtalloc !a @a s @a ;
 :rtlist #3 rtnew ;
 :rtrecord #4 rtnew ;
 :rtmap #5 rtnew ;
 :rtcapacity #18 + q ;
 :rtstride q #3 = [ #8 | #10 ] ;
+
+:rtspace D q #5 = [ P #20 | rtstride ] ;
 
 :rthash
  !k @k rtkind #2 = [
@@ -227,7 +231,7 @@
 ;
 
 :rtbucket
- !k !m @m rtcapacity #2 * #1 - !z @m #20 + q !t @k rthash !i
+ !k !m @m rtcapacity #2 * #1 - !z @m rtdata @m rtcapacity #4 < + !t @k rthash !i
  (
   @i @z & #3 < @t + !p @p q !v
   @v #0 = [ @p R ]
@@ -237,7 +241,7 @@
 ;
 
 :rtrehash
- !m @m rtcapacity #4 < !n @m #20 + q !t
+ !m @m rtcapacity #4 < !n @m rtdata @n + !t
  #0 !i ( #0 @t @i + s @i #8 + !i @i @n L )
  #0 !i
  (
@@ -247,24 +251,39 @@
  )
 ;
 
+:rtbin
+ !n #0 !i ( @n #8 L [ #0 | @n #1 > !n @i #8 + !i #1 ] ) G #1200 + @i +
+;
+
+:rtbuffer
+ !n @n #8 L @n @n #1 - & ~ [ @n rtalloc R ]
+ @n rtbin !h @h q !p @p [ @p q @h s @p R ] @n rtalloc
+;
+
+:rtreturn
+ !n !p @n #8 L @n @n #1 - & ~ [ R ]
+ @n rtbin !h @h q @p s @p @h s
+;
+
 :rtreserve
  !n rtunique !a @a rtcapacity !k @k @n L #0 = [ R ]
  @k #2 * !k @k #4 L [ #4 !k ] @k @n L [ @n !k ]
- @a rtstride !s @k @s * rtalloc !p
- @a rtdata @p @a rtvalue @s * rtcopy
+ @a rtspace !s @k @s * rtbuffer !p
+ @a rtdata @p @a rtvalue @a rtstride * rtcopy
+ @a rtdata @a rtcapacity @s * rtreturn
  @p @a #10 + s @k @a #18 + s
- @a q #5 = [ @k #4 < rtalloc @a #20 + s @a rtrehash ]
+ @a q #5 = [ @a rtrehash ]
 ;
 
 :rtextend
  !a @a #8 + q !n
- @a #28 + q @n @a #18 + q L #0 = ~ [ @a @n #1 + rtreserve ]
+ @a #20 + q @n @a #18 + q L #0 = ~ [ @a @n #1 + rtreserve ]
  @n #1 + @a #8 + s @a #10 + q @n @a q #3 = [ #3 | #4 ] < +
 ;
 
 :rtappend rtshare !v !a @v @a rtextend s @a ;
 :rtinsert rtshare !v !k !a @a rtextend !p @k @p s @v @p #8 + s @a ;
-:rtpush rtappend P #0 ;
+:rtpush !v rtmutable @v rtappend P #0 ;
 :rtpop rtunique !a @a rtvalue !n @n #0 = [ #0 R ] @n #1 - !n @n @a #8 + s @a rtdata @n #3 < + q ;
 
 :rtcheck
@@ -283,6 +302,26 @@
  @a q #2 = #0 = [ #6 rtstop ]
  @k rtvalue !i @i @a #8 + q L #0 = [ #1 rtstop ]
  @a #10 + q @i + b rtbyte
+;
+
+:rtwidth
+ !n !p @p b !c @c #c2 L #f4 @c L ~ [ #1 R ]
+ @c #e0 L [ #2 | @c #f0 L [ #3 | #4 ] ] !m
+ @c #e0 = [ #a0 | @c #f0 = [ #90 | #80 ] ] !l
+ @c #ed = [ #a0 | @c #f4 = [ #90 | #c0 ] ] !h
+ #1 !i
+ (
+  @i @n = [ @i R ] @p @i + b !b
+  @b @l L @b @h L #0 = ~ [ @i R ]
+  #80 !l #c0 !h @i #1 + !i @i @m L
+ ) @i
+;
+
+:rtitem
+ !k !a @k rtvalue !i
+ @a q #2 = #0 = [ @i #1 + rtint @a @k rtindex R ]
+ @a rtdata @i + !p @p @a rtvalue @i - rtwidth !n
+ @i @n + rtint @n #1 = [ @p b rtbyte | @p @n rtstring ]
 ;
 
 :rtcharcode rtvalue !i !a @a @i rtcheck @a #10 + q @i + b #400 + #1 < #1 ~ ;
@@ -327,7 +366,7 @@
 ;
 
 :rtstep
- !t
+ !t !k rtchild @k
  @t #0 = [ rtindexref R ]
  @t #1 = [ rtindexput R ]
  @t #2 = [ rtfieldref R ]
@@ -336,7 +375,7 @@
 
 :rtreach !m @m #1 = [ R ] !k @m #2 > rtreach @k @m #3 & rtstep ;
 :rtlook !m @m #1 = [ D R ] !k @m #2 > rtlook !p @k @p @k @m #3 & rtstep ;
-:rtreceiver rtreach q ;
+:rtreceiver rtreach rtchild q ;
 :rtpeek rtlook q ;
 :rtput !m !v @m rtreach @v X s ;
 
@@ -351,16 +390,16 @@
 :rthas rtfind rtbool ;
 
 :rtset
- !v !k !m @m @m rtvalue #1 + rtreserve @m @k rtbucket !p @p q !i
+ !v !k rtmutable !m @m @m rtvalue #1 + rtreserve @m @k rtbucket !p @p q !i
  @i [ @v rtshare @m rtdata @i #4 < + #8 - s |
   @m @k @v rtinsert P @m rtvalue @p s
  ] #0
 ;
 
 :rtdelete
- !k rtunique !m @m @k rtfind !i @i #0 = [ #0 R ]
+ !k rtunique !m @m @k rtfind !i @i #0 = [ #0 rtbool R ]
  @m rtdata @i #4 < + !p @p @p #10 - @m rtvalue @i - #4 < rtcopy
- @m rtvalue #1 - @m #8 + s @m rtrehash #0
+ @m rtvalue #1 - @m #8 + s @m rtrehash #1 rtbool
 ;
 
 :rtkeys
@@ -505,5 +544,9 @@
 :rtle !b !a @a @b & #1 & [ @a @b X L #0 = | @a @b rtcmp #1 = #0 = ] #4 < G #1100 + + ;
 :rtgt !b !a @a @b & #1 & [ @a @b X L | @a @b rtcmp #1 = ] #4 < G #1100 + + ;
 :rtge !b !a @a @b & #1 & [ @a @b L #0 = | @a @b rtcmp #ffffffffffffffff = #0 = ] #4 < G #1100 + + ;
-:rtnot rtvalue #0 = rtbool ;
+:rttruth
+ !p @p #0 = [ #0 R ] @p rtkind #3 - #3 L [ #1 R ] @p rtvalue
+;
+:rtcondition rttruth rtbool ;
+:rtnot rttruth #0 = rtbool ;
 :rtexit rtvalue rtstart ;

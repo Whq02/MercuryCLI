@@ -363,6 +363,10 @@ door function strikes(serial: int, strike: relayStrike.CredentialStrike) {
   }
 }
 
+door function serves(serial: int): bool {
+  return calls.has(serial)
+}
+
 door function dropped(serial: int, ticket: int = 0): bool {
   jobs.heeds(ticket)
   return calls.get(serial)?.dropped ?? false

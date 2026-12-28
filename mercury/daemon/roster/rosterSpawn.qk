@@ -91,12 +91,82 @@ function spawnLongLived(short: string): int | null uses files, shell, screen, ne
   runnerConnection.connect(short, child.child, child.handed, child.capabilities, hooksFor(generation, opts), clock.now())
   roster.noteConnected(short, generation, startInstant)
   watchReady(short, generation)
+  if (concourseAdmission.isConcourse(short)) watchQueue(short, generation)
   const relaunched = opts.onChildRelaunched
   if (generation > 1 && relaunched != null) {
     relaunched(short, child.pid)
   }
   retarget.noteWorkerIdle(short)
   return child.pid
+}
+
+const CHECK_QUEUE_EVERY_MS = 8000
+const LOOK_EVERY_MS = 2000
+const LATE_LOOK_MS = 6000
+const SLOW_MS = 20000
+const NO_WORK_MS = 40000
+const FILE_WAIT_MS = 900000
+const SLOW_WORDS = "This chat needs more time to answer. Its work continues."
+const FILE_WORDS = "This chat waits for a file. Your prompts also wait."
+
+door function watchQueue(short: string, generation: int) uses files, shell, screen, network, clock, random, secrets {
+  const current = runnerConnection.connectionOf(short)
+  if (current == null) return
+  jobs.kept(spawn checkQueue(short, generation, current.peer))
+}
+
+function linked(short: string, wire: int): bool {
+  return daemonRunState.asked() == "" && runnerConnection.connectionOf(short)?.peer == wire && !peer.closed(wire)
+}
+
+function answers(wire: int, id: int, method: string): bool uses clock {
+  try {
+    peer.answerOf(wire, id, method, LOOK_EVERY_MS, true)
+  } catch (e: peer.PeerDeadline) {
+    return false
+  } catch (e: peer.PeerClosed | wireErrors.RpcError) {
+    return true
+  }
+  return true
+}
+
+function checkQueue(short: string, generation: int, wire: int): int uses files, shell, screen, network, clock, random, secrets {
+  while (linked(short, wire)) {
+    clock.sleep(CHECK_QUEUE_EVERY_MS)
+    if (!linked(short, wire) || roster.checkableChild(roster.handleOf(short), generation) == null) continue
+    awaitCheck(short, generation, wire)
+  }
+  return 0
+}
+
+function awaitCheck(short: string, generation: int, wire: int) uses files, shell, screen, network, clock, random, secrets {
+  const method = sessionVerbs.runnerName("checkQueue")
+  const id = peer.send(wire, method, jsonvalue.map(new Map()), true)
+  const asked = clock.awake()
+  let quiet = asked
+  let same = asked
+  let looked = asked
+  let before: processWork.Look | null = null
+  while (!answers(wire, id, method)) {
+    const child = linked(short, wire) ? roster.checkableChild(roster.handleOf(short), generation) : null
+    if (child == null) {
+      peer.expire(wire, id, false)
+      break
+    }
+    const now = processWork.look(shell.pid(child))
+    const at = clock.awake()
+    const gap = at - looked > LATE_LOOK_MS ? at - looked : 0
+    same = processWork.changed(before, now) ? at : same + gap
+    if (gap > 0 || same == at || now?.waits != false) quiet = at
+    looked = at
+    before = now
+    if (at - quiet >= NO_WORK_MS || (now?.inFile == true && at - same >= FILE_WAIT_MS)) {
+      roster.endUnresponsive(short, generation, child)
+      return
+    }
+    if (at - asked >= SLOW_MS && quiet - asked > LATE_LOOK_MS && roster.noteSlow(short, generation, now?.inFile == true ? FILE_WORDS : SLOW_WORDS)) seatFacts.publishSeatFacts(short)
+  }
+  if (roster.noteSlow(short, generation, null)) seatFacts.publishSeatFacts(short)
 }
 
 door function watchReady(short: string, generation: int): int uses files, shell, screen, network, clock, random, secrets {

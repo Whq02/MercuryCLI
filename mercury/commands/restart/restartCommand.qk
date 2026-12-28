@@ -9,7 +9,17 @@ function refused(reason: string): Outcome {
 }
 
 function startInstalledDaemon(installed: handover.DeployedRuntimeV1): handshake.DaemonHandshakeVerdict uses files, shell, network, clock, random, screen, secrets {
-  ownedDaemon.spawnOwnedDaemonHandle(filesCwd.getCwd(""), "switchboard", "beat", new Map(), [], installed.script)
+  return ensureDaemon.changing(() => {
+    if (handshake.handshakeDaemon(500).state == "absent") {
+      ownedDaemon.spawnOwnedDaemonHandle(filesCwd.getCwd(""), "switchboard", "person", new Map(), [], installed.script)
+    }
+    return waitForInstalledDaemon(installed)
+  }) catch {
+    return waitForInstalledDaemon(installed)
+  }
+}
+
+function waitForInstalledDaemon(installed: handover.DeployedRuntimeV1): handshake.DaemonHandshakeVerdict uses files, shell, network, clock, random, screen {
   let rounds = 0
   while (true) {
     const verdict = handshake.handshakeDaemon(500)
@@ -97,34 +107,61 @@ function freshOnInstalled(installed: handover.DeployedRuntimeV1, clears: bool): 
   return { line: `This chat had not started yet, so nothing was moved: a fresh chat opened on the installed build (${tree}) in its place` }
 }
 
-function restartSession(sessionId: string, work: watchReceipts.WorkRow[], clears: bool): Outcome uses files, shell, network, clock, random, screen, secrets {
-  const rec = concourseStore.liveRecordOf(sessionId)
-  if (rec == null) {
-    return refused("no daemon record owns this chat, so there is no runner to restart")
-  }
-  const installed = installedToMoveOnto(sessionId, rec)
-  const transcript = revive.concourseTranscriptPath(rec)
-  if (transcript == null || !folders.exists(transcript) || concourseRecord.isNewbornRecord(rec)) {
-    return installed == null ? refused("this chat has not started yet, so there is nothing to restart") : freshOnInstalled(installed, clears)
-  }
-  const onto = installed == null ? "" : ` on the installed build (${installed.buildTree ?? ""})`
-  const ending = watchReceipts.endingWorkWords(work)
-  seatReceipts.mintImmediateReceipt(`Restarting this session${onto} \u{2014} this ends ${ending}`, "warning", null)
+function notStopped(sessionId: string, rec: concourseRecord.ConcourseWorkerRecordV1): string | null uses files, shell, network, clock, random, screen, secrets {
   let ask = controlSocket.request("sessionControl")
   ask.set("action", { kind: "string", string: sessionVerbs.daemonAction("stopWithItsWork") })
   ask.set("sessionId", { kind: "string", string: sessionId })
   ask.set("by", { kind: "string", string: `operator:${shell.self()}` })
   const stop = controlSocket.daemonControlRpc(ask, { timeoutMs: 15000 })
+  if (!stop.ok && stop.code == "ENOCONN" && !runnerAlive(rec)) {
+    return null
+  }
   if (!stop.ok || jsonvalue.textAt(stop.fields, "outcome") == "refused") {
     const detail = stop.ok ? jsonvalue.textAt(stop.fields, "detail") : stop.error
-    return refused(`the session was not stopped, so it stays as it is \u{2014} ${detail == "" ? "the daemon refused the stop" : detail}`)
+    return `the session was not stopped, so it stays as it is \u{2014} ${detail == "" ? "the daemon refused the stop" : detail}`
   }
   const settled = stopped(sessionId)
   if (settled == null) {
-    return refused("the session record left the board while it stopped \u{2014} /sessions finds its transcript")
+    return "the session record left the board while it stopped \u{2014} /sessions finds its transcript"
   }
   if (settled.parkedAt == null || runnerAlive(settled)) {
-    return refused(`the stop did not settle within ${STOP_SETTLE_MS / 1000} s \u{2014} the board's \u{21b5} resumes the session once it reads stopped`)
+    return `the stop did not settle within ${STOP_SETTLE_MS / 1000} s \u{2014} the board's \u{21b5} resumes the session once it reads stopped`
+  }
+  return null
+}
+
+function installedBesideThisWindow(): handover.DeployedRuntimeV1 | null uses files, shell {
+  const installed = handover.deployedRuntime()
+  return installed == null || installed.buildTree == null || planeBoot.sameBuildTree(installed.buildTree, artifactIdentity.runningBuildTree()) ? null : installed
+}
+
+function hasNoPrompt(sessionId: string): bool uses files, shell, clock {
+  const record = sessionListings.findSessionRecord(sessionId)
+  return record == null || transcriptReader.past(record).history.length == 0
+}
+
+function notStarted(installed: handover.DeployedRuntimeV1 | null, clears: bool): Outcome uses files, shell, network, clock, random, screen, secrets {
+  return installed == null ? refused("this chat has not started yet, so there is nothing to restart") : freshOnInstalled(installed, clears)
+}
+
+function restartSession(sessionId: string, work: watchReceipts.WorkRow[], clears: bool): Outcome uses files, shell, network, clock, random, screen, secrets {
+  const rec = concourseStore.liveRecordOf(sessionId)
+  if (rec == null) {
+    return hasNoPrompt(sessionId) ? notStarted(installedBesideThisWindow(), clears) : refused("no daemon record owns this chat, so there is no runner to restart")
+  }
+  const installed = installedToMoveOnto(sessionId, rec)
+  const transcript = revive.concourseTranscriptPath(rec)
+  if (transcript == null || !folders.exists(transcript) || concourseRecord.isNewbornRecord(rec)) {
+    return notStarted(installed, clears)
+  }
+  const onto = installed == null ? "" : ` on the installed build (${installed.buildTree ?? ""})`
+  const ending = watchReceipts.endingWorkWords(work)
+  seatReceipts.mintImmediateReceipt(`Restarting this session${onto} \u{2014} this ends ${ending}`, "warning", null)
+  if (rec.parkedAt == null || runnerAlive(rec)) {
+    const refusal = notStopped(sessionId, rec)
+    if (refusal != null) {
+      return refused(refusal)
+    }
   }
   if (installed != null) {
     const move = moved(installed)

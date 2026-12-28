@@ -107,7 +107,24 @@ type Prepared = { input: Input, prompt: string, outputSchema: string, folder: st
 
 function awayLaunch(callId: string, p: Prepared, allowed: bool): cloudSeat.SeatLaunch uses files, shell, random {
   const input = p.input
-  return { agentId: taskBase.generateTaskId("a"), callId, name: input.name, description: input.description, team: input.team, captain: input.captain == true, background: input.run_in_background != false, prompt: p.prompt, on: p.on, wanted: p.wanted, allowed, cwd: p.folder == "" ? filesCwd.getCwd("") : p.folder, cloud: p.cloud }
+  return { agentId: taskBase.generateTaskId("a"), callId, name: input.name, description: input.description, team: input.team, captain: input.captain == true, background: input.run_in_background != false, prompt: p.prompt, on: p.on, wanted: p.wanted, effortChosen: input.effort != null, allowed, cwd: p.folder == "" ? filesCwd.getCwd("") : p.folder, cloud: p.cloud }
+}
+
+function effortIssue(model: string, level: string | null, resume: bool): resultText.Pair | null uses files, shell, screen, network, clock, random, secrets {
+  if (level == null || level == "max" || (!resume && effortLadder.isEffortLevel(level))) {
+    return null
+  }
+  const chosen = callModelRouter.resolve(model, "") catch (e: callModelRouter.Refused) {
+    return crewResult.words(callModelRouter.words(e))
+  }
+  if (effortCommand.selected(level, chosen.target) == null) {
+    effortCommand.levelsForSelection(chosen.target)
+  }
+  const levels = modelEffort.selectableEffortLevels(chosen.target)
+  if (levels.includes(level)) {
+    return null
+  }
+  return resultText.format(crewResultWords.EFFORT, [["level", level], ["model", chosen.selector], ["available", levels.length > 0 ? levels.join(" | ") : "no effort control"]])
 }
 
 function prepared(given: json.Value, target: route.Target): Prepared uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
@@ -160,7 +177,12 @@ function prepared(given: json.Value, target: route.Target): Prepared uses files,
   }
   const own = crewmateDefaults.defaultCrewmateModel() ?? crewmateModel.INHERIT
   const wanted = input.effort ?? crewmateDefaults.defaultCrewmateEffort()
-  const on = callModelRouter.open(asked.model != "" ? asked.model : own != crewmateModel.INHERIT ? crewmateModel.getCrewmateModel(own, leadModel, "", null) : target.family == "local" ? localfamily.name(target) : leadModel, wanted) catch (e: callModelRouter.Refused) {
+  const model = asked.model != "" ? asked.model : own != crewmateModel.INHERIT ? crewmateModel.getCrewmateModel(own, leadModel, "", null) : target.family == "local" ? localfamily.name(target) : leadModel
+  const unavailable = effortIssue(model, input.effort, false)
+  if (unavailable != null) {
+    fail crewResult.refusal(unavailable)
+  }
+  const on = callModelRouter.open(model, wanted) catch (e: callModelRouter.Refused) {
     fail tools.Refused { why: callModelRouter.words(e) }
   }
   return { input, prompt, outputSchema, folder, isolation, asked, wanted, on, cloud }
@@ -284,7 +306,7 @@ function seated(callId: string, plan: Prepared, allowed: bool, agentId: string, 
   crew.blank(name)
   crew.linkOutput(name)
   chat.talked(name, [])
-  chat.crewed(crew.enrol(name, shown, on.label, on.selector, label, crew.brief(input.prompt), clock.now()))
+  chat.crewed(crew.enrol(name, shown, on.label, on.selector, label, crew.brief(input.prompt), clock.now(), input.effort != null))
   if (first) {
     boardSeam.notice(boardStore.LEAD, boardStore.LEAD, "launched", prompts.BOARD_SWARM_LAUNCHED, "", "")
   }

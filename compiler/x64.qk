@@ -779,6 +779,7 @@ function pin(mut s: Stack, f: schema.Piece, debug: bool) {
       cost += weight
     }
   }
+  for (const slot of holds.watched(f)) { gain[slot] = -1 }
   s.through = debug || cost > 0
   let regs: int[] = []
   for (const r of PINNABLE) {
@@ -845,6 +846,7 @@ function viewed(f: schema.Piece, homes: int[]): int {
     uses.push(0)
     bad.push(0)
   }
+  for (const slot of holds.watched(f)) { bad[slot] = 1 }
   let stack: int[] = []
   for (const op of f.ops) {
     const code = op & 127
@@ -958,6 +960,7 @@ function dead(f: schema.Piece): int[] {
   if (landing.armed(f)) {
     return gone
   }
+  for (const slot of holds.watched(f)) { taken[slot] = true }
   for (const op of f.ops) {
     if ((op & 127) == opcode.ADDR) {
       taken[op >> 32] = true

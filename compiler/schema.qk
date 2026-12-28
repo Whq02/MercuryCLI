@@ -207,6 +207,7 @@ type Piece = {
   jobBytes: int,
   jobCalls: string[],
   holding: int[],
+  temporary: int[],
   anchors: Map<int, int>
 }
 

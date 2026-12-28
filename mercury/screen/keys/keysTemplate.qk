@@ -5,12 +5,12 @@ function generateKeybindingsTemplate(system: string): string {
   }
   let blocks: json.Value[] = []
   for (const block of defaultBindings.DEFAULT_BINDINGS(system)) {
-    if (!keysValidate.isValidContext(block.context)) {
+    if (!keysValidate.isValidContext(block.context) || actionGraph.fixedContext(block.context)) {
       continue
     }
     let kept: Map<string, json.Value> = new Map()
     for (const [pattern, value] of block.bindings) {
-      if (reserved.includes(reservedShortcuts.normalizeKeyForComparison(pattern))) {
+      if ((value != null && actionGraph.fixedAction(value)) || reserved.includes(reservedShortcuts.normalizeKeyForComparison(pattern))) {
         continue
       }
       kept.set(pattern, jsonvalue.textOrNull(value))

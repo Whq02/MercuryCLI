@@ -173,7 +173,7 @@ const NOT_POSTED: resultText.Pair = { today: "Crewmate {who} is still running, a
 
 const RESUMED: resultText.Pair = { today: "Crewmate {who} had {ended}; it was resumed in the background with your message, and its completion notice will come to you. Output file: {outputFile}", text: "Crewmate {who} had {ended}. It resumed in the background with your message. You get the completion notice. Output file: {outputFile}" }
 
-const EFFORT: resultText.Pair = { today: "Effort '{level}' is not served by {model}; available: {available}. The ladder is {ladder}. Max is admitted; no lower tier was substituted. Read mercury://models for the model's choices.", text: "Model {model} does not support effort '{level}'. Available: {available}, effort ladder: {ladder}.\n\nMercury accepts max. No lower level took its place. Read mercury://models for model options." }
+const EFFORT: resultText.Pair = { today: "Effort '{level}' is not served by {model}; available: {available}. Read mercury://models for the model's choices.", text: "Model {model} does not support effort `{level}`. Available: {available}. Read mercury://models for model options." }
 
 const BOARD_WAIT_GRAMMAR_REFUSAL: resultText.Pair = { today: "Declare a wait with @main wake me when seat <name-or-id> posts | about <file-or-subject> | kind <ask|answer|blocker|result|correction> | team <own-team> posts.", text: "To wait, use `@main wake me when seat <name-or-id> posts | about <file-or-subject> | kind <ask|answer|blocker|result|correction> | team <own-team> posts`." }
 

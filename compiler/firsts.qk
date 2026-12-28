@@ -21,7 +21,19 @@ const HAS = ["includes", "indexOf"]
 function check(t: schema.Tree, mut b: schema.Table, graph: callers.Calls) {
   let look: Look = { calls: graph, given: new Map(), owners: [], found: [] }
   for (const fn of b.functions) {
-    if (t.nodes[fn].kids[3] >= 0 && !bindings.moduleOf(t, fn).startsWith("rt_") && holds(t, fn, t.nodes[fn].kids[3])) {
+    const body = t.nodes[fn].kids[3]
+    if (body < 0 || bindings.moduleOf(t, fn).startsWith("rt_")) {
+      continue
+    }
+    const has = holds(t, fn, body)
+    if ((has & SEARCHES) != 0 && (has & SUBSCRIPT) != 0 || ((has >> BYTES_AT) & (has >> SIZES_AT) & RECEIVERS) != 0) {
+      let path: Path = { facts: [], error: "", ends: false }
+      boundary(t, path, body)
+      if (path.error != "") {
+        look.found.push(path.error)
+      }
+    }
+    if ((has & CUT) != 0) {
       look.owners.push(fn)
     }
   }
@@ -44,19 +56,49 @@ function check(t: schema.Tree, mut b: schema.Table, graph: callers.Calls) {
   }
 }
 
-function holds(t: schema.Tree, fn: int, id: int): bool {
-  if (id < 0) {
-    return false
-  }
-  if (t.nodes[id].tag == tag.CALL && cut(t, fn, id)) {
-    return true
-  }
-  for (const kid of t.nodes[id].kids) {
-    if (holds(t, fn, kid)) {
-      return true
+const CUT = 1
+const SEARCHES = 2
+const SUBSCRIPT = 4
+const BYTES_AT = 3
+const RECEIVER_BITS = 28
+const SIZES_AT = BYTES_AT + RECEIVER_BITS
+const RECEIVERS = (1 << RECEIVER_BITS) - 1
+
+function receivers(t: schema.Tree, id: int): int {
+  if (id >= 0 && t.nodes[id].tag == tag.NAME) {
+    const decl = t.nodes[id].ref
+    if (decl >= 0 && t.nodes[decl].tag == tag.PARAM && !t.written.has(decl)) {
+      return 1 << (decl % RECEIVER_BITS)
     }
   }
-  return false
+  return RECEIVERS
+}
+
+function holds(t: schema.Tree, fn: int, id: int): int {
+  if (id < 0) {
+    return 0
+  }
+  const kind = t.nodes[id].tag
+  let has = 0
+  if (kind == tag.CALL) {
+    const code = t.nodes[id].target
+    if (code == builtin.CODE || code == builtin.POINT) {
+      const head = t.nodes[id].kids[0]
+      const from = head >= 0 && t.nodes[head].tag == tag.MEMBER ? t.nodes[head].kids[0] : -1
+      has = receivers(t, from) << BYTES_AT
+    } else {
+      has = search(code) ? SEARCHES : cut(t, fn, id) ? CUT : 0
+    }
+  } else if (kind == tag.MEMBER && t.nodes[id].target == builtin.LENGTH) {
+    has = receivers(t, t.nodes[id].kids[0]) << SIZES_AT
+  } else if (kind == tag.INDEX && t.nodes[id].target != builtin.AT && t.nodes[id].ref < 0) {
+    const from = t.nodes[id].kids[0]
+    has = typekey.base(t, t.nodes[from].ty) == typekey.STRING ? receivers(t, from) << BYTES_AT : SUBSCRIPT
+  }
+  for (const kid of t.nodes[id].kids) {
+    has = has | holds(t, fn, kid)
+  }
+  return has
 }
 
 function cut(t: schema.Tree, fn: int, id: int): bool {
@@ -300,5 +342,648 @@ function tell(t: schema.Tree, mut look: Look, id: int, part: int, answer: string
   const said = diag.at(t, t.nodes[id].tok, `read all the items${name == "" ? "" : ` of ${name}`}: ${diag.where(t, t.nodes[part].tok)} takes only the first ${most}, but ${answer} is for all of them${other}`)
   if (look.found.indexOf(said) < 0) {
     look.found.push(said)
+  }
+}
+
+const SAME = 1
+const SEARCH = 2
+const FOUND = 3
+const BOUND = 4
+const READ = 5
+const PROBED = 6
+const LITERAL = -1
+const UNKNOWN = -2
+
+type Point = { root: int, shift: int, size: int }
+
+const UNCLEAR: Point = { root: UNKNOWN, shift: 0, size: -1 }
+
+type Fact = { kind: int, owner: int, point: Point, site: int, guard: int }
+type Path = { facts: Fact[], error: string, ends: bool }
+
+function search(code: string): bool {
+  return code == builtin.POSITION || code == builtin.FIND_INDEX || code == builtin.FIND_LAST_INDEX
+}
+
+function place(t: schema.Tree, path: Path, id: int): int {
+  if (t.nodes[id].tag == tag.NAME) {
+    return t.nodes[id].ref
+  }
+  if (t.nodes[id].tag != tag.MEMBER || t.nodes[id].target == builtin.LENGTH || ast.key(t, id) < 0) {
+    return -1
+  }
+  const from = t.nodes[id].kids[0]
+  if (t.nodes[from].tag != tag.NAME || t.forms[typekey.base(t, t.nodes[from].ty)] != typekey.NAMED) {
+    return -1
+  }
+  const owner = point(t, path, from, 0).root
+  return owner < 0 || owner >= nulls.SPAN ? -1 : owner + nulls.SPAN * (ast.key(t, id) + 1)
+}
+
+function invariant(t: schema.Tree, id: int, depth: int): bool {
+  if (id < 0 || depth > DEEP) {
+    return false
+  }
+  const kind = t.nodes[id].tag
+  if (kind == tag.INTEGER) {
+    return true
+  }
+  if (kind == tag.NAME) {
+    const decl = t.nodes[id].ref
+    return decl >= 0 && t.nodes[decl].tag == tag.PARAM && !t.written.has(decl)
+  }
+  if (kind == tag.MEMBER && t.nodes[id].target == builtin.LENGTH) {
+    const from = t.nodes[id].kids[0]
+    return t.nodes[from].ty == typekey.STRING && invariant(t, from, depth + 1)
+  }
+  if (kind != tag.BINARY || t.nodes[id].text != "+" && t.nodes[id].text != "-") {
+    return false
+  }
+  return invariant(t, t.nodes[id].kids[0], depth + 1) && invariant(t, t.nodes[id].kids[1], depth + 1)
+}
+
+function fixed(t: schema.Tree, decl: int): int {
+  if (decl < 0 || decl >= nulls.SPAN || t.nodes[decl].tag != tag.CONST_DECL || t.written.has(decl)) {
+    return -1
+  }
+  const value = t.nodes[decl].kids[1]
+  const ty = t.nodes[decl].ty
+  if (ty == typekey.STRING) {
+    return value >= 0 && t.nodes[value].tag == tag.NAME && invariant(t, value, 0) ? value : -1
+  }
+  if (ty == typekey.BOOL && value >= 0 && t.nodes[value].tag == tag.BINARY) {
+    const op = t.nodes[value].text
+    const kids = t.nodes[value].kids
+    if (op == "<" || op == ">" || op == "<=" || op == ">=") {
+      return invariant(t, kids[0], 0) && invariant(t, kids[1], 0) ? value : -1
+    }
+  }
+  return ty == typekey.INT && invariant(t, value, 0) ? value : -1
+}
+
+function point(t: schema.Tree, path: Path, id: int, depth: int): Point {
+  if (id < 0 || depth > DEEP) {
+    return UNCLEAR
+  }
+  const kind = t.nodes[id].tag
+  const text = t.nodes[id].text
+  const kids = t.nodes[id].kids
+  const decl = kind == tag.NAME || kind == tag.MEMBER ? place(t, path, id) : -1
+  if (decl >= 0) {
+    const value = fixed(t, decl)
+    if (value >= 0) {
+      const initial = point(t, path, value, 0)
+      if (initial.root != UNKNOWN) {
+        return initial
+      }
+    }
+    for (const fact of path.facts) {
+      if (fact.kind == SAME && fact.owner == decl) {
+        return fact.point
+      }
+    }
+    return { root: decl, shift: 0, size: -1 }
+  }
+  if (kind == tag.INTEGER) {
+    const n = parseInt(text)
+    if (n != null) {
+      return { root: LITERAL, shift: n, size: -1 }
+    }
+  }
+  if (kind == tag.MEMBER && t.nodes[id].target == builtin.LENGTH) {
+    const owner = collection(t, path, kids[0])
+    if (owner >= 0) {
+      return { root: LITERAL, shift: 0, size: owner }
+    }
+  }
+  if (kind == tag.BINARY && (text == "+" || text == "-")) {
+    const a = point(t, path, kids[0], depth + 1)
+    const b = point(t, path, kids[1], depth + 1)
+    if (b.root == LITERAL && b.size < 0) {
+      return { root: a.root, shift: text == "-" ? a.shift - b.shift : a.shift + b.shift, size: a.size }
+    }
+    if (a.root == LITERAL && a.size < 0 && text == "+") {
+      return { root: b.root, shift: a.shift + b.shift, size: b.size }
+    }
+    if (a.size >= 0 && a.root == LITERAL && text == "-" && b.size < 0) {
+      return { root: b.root, shift: a.shift - b.shift, size: a.size }
+    }
+  }
+  return UNCLEAR
+}
+
+function collection(t: schema.Tree, path: Path, id: int): int {
+  if (id < 0 || t.nodes[id].tag != tag.NAME && t.nodes[id].tag != tag.MEMBER) {
+    return -1
+  }
+  const ty = typekey.base(t, t.nodes[id].ty)
+  return ty == typekey.STRING || t.forms[ty] == typekey.LIST ? point(t, path, id, 0).root : -1
+}
+
+function changes(slot: int, decl: int): bool {
+  return slot == decl || slot >= nulls.SPAN && slot % nulls.SPAN == decl
+}
+
+function forget(mut path: Path, decl: int) {
+  if (decl < 0) {
+    return
+  }
+  let kept: Fact[] = []
+  for (const fact of path.facts) {
+    if (!changes(fact.owner, decl) && !changes(fact.point.root, decl) && !changes(fact.point.size, decl) && fact.guard != decl + 1 && fact.guard != -decl - 1) {
+      kept.push(fact)
+    }
+  }
+  path.facts = kept
+}
+
+function presence(t: schema.Tree, mut path: Path, owner: int, at: Point, fallback: int, guard: int, literal: int, same: bool) {
+  if (literal >= 0) {
+    const matches = fallback < 0 ? t.nodes[literal].tag == tag.NONE_LIT : t.nodes[literal].tag == tag.STRING_LIT && t.nodes[literal].text == t.nodes[fallback].text
+    if (matches == same) {
+      return
+    }
+  }
+  path.facts.push({ kind: literal < 0 ? PROBED : BOUND, owner: owner, point: at, site: fallback, guard: guard })
+}
+
+function probe(t: schema.Tree, mut path: Path, value: int, guard: int, literal: int, same: bool) {
+  const coalesced = t.nodes[value].tag == tag.BINARY && t.nodes[value].text == "??"
+  const id = coalesced ? t.nodes[value].kids[0] : value
+  const fallback = coalesced ? t.nodes[value].kids[1] : -1
+  if (fallback >= 0 && t.nodes[fallback].tag != tag.STRING_LIT) {
+    return
+  }
+  if (t.nodes[id].tag == tag.NAME) {
+    for (const fact of path.facts) {
+      if (fact.kind == PROBED && fact.guard != 0 && fact.guard == t.nodes[id].ref + 1) {
+        presence(t, path, fact.owner, fact.point, coalesced ? fallback : fact.site, guard, literal, same)
+      }
+    }
+    return
+  }
+  if (t.nodes[id].target != builtin.AT && t.nodes[id].target != builtin.STRING_AT) {
+    return
+  }
+  const kids = t.nodes[id].kids
+  const from = t.nodes[id].tag == tag.CALL ? t.nodes[kids[0]].kids[0] : kids[0]
+  const owner = collection(t, path, from)
+  const at = point(t, path, kids[1], 0)
+  if (owner >= 0 && at.root != UNKNOWN && at.size < 0) {
+    presence(t, path, owner, at, fallback, guard, literal, same)
+  }
+}
+
+function remember(mut path: Path, decl: int, value: int, at: Point) {
+  if (at.root != UNKNOWN && !changes(at.root, decl) && !changes(at.size, decl)) {
+    path.facts.push({ kind: SAME, owner: decl, point: at, site: value, guard: 0 })
+  }
+}
+
+function moved(t: schema.Tree, path: Path, id: int): Point {
+  const kids = t.nodes[id].kids
+  const op = t.nodes[id].text
+  const step = point(t, path, kids[1], 0)
+  if (op == "=") {
+    return step
+  }
+  if (step.root != LITERAL || step.size >= 0) {
+    return UNCLEAR
+  }
+  const from = point(t, path, kids[0], 0)
+  return { root: from.root, shift: op == "+=" ? from.shift + step.shift : from.shift - step.shift, size: from.size }
+}
+
+function bind(t: schema.Tree, mut path: Path, decl: int, value: int) {
+  if (decl < 0 || value < 0 || fixed(t, decl) >= 0) {
+    return
+  }
+  if (decl < nulls.SPAN && (t.forms[t.nodes[value].ty] == typekey.OPTIONAL || t.nodes[value].tag == tag.BINARY && t.nodes[value].text == "??")) {
+    probe(t, path, value, decl + 1, -1, false)
+  }
+  const kind = t.nodes[value].tag
+  if (kind == tag.CALL) {
+    if (search(t.nodes[value].target)) {
+      const from = t.nodes[t.nodes[value].kids[0]].kids[0]
+      const owner = collection(t, path, from)
+      if (owner >= 0) {
+        path.facts.push({ kind: SEARCH, owner: owner, point: { root: decl, shift: 0, size: -1 }, site: value, guard: 0 })
+      }
+    }
+    return
+  }
+  if (kind != tag.NAME && kind != tag.INTEGER && kind != tag.BINARY && kind != tag.MEMBER) {
+    return
+  }
+  const at = point(t, path, value, 0)
+  remember(path, decl, value, at)
+}
+
+function readAt(t: schema.Tree, mut path: Path, id: int, from: int, index: int) {
+  const owner = collection(t, path, from)
+  if (owner < 0) {
+    return
+  }
+  const at = point(t, path, index, 0)
+  if (at.root == UNKNOWN || at.size >= 0 || t.nodes[id].target == builtin.AT) {
+    return
+  }
+  let matched = false
+  for (const fact of path.facts) {
+    if (fact.guard == 0 && fact.owner == owner && fact.point.root == at.root) {
+      if (fact.kind == BOUND && fact.point.shift >= at.shift || fact.kind == PROBED && fact.point.shift == at.shift) {
+        return
+      }
+      if (fact.kind == FOUND && at.shift > 0) {
+        matched = true
+      }
+    }
+  }
+  if (matched) {
+    const name = atoms.spelled(t, from)
+    const pos = measures.spelled(t, index, 0)
+    path.error = diag.at(t, t.nodes[id].tok, `test ${pos} < ${name}.length before reading ${name}[${pos}]: the match may be the last item`)
+  } else if (typekey.base(t, t.nodes[from].ty) == typekey.STRING) {
+    path.facts.push({ kind: READ, owner: owner, point: at, site: id, guard: 0 })
+  }
+}
+
+function comparison(t: schema.Tree, mut path: Path, id: int, yes: bool, checking: bool) {
+  const kids = t.nodes[id].kids
+  const op = t.nodes[id].text
+  const greater = op == ">" || op == ">="
+  const less = op == "<" || op == "<="
+  const equal = op == "==" || op == "!="
+  if (!greater && !less && !equal) {
+    return
+  }
+  if (checking && equal) {
+    return
+  }
+  const strict = op == ">" || op == "<"
+  const a = point(t, path, kids[0], 0)
+  const b = point(t, path, kids[1], 0)
+  if (a.size >= 0 || b.size >= 0) {
+    const extent = a.size >= 0 ? a : b
+    const at = a.size >= 0 ? b : a
+    if (at.size >= 0 || extent.root == UNKNOWN || at.root == UNKNOWN || extent.root >= 0 && at.root >= 0) {
+      return
+    }
+    const owner = extent.size
+    const root = extent.root == LITERAL ? at.root : extent.root
+    const longer = a.size >= 0 ? greater : less
+    const limit = at.shift - extent.shift - (strict == longer && !equal ? 0 : 1)
+    if (checking) {
+      for (const fact of path.facts) {
+        if (fact.kind == READ && fact.owner == owner && fact.point.root == root && fact.point.shift == limit) {
+          const test = measures.spelled(t, id, 0)
+          const read = measures.spelled(t, fact.site, 0)
+          path.error = diag.at(t, t.nodes[fact.site].tok, `test ${test} before reading ${read}, not afterwards at ${diag.where(t, t.nodes[id].tok)}`)
+          return
+        }
+      }
+    } else if (equal ? yes == (op == "==") : yes == longer) {
+      path.facts.push({ kind: BOUND, owner: owner, point: { root: root, shift: limit, size: -1 }, site: id, guard: 0 })
+    } else if (equal && root == LITERAL && at.shift == extent.shift) {
+      path.facts.push({ kind: BOUND, owner: owner, point: { root: LITERAL, shift: 0, size: -1 }, site: id, guard: 0 })
+    } else if (equal && at.shift - extent.shift == 1) {
+      for (const fact of path.facts) {
+        if (fact.kind == SEARCH && fact.owner == owner && fact.point.root == root) {
+          path.facts.push({ kind: BOUND, owner: owner, point: { root: root, shift: 1, size: -1 }, site: id, guard: 0 })
+          return
+        }
+      }
+    }
+    return
+  }
+  if (checking) {
+    return
+  }
+  if (equal) {
+    const left = t.nodes[kids[0]].tag == tag.NONE_LIT || t.nodes[kids[0]].tag == tag.STRING_LIT
+    const literal = left ? kids[0] : kids[1]
+    if (t.nodes[literal].tag == tag.NONE_LIT || t.nodes[literal].tag == tag.STRING_LIT) {
+      probe(t, path, left ? kids[1] : kids[0], 0, literal, yes == (op == "=="))
+    }
+  }
+  if (equal && yes == (op == "!=")) {
+    const blank = t.nodes[kids[0]].tag == tag.STRING_LIT ? kids[0] : kids[1]
+    if (t.nodes[blank].tag == tag.STRING_LIT && t.nodes[blank].text == "") {
+      const owner = collection(t, path, blank == kids[0] ? kids[1] : kids[0])
+      if (owner >= 0) {
+        path.facts.push({ kind: BOUND, owner: owner, point: { root: LITERAL, shift: 0, size: -1 }, site: id, guard: 0 })
+      }
+      return
+    }
+  }
+  const target = a.root == LITERAL ? b : a
+  const n = a.root == LITERAL ? a : b
+  if (target.root < 0 || n.root != LITERAL) {
+    return
+  }
+  const higher = a.root == LITERAL ? less : greater
+  const threshold = n.shift - target.shift
+  const match = equal ? (yes == (op == "==") ? threshold >= 0 : threshold == -1) : yes == higher && threshold + (strict == yes ? 1 : 0) >= 0
+  if (match) {
+    for (const fact of path.facts) {
+      if (fact.kind == SEARCH && fact.point.root == target.root) {
+        path.facts.push({ kind: FOUND, owner: fact.owner, point: fact.point, site: id, guard: 0 })
+        return
+      }
+    }
+  }
+}
+
+function assume(t: schema.Tree, mut path: Path, id: int, yes: bool, depth: int) {
+  if (id < 0 || depth > DEEP) {
+    return
+  }
+  const kind = t.nodes[id].tag
+  const kids = t.nodes[id].kids
+  const op = t.nodes[id].text
+  if (kind == tag.CALL) {
+    for (let i = 1; i < kids.length; i += 1) {
+      const arg = kids[i]
+      if (arg >= 0 && t.nodes[arg].tag == tag.BINARY && t.nodes[arg].text == "??") {
+        probe(t, path, arg, 0, -1, false)
+      }
+    }
+  }
+  if (yes && t.forms[t.nodes[id].ty] == typekey.OPTIONAL) {
+    probe(t, path, id, 0, -1, false)
+    return
+  }
+  if (kind == tag.NAME || kind == tag.MEMBER && t.nodes[id].target != builtin.LENGTH) {
+    if (yes && typekey.base(t, t.nodes[id].ty) == typekey.STRING) {
+      const owner = collection(t, path, id)
+      path.facts.push({ kind: BOUND, owner: owner, point: { root: LITERAL, shift: 0, size: -1 }, site: id, guard: 0 })
+      return
+    }
+    if (kind == tag.NAME && t.nodes[id].ty == typekey.BOOL) {
+      const value = fixed(t, t.nodes[id].ref)
+      if (value >= 0) {
+        comparison(t, path, value, yes, false)
+        return
+      }
+    }
+    for (const fact of path.facts) {
+      if (fact.guard != 0 && fact.guard == (yes ? t.nodes[id].ref + 1 : -t.nodes[id].ref - 1)) {
+        path.facts.push(guarded(fact, 0))
+      }
+    }
+  } else if (kind == tag.UNARY && op == "!") {
+    assume(t, path, kids[0], !yes, depth + 1)
+  } else if (kind == tag.BINARY && (op == "&&" && yes || op == "||" && !yes)) {
+    assume(t, path, kids[0], yes, depth + 1)
+    assume(t, path, kids[1], yes, depth + 1)
+  } else if (kind == tag.BINARY && (op == "&&" || op == "||")) {
+    let other: Path = { facts: path.facts, error: "", ends: false }
+    assume(t, path, kids[0], yes, depth + 1)
+    assume(t, other, kids[1], yes, depth + 1)
+    join(path, other)
+  } else if (kind == tag.BINARY && (op == "==" || op == "!=") && (t.nodes[kids[0]].tag == tag.BOOL_LIT || t.nodes[kids[1]].tag == tag.BOOL_LIT)) {
+    const left = t.nodes[kids[0]].tag == tag.BOOL_LIT
+    const test = left ? kids[1] : kids[0]
+    const truth = t.nodes[left ? kids[0] : kids[1]].text == "true"
+    if (t.nodes[test].ty == typekey.BOOL) {
+      assume(t, path, test, yes == (op == "==") ? truth : !truth, depth + 1)
+    }
+  } else if (kind == tag.BINARY) {
+    comparison(t, path, id, yes, false)
+  } else if (yes && kind == tag.CALL && kids.length > 1 && kids[0] >= 0 && t.nodes[kids[0]].tag == tag.MEMBER && t.nodes[kids[1]].tag == tag.STRING_LIT) {
+    const name = t.nodes[kids[0]].text
+    const owner = collection(t, path, t.nodes[kids[0]].kids[0])
+    if (owner >= 0 && (name == "startsWith" || name == "endsWith")) {
+      path.facts.push({ kind: BOUND, owner: owner, point: { root: LITERAL, shift: t.nodes[kids[1]].text.length - 1, size: -1 }, site: id, guard: 0 })
+    }
+  } else if (yes && kind == tag.MEMBER && op == "length") {
+    path.facts.push({ kind: BOUND, owner: collection(t, path, kids[0]), point: { root: LITERAL, shift: 0, size: -1 }, site: id, guard: 0 })
+  }
+}
+
+function guarded(fact: Fact, guard: int): Fact {
+  return { kind: fact.kind, owner: fact.owner, point: fact.point, site: fact.site, guard: guard }
+}
+
+function save(t: schema.Tree, mut path: Path, decl: int, value: int, replace: bool) {
+  let trial: Path = { facts: path.facts, error: "", ends: false }
+  const start = trial.facts.length
+  assume(t, trial, value, true, 0)
+  const middle = trial.facts.length
+  assume(t, trial, value, false, 0)
+  if (replace) {
+    forget(path, decl)
+  }
+  const first = path.facts.length
+  for (let i = start; i < trial.facts.length; i += 1) {
+    const add = guarded(trial.facts[i], i < middle ? decl + 1 : -decl - 1)
+    let seen = false
+    for (let j = first; j < path.facts.length; j += 1) {
+      if (agrees(path.facts[j], add)) {
+        seen = true
+        break
+      }
+    }
+    if (!seen) {
+      path.facts.push(add)
+    }
+  }
+}
+
+function agrees(a: Fact, b: Fact): bool {
+  return a.kind == b.kind && (a.kind != PROBED || a.site == b.site) && a.owner == b.owner && a.point.root == b.point.root && a.point.shift == b.point.shift && a.point.size == b.point.size && a.guard == b.guard
+}
+
+function sameBound(a: Fact, b: Fact): bool {
+  return a.kind == BOUND && b.kind == BOUND && a.owner == b.owner && a.point.root == b.point.root && a.guard == b.guard
+}
+
+function tighten(mut path: Path) {
+  const last = path.facts.length - 1
+  if (last < 1 || path.facts[last].kind != BOUND) {
+    return
+  }
+  const added = path.facts[last]
+  for (let i = 0; i < last; i += 1) {
+    const old = path.facts[i]
+    if (sameBound(old, added)) {
+      if (old.point.shift < added.point.shift) {
+        path.facts[i] = added
+      }
+      path.facts.pop()
+      return
+    }
+  }
+}
+
+function join(mut path: Path, other: Path) {
+  if (path.error == "" && other.error != "") {
+    path.error = other.error
+  }
+  if (path.ends) {
+    path.facts = other.facts
+    path.ends = other.ends
+  } else if (!other.ends) {
+    let shared: Fact[] = []
+    for (let i = 0; i < path.facts.length; i += 1) {
+      const a = path.facts[i]
+      if (i < other.facts.length && agrees(a, other.facts[i])) {
+        shared.push(a)
+        continue
+      }
+      let matched = -1
+      for (let j = 0; j < other.facts.length; j += 1) {
+        const b = other.facts[j]
+        if (agrees(a, b)) {
+          matched = j
+          break
+        }
+        if (sameBound(a, b) && (matched < 0 || b.point.shift > other.facts[matched].point.shift)) {
+          matched = j
+        }
+      }
+      if (matched >= 0) {
+        const b = other.facts[matched]
+        shared.push(a.point.shift <= b.point.shift ? a : b)
+      }
+    }
+    path.facts = shared
+  }
+}
+
+function split(t: schema.Tree, mut path: Path, test: int): Path {
+  const op = t.nodes[test].text
+  if (t.nodes[test].tag == tag.BINARY && (op == "&&" || op == "||")) {
+    const kids = t.nodes[test].kids
+    let other = split(t, path, kids[0])
+    if (op == "&&") {
+      const failed = split(t, path, kids[1])
+      join(other, failed)
+      return other
+    }
+    const failed = split(t, other, kids[1])
+    join(path, other)
+    return failed
+  }
+  boundary(t, path, test)
+  let other: Path = { facts: path.facts.slice(0, path.facts.length), error: "", ends: false }
+  assume(t, path, test, true, 0)
+  assume(t, other, test, false, 0)
+  return other
+}
+
+function branch(t: schema.Tree, mut path: Path, test: int, yes: int, no: int) {
+  let other = split(t, path, test)
+  boundary(t, path, yes)
+  boundary(t, other, no)
+  const exits = path.ends != other.ends
+  join(path, other)
+  if (exits) {
+    tighten(path)
+  }
+}
+
+function effect(t: schema.Tree, mut path: Path, id: int) {
+  const kids = t.nodes[id].kids
+  const fn = t.nodes[id].ref
+  if (fn >= 0 && t.nodes[fn].tag == tag.FN) {
+    const params = t.nodes[t.nodes[fn].kids[0]].kids
+    for (let i = 0; i < params.length && i + 1 < kids.length; i += 1) {
+      if (t.nodes[params[i]].tag == tag.MUT_PARAM) {
+        const changed = place(t, path, kids[i + 1])
+        forget(path, changed)
+      }
+    }
+  } else if (kids[0] >= 0 && t.nodes[kids[0]].tag == tag.MEMBER) {
+    const name = t.nodes[kids[0]].text
+    const from = t.nodes[kids[0]].kids[0]
+    const code = t.nodes[id].target
+    if (code == builtin.CODE || code == builtin.POINT || code == builtin.AT) {
+      readAt(t, path, id, from, kids[1])
+    } else if (ADDS.indexOf(name) >= 0 || name == "pop" || name == "shift" || name == "sort" || name == "reverse") {
+      const changed = place(t, path, from)
+      forget(path, changed)
+    }
+  }
+}
+
+function boundary(t: schema.Tree, mut path: Path, id: int) {
+  if (id < 0 || path.ends || path.error != "") {
+    return
+  }
+  const kind = t.nodes[id].tag
+  const kids = t.nodes[id].kids
+  const op = t.nodes[id].text
+  if (kind == tag.IF_STMT || kind == tag.TERNARY) {
+    branch(t, path, kids[0], kids[1], kids[2])
+    return
+  }
+  if (kind == tag.BINARY && (op == "&&" || op == "||")) {
+    branch(t, path, kids[0], op == "&&" ? kids[1] : -1, op == "||" ? kids[1] : -1)
+    return
+  }
+  if (kind == tag.LET_DECL || kind == tag.CONST_DECL || kind == tag.ASSIGN) {
+    boundary(t, path, kids[1])
+    const decl = kind != tag.ASSIGN ? id : place(t, path, kids[0])
+    if (decl >= 0 && decl < nulls.SPAN && kids[1] >= 0 && t.nodes[kids[1]].ty == typekey.BOOL && (kind != tag.ASSIGN || op == "=")) {
+      if (fixed(t, decl) < 0) {
+        save(t, path, decl, kids[1], kind == tag.ASSIGN)
+      }
+      return
+    }
+    if (kind == tag.ASSIGN) {
+      if (decl >= 0 && t.nodes[kids[0]].ty == typekey.INT && (op == "+=" || op == "-=" || op == "=" && t.nodes[kids[1]].tag == tag.BINARY)) {
+        const at = moved(t, path, id)
+        forget(path, decl)
+        remember(path, decl, kids[1], at)
+        return
+      }
+      const writes = t.nodes[kids[0]].tag == tag.INDEX ? collection(t, path, t.nodes[kids[0]].kids[0]) : decl
+      forget(path, writes)
+    }
+    if (kind != tag.ASSIGN || op == "=") {
+      bind(t, path, decl, kids[1])
+    }
+    return
+  }
+  if (kind == tag.WHILE_STMT || kind == tag.FOR_STMT || kind == tag.FOR_OF) {
+    let before: Fact[] = []
+    for (const fact of path.facts) {
+      if (fact.kind != READ) {
+        before.push(fact)
+      }
+    }
+    path.facts = before
+    const test = kind == tag.FOR_STMT ? kids[1] : kids[0]
+    if (kind == tag.FOR_STMT) {
+      boundary(t, path, kids[0])
+    }
+    boundary(t, path, test)
+    if (kind != tag.FOR_OF) {
+      assume(t, path, test, true, 0)
+    }
+    boundary(t, path, kind == tag.FOR_STMT ? kids[3] : kids[1])
+    path.facts = []
+    path.ends = false
+    return
+  }
+  if (kind == tag.ARROW) {
+    return
+  }
+  if (kind == tag.SWITCH_STMT || kind == tag.TRY_STMT) {
+    path.facts = []
+    return
+  }
+  for (const kid of kids) {
+    boundary(t, path, kid)
+  }
+  if (kind == tag.CALL) {
+    effect(t, path, id)
+  } else if (kind == tag.INDEX) {
+    readAt(t, path, id, kids[0], kids[1])
+  } else if (kind == tag.BINARY) {
+    comparison(t, path, id, false, true)
+  } else if (kind == tag.RETURN_STMT || kind == tag.BREAK_STMT || kind == tag.CONTINUE_STMT || kind == tag.FAIL_STMT) {
+    path.ends = true
   }
 }

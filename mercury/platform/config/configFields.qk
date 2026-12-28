@@ -36,6 +36,7 @@ const GLOBAL_CONFIG_FIELDS: globalConfig.ConfigField[] = [
   { key: "switchboardCapacity", shape: "object" },
   { key: "backgroundSessionsLaunchCrewmates", shape: "boolean" },
   { key: "sessionManagerAtStart", shape: "string" },
+  { key: "workWithWindowsClosed", shape: "boolean", fallback: "false" },
   { key: "wards", shape: "string" },
   { key: "computerUse", shape: "boolean" },
   { key: "computerAccess", shape: "string" },

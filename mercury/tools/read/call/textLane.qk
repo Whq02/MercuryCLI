@@ -93,7 +93,8 @@ function readTextLaneWithin(path: string, source: judgedFile.File | null, input:
   if (keepFullRead) {
     readPieces.printed(seat, path, rowsShown)
   } else {
-    const known = readPieces.read(fileStateCache.shown(seat, path), range, rowsShown, fileStateCache.roundOf(seat))
+    const previous = fileStateCache.shown(seat, path)
+    const known = readPieces.read(previous, coveredWholeFile && previous == null ? null : range, rowsShown, fileStateCache.roundOf(seat))
     readCall.keepRead(seat, path, { ...fileStateCache.held(readContent, range.mtimeMs, coveredWholeFile ? 0 : lineOffset + 1, coveredWholeFile ? null : shown.count, outlineBody != null && !folded, above), place: source?.place, pieces: source == null || coveredWholeFile ? null : known.pieces, numbers: known.numbers, folded }, input)
   }
   if (source != null) {

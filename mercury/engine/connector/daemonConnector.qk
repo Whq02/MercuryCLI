@@ -1454,7 +1454,8 @@ function statusIn(seat: Seat, now: int): seatLive.SeatStatusV1 {
     stuck: false,
     isolation: seat.record.isolation,
     branchLabel: seat.record.branchLabel,
-    runner: daemonAdmission.runnerShown(seat.admission, facts?.runner)
+    runner: daemonAdmission.runnerShown(seat.admission, facts?.runner),
+    slow: facts?.slow
   }
   return live.status(seat.live, base, floor, carrier.gone(seat.carrier) ? null : sends.deliveredSinceMs(seat.sends), daemonFacts.streamIdleTimeoutMs(seat.facts), now)
 }

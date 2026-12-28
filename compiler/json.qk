@@ -101,22 +101,183 @@ function scalar(text: string, mut at: int): Value fails BadJson {
   if (c == 45 || (c >= 48 && c <= 57)) {
     return numeral(text, at)
   }
-  const spelling = c == 116 ? "true" : c == 102 ? "false" : "null"
-  if (text.slice(at, at + spelling.length) != spelling) {
-    fail BadJson { at: at }
-  }
-  at += spelling.length
+  skipWord(text, at, c)
   if (c == 110) {
     return null
   }
   return c == 116
 }
 
-function numeral(text: string, mut at: int): Value fails BadJson {
-  const start = at
-  const whole = code(text, start) == 45 ? start + 1 : start
-  const point = code(text, whole) == 48 ? whole + 1 : digits(text, whole)
-  const tail = code(text, point) == 46 ? digits(text, point + 1) : point
+function skipWord(text: string, mut at: int, c: int) fails BadJson from json {
+  const spelling = c == 116 ? "true" : c == 102 ? "false" : "null"
+  if (!text.startsWith(spelling, at)) {
+    fail BadJson { at: at }
+  }
+  at += spelling.length
+}
+
+function skipQuoted(text: string, mut at: int) fails BadJson from json {
+  at += 1
+  let c = stop(text, at)
+  while (c == 92) {
+    escapeCode(text, at)
+    c = stop(text, at)
+  }
+  if (c != 34) {
+    fail BadJson { at: at }
+  }
+  at += 1
+}
+
+function skipScalar(text: string, mut at: int, c: int) fails BadJson from json {
+  if (c == 34) {
+    skipQuoted(text, at)
+  } else if (c == 45 || (c >= 48 && c <= 57)) {
+    let point = 0
+    let tail = 0
+    at = numberEnd(text, c == 45 ? at + 1 : at, point, tail)
+  } else {
+    skipWord(text, at, c)
+  }
+}
+
+function skipFieldValue(text: string, mut at: int, depth: int) fails BadJson from json {
+  let c = code(text, at)
+  if (c != 91 && c != 123) {
+    skipScalar(text, at, c)
+    return
+  }
+  let open = 0
+  let objects = 0
+  let outer: int[] = []
+  let ready = false
+  let naming = false
+  while (!ready || open > 0) {
+    if (naming) {
+      if (c != 34) {
+        fail BadJson { at: at }
+      }
+      skipQuoted(text, at)
+      if (next(text, at) != 58) {
+        fail BadJson { at: at }
+      }
+      at += 1
+      naming = false
+    } else if (ready) {
+      const end = (objects & 1) == 0 ? 93 : 125
+      if (c != 44 && c != end) {
+        fail BadJson { at: at }
+      }
+      at += 1
+      ready = c == end
+      naming = !ready && end == 125
+      if (ready) {
+        open -= 1
+        if (open > 0 && (open & 63) == 0) {
+          objects = outer[outer.length - 1]
+          outer.pop()
+        } else {
+          objects = objects >> 1
+        }
+      }
+    } else if (c == 91 || c == 123) {
+      if (depth + open == 256) {
+        fail BadJson { at: at }
+      }
+      at += 1
+      ready = next(text, at) == c + 2
+      if (ready) {
+        at += 1
+      } else {
+        if (open > 0 && (open & 63) == 0) {
+          outer.push(objects)
+        }
+        naming = c == 123
+        objects = (objects << 1) | (naming ? 1 : 0)
+        open += 1
+      }
+    } else {
+      skipScalar(text, at, c)
+      ready = true
+    }
+    c = next(text, at)
+  }
+}
+
+function rowKey(text: string, mut at: int, mut start: int, mut size: int): string fails BadJson from json {
+  if (code(text, at) != 34) {
+    fail BadJson { at: at }
+  }
+  start = at + 1
+  let end = start
+  if (stop(text, end) != 34) {
+    const key = quoted(text, at)
+    start = 0
+    size = key.length
+    return key
+  }
+  at = end + 1
+  size = end - start
+  return text
+}
+
+function rowFieldValue(text: string, offset: int): Value fails BadJson from json {
+  if (offset < 0) {
+    return null
+  }
+  let end = offset
+  skipFieldValue(text, end, 1)
+  return parse(text.slice(offset, end))
+}
+
+function rowText(text: string, offset: int): string fails BadJson | Misfit from json {
+  return rowSharedText(text, offset, null)
+}
+
+function rowSharedText(text: string, offset: int, prior: string | null): string fails BadJson | Misfit from json {
+  if (offset < 0 || code(text, offset) != 34) {
+    fail Misfit
+  }
+  let at = offset
+  return quotedWithPrior(text, at, prior)
+}
+
+function rowBool(text: string, offset: int): bool fails Misfit from json {
+  const c = offset < 0 ? -1 : code(text, offset)
+  if (c != 116 && c != 102) {
+    fail Misfit
+  }
+  return c == 116
+}
+
+function rowInt(text: string, offset: int): int fails BadJson | Misfit from json {
+  const c = offset < 0 ? -1 : code(text, offset)
+  if (c != 45 && (c < 48 || c > 57)) {
+    fail Misfit
+  }
+  let at = offset
+  let exact = false
+  const n = numberValue(text, at, exact)
+  if (!exact) {
+    fail Misfit
+  }
+  return n
+}
+
+function rowFloat(text: string, offset: int): float fails BadJson | Misfit from json {
+  const c = offset < 0 ? -1 : code(text, offset)
+  if (c != 45 && (c < 48 || c > 57)) {
+    fail Misfit
+  }
+  let at = offset
+  let exact = false
+  const n = numberValue(text, at, exact)
+  return exact ? n : parseFloat(text.slice(offset, at))
+}
+
+function numberEnd(text: string, whole: int, mut point: int, mut tail: int): int fails BadJson from json {
+  point = code(text, whole) == 48 ? whole + 1 : digits(text, whole)
+  tail = code(text, point) == 46 ? digits(text, point + 1) : point
   const exponent = (code(text, tail) | 32) == 101
   const sign = exponent ? code(text, tail + 1) : 0
   const first = sign == 43 || sign == 45 ? tail + 2 : tail + 1
@@ -125,7 +286,33 @@ function numeral(text: string, mut at: int): Value fails BadJson {
   if (gap >= 0) {
     fail BadJson { at: gap }
   }
+  return end
+}
+
+function numeral(text: string, mut at: int): Value fails BadJson {
+  const start = at
+  let exact = false
+  const n = numberValue(text, at, exact)
+  return exact ? n : { kind: "decimal", literal: text.slice(start, at) }
+}
+
+function numberValue(text: string, mut at: int, mut exact: bool): int fails BadJson from json {
+  const start = at
+  const whole = code(text, start) == 45 ? start + 1 : start
+  let point = 0
+  let tail = 0
+  const end = numberEnd(text, whole, point, tail)
   at = end
+  if (end == point && end - whole < 19) {
+    let value = 0
+    for (let i = whole; i < end; i += 1) {
+      value = value * 10 + text.charCodeAt(i) - 48
+    }
+    exact = true
+    return whole > start ? 0 - value : value
+  }
+  const sign = code(text, tail + 1)
+  const first = sign == 43 || sign == 45 ? tail + 2 : tail + 1
   let shift = 0
   for (let i = first; i < end && shift < 1 << 50; i += 1) {
     shift = shift * 10 + text.charCodeAt(i) - 48
@@ -149,9 +336,7 @@ function numeral(text: string, mut at: int): Value fails BadJson {
     n = grow(n, 0)
     scale -= 1
   }
-  if (n > 0 || (n < 0 && scale < 0) || (n == 1 << 63 && whole == start)) {
-    return { kind: "decimal", literal: text.slice(start, end) }
-  }
+  exact = !(n > 0 || (n < 0 && scale < 0) || (n == 1 << 63 && whole == start))
   return whole > start ? n : 0 - n
 }
 
@@ -161,7 +346,11 @@ function grow(n: int, d: int): int {
 
 function digits(text: string, at: int): int {
   let end = at
-  while (code(text, end) >= 48 && code(text, end) <= 57) {
+  while (end < text.length) {
+    const c = text.charCodeAt(end)
+    if (c < 48 || c > 57) {
+      break
+    }
     end += 1
   }
   return end
@@ -181,19 +370,31 @@ function stop(s: string, mut i: int): int {
 }
 
 function quoted(text: string, mut at: int): string fails BadJson {
+  return quotedWithPrior(text, at, null)
+}
+
+function quotedWithPrior(text: string, mut at: int, prior: string | null): string fails BadJson from json {
   let start = at + 1
   let i = start
   let c = stop(text, i)
   if (c == 34) {
     at = i + 1
-    return text.slice(start, i)
+    return prior != null && prior.length == i - start && text.startsWith(prior, start) ? prior : text.slice(start, i)
   }
   let parts: string[] = []
+  let chunks: string[] | null = null
   while (c == 92) {
     if (start < i) {
       parts.push(text.slice(start, i))
     }
     parts.push(escape(text, i))
+    if (parts.length >= 128) {
+      if (chunks == null) {
+        chunks = []
+      }
+      chunks.push(parts.join(""))
+      parts = []
+    }
     start = i
     c = stop(text, i)
   }
@@ -202,24 +403,37 @@ function quoted(text: string, mut at: int): string fails BadJson {
   }
   at = i + 1
   parts.push(text.slice(start, i))
-  return parts.join("")
+  let value = parts.join("")
+  if (chunks != null) {
+    chunks.push(value)
+    value = chunks.join("")
+  }
+  return prior != null && value == prior ? prior : value
 }
 
 function escape(text: string, mut at: int): string fails BadJson {
+  return String.fromCodePoint(escapeCode(text, at))
+}
+
+function escapeCode(text: string, mut at: int): int fails BadJson from json {
   const c = code(text, at + 1)
-  const short = c < 0 ? -1 : SHORT.indexOf(text[at + 1])
-  if (short >= 0) {
-    at += 2
-    return RAW[short]
+  if (c != 117) {
+    for (let i = 0; i < SHORT.length; i += 1) {
+      if (c == SHORT.charCodeAt(i)) {
+        at += 2
+        return RAW.charCodeAt(i)
+      }
+    }
+    fail BadJson { at: at }
   }
-  const high = c == 117 ? hex(text, at + 2) : -1
+  const high = hex(text, at + 2)
   const low = code(text, at + 6) == 92 && code(text, at + 7) == 117 ? hex(text, at + 8) : -1
   const pair = high >= 0xd800 && high < 0xdc00 && low >= 0xdc00 && low < 0xe000
   if (high < 0) {
     fail BadJson { at: at }
   }
   at += pair ? 12 : 6
-  return String.fromCodePoint(pair ? 0x10000 + ((high - 0xd800) << 10) + low - 0xdc00 : high)
+  return pair ? 0x10000 + ((high - 0xd800) << 10) + low - 0xdc00 : high
 }
 
 function hex(text: string, at: int): int {
@@ -286,36 +500,60 @@ function matches(v: Value, w: Value): bool {
 }
 
 function stringify(v: Value): string {
-  let out: string[] = []
-  appendValue(v, out)
-  return out.join("")
+  if (v != null && v.kind == "string") {
+    return quoteToken(v)
+  }
+  if (v != null && v.kind == "decimal") {
+    return v.literal
+  }
+  let out = ""
+  renderRaw(v, out)
+  return out
 }
 
 function appendValue(v: Value, mut out: string[]) {
+  let text = ""
+  renderTokens(v, text, out, true)
+}
+
+function renderRaw(v: Value, mut out: string) from json {
+  let pieces: string[] = []
+  renderTokens(v, out, pieces, false)
+}
+
+function emitToken(token: string, mut out: string, mut pieces: string[], split: bool) from json {
+  if (split) {
+    pieces.push(token)
+  } else {
+    out += token
+  }
+}
+
+function renderTokens(v: Value, mut out: string, mut pieces: string[], split: bool) from json {
   let open: Open[] = []
   let keys: string[][] = []
   let at: int[] = []
   let value = v
   while (true) {
     if (value == null) {
-      out.push("null")
+      emitToken("null", out, pieces, split)
     } else {
       switch (value.kind) {
         case "string":
-          quote(value, out)
+          emitToken(quoteToken(value), out, pieces, split)
         case "int":
-          out.push(String(value))
+          emitToken(String(value), out, pieces, split)
         case "decimal":
-          out.push(value.literal)
+          emitToken(value.literal, out, pieces, split)
         case "bool":
-          out.push(value ? "true" : "false")
+          emitToken(value ? "true" : "false", out, pieces, split)
         case "list":
-          out.push("[")
+          emitToken("[", out, pieces, split)
           open.push(value)
           keys.push([])
           at.push(0)
         case "map":
-          out.push("{")
+          emitToken("{", out, pieces, split)
           open.push(value)
           keys.push(value.keys())
           at.push(0)
@@ -332,20 +570,20 @@ function appendValue(v: Value, mut out: string[]) {
       const array = node.kind == "list"
       more = i == (node.kind == "list" ? node.list.length : keys[top].length)
       if (more) {
-        out.push(array ? "]" : "}")
+        emitToken(array ? "]" : "}", out, pieces, split)
         open.pop()
         keys.pop()
         at.pop()
       } else {
         at[top] = i + 1
         if (i > 0) {
-          out.push(",")
+          emitToken(",", out, pieces, split)
         }
         if (node.kind == "list") {
           value = node.list[i]
         } else {
-          quote(keys[top][i], out)
-          out.push(":")
+          emitToken(quoteToken(keys[top][i]), out, pieces, split)
+          emitToken(":", out, pieces, split)
           value = node.map.get(keys[top][i])
         }
       }
@@ -400,12 +638,110 @@ function quote(s: string, mut out: string[]) {
   out.push(quoteToken(s))
 }
 
+function rowSample(text: string, start: int): Value fails BadJson from json {
+  const c = code(text, start)
+  if (c == 91) {
+    return { kind: "list", list: [] }
+  }
+  if (c == 123) {
+    return { kind: "map", map: new Map() }
+  }
+  let at = start
+  return scalar(text, at)
+}
+
+function rowNonList(text: string, start: int): Value fails BadJson from json {
+  let at = start
+  skipFieldValue(text, at, 0)
+  if (next(text, at) >= 0) {
+    fail BadJson { at: at }
+  }
+  return rowSample(text, start)
+}
+
+function validatedRowOffsets(text: string, mut at: int, ref: string, pieces: string[]): Map<string, int> fails BadJson from json {
+  let known: Map<string, Digest> = new Map()
+  const list = digest(pieces, known, ref)
+  const record = digest(pieces, known, list.each)
+  let offsets: Map<string, int> = new Map()
+  for (const arm of record.arms) {
+    if (arm.chooser != "") {
+      offsets.set(arm.chooser, -1)
+    }
+    for (let i = 0; i < arm.tests.length; i += 2) {
+      offsets.set(arm.tests[i], -1)
+    }
+    for (const name of arm.names) {
+      offsets.set(name, -1)
+    }
+  }
+  at += 1
+  while (next(text, at) == 34) {
+    const key = quoted(text, at)
+    next(text, at)
+    at += 1
+    next(text, at)
+    if (offsets.has(key)) {
+      offsets.set(key, at)
+    }
+    skipFieldValue(text, at, 2)
+    if (next(text, at) != 44) {
+      break
+    }
+    at += 1
+  }
+  at += 1
+  return offsets
+}
+
+function rowEvidence(text: string, start: int, offsets: Map<string, int> | null): Value fails BadJson from json {
+  if (offsets == null) {
+    return rowSample(text, start)
+  }
+  let fields: Map<string, Value> = new Map()
+  for (const key of offsets.keys()) {
+    const pos = offsets.get(key)
+    if (pos != null && pos >= 0) {
+      fields.set(key, rowSample(text, pos))
+    }
+  }
+  return fields
+}
+
+function rowProblem(text: string, start: int, index: int, passed: int, ref: string, pieces: string[]): string fails BadJson from json {
+  let at = start
+  let offsets: Map<string, int> | null = null
+  if (code(text, at) == 123) {
+    offsets = validatedRowOffsets(text, at, ref, pieces)
+  } else {
+    skipFieldValue(text, at, 1)
+  }
+  while (next(text, at) == 44) {
+    at += 1
+    next(text, at)
+    skipFieldValue(text, at, 1)
+  }
+  if (code(text, at) != 93) {
+    fail BadJson { at: at }
+  }
+  at += 1
+  if (next(text, at) >= 0) {
+    fail BadJson { at: at }
+  }
+  const bad = rowEvidence(text, start, offsets)
+  return misfitFrom([bad], ref, pieces, index, passed)
+}
+
 function misfit(v: Value, ref: string, pieces: string[]): string {
+  return misfitFrom(v, ref, pieces, 0, 0)
+}
+
+function misfitFrom(v: Value, ref: string, pieces: string[], first: int, passed: int): string from json {
   let stack: Look[] = []
   let known: Map<string, Digest> = new Map()
   let lack: Lack = { place: "", found: "", wanted: "", rise: 0 }
   let state = step(v, ref, pieces, known, stack, lack)
-  let steps = 0
+  let steps = passed
   while (stack.length > 0 && steps < STEPS) {
     steps += 1
     const top = stack.length - 1
@@ -415,7 +751,7 @@ function misfit(v: Value, ref: string, pieces: string[]): string {
       if (mode == "fields" && lack.place == "" && lack.found == "null" && !has(held, stack[top].names[stack[top].at])) {
         lack.found = "nothing"
       }
-      lack.place = segment(stack[top]) + lack.place
+      lack.place = (first > 0 && top == 0 ? `[${first}]` : segment(stack[top])) + lack.place
       lack.rise += 2
       stack.pop()
       continue

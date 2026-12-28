@@ -1,3 +1,5 @@
+const EFFORT_WORDS = "Reasoning effort for the selected model, for example high or persistent"
+
 const OPTIONS: commandLine.Option[] = [
   { flags: "-d", words: "Write debug output to the `debug` folder of the home folder of Mercury" },
   { flags: "--debug [filter]", words: "Write debug output. With a filter, write only the parts that it names" },
@@ -39,7 +41,7 @@ const OPTIONS: commandLine.Option[] = [
   { flags: "--model <model>", words: "The model of this session" },
   { flags: "--advise", words: "Enable the advisor for this run: a second model that writes notes to the agent. The Advisor row of /config must be on" },
   { flags: "--code-mode", words: "Start in code mode: the model writes one program for many tool calls. Code mode requires Flow or Sovereign mode" },
-  { flags: "--effort <level>", words: "Reasoning effort: low, medium, high, xhigh or max", invalid: cli.effortInvalid },
+  { flags: "--effort <level>", words: EFFORT_WORDS, invalid: cli.effortInvalid },
   { flags: "--provider-preview <betas...>", words: "Beta headers for the provider" },
   { flags: "--project <directory>", words: "Start in this folder. Put this option before the command word: {program} --project FOLDER run \"PROMPT\"", invalid: cli.projectInvalid },
   { flags: "--config <file-or-json>", words: "More settings for this session: a JSON file or JSON text" },

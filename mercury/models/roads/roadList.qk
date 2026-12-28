@@ -30,16 +30,19 @@ const PAIRS: Map<string, string[]> = {
 }
 
 door function unread(family: string): bool uses secrets, files, shell {
-  if (signInLedger.readSignInRecord(family) == null) {
-    return false
-  }
+  return signInLedger.readSignInRecord(family) != null && storeProblem(family) != ""
+}
+
+door function storeProblem(family: string): string uses secrets, files, shell {
   try {
     for (const name of [family, ...(PAIRS.get(family) ?? [])]) {
       secureStorage.get(name)
     }
-    return false
-  } catch (e: secrets.Exposed | secrets.Denied) {
-    return true
+    return ""
+  } catch (e: secrets.Exposed) {
+    return prompts.STORE_EXPOSED
+  } catch (e: secrets.Denied) {
+    return prompts.STORE_UNREADABLE
   }
 }
 

@@ -41,6 +41,7 @@ function agentRow(agent: crew.Agent): connectorTypes.WorkRowV1 {
   const effort = crew.wantedEffort(agent.name)
   if (effort != "") {
     row.effort = effort
+    row.effortChosen = seat.effortChosen
   }
   row.toolUses = seat.tools
   row.sentOn = seat.sentOn

@@ -42,7 +42,7 @@ type Holding = { window: int, effective: int, blockingLimit: int, own: bool }
 
 type Due = { kind: "unset" } | { kind: "unknown" } | { kind: "line", tokens: int }
 
-type Warning = { level: TokenWarningLevel, pctLeft: int }
+type Warning = { level: TokenWarningLevel, tokensLeft: int, pctLeft: int }
 
 function seated(model: string): Seated uses files, shell {
   const config = globalConfig.getGlobalConfig()
@@ -211,17 +211,16 @@ function calculateTokenWarningState(tokenUsage: int, s: Seated, settingsWindow: 
   }
   const warningThreshold = max(ceiling - WARNING_THRESHOLD_BUFFER_TOKENS, (ceiling * WARNING_MIN_CEILING_NUMERATOR + WARNING_MIN_CEILING_DENOMINATOR - 1) / WARNING_MIN_CEILING_DENOMINATOR)
   const blockingLimit = carried ? getModelBlockingLimit(s) : lift > 0 ? min(getModelBlockingLimit(s), chosen + lift) : chosen
-  const left: float = ceiling - tokenUsage
+  const tokensLeft = max(0, ceiling - tokenUsage)
   const fullWindow: float = s.fullWindow
-  const pctLeft = s.fullWindow > 0 ? max(0, Math.round(left / fullWindow * 100.0)) : 0
+  const pctLeft = s.fullWindow > 0 ? Math.round(tokensLeft / fullWindow * 100.0) : 0
+  let level: TokenWarningLevel = "ok"
   if (tokenUsage >= blockingLimit) {
-    return { level: "blocked", pctLeft }
+    level = "blocked"
+  } else if (autoEnabled && tokenUsage >= ceiling) {
+    level = "compact"
+  } else if (tokenUsage >= warningThreshold) {
+    level = "warn"
   }
-  if (autoEnabled && tokenUsage >= ceiling) {
-    return { level: "compact", pctLeft }
-  }
-  if (tokenUsage >= warningThreshold) {
-    return { level: "warn", pctLeft }
-  }
-  return { level: "ok", pctLeft }
+  return { level, tokensLeft, pctLeft }
 }

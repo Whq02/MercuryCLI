@@ -592,6 +592,9 @@ function ownTerminalOf(front: desktopDriver.DesktopApplication | null): desktopD
     ownerApp = attached
     ownerPid = pid
   } else if (files.system() == "linux") {
+    if (front == null && (hostEnv.personVar("DISPLAY") ?? "") == "" && hostEnv.personVar("WAYLAND_DISPLAY") == null && (hostEnv.personVar("XDG_SESSION_TYPE") ?? "").toLowerCase() != "wayland") {
+      return terminalUnknown(front, false)
+    }
     const window = parseInt(shell.env("WINDOWID") ?? "") ?? 0
     terminal = (window > 0 ? ownXTerminal(window) : null) ?? ownXTerminal(0)
   } else {

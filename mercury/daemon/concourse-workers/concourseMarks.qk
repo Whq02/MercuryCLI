@@ -67,6 +67,7 @@ function markParkedByThePerson(runnerIds: string[]) uses files, shell, clock, sc
   if (runnerIds.length == 0) {
     return
   }
+  let stopped: string[] = []
   try {
     concourseStore.updateConcourseWorkers(held => {
       let workers = held
@@ -76,11 +77,17 @@ function markParkedByThePerson(runnerIds: string[]) uses files, shell, clock, sc
           continue
         }
         workers.set(runnerId, { ...rec, parkedByThePerson: true })
+        stopped.push(rec.sessionId)
       }
       return workers
     })
   } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
     screen.error(`[daemon] the stop was not stamped on the session records, so their work goes on when the chats open again: ${e.words}`)
+  }
+  for (const session of stopped) {
+    concourseDispatch.withdrawHeldLines(session, true) catch (e: storeLock.LockBusy) {
+      screen.error(`[daemon] ${session}: the waiting messages could not be removed: ${e.words}`)
+    }
   }
 }
 

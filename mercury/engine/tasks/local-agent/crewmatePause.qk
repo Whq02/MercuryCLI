@@ -5,6 +5,7 @@ const LEAD_RESUME_NOTE = "The provider answers again, and Mercury continues this
 const LEAD_STOPPED = "Mercury does not continue this turn by itself. Your next prompt continues it."
 const WAIT_TURN = "lead-wait"
 const SIGN_IN_ENDED = "sign-in ended"
+const STORE_UNREADABLE = "sign-in store unavailable"
 const OVERLOADED = "provider overloaded"
 const OUT_OF_CREDIT = "out of credit"
 const UNREACHABLE = "provider unreachable"
@@ -38,7 +39,7 @@ function pauseCountdownWords(ms: int): string {
 }
 
 function probed(p: Pause): bool {
-  return p.resumesAtMs == null && p.retried != true && (p.why == OVERLOADED || (p.why != SIGN_IN_ENDED && !runtimePosture.isUnattendedRun()))
+  return p.why != STORE_UNREADABLE && p.resumesAtMs == null && p.retried != true && (p.why == OVERLOADED || (p.why != SIGN_IN_ENDED && !runtimePosture.isUnattendedRun()))
 }
 
 function noAnswer(p: Pause): bool {
@@ -46,6 +47,9 @@ function noAnswer(p: Pause): bool {
 }
 
 function pauseResumeWords(p: Pause, now: int): string {
+  if (p.why == STORE_UNREADABLE) {
+    return "send a message when Mercury can read the sign-in store again"
+  }
   if (p.retried == true) {
     return "retried once by itself and was refused again — a message resumes it"
   }

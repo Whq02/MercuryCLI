@@ -171,6 +171,10 @@ function main(given: string[]): int uses files, shell, screen, network, clock, r
     holdSessionJob.keepSessionJob(given.at(1))
     return 0
   }
+  if (files.system() == "windows" && given.at(0) == installLayout.FINISH_COMMAND_CHANGE) {
+    installLayout.finishCommandChange(given.at(1))
+    return 0
+  }
   if (given.at(0) == shutIn.FLAG) {
     return shutIn.run(given.slice(1))
   }
@@ -268,7 +272,7 @@ function launched(given: string[]): int uses files, shell, screen, network, cloc
       if (printed != null) {
         return printed
       }
-    } else if (found.hidden != true && printsOnly(commandHelp.nameOf(found.term), parsed)) {
+    } else if (found.hidden != true && !(relayStamps.socket != null && parsed.operands.at(0) == "run") && printsOnly(commandHelp.nameOf(found.term), parsed)) {
       return commanded(found, parsed.unknown, parsed.given)
     }
   }
@@ -284,6 +288,7 @@ function launched(given: string[]): int uses files, shell, screen, network, cloc
   debugLog.noteLaunchArgs(argv)
   const carries = takesOver(parsed, argv)
   if (carries) {
+    if (files.system() == "windows") installLayout.sweepCopies(installLayout.resolveLayoutRoots())
     takeOver.takeOver()
   }
   trust.settleAnswers()

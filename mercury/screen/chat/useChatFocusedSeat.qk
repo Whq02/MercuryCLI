@@ -102,6 +102,8 @@ door function watchLet(mine: int) {
 }
 
 function projectionMoves(mine: int, w: watchRoot.WatchedRoot): int uses files, shell, clock {
+  let watching = ""
+  let name = ""
   while (chat.alive()) {
     const ticket = followTicket()
     if (!following(mine, ticket)) {
@@ -115,8 +117,15 @@ function projectionMoves(mine: int, w: watchRoot.WatchedRoot): int uses files, s
       break
     }
     if (read.changes.length > 0) {
-      projectionsMoved()
-      chat.mirrorDue()
+      const id = focusedConnector.focusedSessionId()
+      if (id != watching) {
+        watching = id
+        name = `${seatProjections.safeName(id)}.json`.toLowerCase()
+      }
+      if (read.changes.some(change => change.name == "" || change.name.toLowerCase() == name)) {
+        projectionsMoved()
+        chat.mirrorDue()
+      }
     } else {
       clock.wait(ticket, clock.NO_DEADLINE)
     }
@@ -213,7 +222,7 @@ function savedSeats(record: string): helmLanesModelTypes.CrewSeat[] uses files, 
   const found = clock.now()
   for (const meta of crew.seatMetas(record)) {
     const status = meta.stoppedByUser == true ? "stopped" : meta.status
-    saved.push(crewFacts.hostedSeatOf({ id: meta.agentId, agentId: meta.agentId, seatName: meta.name, name: meta.description == "" ? meta.name : meta.description, kind: "agent", status, model: meta.selector, effort: meta.effort, startTime: meta.launchedAt, endTime: meta.endedAt ?? found, restedMs: meta.restedMs, contextTokens: meta.contextTokens, inputTokens: meta.inputTokens, outputTokens: meta.outputTokens, totalTokens: meta.spentTokens, toolUseId: meta.toolUseId }))
+    saved.push(crewFacts.hostedSeatOf({ id: meta.agentId, agentId: meta.agentId, seatName: meta.name, name: meta.description == "" ? meta.name : meta.description, kind: "agent", status, model: meta.selector, effort: meta.effort, effortChosen: meta.effortChosen, startTime: meta.launchedAt, endTime: meta.endedAt ?? found, restedMs: meta.restedMs, contextTokens: meta.contextTokens, inputTokens: meta.inputTokens, outputTokens: meta.outputTokens, totalTokens: meta.spentTokens, toolUseId: meta.toolUseId }))
   }
   return saved
 }
@@ -251,7 +260,7 @@ function mirroring(mine: int): int uses files, shell, network, clock, random, sc
         dials.setPermissionMode(id, wanted, now)
       }
     }
-    if (moved || now - beatAt >= projectionFeed.HEARTBEAT_MS) {
+    if (moved || boardFor != id || now - beatAt >= projectionFeed.HEARTBEAT_MS) {
       beatAt = now
       daemonConnector.follow(id, now)
     } else {

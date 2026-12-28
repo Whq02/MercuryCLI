@@ -75,7 +75,8 @@ type SessionFactsV1 = {
   heldFireCount?: int,
   runnerGeneration?: int,
   queueReady?: bool,
-  runner?: RunnerStateFactV1
+  runner?: RunnerStateFactV1,
+  slow?: string
 }
 
 type RunnerEntryV1 = {

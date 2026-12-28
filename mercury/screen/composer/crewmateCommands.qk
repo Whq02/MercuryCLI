@@ -126,7 +126,8 @@ function setEffort(seat: string, args: string): string uses files, shell, networ
   const running = crew.busy(name)
   try {
     if (token == "auto" || token == "unset") {
-      crew.switched(name, callModelRouter.open(kept.on.selector, ""), "")
+      crew.switched(name, callModelRouter.open(kept.on.selector, ""), "", false)
+      crew.writeSeatMeta(name)
       return crewmateWords.crewmateEffortClearedWords(shown, running)
     }
     if (effortCommand.selected(args, kept.on.target) == null) {
@@ -140,7 +141,8 @@ function setEffort(seat: string, args: string): string uses files, shell, networ
     if (level != "max" && !selectable.includes(level)) {
       return crewmateWords.crewmateEffortRefusedWords(shown, level, engineModel.renderModelName(kept.on.selector), selectable)
     }
-    crew.switched(name, callModelRouter.open(kept.on.selector, level), level)
+    crew.switched(name, callModelRouter.open(kept.on.selector, level), level, true)
+    crew.writeSeatMeta(name)
     return crewmateWords.crewmateEffortSwitchWords(shown, level, running)
   } catch (e: callModelRouter.Refused) {
     return `/effort for ${shown} failed \u{2014} ${callModelRouter.words(e)}`

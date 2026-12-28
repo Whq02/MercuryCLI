@@ -159,7 +159,6 @@ function stripThinkingFromOtherModels(history: dialog.Turn[], target: string, pr
 
 const SETTING_LABELS: Map<string, string> = { mode: "the permission mode", code: "Code mode", profile: "the response profile" }
 
-const LEFT_OUT = "Preserved thinking:"
 const DROP_KINDS = ["none", "first", "lawful", "recurrent"]
 
 const DROP_PATH = regex.compile("^messages\\.(\\d+)\\.content\\.(\\d+)$", "")
@@ -406,6 +405,12 @@ function classifyThinkingDrops(owner: string, previous: OwnerDropState | null, l
         lawful = "operator-setting"
         detail = moved
       }
+    }
+  } else {
+    const earlier = prefixLedger.earlierBuild()
+    if (earlier != null) {
+      lawful = "build-update"
+      detail = describeBuildMove(earlier.build, mark.build ?? product.MERCURY_VERSION)
     }
   }
   let reasons: string[] = []
@@ -889,6 +894,9 @@ function preservedThinkingFreshHealth(ledger: ThinkingDropLedger, sessionId: str
 }
 
 function settleDroppedThinking(owner: string, rosterOwner: string, turnOwning: bool, history: dialog.Turn[], reply: dialog.Reply, model: string, settings: string, seat: string) uses files, shell, clock, random, screen {
+  if ((reply.id ?? "") == "") {
+    return
+  }
   const allDrops = reply.transformations ?? []
   const prefixVerdict = turnOwning ? prefixLedger.takePrefixVerdict(rosterOwner) : prefixLedger.takeSidePrefixVerdict(rosterOwner)
   if (allDrops.length > 0) {
@@ -918,10 +926,11 @@ function settleDroppedThinking(owner: string, rosterOwner: string, turnOwning: b
     debugLog.logForDebugging(`preserved thinking: ${json.stringify(drops)}`, "warn")
   }
   if (dropNotice != null) {
-    const lawful = outcome.kind == "lawful"
-    debugLog.logForDebugging(`preserved thinking: ${lawful ? "note" : "warning"}: ${dropNotice}`, "debug")
-    chat.noticed(lawful ? "info" : "warning", dropNotice)
-    if (!lawful && rewrite == null) {
+    const ours = outcome.kind != "lawful" && rewrite != null
+    debugLog.logForDebugging(`preserved thinking: ${ours ? "warning" : "note"}: ${dropNotice}`, "debug")
+    if (ours) {
+      chat.noticed("warning", dropNotice)
+    } else {
       tellLeftOut(seat, dropNotice)
     }
   } else if (rewrite != null && outcome.kind == "none" && !(!providers.isFirstPartyAnthropicBaseUrl() && (rewrite.path.startsWith("system") || rewrite.path.startsWith("tools")))) {
@@ -937,6 +946,9 @@ function settleDroppedThinking(owner: string, rosterOwner: string, turnOwning: b
   if (dropped.length > 0) {
     debugLog.logForDebugging(`preserved thinking: ${dropped.length} dropped block(s) recorded as dropped; they stay on the wire as the API returned them (${dropped.map(mark => `${mark.messageId}#${mark.blockIndex}`).join(", ")})`, "debug")
     markDropped(dropped)
+    if (turnOwning && seat != "" && crew.rememberDroppedThinking(seat, reported)) {
+      crew.writeSeatMeta(seat)
+    }
   }
 }
 

@@ -40,7 +40,7 @@ function apply(mut s: Config.ConfigState) {
   s.windowHeld = false
   s.windowValue = null
   useConfigWrites.writeGlobal(s, "autoCompactWindow", jsonvalue.numberOrNull(rested))
-  useConfigWrites.recordSet(s, "autoCompactWindow", `set the auto-compact window to ${windowWords(rested)}`)
+  useConfigWrites.recordSet(s, "autoCompactWindow", `saved auto-compact window: ${windowWords(rested)}`)
 }
 
 function drop(mut s: Config.ConfigState) {

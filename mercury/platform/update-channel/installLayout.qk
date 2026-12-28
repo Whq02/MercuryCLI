@@ -16,6 +16,8 @@ const HELD_FILE_RETRY_DELAYS_MS = [50, 100, 200]
 
 const WIN32_NATIVE_COMMAND = "mercury.exe"
 
+const FINISH_COMMAND_CHANGE = "--finish-command-change"
+
 const WIN32_SELECTOR = "launch.cmd"
 
 type PruneReport = { removed: string[], left: string[] }
@@ -395,7 +397,7 @@ function replacedCopies(roots: LayoutRoots): string[] uses files {
   const entries = files.list(roots.binDir) catch {
     return []
   }
-  return entries.filter(entry => entry.name.startsWith(`${WIN32_NATIVE_COMMAND}.replaced-`)).map(entry => filesPath.join(roots.binDir, entry.name))
+  return entries.filter(entry => entry.kind == "file" && entry.name.startsWith(`${WIN32_NATIVE_COMMAND}.replaced-`) && regex.test(blobStore.CUT_COMMAND, entry.name)).map(entry => filesPath.join(roots.binDir, entry.name))
 }
 
 function dropFreeCopies(roots: LayoutRoots) uses files {
@@ -410,8 +412,51 @@ function sweepCopies(roots: LayoutRoots) uses files {
   }
   const held = acquireUpdateLock(roots)
   if (held.state == "acquired") {
-    dropFreeCopies(roots)
+    const command: files.Stat | null = files.lstat(nativePath(roots)) catch { null }
+    if (command != null && command.kind == "file") dropFreeCopies(roots)
     releaseUpdateLock(held.lock)
+  }
+}
+
+function waitForOpenCopies(roots: LayoutRoots): bool uses files, shell, clock {
+  const watch = files.watch(roots.binDir, false) catch { return false }
+  try {
+    const ticket = jobs.signal()
+    files.wakes(ticket, watch)
+    const copies = replacedCopies(roots).map(path => path.toLowerCase())
+    let open = false
+    for (const row of shell.processes()) {
+      if (!row.name.toLowerCase().startsWith(WIN32_NATIVE_COMMAND)) continue
+      if (copies.includes(shell.program(row.pid).toLowerCase()) && shell.ends(ticket, row.pid)) open = true
+    }
+    sweepCopies(roots)
+    if (open) clock.wait(ticket, clock.NO_DEADLINE)
+    return open
+  } finally {
+    files.unwatch(watch)
+  }
+}
+
+function finishCommandChange(parent: string | null) uses files, shell, clock {
+  const updater = int(parent ?? "") ?? 0
+  if (updater <= 0) return
+  if (shell.process(shell.self())?.parent == updater) ownerWatch.awaitEnd(updater)
+  const roots = resolveLayoutRoots()
+  let waiter: int | null = null
+  try {
+    while (true) {
+      for (const delay of [0, 100, 500, 2000]) {
+        if (delay > 0) clock.sleep(delay)
+        sweepCopies(roots)
+        if (replacedCopies(roots).length == 0) return
+      }
+      if (waiter == null) {
+        waiter = files.lock(filesPath.join(roots.versionsDir, ".retired-commands.lock")) catch { return }
+      }
+      if (!waitForOpenCopies(roots)) return
+    }
+  } finally {
+    if (waiter != null) files.unlock(waiter)
   }
 }
 
@@ -451,17 +496,28 @@ function digestAt(path: string): string uses files {
   }
 }
 
-function ownsNative(roots: LayoutRoots): bool uses files {
+function nativeVersion(roots: LayoutRoots): string | null uses files {
   const digest = digestAt(nativePath(roots))
   if (digest == "") {
-    return false
+    return null
   }
   for (const version of listInstalledVersions(roots)) {
     if (digestAt(commandPathOf(roots, version)) == digest) {
-      return true
+      return version
     }
   }
-  return false
+  return null
+}
+
+function ownsNative(roots: LayoutRoots): bool uses files {
+  return nativeVersion(roots) != null
+}
+
+function finishAfterExit(roots: LayoutRoots, version: string) uses files, shell {
+  const program = commandPathOf(roots, version)
+  if (!hostPaths.samePathCase(shell.program(), nativePath(roots)) && !hostPaths.samePathCase(shell.program(), program)) return
+  if (replacedCopies(roots).length == 0) return
+  shell.detach([program, FINISH_COMMAND_CHANGE, String(shell.self())], { cwd: filesPath.homedir(), env: shell.environ() }) catch {}
 }
 
 function stopped(stage: string, note: string): InstallOutcome {
@@ -552,6 +608,7 @@ function installPayload(roots: LayoutRoots, source: string, version: string, sha
   const backup = filesPath.join(roots.versionsDir, `.displaced-${version}-${id}`)
   let payload: Promotion | null = null
   let native: Promotion | null = null
+  let before: string | null = null
   let binary = commandPathOf(roots, version)
   try {
     if (source != "") {
@@ -584,8 +641,11 @@ function installPayload(roots: LayoutRoots, source: string, version: string, sha
     }
     if (roots.isWindows) {
       const command = nativePath(roots)
-      if (folders.exists(command) && !force && !ownsNative(roots)) {
-        return stopped("native-command", `${command} is not a launcher this updater wrote; \`${product.binaryName()} install --force\` replaces it`)
+      if (folders.exists(command) && !force) {
+        before = nativeVersion(roots)
+        if (before == null) {
+          return stopped("native-command", `${command} is not a launcher this updater wrote; \`${product.binaryName()} install --force\` replaces it`)
+        }
       }
       folders.make(roots.binDir)
       const file = `${command}.trial-${id}.exe`
@@ -598,7 +658,11 @@ function installPayload(roots: LayoutRoots, source: string, version: string, sha
     if (note != "") {
       return stopped("staged-smoke", note)
     }
-    return publish(roots, version, payload, native, progress, stagedShim)
+    const result = publish(roots, version, payload, native, progress, stagedShim)
+    if (result.state == "installed" && before != null && before != version && before == result.previous) {
+      finishAfterExit(roots, before)
+    }
+    return result
   } catch (e: files.NotFound | files.Denied) {
     return stopped("staging", prompts.adapterNotWritten(e.path, e.kind == "Denied" ? e.code : ""))
   } finally {

@@ -428,6 +428,7 @@ function press(mut s: chat.Screen, bytes: string, now: int, root: bool) uses fil
     }
     switch (pressed.act) {
       case "submit":
+        s.draft = { ...s.draft, seen: pendingInput.fingerprint(pressed.composer), changedAt: 0 }
         if (bornSession.firstBirthPending() && useComposerSubmit.leaves(pressed.text)) {
           s.state.order = exitCommand.TYPED
           continue

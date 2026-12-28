@@ -455,6 +455,10 @@ function write(fd: handle, ptr: block, size: number): int {
   return retry(4, fd, ptr, size < 0x7fffffff ? size : 0x7fffffff)
 }
 
+function writeTo(fd: handle, ptr: block, size: number, _painting: bool): int {
+  return write(fd, ptr, size)
+}
+
 function bare(fd: handle, ptr: block, size: number): int {
   return write(fd, ptr, size)
 }
@@ -1167,7 +1171,7 @@ function netRead(h: block, fd: handle, ptr: block, size: number, limit: number):
   return ready < 0 ? ready : retry(29, fd, ptr, size)
 }
 
-function netLanes(_fd: handle): bool {
+function netPaced(_fd: handle): bool {
   return true
 }
 

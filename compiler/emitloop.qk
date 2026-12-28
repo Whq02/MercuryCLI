@@ -104,18 +104,18 @@ function iterate(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
     ilist.here(p, top)
     ilist.load(p, index)
     ilist.read(p)
+    if (second >= 0 && gap < 0) {
+      pairs.apart(t, p, id)
+      own(t, b, p, id, second)
+    }
     own(t, b, p, id, id)
-  }
-  if (second >= 0) {
     if (gap >= 0) {
       ilist.load(p, index)
       ilist.load(p, gap)
       ilist.binary(p, "+")
       ilist.read(p)
-    } else {
-      pairs.apart(t, p, id)
+      own(t, b, p, id, second)
     }
-    own(t, b, p, id, second)
   }
   closures.rewrap(t, p, id)
   enclose(t, b, p, t.nodes[id].kids[1], done, -1)
@@ -133,7 +133,7 @@ function iterate(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
 
 function own(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, name: int) {
   const body = t.nodes[id].kids[1]
-  if (fresh.held(t, t.nodes[name].ty) && (emitcall.writes(t, b, body, name) || assigns(t, b, body, name))) {
+  if (typekey.heap(t.nodes[name].ty) && !closures.shared(t, name) && (emitcall.writes(t, b, body, name) || assigns(t, b, body, name))) {
     emitwrite.lend(p, ast.home(t, name), t.nodes[name].ty)
   } else {
     ilist.save(p, ast.home(t, name))

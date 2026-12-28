@@ -50,7 +50,7 @@ If a GitHub Copilot model needs your consent, the sign-in gives that consent in 
 
 The same list has Cursor, Kiro, GitLab Duo, Factory Droid, Azure OpenAI, Google Vertex AI and other accounts. Find them by name.
 
-For Claude in Microsoft Foundry, type `foundry` in the list. Then give the name of the resource, its key and the names of the deployments. If the name of a deployment does not contain its Claude model, type the two names with `=` between them, for example `claude-opus-5-6=production`.
+For Claude in Microsoft Foundry, enter `foundry` in the same list. Then give the name of the resource, its key and the names of the deployments. If a deployment name does not contain its Claude model, enter both names with `=` between them. For example: `claude-opus-5-6=production`.
 
 For Claude in Google Vertex AI, sign in with the credentials of `gcloud` and a project. New Claude models need the location `global`, `us` or `eu`.
 
@@ -168,24 +168,26 @@ At 80% and at 90% of a window, a line below the composer tells you, for example 
 
 ## A limit is reached
 
-Mercury stops the turn and names the provider that refused it. It does not use a different provider. If the agent did not start the work, Mercury puts your prompt in the composer again. If the agent did a part of the work, Mercury continues the turn by itself when the limit ends, and the chat shows the time. If the provider ends the limit before that time, Mercury sees it in approximately two minutes and continues then. Mercury also asks the provider again every 10 minutes. Thus the chat continues by itself after you buy more usage, or if the provider does not tell when the limit ends.
+Mercury stops the turn and names the provider that refused it. It does not use a different provider. If the agent did not start the task, Mercury puts your prompt in the composer again. If the agent did part of the task, Mercury continues the turn by itself when the provider permits requests again. The chat shows you when.
+
+If the provider permits requests earlier, Mercury sees the change in approximately two minutes and continues then. Mercury also asks the provider again every 10 minutes. So the chat continues by itself after you add paid usage, or if the provider does not say when you can continue.
 
 To continue now, type `/model` and select a model of a different provider. Mercury then sends the prompt again. If you wait until the window starts again, send the prompt yourself.
 
-If your Claude or ChatGPT plan still has limit resets, the chat shows how many, and the last day of the first one. To use one, open `/usage` and press `u`, then `y`. Mercury then sends the prompt again. Mercury never uses a reset without your `y`. If a reset does not clear the limit that stops you, `/usage` tells you, and you keep the reset.
+If your Claude or ChatGPT plan still has limit resets, the chat shows how many, and the last day of the first one. To use one, open `/usage` and press `u`, then `y`. Mercury then sends the prompt again. Mercury never uses a limit reset without your `y`. If it does not clear the usage limit that stops you, `/usage` tells you, and you keep the limit reset.
 
-Mercury can also continue with your API key of the same provider. With the GLM Coding Plan or OpenCode Go, it can continue with the balance of that account. Set `credentials.allowKey` to `true` in `~/.quicksilver/settings.json`. Each request then costs money. A line in the chat tells you, and after the limit the chat uses the subscription again. For `mercury run`, see [A run reaches a limit of your account](AUTOMATION.md#a-run-reaches-a-limit-of-your-account).
+Mercury can also continue with your API key of the same provider. With the GLM Coding Plan or OpenCode Go, it can continue with the balance of that account. Set `credentials.allowKey` to `true` in `~/.quicksilver/settings.json`. The provider then charges you for each request. A line in the chat tells you, and the chat uses the subscription again when the usage limit ends. For `mercury run`, see [A run reaches a limit of your account](AUTOMATION.md#a-run-reaches-a-limit-of-your-account).
 
 | Limit | Message |
 | --- | --- |
 | Claude subscription | `Anthropic says this account's session limit is reached on Haiku 5.5   resets 12:05am` |
 | Claude, with the time to wait | `Anthropic is rate limited (2 h 0 min wait)` |
 | Each other plan | `OpenAI says this account's 5-hour limit is reached on GPT-6.3 Astra   resets 7:32am` |
-| API key without credit | `reports the account out of credit`. Add credit with the provider. If the agent did a part of the work, Mercury then continues by itself. If not, send the prompt again |
+| API key without credit | `reports the account out of credit`. Add credit with the provider. If the agent did part of the task, Mercury then continues by itself. If not, send the prompt again |
 
 ## A sign-in or a key is refused
 
-Mercury puts your prompt in the composer again. After a new sign-in, Mercury sends it. If the agent did a part of the work, Mercury continues the turn by itself after the new sign-in. If you are not at the computer, [sign in or give a new key from your phone](PHONE.md#use-mercury-on-the-phone). This works for each provider.
+Mercury puts your prompt in the composer again. After a new sign-in, Mercury sends it. If the agent did part of the task, Mercury continues the turn by itself after the new sign-in. If you are not at the computer, [sign in or give a new key from your phone](PHONE.md#use-mercury-on-the-phone). This works for each provider.
 
 | Message | What to do |
 | --- | --- |
@@ -194,7 +196,7 @@ Mercury puts your prompt in the composer again. After a new sign-in, Mercury sen
 | `no model to run` in `mercury run` | Use `mercury auth login`, or name a model with `--model`. |
 | `cannot run: no anthropic sign-in is saved` | Sign in to that provider, or name a model of a different provider with `--model`. |
 | `Anthropic sign-in expired` | Type `/logins claude` and sign in again. If you paste an API key there, Mercury uses the key, and Anthropic charges you for each request. |
-| `OpenAI refused the account in use. The chat goes on with the saved OpenAI API key.` | Each request now costs money. To use the subscription again, type `/logins chatgpt` and sign in. |
+| `OpenAI refused the account in use. The chat goes on with the saved OpenAI API key.` | OpenAI now charges you for each request. To use the subscription again, type `/logins chatgpt` and sign in. |
 | `Invalid API key   Fix ANTHROPIC_API_KEY` | Correct the variable in your shell, or remove it. |
 | `OpenAI rejected the ChatGPT plus subscription credential` | Type `/logins chatgpt` and sign in again. |
 | `DeepSeek rejected the credential`, or a different provider | Make a new key on the page that the line names. Store it with `/logins`. If you use a variable, correct the variable. |
@@ -215,6 +217,6 @@ Mercury puts your prompt in the composer again. After a new sign-in, Mercury sen
 - GLM: Mercury finds the plan of a key in `ZAI_API_KEY` itself. To set the plan yourself, set `ZAI_KEY_PLAN` to `coding` or `general`.
 - Amazon Bedrock: requests use the Region `us-west-2`. To use a different Region, set `MERCURY_BEDROCK_REGION`. Mercury uses `AWS_BEARER_TOKEN_BEDROCK` only after you select a Bedrock model or type `/defaultprovider bedrock`, because other AWS tools also read that variable.
 - OpenRouter: Mercury asks for hosts with `data_collection` set to `deny` that support all parameters that Mercury sends. If OpenRouter finds no host for a model, use the row `OpenRouter routing policy` in `/config`.
-- Google's agy: if this program is on your computer, type `/model agy`, or select its row in `/logins gemini`. The program does the work of the chat on your Google plan. Its questions show as cards of Mercury, and `esc` stops it. It can also read the memory of the project and ask the language server of Mercury.
+- Google's agy: if this program is on your computer, type `/model agy`, or select its row in `/logins gemini`. The program runs the chat on your Google plan. Its questions show as cards of Mercury, and `esc` stops it. It can also read the memory of the project and ask the language server of Mercury.
 - GitLab Duo Agent: the card asks to turn on three settings for the full GitLab group. Only the owner of the group can do that. `No, change nothing in GitLab` keeps your group as it is.
 - Your own server: [Models](MODELS.md) tells how to add its address.

@@ -1,0 +1,65 @@
+type Batch = { lock: int | null, remaining: string }
+
+function progress(batch: Batch, left: int) uses files, shell {
+  optionalAdapters.noteToolsLeft(left)
+  if (batch.lock == null) return
+  files.bufferedWrite(batch.remaining, `${left} ${shell.self()}`) catch { return }
+}
+
+type Progress = { left: int, owner: int }
+
+function remaining(path: string): Progress | null uses files {
+  const text = files.part(path, 0, 32) catch { return null }
+  const words = text.split(" ")
+  const left = int(words[0])
+  if (left == null || left < 0 || left > optionalAdapters.CARRIED.length) return null
+  return { left, owner: int(words.at(1) ?? "") ?? 0 }
+}
+
+function claim(vendor: string, version: string): Batch | null uses files, shell, clock {
+  const alone: Batch = { lock: null, remaining: "" }
+  optionalAdapters.realDirectory(vendor) catch { return alone }
+  folders.make(vendor) catch { return alone }
+  const path = paths.join(filesPath.style(), vendor, `.preparing-${version}`)
+  const left = `${path}.left`
+  try {
+    return { lock: files.lock(path), remaining: left }
+  } catch (e: files.Locked) {
+    const watch: int | null = files.watch(vendor, false) catch { null }
+    const batch = follow(path, left, watch)
+    if (watch != null) files.unwatch(watch)
+    optionalAdapters.noteToolsLeft(0)
+    return batch
+  } catch (e: files.NotFound | files.Denied) {
+    return alone
+  }
+}
+
+function follow(path: string, left: string, watch: int | null): Batch | null uses files, shell, clock {
+  let watching = watch
+  while (true) {
+    try {
+      const lock = files.lock(path)
+      if (remaining(left)?.left == 0) {
+        files.unlock(lock)
+        return null
+      }
+      return { lock, remaining: left }
+    } catch (e: files.Locked) {
+      const current = remaining(left)
+      if (current != null) optionalAdapters.noteToolsLeft(current.left)
+      if (watching == null) {
+        clock.sleep(10s)
+      } else {
+        const ticket = jobs.signal()
+        files.wakes(ticket, watching)
+        const pid = current?.owner ?? 0
+        const live = pid > 1 && pid <= 2147483647 && shell.ends(ticket, pid)
+        clock.wait(ticket, live ? 1m : 10s)
+        files.changes(watching, 0) catch { watching = null }
+      }
+    } catch (e: files.NotFound | files.Denied) {
+      return null
+    }
+  }
+}

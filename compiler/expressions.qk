@@ -967,6 +967,10 @@ function coalesce(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, 
     diag.reject(t, b, id, `put a value that may be null before ??, not ${t.types[whole]}`)
     return 0
   }
+  if (whole == t.nulls[typekey.INT] && t.floated.has(t.nodes[id].tok)) {
+    present(t, b, left, whole, t.nulls[typekey.FLOAT], -1, builtin.WIDEN)
+    whole = t.nulls[typekey.FLOAT]
+  }
   return filled(t, b, s, id, whole, expected)
 }
 
@@ -1160,7 +1164,8 @@ function fractional(t: schema.Tree, mut b: schema.Table, id: int) {
     return
   }
   const kids = t.nodes[id].kids
-  if ((t.nodes[id].target == builtin.NUMBER || t.nodes[id].tag == tag.BINARY && t.nodes[id].text == "/") && !t.floated.has(t.nodes[id].tok)) {
+  const fallback = t.nodes[id].tag == tag.BINARY && t.nodes[id].text == "??" && divides(t, kids[1])
+  if ((fallback || t.nodes[id].target == builtin.NUMBER || t.nodes[id].tag == tag.BINARY && t.nodes[id].text == "/") && !t.floated.has(t.nodes[id].tok)) {
     b.floating.set(t.nodes[id].tok, t.nodes[id].tok)
   }
   if (t.nodes[id].tag == tag.CALL) {

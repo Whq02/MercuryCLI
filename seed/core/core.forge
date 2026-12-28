@@ -1,3 +1,10 @@
+:rtpass ;
+
+:rtreadpath
+ !m @m #1 = [ q R ] !k @m #2 > rtreadpath @k @m #3 & !t
+ @t #0 = [ rtindex R ] @t #2 = [ rtfield R ] rtsize
+;
+
 :rtend out image - ;
 
 :main

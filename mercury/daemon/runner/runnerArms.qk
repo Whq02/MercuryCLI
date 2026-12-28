@@ -370,6 +370,7 @@ function arm(method: string, asked: peer.Asked): json.Value uses files, shell, s
   switch (method) {
     case "initialize": return initialize(asked.params)
     case "session/claim": return claim(asked.params)
+    case "queue/check": return jsonvalue.map(new Map())
     case "queue/add": return inputDoor.acceptInputRow(asked.params)
     case "queue/withdraw": return queueWithdraw(asked.params)
     case "turn/interrupt": return interrupt(asked.params)
@@ -404,4 +405,4 @@ function arm(method: string, asked: peer.Asked): json.Value uses files, shell, s
   fail refusal
 }
 
-const ARMED = ["initialize", "session/claim", "queue/add", "queue/withdraw", "turn/interrupt", "session/facts", "session/record", "schedule/roster", "session/set_model", "session/take_back_grant", "session/set_effort", "session/set_mode", "session/set_kit", "mcp/action", "mcp/tools", "shell/background", "session/send_now", "session/pause_gate", "session/leave", "session/quiesce", "session/rewind", "session/file_restore", "project/query", "session/board_post", "session/side_question", "agent/stop", "agent/compact", "agent/set_model", "agent/set_effort", "agent/resume"]
+const ARMED = ["initialize", "session/claim", "queue/check", "queue/add", "queue/withdraw", "turn/interrupt", "session/facts", "session/record", "schedule/roster", "session/set_model", "session/take_back_grant", "session/set_effort", "session/set_mode", "session/set_kit", "mcp/action", "mcp/tools", "shell/background", "session/send_now", "session/pause_gate", "session/leave", "session/quiesce", "session/rewind", "session/file_restore", "project/query", "session/board_post", "session/side_question", "agent/stop", "agent/compact", "agent/set_model", "agent/set_effort", "agent/resume"]

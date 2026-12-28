@@ -205,7 +205,8 @@ const WRITE_NEXT = 112
 const WRITE_RECORD = 120
 const WRITE_HANDLE = 128
 const WRITE_SIZE = 136
-const WRITE_BYTES = 144
+const WRITE_SCREEN = 144
+const WRITE_BYTES = 152
 const FRAME_MISSED = 1
 const PRINT = 10
 const READ_HANDLE = 96
@@ -1722,7 +1723,7 @@ function sent(data: block) {
       return
     }
   }
-  store(data + OUTCOME, rt_stream.send(load(data + SINK), data + WRITE_BYTES, load(data + WRITE_LENGTH)))
+  store(data + OUTCOME, rt_stream.deliver(load(data + SINK), data + WRITE_BYTES, load(data + WRITE_LENGTH), load(data + WRITE_SCREEN) != 0))
 }
 
 function serve(hand: block): int {
@@ -2332,6 +2333,7 @@ function writeStream(h: block, state: block, operation: int, text: text, dimensi
   store(data + SINK, fd)
   store(data + WRITE_LENGTH, length)
   store(data + WRITE_SIZE, dimensions == 0 || sent != 0 ? 0 : (load(dimensions) << 16) | load(dimensions + 8))
+  store(data + WRITE_SCREEN, call == 15 && rt_screen.taken(h) ? 1 : 0)
   rt_bytes.copy(data + WRITE_BYTES, text + layout.TEXT + sent, size - sent)
   if (!bare) { store8(data + WRITE_BYTES + size, 10) }
   if (call == 111) { rt_os.controls(2) }
@@ -2442,7 +2444,7 @@ function startSend(h: block, state: block, operation: int, fd: handle, ask: list
   const limit = rt_heap.unbox(rt_list.get(ask, 1))
   const task = load(state + CURRENT)
   let queue = native < 0 ? 0 : lane(h, state, native)
-  if (native < 0 || limit < 1 || !rt_os.netLanes(native)) {
+  if (native < 0 || limit < 1) {
     return false
   }
   if (queue == 0 && task == load(state + ROOT) && load(state + HEAD) == 0 && load(state + PARKED) == 0) {
@@ -3439,7 +3441,6 @@ function leaves(h: block, state: block, task: block): int {
 function guarded(h: block, state: block, task: block, landing: block, what: text, at: text): int {
   const home = load(landing + rt_fault.HOME)
   lowered(h, state, task, load(landing + rt_fault.DEPTH), what, at)
-  const ran = task == load(state + CURRENT) ? load(task + FRAME) : 0
   let f = load(task + FRAME)
   while (f != home) {
     const parent = load(f + PARENT)
@@ -3448,7 +3449,7 @@ function guarded(h: block, state: block, task: block, landing: block, what: text
       store(task + TURNS, load(mark + 16))
       unheld(h, mark)
     }
-    left(h, state, f, f == ran)
+    left(h, state, f)
     f = parent
   }
   store(landing + rt_fault.WHAT, what)
@@ -3757,11 +3758,10 @@ function turned(h: block, what: text, at: text): int {
     store(task + TURNS, load(top + 16))
     unheld(h, top)
   }
-  const ran = load(task + FRAME)
-  let f = ran
+  let f = load(task + FRAME)
   while (f != load(base)) {
     const parent = load(f + PARENT)
-    left(h, state, f, f == ran)
+    left(h, state, f)
     f = parent
   }
   if (load(state + OPEN) == task) {
@@ -3852,11 +3852,10 @@ function writing(h: block, record: block): bool {
 }
 
 function drop(h: block, state: block, task: block, failure: record): int {
-  const ran = load(task + FRAME)
-  let f = ran
+  let f = load(task + FRAME)
   while (f != 0) {
     const parent = load(f + PARENT)
-    left(h, state, f, f == ran && task == load(state + CURRENT))
+    left(h, state, f)
     f = parent
   }
   rt_share.clear(h, task + COMING)
@@ -3864,8 +3863,8 @@ function drop(h: block, state: block, task: block, failure: record): int {
   return 0
 }
 
-function left(h: block, state: block, f: block, ran: bool) {
-  if (ran || load(f + PC) == 0 || load(state + SPOILT) != 0) {
+function left(h: block, state: block, f: block) {
+  if (load(f + PC) == 0 || load(state + SPOILT) != 0) {
     recycle(h, f)
   } else if (load(h + layout.FAULTING) == 0) {
     letGo(h, state, f)

@@ -58,9 +58,12 @@ function runToolCalls(reply: dialog.Reply, mut request: dialog.Request, mut sess
     let landed: dialog.Part[] = []
     const refusal = modelReply.refusalFor(refused, batch.calls[0].part)
     if (halted) {
+      const why = turnCut.turnCutOf(crew.haltReason(seat))
+      const left = turnCut.holderLeftOf(why)
       for (const call of batch.calls) {
         session.model += 1
-        const cut = dialog.result(dialog.idOf(call.part), turnCut.turnCutResultText(turnCut.turnCutOf(crew.haltReason(seat)), ""), true)
+        const words = left == null || earlyStarts.wasStarted(seat, dialog.idOf(call.part)) ? turnCut.turnCutResultText(why, "") : turnCut.holderLeftUnanswered(left)
+        const cut = dialog.result(dialog.idOf(call.part), words, true)
         runnerRows.cutOff(crew.parentCall(seat), cut, clock.now())
         landed.push(cut)
       }

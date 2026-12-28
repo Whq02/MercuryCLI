@@ -42,7 +42,7 @@ You can also install Mercury with a package manager. Only `npm` needs Node.js.
 
 With `bun`, keep `--trust` in the command. If you do not, the `mercury` command needs Node.js to start.
 
-In the first 24 hours after a release, `mise` installs the release before it. To get the new release immediately, write `@` and its version after the name.
+By default, `mise` selects the latest release that is 24 hours old or older. To get the new release immediately, write `@` and its version after the name.
 
 When Homebrew asks `Do you want to proceed with the trust change?`, press `y`. Always use this full name. `brew install mercury` installs a different program. On Linux, Homebrew also needs a C compiler. On Ubuntu and Debian, install it with `sudo apt-get install build-essential`.
 
@@ -54,6 +54,7 @@ When Homebrew asks `Do you want to proceed with the trust change?`, press `y`. A
 | Linux | x64 or arm64 |
 | Windows | x64 or arm64 |
 
+- On Linux, Mercury needs the GNU C library (`glibc`). The installer stops on a system with only `musl`.
 - The installer downloads 320 MB to 370 MB. An installed version uses approximately 1 GB on the disk.
 - The installer for macOS and Linux uses `curl`, `tar` and `sha256sum` or `shasum`. If one is missing, it says which one and stops.
 - Mercury uses `git` for worktrees, `/diff` and the state of your branch. Install `git` separately.
@@ -94,7 +95,7 @@ If `mise` or `nix` installed Mercury, `mercury update` changes nothing and tells
 - `mercury update --status` shows the versions on this computer.
 - `mercury update --rollback` goes back to the version before the last update.
 
-When a new release is out, the home screen and the chat show `v2.0.3 available` with the command `mercury update`. To hide that notice, set the environment variable `MERCURY_UPDATE_NOTICE` to `0`.
+When a new release is out, the home screen and the chat show `v2.0.4 available` with the command `mercury update`. To hide that notice, set the environment variable `MERCURY_UPDATE_NOTICE` to `0`.
 
 When you run `mercury update`, each open chat continues in the new version. A chat at work moves between two of its steps, with its crewmates, its windows and your phone. A chat that started a background command stays in its version until that command ends. The terminal names each chat that stays, and gives the reason. To move that chat immediately, type `/restart` in it. `/restart` stops that chat with all that it started, and all of that stays stopped.
 

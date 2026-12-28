@@ -348,18 +348,16 @@ function halves(mut t: schema.Tree, mut b: schema.Table, id: int, ty: int): int[
 }
 
 function apart(t: schema.Tree, mut p: schema.Piece, id: int) {
-  const slot = ast.home(t, id)
-  ilist.load(p, slot)
   ilist.dup(p)
   if (held(t, typekey.element(t, t.nodes[t.nodes[id].kids[0]].ty))) {
     emitexpr.raw(p, layout.FIELDS)
-    ilist.save(p, slot)
+    ilist.swap(p)
     emitexpr.raw(p, layout.FIELDS + 8)
     return
   }
   ilist.number(p, 0)
   ilist.call(p, "rt_list.get", 2)
-  ilist.save(p, slot)
+  ilist.swap(p)
   ilist.number(p, 1)
   ilist.call(p, "rt_list.get", 2)
 }

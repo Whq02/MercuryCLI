@@ -145,6 +145,11 @@ function watched(id: string): int uses files, shell, clock, random, screen, netw
   const settled = shellTaskState.settle(id, code, killedBy, clock.now())
   readyShell.follows(launch.kind, launch.ahead, task.confined, subprocessEnv.handedOnSecrets("window", false))
   if (settled != null && settled.backgrounded) {
+    if (task.seat == "") {
+      hostAskLiveness.tick(true)
+    } else {
+      crewmateWatch.touched(task.seat, 1, 0)
+    }
     taskExecution.projectShellTask(id, "local_bash")
     const pipelineStatus = shellExec.pipelineStatusOf(task.markFile)
     shellExec.clear(task.markFile)

@@ -157,6 +157,19 @@ function walk(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
   switch (t.nodes[id].tag) {
     case tag.BLOCK:
       const top = s.top
+      let boundary = top
+      let hidden = t.emptyKids
+      if (t.nodes[id].target != "" && t.nodes[id].target.startsWith(stmtparse.ACTIVE)) {
+        const word = lexer.intern(t, t.nodes[id].target)
+        while (boundary > 0 && t.chain[boundary * 2 - 2] != word) { boundary -= 1 }
+        hidden = t.chain.slice(boundary * 2, top * 2)
+        s.top = boundary
+        for (let i = 0; i < hidden.length; i += 2) {
+          if (hidden[i + 1] >= 0 && t.nodes[hidden[i + 1]].text.startsWith(stmtparse.ACTIVE)) {
+            scopes.add(t, s, hidden[i], hidden[i + 1])
+          }
+        }
+      }
       if (t.nodes[id].text == "function") {
         nested.lift(t, b, s, id)
         if (b.error != "") { return 1 }
@@ -190,7 +203,10 @@ function walk(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
           }
         }
       }
-      s.top = top
+      s.top = boundary
+      for (let i = 0; i < hidden.length; i += 2) {
+        scopes.add(t, s, hidden[i], hidden[i + 1])
+      }
       return out
     case tag.LET_DECL:
     case tag.CONST_DECL:

@@ -452,31 +452,32 @@ function index(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     raw(p, layout.FIELDS + 8 * integer(t.nodes[offset].text))
     return
   }
-  if (t.nodes[id].target == builtin.AT) {
-    traverse.within(t, b, p, id)
-    return
-  }
   const ty = t.nodes[receiver].ty
   const text = ty == typekey.STRING
   const lookup = t.nodes[id].target == builtin.GET
+  const optional = t.nodes[id].target == builtin.AT
   const mark = p.given.length
   const root = emitcall.root(t, b, receiver)
-  const writes = t.nodes[offset].kids.length > 0 && emitcall.overtaken(t, b, offset, root)
-  if (writes && root >= 0 && given(p, offset) < 0) {
+  const later = t.nodes[offset].kids.length > 0 && (root >= 0 && t.nodes[receiver].tag != tag.NAME || emitcall.overtaken(t, b, offset, root))
+  if (later && root >= 0 && given(p, offset) < 0) {
     emitwrite.follow(p, t, id, emitwrite.first(t, b, p, id))
   }
-  if (text || lookup) {
+  if (!optional && (text || lookup)) {
     ilist.heap(p)
   }
   value(t, b, p, receiver)
-  if (writes && root < 0) {
+  if (later && root < 0) {
     hold(t, p, receiver)
   }
-  argument(t, b, p, offset)
-  if (lookup) {
-    ilist.number(p, typekey.scalar(typekey.value(t, ty)) ? 1 : 0)
+  if (optional) {
+    traverse.within(t, b, p, id)
+  } else {
+    argument(t, b, p, offset)
+    if (lookup) {
+      ilist.number(p, typekey.scalar(typekey.value(t, ty)) ? 1 : 0)
+    }
+    ilist.call(p, lookup ? "rt_lookup.get" : text ? "rt_search.at" : t.forms[ty] == typekey.MAP ? "rt_lookup.at" : "rt_list.get", lookup ? 4 : text ? 3 : 2)
   }
-  ilist.call(p, lookup ? "rt_lookup.get" : text ? "rt_search.at" : t.forms[ty] == typekey.MAP ? "rt_lookup.at" : "rt_list.get", lookup ? 4 : text ? 3 : 2)
   forget(p, mark)
 }
 

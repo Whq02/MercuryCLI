@@ -1,6 +1,8 @@
-type Look = { found: string[], seen: Map<string, string[]> }
+type Look = { found: string[], path: int[], steps: int[] }
 
-type Arm = { subject: int, labels: string[], rest: bool }
+type Route = { named: bool, saved: int, original: int, label: string, aliases: int[], linked: bool, possible: bool }
+
+type Chain = { subject: int, labels: string[], guarded: bool }
 
 const MOST = 12
 
@@ -9,19 +11,16 @@ const SAME = ["==", "==="]
 const OTHER = ["!=", "!=="]
 
 function check(t: schema.Tree, mut b: schema.Table) {
-  let found: string[] = []
+  let look: Look = { found: [], path: [], steps: [] }
   for (const fn of b.functions) {
     const body = t.nodes[fn].kids[3]
     if (body >= 0 && !bindings.moduleOf(t, fn).startsWith("rt_")) {
-      let look: Look = { found: [], seen: new Map() }
       walk(t, b, look, body, false)
-      for (const said of look.found) {
-        found.push(said)
-      }
+      if (look.found.length >= MOST) { break }
     }
   }
-  if (found.length > 0 && b.error == "") {
-    b.error = found.slice(0, MOST).join("\n")
+  if (look.found.length > 0 && b.error == "") {
+    b.error = look.found.slice(0, MOST).join("\n")
   }
 }
 
@@ -30,75 +29,274 @@ function walk(t: schema.Tree, b: schema.Table, mut look: Look, id: int, inner: b
     return
   }
   const kids = t.nodes[id].kids
-  if (t.nodes[id].tag == tag.IF_STMT && !inner) {
+  if (t.nodes[id].tag == tag.IF_STMT && !inner && kids.length > 2 && kids[2] >= 0 && t.nodes[kids[2]].tag == tag.IF_STMT) {
     chain(t, b, look, id)
   }
-  if (t.nodes[id].tag == tag.BINARY && (SAME.indexOf(t.nodes[id].text) >= 0 || OTHER.indexOf(t.nodes[id].text) >= 0)) {
-    const label = quoted(t, kids)
-    if (label >= 0) {
-      note(t, look, kids[1 - label], t.nodes[kids[label]].text)
-    }
-  }
+  if (kids.length == 0) { return }
+  look.path.push(id)
   for (let i = 0; i < kids.length; i += 1) {
-    walk(t, b, look, kids[i], t.nodes[id].tag == tag.IF_STMT && i == 2 && kids[i] >= 0 && t.nodes[kids[i]].tag == tag.IF_STMT)
+    walk(t, b, look, kids[i], t.nodes[id].tag == tag.IF_STMT && i == 2)
   }
+  look.path.pop()
 }
 
 function quoted(t: schema.Tree, kids: int[]): int {
   return t.nodes[kids[1]].tag == tag.STRING_LIT ? 1 : t.nodes[kids[0]].tag == tag.STRING_LIT ? 0 : -1
 }
 
-function note(t: schema.Tree, mut look: Look, subject: int, label: string) {
-  const name = measures.spelled(t, subject, 0)
-  let had = look.seen.get(name)
-  if (had == null) {
-    look.seen.set(name, [label])
+function tracks(t: schema.Tree, route: Route, side: int): bool {
+  return route.linked && same(t, route.original, side) || t.nodes[side].tag == tag.NAME && memory.listed(route.aliases, t.nodes[side].ref)
+}
+
+function allows(t: schema.Tree, route: Route, id: int, truth: bool): bool {
+  const kids = t.nodes[id].kids
+  const op = t.nodes[id].text
+  if (t.nodes[id].tag == tag.BOOL_LIT) { return (op == "true") == truth }
+  if (t.nodes[id].tag == tag.UNARY && op == "!") {
+    return allows(t, route, kids[0], !truth)
+  }
+  if (t.nodes[id].tag != tag.BINARY) { return true }
+  if (op == "&&" || op == "||") {
+    const left = allows(t, route, kids[0], truth)
+    return (op == "&&") == truth ? left && allows(t, route, kids[1], truth) : left || allows(t, route, kids[1], truth)
+  }
+  const equal = SAME.indexOf(op) >= 0
+  const label = equal || OTHER.indexOf(op) >= 0 ? quoted(t, kids) : -1
+  if (label < 0) { return true }
+  const side = kids[1 - label]
+  if (!tracks(t, route, side)) { return true }
+  return (t.nodes[kids[label]].text == route.label) == (truth == equal)
+}
+
+function changed(t: schema.Tree, mut route: Route, target: int) {
+  if (stale.root(t, target) == stale.root(t, route.original) && nulls.under(t, route.original, target)) {
+    if (memory.listed(route.aliases, route.saved)) {
+      route.linked = false
+    } else {
+      route.aliases = []
+      route.possible = true
+    }
+  }
+}
+
+function changes(t: schema.Tree, mut route: Route, id: int) {
+  if (id < 0 || t.nodes[id].tag == tag.ARROW) { return }
+  const kids = t.nodes[id].kids
+  if (route.named && t.nodes[id].tag == tag.BINARY && (SAME.indexOf(t.nodes[id].text) >= 0 || OTHER.indexOf(t.nodes[id].text) >= 0)) {
+    const label = quoted(t, kids)
+    if (label >= 0 && t.nodes[kids[label]].text == route.label && tracks(t, route, kids[1 - label])) { route.possible = false }
+  } else if (t.nodes[id].tag == tag.ASSIGN) {
+    changed(t, route, kids[0])
+  } else if (t.nodes[id].tag == tag.CALL && t.nodes[id].ref >= 0) {
+    const params = callers.paramsOf(t, t.nodes[id].ref)
+    for (let i = 0; i < params.length; i += 1) {
+      if (t.nodes[params[i]].tag == tag.MUT_PARAM) { changed(t, route, kids[i + 1]) }
+    }
+  }
+  for (const kid of kids) {
+    if (kid >= 0 && t.nodes[kid].kids.length > 0) { changes(t, route, kid) }
+  }
+}
+
+function enter(t: schema.Tree, mut route: Route, condition: int, truth: bool) {
+  const op = t.nodes[condition].text
+  if (t.nodes[condition].tag == tag.BINARY && op == (truth ? "&&" : "||")) {
+    const kids = t.nodes[condition].kids
+    enter(t, route, kids[0], truth)
+    enter(t, route, kids[1], truth)
     return
   }
-  had.push(label)
-  look.seen.set(name, had)
+  changes(t, route, condition)
+  if (emitcall.still(t, condition) && !allows(t, route, condition, truth)) { route.possible = false }
+}
+
+function selected(t: schema.Tree, kids: int[], label: string): int {
+  let take = -1
+  for (let i = 1; i < kids.length; i += 1) {
+    const test = t.nodes[kids[i]].kids[0]
+    if (test < 0) {
+      take = i
+    } else if (t.nodes[test].text == label) {
+      take = i
+      break
+    }
+  }
+  while (take > 0 && take < kids.length && t.nodes[t.nodes[kids[take]].kids[1]].kids.length == 0) { take += 1 }
+  return take > 0 && take < kids.length ? kids[take] : -1
+}
+
+function advance(t: schema.Tree, mut route: Route, id: int) {
+  if (id < 0) { return }
+  const kind = t.nodes[id].tag
+  const kids = t.nodes[id].kids
+  if (route.named) { changes(t, route, id); return }
+  if (kind == tag.IF_STMT) {
+    const yes = statements.leaves(t, kids[1])
+    const no = statements.leaves(t, kids[2])
+    if (yes || no) {
+      enter(t, route, kids[0], no)
+      advance(t, route, kids[yes ? 2 : 1])
+      return
+    }
+    let other = route
+    enter(t, route, kids[0], true)
+    enter(t, other, kids[0], false)
+    advance(t, route, kids[1])
+    advance(t, other, kids[2])
+    route.possible = route.possible || other.possible
+    route.linked = route.linked && other.linked
+    for (let i = route.aliases.length - 1; i >= 0; i -= 1) {
+      if (!memory.listed(other.aliases, route.aliases[i])) {
+        route.aliases[i] = route.aliases[route.aliases.length - 1]
+        route.aliases.pop()
+      }
+    }
+    return
+  }
+  if (kind == tag.BLOCK) {
+    for (const kid of kids) { advance(t, route, kid) }
+    return
+  }
+  if (kind == tag.SWITCH_STMT && tracks(t, route, kids[0])) {
+    const branch = selected(t, kids, route.label)
+    if (branch >= 0) {
+      const body = t.nodes[branch].kids[1]
+      if (stale.leaves(t, body)) { route.possible = false } else { changes(t, route, body) }
+    }
+    return
+  }
+  if (kind == tag.CONST_DECL && kids[1] >= 0 && tracks(t, route, kids[1])) { route.aliases.push(id) }
+  changes(t, route, id)
+}
+
+function relevant(t: schema.Tree, id: int, root: int, tests: bool): bool {
+  const kind = t.nodes[id].tag
+  const kids = t.nodes[id].kids
+  if (kind == tag.ARROW) { return false }
+  if (kind == tag.ASSIGN && stale.root(t, kids[0]) == root || kind == tag.CALL && t.nodes[id].ref >= 0) { return true }
+  if (kind == tag.CONST_DECL || kind == tag.SWITCH_STMT) { return true }
+  if (tests && (kind == tag.BOOL_LIT || kind == tag.BINARY && quoted(t, kids) >= 0)) { return true }
+  const guard = tests || kind == tag.IF_STMT && (statements.leaves(t, kids[1]) || statements.leaves(t, kids[2]))
+  for (const kid of kids) {
+    if (kid >= 0 && (guard || t.nodes[kid].kids.length > 0) && relevant(t, kid, root, guard)) { return true }
+  }
+  return false
+}
+
+function prefix(t: schema.Tree, mut look: Look, head: int, original: int, named: bool) {
+  const root = stale.root(t, original)
+  const path = look.path
+  while (look.steps.length > 0) { look.steps.pop() }
+  for (let i = 0; i < path.length; i += 1) {
+    const id = path[i]
+    const next = i + 1 == path.length ? head : path[i + 1]
+    const kind = t.nodes[id].tag
+    const kids = t.nodes[id].kids
+    if (kind == tag.BLOCK) {
+      for (const kid of kids) {
+        if (kid == next) { break }
+        if (kid >= 0 && (root < 0 || relevant(t, kid, root, named))) {
+          look.steps.push(kid)
+          look.steps.push(-1)
+        }
+      }
+    } else if (kind == tag.IF_STMT && next != kids[0] || kind == tag.SWITCH_STMT) {
+      look.steps.push(id)
+      look.steps.push(next)
+    }
+  }
+}
+
+function reaches(t: schema.Tree, steps: int[], subject: int, original: int, label: string, named: bool): bool {
+  let saved = -1
+  let at = subject
+  while (at != original) {
+    saved = t.nodes[at].ref
+    at = t.nodes[saved].kids[1]
+  }
+  let route: Route = { named: named, saved: saved, original: original, label: label, aliases: [], linked: true, possible: true }
+  for (let i = 0; i < steps.length; i += 2) {
+    const id = steps[i]
+    const next = steps[i + 1]
+    const kind = t.nodes[id].tag
+    const kids = t.nodes[id].kids
+    if (next < 0) {
+      advance(t, route, id)
+    } else if (kind == tag.IF_STMT) {
+      enter(t, route, kids[0], next == kids[1])
+    } else if (kind == tag.SWITCH_STMT && tracks(t, route, kids[0]) && selected(t, kids, label) != next) {
+      route.possible = false
+    }
+  }
+  return route.possible
+}
+
+function same(t: schema.Tree, left: int, right: int): bool {
+  return stale.root(t, left) == stale.root(t, right) && nulls.spelled(t, left, right)
+}
+
+function source(t: schema.Tree, id: int): int {
+  let at = id
+  while (t.nodes[at].tag == tag.NAME) {
+    const decl = t.nodes[at].ref
+    if (decl < 0 || t.nodes[decl].tag != tag.CONST_DECL) { break }
+    const value = t.nodes[decl].kids[1]
+    if (value < 0) { break }
+    at = value
+  }
+  return kind(t, at) ? at : id
+}
+
+function labelsOf(t: schema.Tree, b: schema.Table, subject: int): string[] {
+  const receiver = t.nodes[subject].kids[0]
+  const ty = nulls.declared(t, receiver)
+  let labels: string[] = []
+  for (const key of syntax.members(t.types[typekey.base(t, ty)])) {
+    for (const decl of tagged.decls(t, b, key)) {
+      for (const arm of ast.typeDeclArms(t, decl)) {
+        const label = tagged.label(t, arm, t.nodes[subject].text)
+        if (label == "") { return [] }
+        labels.push(label)
+      }
+    }
+  }
+  return labels
 }
 
 function chain(t: schema.Tree, b: schema.Table, mut look: Look, head: int) {
   let at = head
-  let subject = -1
-  let name = ""
-  let named: string[] = []
-  let arms = 0
+  let tests: Chain = { subject: -1, labels: [], guarded: false }
+  let exits = true
   while (at >= 0 && t.nodes[at].tag == tag.IF_STMT) {
-    let arm: Arm = { subject: -1, labels: [], rest: false }
-    tested(t, t.nodes[at].kids[0], arm)
-    if (arm.subject < 0 || arm.rest) {
+    if (!tested(t, t.nodes[at].kids[0], tests)) {
       return
     }
-    const spelled = measures.spelled(t, arm.subject, 0)
-    if (subject >= 0 && spelled != name) {
-      return
-    }
-    subject = arm.subject
-    name = spelled
-    for (const label of arm.labels) {
-      named.push(label)
-    }
-    arms += 1
+    exits = exits && stale.leaves(t, t.nodes[at].kids[1])
     const next = t.nodes[at].kids.length > 2 ? t.nodes[at].kids[2] : -1
     if (next >= 0 && t.nodes[next].tag != tag.IF_STMT) {
       return
     }
     at = next
   }
-  if (arms < 2 || !kind(t, subject)) {
-    return
-  }
-  const ref = t.nodes[subject].ref
-  const before = look.seen.get(name)
+  const original = source(t, tests.subject)
+  const names = typekey.labels(t, b, nulls.declared(t, original))
+  const named = names.length > 0
+  if (named ? tests.guarded || !exits && original != tests.subject : !exits || t.nodes[original].tag == tag.NAME) { return }
+  let prepared = false
   let left: string[] = []
-  for (const label of typekey.labels(t, b, ref >= 0 ? t.nodes[ref].ty : t.nodes[subject].ty)) {
-    if (named.indexOf(label) < 0 && (before == null || before.indexOf(label) < 0)) {
-      left.push(`"${label}"`)
+  for (const label of named ? names : labelsOf(t, b, original)) {
+    if (tests.labels.indexOf(label) >= 0) { continue }
+    if (!prepared) {
+      prefix(t, look, head, original, named)
+      prepared = true
+    }
+    if (look.steps.length == 0 || reaches(t, look.steps, tests.subject, original, label, named)) {
+      left.push(syntax.quote(label))
+      tests.labels.push(label)
     }
   }
   if (left.length > 0) {
+    const name = records.spelled(t, tests.subject)
     look.found.push(diag.at(t, t.nodes[head].tok, `write else if (${name} == ${left[0]}) { } with what ${left.join(" and ")} ${left.length > 1 ? "do" : "does"} here, also when that is nothing. These tests read ${name} and name some of its kinds, and no else takes the others. So ${left.join(" and ")} ${left.length > 1 ? "pass" : "passes"} here without a word, and a kind that the type gets later does also`))
   }
 }
@@ -108,36 +306,51 @@ function kind(t: schema.Tree, id: int): bool {
   return (t.nodes[id].tag == tag.MEMBER || t.nodes[id].tag == tag.OPTIONAL_MEMBER || t.nodes[id].tag == tag.NAME) && (text == "kind" || text.endsWith("Kind"))
 }
 
-function tested(t: schema.Tree, id: int, mut arm: Arm) {
+function independent(t: schema.Tree, id: int): bool {
+  const node = t.nodes[id]
+  if (kind(t, source(t, id)) || node.tag == tag.UNARY && (node.text == "await" || node.text == "spawn")) { return false }
+  if (node.tag == tag.CALL) {
+    const fn = node.ref
+    if (fn < 0) {
+      if (!calls.quiet(node.target) || builtin.changes(node.target)) { return false }
+    } else {
+      const kids = t.nodes[fn].kids
+      if (t.nodes[fn].tag != tag.FN || kids.length != 4 || t.nodes[kids[2]].kids.length != 0) { return false }
+      for (const param of callers.paramsOf(t, fn)) {
+        if (t.nodes[param].tag == tag.MUT_PARAM) { return false }
+      }
+    }
+  }
+  for (const kid of node.kids) {
+    if (kid >= 0 && !independent(t, kid)) { return false }
+  }
+  return true
+}
+
+function tested(t: schema.Tree, id: int, mut tests: Chain): bool {
   if (id < 0 || t.nodes[id].tag != tag.BINARY) {
-    return
+    return false
   }
   const kids = t.nodes[id].kids
   const op = t.nodes[id].text
-  if (op == "||") {
-    tested(t, kids[0], arm)
-    tested(t, kids[1], arm)
-    return
-  }
   if (op == "&&") {
-    tested(t, kids[0], arm)
-    if (arm.subject < 0) {
-      tested(t, kids[1], arm)
-    }
-    return
+    tests.guarded = true
+    if (independent(t, kids[0])) { return tested(t, kids[1], tests) }
+    if (independent(t, kids[1])) { return tested(t, kids[0], tests) }
+    return false
   }
-  const label = SAME.indexOf(op) >= 0 || OTHER.indexOf(op) >= 0 ? quoted(t, kids) : -1
-  if (label < 0) {
-    return
+  if (op == "||") {
+    return tested(t, kids[0], tests) && tested(t, kids[1], tests)
   }
+  const label = SAME.indexOf(op) >= 0 ? quoted(t, kids) : -1
+  if (label < 0) { return false }
   const side = kids[1 - label]
-  if (arm.subject >= 0 && measures.spelled(t, side, 0) != measures.spelled(t, arm.subject, 0)) {
-    return
+  if (tests.subject < 0) {
+    if (!kind(t, source(t, side)) || stale.root(t, side) < 0) { return false }
+    tests.subject = side
+  } else if (!same(t, tests.subject, side)) {
+    return false
   }
-  arm.subject = side
-  if (OTHER.indexOf(op) >= 0) {
-    arm.rest = true
-  } else {
-    arm.labels.push(t.nodes[kids[label]].text)
-  }
+  tests.labels.push(t.nodes[kids[label]].text)
+  return true
 }

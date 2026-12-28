@@ -36,7 +36,7 @@ This table is in the order of the check. A row can contain more words than the m
 | `Anthropic`, `OpenAI` | `sign-in expired` | Sign in again with `/logins`. |
 | `Settings` | `settings validation error(s)` | Open the file that the row names and correct it. The row shows only the first error. Do the check again after each correction. |
 | `Permission rules` | `names no tool this build offers` | Correct the name of the tool in the rule. See [Permit, ask or refuse with a rule](TRUST.md#permit-ask-or-refuse-with-a-rule). |
-| `Keybindings` | `keybinding warning(s)` | Correct the key or the action in `keybindings.json`. |
+| `Keybindings` | `1 keybinding error in user keybindings.json` | Correct the key or the action in the file that the row names. Then run `/health` again. |
 | `Skill files` | `skill file refused` | Correct the lines between the first two `---` lines of the `SKILL.md` file. |
 | `Content wards` | `problem(s)` | Correct the pattern in `.mercury/wards.json`. |
 | `Hidden characters` | `1 hidden character` | See [A warning about hidden characters](TRUST.md#a-warning-about-hidden-characters). |

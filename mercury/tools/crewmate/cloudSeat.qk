@@ -1,6 +1,6 @@
-type SeatLaunch = { agentId: string, callId: string, name?: string, description: string, team?: string, captain: bool, background: bool, prompt: string, on: callModelRouter.Opened, wanted: string, allowed: bool, cwd: string, cloud: json.Value }
+type SeatLaunch = { agentId: string, callId: string, name?: string, description: string, team?: string, captain: bool, background: bool, prompt: string, on: callModelRouter.Opened, wanted: string, effortChosen?: bool, allowed: bool, cwd: string, cloud: json.Value }
 
-type SeatRun = { agentId: string, callId: string, name: string, team: string | null, description: string, prompt: string, on: callModelRouter.Opened, wanted: string, allowed: bool, background: bool, resumed: bool, machine: string, group: string, target: string, repo: string, commit: string, rest: string, chat: string, room: sharedMachine.Room, modelUsd: float | null, maxCalls: int | null }
+type SeatRun = { agentId: string, callId: string, name: string, team: string | null, description: string, prompt: string, on: callModelRouter.Opened, wanted: string, effortChosen?: bool, allowed: bool, background: bool, resumed: bool, machine: string, group: string, target: string, repo: string, commit: string, rest: string, chat: string, room: sharedMachine.Room, modelUsd: float | null, maxCalls: int | null }
 
 type CloudSeatRecord = { agentId: string, name: string, team?: string, target: string, model: string, description: string, repo: string, room: sharedMachine.Room, group: string, runner?: string, lastRef?: string, lastHead?: string, lastRest?: string, lastChat?: string }
 
@@ -517,7 +517,7 @@ function placed(run: SeatRun, on: sharedMachine.Up, scratch: string): Live uses 
     const brief = relayBoard.remoteCloudSeatBrief({ name, team, captain: captain == "" ? null : captain, branch: on.hub.branch, rest: run.rest != "", folder: resumes ? checkout.worktree : null, forgot: run.chat != "" && !resumes })
     const request = runnerSession.launchRequest(scratch, capability, `${brief}\n\n${run.prompt}`)
     const place: runnerSession.RunnerPlace = { id, target: { ...opened.target, strictHostKey: true }, workdir: opened.workdir, worktree: checkout.worktree, program: on.program }
-    runnerSession.launchRunner(place, { program: on.program, author: runnerSync.authorOf(run.repo, id), model: run.on.selector, request, seat: { name, team, captain: captain == "" ? null : captain }, codeMode: codeMode.codeModeOfSession() ? true : null, resumes }, stopped)
+    runnerSession.launchRunner(place, { program: on.program, author: runnerSync.authorOf(run.repo, id), model: run.on.selector, request, seat: { name, team, effort: run.on.effort, captain: captain == "" ? null : captain }, codeMode: codeMode.codeModeOfSession() ? true : null, resumes }, stopped)
     note({ runner: id, type: "started", models: [run.on.selector], modelBudgetUsd: budget, maxCalls: run.maxCalls, ref: pullBack.pullBackRef(id), seat: name })
     live = { lease: opened, door: seated, relay: started, place, base: checkout.commit, branch: on.hub.branch }
     return live
@@ -585,6 +585,7 @@ function start(run: SeatRun): crew.Launch uses files, shell, screen, network, cl
   const { agentId, name } = run
   const label = `${name} on ${run.target}: ${run.description}`
   if (run.resumed) {
+    crew.aimed(name, run.on, run.wanted)
     crew.revive(name)
     crew.resumedBy(name, run.callId)
   } else {
@@ -595,7 +596,7 @@ function start(run: SeatRun): crew.Launch uses files, shell, screen, network, cl
     crew.linkOutput(name)
     chat.talked(name, [])
   }
-  chat.crewed(crew.enrol(name, crew.brief(engineModel.renderModelName(run.on.selector)), run.on.label, run.on.selector, crew.brief(run.description), crew.brief(run.prompt), began))
+  chat.crewed(crew.enrol(name, crew.brief(engineModel.renderModelName(run.on.selector)), run.on.label, run.on.selector, crew.brief(run.description), crew.brief(run.prompt), began, run.effortChosen))
   keepProgress(agentId, BLANK)
   keepRecord(recordOf(run, null))
   crew.writeSeatMeta(name)

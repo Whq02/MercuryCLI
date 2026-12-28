@@ -8,7 +8,7 @@ const FIELD_PAYLOADS = "`{\"schema\":1,\"from\":\"<crewmate, self or main>\"}` s
 
 const FIELD_MODEL = "Model for a finished crewmate's next turn (default: recorded model). Read `mercury://models` for available IDs."
 
-const FIELD_EFFORT = "Effort for the resumed turn (default: recorded effort). `max` is valid. Unsupported lower tiers fail without adjustment."
+const FIELD_EFFORT = "Use a level that the model supports, or `max`. Default: the recorded level. Mercury does not adjust other levels."
 
 const FIELD_CWD = "Absolute directory where the crewmate works from this turn. Default: no change."
 

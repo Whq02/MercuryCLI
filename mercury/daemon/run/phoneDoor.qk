@@ -21,6 +21,8 @@ let recordSeen = ""
 let opening = false
 let movedWhileOpening = false
 let standingFor = 0
+let keeperPhone: bool | null = null
+let keeperLeft: clock.Mark | null = null
 let unheardPid = 0
 let standbyHeardPid = 0
 let standbyReached = false
@@ -183,8 +185,29 @@ door function standBegan(pid: int) {
   standingFor = pid
 }
 
-door function stopStandingBy() {
+door function phoneWithKeeper(): bool | null {
+  return keeperPhone
+}
+
+door function keeperGrace(): int uses clock {
+  const left = keeperLeft
+  return left == null ? 0 : max(0, PHONE_BACK_WITHIN_MS - (clock.mark() - left))
+}
+
+door function keeperReports(connected: bool | null) uses files, shell, screen, network, clock, random, secrets {
+  const left = keeperPhone == true && connected != true
+  keeperPhone = connected
+  if (left) {
+    keeperLeft = clock.mark()
+    owner.settleAfterThePhone()
+  } else if (connected == true) {
+    keeperLeft = null
+  }
+}
+
+door function stopStandingBy() uses files, shell, screen, network, clock, random, secrets {
   standingFor = 0
+  keeperReports(null)
 }
 
 door function unheard(): int {
@@ -221,6 +244,8 @@ function standbyFrame(key: string): string {
   frame.set("op", jsonvalue.text(sessionVerbs.daemonOp("phoneDoorStandby")))
   frame.set("proto", { kind: "int", int: protocol.MERCURY_DAEMON_PROTO })
   frame.set("auth", jsonvalue.text(key))
+  const connected = phoneWithKeeper()
+  frame.set("connected", connected == null ? null : { kind: "bool", bool: connected })
   return `${json.stringify({ kind: "map", map: frame })}\n`
 }
 
@@ -270,11 +295,11 @@ door function waitInTheBackground(pid: int, sock: string, key: string) uses netw
   jobs.kept(spawn waitOnTheKeeper(pid, sock, key))
 }
 
-function standBy(host: record.DoorHost) uses files, shell, screen, network, clock {
+function standBy(host: record.DoorHost) uses files, shell, screen, network, clock, random, secrets {
   if (standingBy() == host.pid || unheard() == host.pid) {
     return
   }
-  stopStandingBy()
+  if (standingBy() != 0) stopStandingBy()
   const key = files.read(paths.join(filesPath.style(), paths.join(filesPath.style(), host.home, "daemon"), "control.key")) catch (e: files.NotFound | files.Denied) {
     say(`the phone\u{2019}s door is kept by ${whose(host)}, whose control key could not be read: ${e.path} could not be read`)
     unheardFrom(host.pid)
@@ -290,11 +315,15 @@ function standbyAnswered() uses files, shell, screen, network, clock, random, se
   if (heard == null) {
     return
   }
-  if (!heard.reached) {
+  const reply = protocol.read(heard.words.trim())
+  const connected = reply.fields.get("connected")
+  if (reply.ok && connected != null && connected.kind == "bool" && hostOf(knownRecord())?.pid == heard.pid) {
+    keeperReports(connected.bool)
     settle(false)
     return
   }
-  const ended = heard.words.trim() == "" || jsonvalue.isTrue(protocol.read(heard.words.trim()).fields.get("ended"))
+  keeperReports(null)
+  const ended = !heard.reached || heard.words.trim() == "" || jsonvalue.isTrue(reply.fields.get("ended"))
   if (!ended) {
     unheardFrom(heard.pid)
     const host = hostOf(knownRecord())
@@ -304,13 +333,18 @@ function standbyAnswered() uses files, shell, screen, network, clock, random, se
   settle(false)
 }
 
-function standby() uses files, shell, screen, network, clock, random, secrets {
+function standby(follows: bool, last: bool | null): bool | null uses files, shell, screen, network, clock, random, secrets {
   while (true) {
     const ticket = jobs.signal()
     if (!door.openFor(ticket) || hasEnded()) break
+    if (follows) {
+      const connected = machine.connected(ticket) > 0
+      if (connected != last) return connected
+    }
     clock.wait(ticket, clock.NO_DEADLINE)
   }
   unclaim(null)
+  return null
 }
 
 function keptElsewhere(host: record.DoorHost): Answer uses files, shell {
@@ -866,14 +900,19 @@ function keepAwake() uses files, shell, screen, network, clock, random {
 }
 
 function comesBackWithinMs(aWindowStood: bool): int uses clock {
-  if (!door.isOpen() || door.pairedCount() == 0 || machine.connected() > 0) {
+  if (!door.isOpen()) return keeperGrace()
+  if (door.pairedCount() == 0 || machine.connected() > 0) {
     return 0
   }
   return max(0, PHONE_BACK_WITHIN_MS - (machine.leftForMs() ?? (aWindowStood ? PHONE_BACK_WITHIN_MS : door.openForMs())))
 }
 
 function holds(aWindowStood: bool): bool uses clock {
-  return door.isOpen() && door.pairedCount() > 0 && (machine.connected() > 0 || comesBackWithinMs(aWindowStood) > 0) || hold.anySibling()
+  if (door.isOpen()) {
+    return door.pairedCount() > 0 && (machine.connected() > 0 || comesBackWithinMs(aWindowStood) > 0)
+  }
+  const connected = phoneWithKeeper()
+  return connected == true || keeperGrace() > 0 || (connected == null && hold.anySibling())
 }
 
 function end() uses files, shell, screen, network, clock, random, secrets {

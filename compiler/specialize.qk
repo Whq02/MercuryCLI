@@ -43,15 +43,18 @@ function call(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
   const result = expected != 0 && t.nodes[fn].kids[1] >= 0 ? flat(t, t.nodes[t.nodes[fn].kids[1]].text) : ""
   const lone = syntax.form(result) == syntax.OPTIONAL ? syntax.base(result) : result
   if (!among(names, lone)) {
-    wish(t, result, t.types[plain], wished)
+    wish(t, lone, t.types[plain], wished)
   }
   for (let i = 0; i < actual.length; i += 1) {
     if (i == t.nodes[list].ref) { break }
     const ty = flat(t, t.nodes[t.nodes[formal[i]].kids[0]].text)
     pairs.marked(t, actual[i], ty)
     if (mentions([ty], names) && !loose(t, actual[i]) && !(ty == lone && leans(t, b, actual[i], plain))) {
-      const known = wished.given.size == 0 ? ty : canon(t, b, actual[i], t.nodes[t.nodes[formal[i]].kids[0]].text, wished)
-      const want = mentions([flat(t, known)], names) ? 0 : typekey.qualify(t, b, actual[i], module, known)
+      let want = 0
+      if (wished.given.size > 0 && resolved(ty, wished)) {
+        const known = canon(t, b, actual[i], t.nodes[t.nodes[formal[i]].kids[0]].text, wished)
+        want = typekey.qualify(t, b, actual[i], module, known)
+      }
       const found = expressions.infer(t, b, s, actual[i], want)
       if (b.error != "" || want == 0 && !unify(t, b, actual[i], ty, t.types[found], f)) {
         return -1
@@ -93,6 +96,14 @@ function call(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
   typekey.settle(t, b)
   const made = b.symbols.get(name)
   return made == null ? -1 : made
+}
+
+function resolved(ty: string, f: Frame): bool {
+  if (f.given.size == f.names.length) { return true }
+  for (const part of nested([ty])) {
+    if (among(f.names, part) && !f.given.has(part)) { return false }
+  }
+  return true
 }
 
 function wish(t: schema.Tree, ty: string, wanted: string, mut f: Frame) {
@@ -183,21 +194,24 @@ function arrow(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
   let params: int[] = []
   for (let i = 0; i < sig.params.length; i += 1) {
     const written = i < own.length ? t.nodes[own[i]].kids[0] : -1
-    let known = canon(t, b, id, sig.params[i], f)
-    if (written >= 0 && mentions([flat(t, known)], f.names)) {
+    const param = flat(t, sig.params[i])
+    if (!resolved(param, f)) {
+      if (written < 0) { return true }
       const given = typekey.qualify(t, b, written, s.module, t.nodes[written].text)
-      if (given == 0 || !unify(t, b, written, flat(t, sig.params[i]), t.types[given], f)) {
+      if (given == 0 || !unify(t, b, written, param, t.types[given], f)) {
         return false
       }
-      known = canon(t, b, id, sig.params[i], f)
+      if (!resolved(param, f)) { return true }
     }
-    if (mentions([flat(t, known)], f.names)) {
-      return true
-    }
+    const known = canon(t, b, id, sig.params[i], f)
     params.push(typekey.qualify(t, b, id, f.module, known))
   }
-  const known = canon(t, b, id, sig.result, f)
-  const want = known == "void" || mentions([flat(t, known)], f.names) ? 0 : typekey.qualify(t, b, id, f.module, known)
+  let want = 0
+  if (sig.result != "void" && resolved(flat(t, sig.result), f)) {
+    const known = canon(t, b, id, sig.result, f)
+    want = typekey.qualify(t, b, id, f.module, known)
+  }
+  if (b.signatures.length > 0) { typekey.settle(t, b) }
   const start = b.needed.length
   const told = b.more.length
   let result = want

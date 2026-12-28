@@ -247,7 +247,7 @@ function waitsForThePerson(record: string, moved: movedChat.Moved | null, now: i
 function recover(live: runnerPorts.Live, queued: leanRow.Queued[], held: CrewEnds, moved: movedChat.Moved | null, history: dialog.Turn[], now: int) uses files, shell, screen, network, clock, random, secrets from chatReturns {
   waitsForThePerson(live.record, moved, now)
   const restart = flagRegistry.flagEnv("MERCURY_RUNNER_RESTART_REASON")
-  const byThePerson = moved == null && (restart == null || restart == launchReceipts.STOPPED_BY_THE_PERSON) && stoppedByThePerson(live.record, history)
+  const byThePerson = moved == null && (restart == launchReceipts.STOPPED_BY_THE_PERSON || restart == null && stoppedByThePerson(live.record, history))
   if (byThePerson) {
     staysStopped(live.record)
   }
@@ -266,6 +266,7 @@ function recoverLive(live: runnerPorts.Live, queued: leanRow.Queued[], held: Cre
   let relaunched = 0
   let delivered = 0
   let stopped = 0
+  let hisStopStands = false
   let left: string | null = null
   for (const meta of crew.seatMetas(live.record)) {
     if (crew.agentNamed(meta.name) != null) continue
@@ -298,6 +299,7 @@ function recoverLive(live: runnerPorts.Live, queued: leanRow.Queued[], held: Cre
       const status = statusIn(notice)
       if (status == "killed" || status == "stopped") {
         stopped += 1
+        hisStopStands = hisStopStands || !meta.running && turnCut.stoppedByThePerson(meta.left)
       } else {
         delivered += 1
       }
@@ -310,11 +312,14 @@ function recoverLive(live: runnerPorts.Live, queued: leanRow.Queued[], held: Cre
   const carriedOn = unended ? null : carriedCut(live.record, queued)
   const cut = open || carriedOn != null
   const goesOn = moved != null && (moved.turn || unended)
-  const closed = cut ? null : moved == null ? holderThatLeft(history) : goesOn ? AN_UPDATE : null
+  const holder = holderThatLeft(history)
+  const closedForMove = moved?.turn == true && holder == turnCut.MERCURY_CLOSED.words
+  const closed = cut ? null : moved == null ? holder : goesOn ? AN_UPDATE : null
   const before: CutBefore = open ? cutBefore(history, now) : carriedOn != null && now - (carriedOn.at ?? now) < CUT_AGAIN_MS ? "once" : "none"
   const twice = before != "none"
   const crewed = relaunched + delivered + stopped > 0
-  const waits = byThePerson && !hisWordsWait(history)
+  const startedAgain = moved != null || flagRegistry.flagEnv("MERCURY_RUNNER_RESTART_REASON") == launchReceipts.LIVE_CRASH
+  const waits = (byThePerson || startedAgain && (hisStopStands || !closedForMove && turnCut.stoppedByThePerson(holder))) && !hisWordsWait(history)
   if (!goesOn && !cut && closed == null && last?.status == 130) runnerRows.awaitOperator()
   if (!cut && !crewed && !goesOn && !hisWordsWait(history)) return
   if (before == "once") {

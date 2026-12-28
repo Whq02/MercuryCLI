@@ -207,10 +207,8 @@ function tested(t: schema.Tree, b: schema.Table, mut s: schema.Scope, member: in
       if (u.arms[k].ty != 0) {
         if (positive) {
           s.narrow.set(decl, u.arms[k].ty)
-          return
         } else if (u.arms.length == 2 && u.arms[1 - k].ty != 0) {
           s.narrow.set(decl, u.arms[1 - k].ty)
-          return
         }
       }
       named = named | 1 << k
@@ -250,13 +248,15 @@ function among(mut t: schema.Tree, b: schema.Table, mut s: schema.Scope, subject
 
 function pathed(t: schema.Tree, b: schema.Table, mut s: schema.Scope, member: int, label: int, positive: bool) {
   const subject = t.nodes[member].kids[0]
-  const u = union(t, b, typekey.base(t, t.nodes[subject].ty))
+  const ty = typekey.base(t, nulls.declared(t, subject))
+  const u = union(t, b, ty)
   if (u.field != t.nodes[member].text || u.arms.length > 60) {
     return
   }
+  const opened = t.unions[t.nodes[subject].ty]
   let named = 0
   for (let k = 0; k < u.arms.length; k += 1) {
-    if (u.arms[k].ty != 0 && !jsonform.raw(t.types[typekey.base(t, t.nodes[subject].ty)])) {
+    if (u.arms[k].ty != 0 && !opened && !jsonform.raw(t.types[ty])) {
       return
     }
     if (u.arms[k].label == t.nodes[label].text) {
@@ -281,6 +281,9 @@ function armed(t: schema.Tree, s: schema.Scope, receiver: int): int {
   }
   const decl = t.nodes[receiver].tag == tag.NAME ? t.nodes[receiver].ref : -1
   if (decl < 0 || s.narrow.size == 0 || caught(t, decl)) {
+    return -1
+  }
+  if (typekey.base(t, t.nodes[receiver].ty) != typekey.base(t, t.nodes[decl].ty)) {
     return -1
   }
   const open = s.narrow.get(nulls.path(decl, decl))

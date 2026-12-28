@@ -1,6 +1,7 @@
 const WORD = "arena"
 const RUNTIME = "rt_arena"
 const READS = "rt_arena.reads"
+const ENTRY = "@arena:"
 const HERE = "$here"
 const LOOKS: string[] = ["files.part", "files.parts", "files.lists", "files.stat"]
 const SHAPE = "put arena before a call of a named function, as in arena build(x)"
@@ -124,14 +125,35 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     holds.keep(t, p, call)
     return
   }
-  ilist.heap(p)
-  ilist.call(p, "rt_arena.open", 1)
-  ilist.drop(p)
-  ilist.heap(p)
-  emitexpr.value(t, b, p, call)
-  holds.keep(t, p, call)
-  ilist.number(p, typekey.heap(t.nodes[call].ty) ? 1 : 0)
-  ilist.call(p, "rt_arena.close", 3)
+  const kids = t.nodes[call].kids
+  const written = (t.nodes[call].m & 16) != 0
+  for (let i = 1; i < kids.length; i += 1) {
+    emitcall.given(t, b, p, call, kids[i], written)
+  }
+  ilist.call(p, ENTRY + t.nodes[call].target, kids.length - 1)
+}
+
+function entries(t: schema.Tree, mut functions: schema.Piece[]) {
+  let seen: Map<string, bool> = new Map()
+  for (const id of t.arenas) {
+    if (t.nodes[id].target != RUNTIME) { continue }
+    const call = t.nodes[id].kids[0]
+    const name = t.nodes[call].target
+    if (seen.has(name)) { continue }
+    seen.set(name, true)
+    const argc = t.nodes[call].kids.length - 1
+    let p = lower.piece(ENTRY + name, argc, argc)
+    ilist.heap(p)
+    ilist.call(p, "rt_arena.open", 1)
+    ilist.drop(p)
+    ilist.heap(p)
+    for (let i = 0; i < argc; i += 1) { ilist.load(p, i) }
+    ilist.call(p, name, argc)
+    ilist.number(p, typekey.heap(t.nodes[call].ty) ? 1 : 0)
+    ilist.call(p, "rt_arena.close", 3)
+    ilist.finish(p)
+    functions.push(p)
+  }
 }
 
 function here(t: schema.Tree, mut functions: schema.Piece[]) {

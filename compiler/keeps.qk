@@ -745,8 +745,11 @@ function making(t: schema.Tree, mut facts: Map<int, Fact>, fn: int): bool {
     quiet.push(made && !walk(t, facts, fn, inputs[i]).made)
     changed = changed || quiet[i] != before.quiet[i]
   }
+  if (!changed) {
+    return false
+  }
   facts.set(fn, { made: made, ends: before.ends, kept: before.kept, passed: before.passed, quiet: quiet, ended: before.ended })
-  return changed
+  return true
 }
 
 function heap(t: schema.Tree, w: Walk, value: int): bool {

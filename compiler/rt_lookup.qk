@@ -33,13 +33,30 @@ function has(ptr: block, key: text): int {
 }
 
 function keys(h: block, ptr: map): list {
-  rt_map.settle(ptr)
-  return listed(h, load(ptr + layout.DATA), load(ptr + layout.LENGTH), load(ptr + layout.STRING_KEYS))
+  return listed(h, ptr, layout.DATA, load(ptr + layout.STRING_KEYS))
 }
 
-function listed(h: block, from: int, count: number, heap: block): list {
-  const out = rt_list.make(h, heap, count)
-  rt_list.fill(out, load(out + layout.DATA), from, count)
+function listed(h: block, ptr: map, field: int, refs: int): list {
+  const count = load(ptr + layout.LENGTH)
+  const holes = load(ptr + layout.HOLES)
+  const out = rt_list.make(h, refs, count)
+  const from = load(ptr + field)
+  const data = load(out + layout.DATA)
+  if (holes != 0 && rt_arena.borrowed(h, ptr)) {
+    const keys = load(ptr + layout.DATA)
+    const zero = load(ptr + layout.STRING_KEYS) == 0 ? rt_hash.index(ptr, 0) : -1
+    let to = data
+    for (let i = 0; i < count + holes; i += 1) {
+      if (load(keys + i * 8) != 0 || i == zero) {
+        const item = load(from + i * 8)
+        store(to, refs == 0 ? item : rt_share.gain(item))
+        to += 8
+      }
+    }
+  } else {
+    if (holes != 0) rt_map.compact(ptr)
+    rt_list.fill(out, data, from, count)
+  }
   store(out + layout.LENGTH, count)
   return out
 }
@@ -54,6 +71,5 @@ function objectKeys(h: block, ptr: map): list {
 }
 
 function values(h: block, ptr: map): list {
-  rt_map.settle(ptr)
-  return listed(h, load(ptr + layout.VALUES), load(ptr + layout.LENGTH), load(ptr + layout.SHAPE) == h + layout.MAP_REFS_SHAPE ? 1 : 0)
+  return listed(h, ptr, layout.VALUES, load(load(ptr + layout.SHAPE)) == layout.MAP_REFS_TAG ? 1 : 0)
 }

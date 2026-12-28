@@ -37,20 +37,9 @@ door function installed(result: loadUserBindings.KeybindingsLoadResult, system: 
   return before
 }
 
-function warningNotice(warnings: keysValidate.KeybindingWarning[]): string {
-  if (warnings.length == 0) {
-    return ""
-  }
-  const errors = warnings.filter(w => w.severity == "error").length
-  const rest = warnings.length - errors
-  let parts: string[] = []
-  if (errors > 0) {
-    parts.push(`${errors} keybinding error${errors == 1 ? "" : "s"}`)
-  }
-  if (rest > 0) {
-    parts.push(`${rest} keybinding warning${rest == 1 ? "" : "s"}`)
-  }
-  return `${parts.join(" and ")} found \u{2014} /health shows the details`
+function warningNotice(warnings: loadUserBindings.Finding[]): string {
+  const summary = loadUserBindings.warningSummary(warnings)
+  return summary == "" ? "" : `${summary} \u{2014} see /health`
 }
 
 function load() uses files, shell, clock {
@@ -58,7 +47,7 @@ function load() uses files, shell, clock {
   const before = installed(result, files.system())
   const notice = warningNotice(result.warnings)
   if (notice != "") {
-    const errors = result.warnings.some(warning => warning.severity == "error")
+    const errors = result.warnings.some(row => row.warning.severity == "error")
     chat.toast({ key: WARNING_NOTIFICATION_KEY, text: notice, color: errors ? "error" : "warning", priority: errors ? "immediate" : "high", timeoutMs: WARNING_NOTIFICATION_TIMEOUT_MS }, clock.now())
   } else if (before != "") {
     chat.untoast(WARNING_NOTIFICATION_KEY, clock.now())
@@ -67,11 +56,10 @@ function load() uses files, shell, clock {
 
 function KeybindingSetup() uses files, shell, screen, clock {
   load()
-  const user = loadUserBindings.getKeybindingsPath()
-  if (user != null) {
-    watch(user, load)
+  for (const path of [loadUserBindings.getKeybindingsPath(), loadUserBindings.getProjectKeybindingsPath()]) {
+    if (path == null) continue
+    watch(path, load)
   }
-  watch(loadUserBindings.getProjectKeybindingsPath(), load)
 }
 
 door function watch(path: string, moved: Moved): int uses files, shell, screen, clock {

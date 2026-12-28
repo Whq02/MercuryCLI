@@ -184,16 +184,23 @@ function readDraftIn(folder: string, root: string, sessionId: string): PromptDra
   return raw == null ? null : sanitizeDraft(raw)
 }
 
-function writePage(sessionId: string, d: PromptDraft) uses files {
+function writePage(sessionId: string, d: PromptDraft) uses files, clock {
   const [folder, root] = place()
   if (sessionId == "" || folder == "") {
     return
   }
   const windows = files.system() == "windows"
   const path = draftFilePath(folder, root, windows)
+  oneAtATime.inOrder(path, () => writeDraft(path, folder, windows, sessionId, d))
+}
+
+function writeDraft(path: string, folder: string, windows: bool, sessionId: string, d: PromptDraft): bool uses files {
   const empty = isEmptyDraft(d)
+  if (!empty && (sessionId != owner() || chat.draftNow(d.savedAt)?.text != d.text)) {
+    return false
+  }
   if (empty && !folders.exists(path)) {
-    return
+    return false
   }
   try {
     files.mkdir(folder)
@@ -204,7 +211,7 @@ function writePage(sessionId: string, d: PromptDraft) uses files {
   } catch {
   }
   const page = draftValue(boundDraft(d))
-  files.update(path, text => {
+  return files.update(path, text => {
     let next = jsonvalue.fieldsOf(wirecore.parse(text ?? "{}"))
     if (next == null || !next.delete(sessionId) && empty) {
       return null
@@ -218,10 +225,12 @@ function writePage(sessionId: string, d: PromptDraft) uses files {
     }
     next.set("_v", 1)
     return json.stringify({ kind: "map", map: next })
-  }, 0o600) catch {}
+  }, 0o600) catch {
+    return false
+  }
 }
 
-function deleteDraft(sessionId: string) uses files {
+function deleteDraft(sessionId: string) uses files, clock {
   writePage(sessionId, { text: "", cursorOffset: 0, mode: "prompt", pastedContents: new Map(), missingPastes: [], savedAt: 0 })
 }
 

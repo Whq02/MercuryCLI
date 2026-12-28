@@ -12,7 +12,7 @@ A session is one chat with the agent in one project folder. Mercury saves it whi
 | Get back to an older chat | Go to the project folder. Then type `mercury -r` and select the chat. |
 | Get back a chat that is not on the screen | Press `shift+←`. The Session Manager shows it. See [Where did my chat go](#where-did-my-chat-go). |
 | Run two chats at once | Press `shift+←`, then `n`. The first chat continues. |
-| Close the terminal while the agent works | If no other Mercury window is open, the agent stops. Mercury saves the chat, and you can open it again. See [What stops when you close a window](#what-stops-when-you-close-a-window). |
+| Close the terminal while the agent works | To let the agent continue, set `Work with all windows closed` to `on` in `/config`. See [What stops when you close a window](#what-stops-when-you-close-a-window). |
 | Delete a chat | Type `mercury sessions` to see the identifiers. Then type `mercury sessions delete <id>`. |
 | Find why a task on your screen failed | Type `mercury sessions why`. See [Computer use](COMPUTER-USE.md#when-something-goes-wrong). |
 | Stop all chats | Press `ctrl+c` two times in each Mercury window. |
@@ -65,7 +65,7 @@ These options apply to the home screen also:
 
 The chat continues where it stopped, on its own model and in its own permission mode. If the card in it says `✓ resumed clean`, the last turn left nothing open. The card says this also when tool calls failed and the agent continued, and after the window closed while a command ran. `The window closed` is then below that turn, and the command does not start again by itself.
 
-After you closed the window, write `continue`: the crewmates stay `stopped` until you or the agent resume them. After a crash, or after you update Mercury, a chat with crewmates continues by itself.
+If the chat stopped when you closed the window, write `continue`: the crewmates stay `stopped` until you or the agent resume them. After a crash, or after you update Mercury, a chat with crewmates continues by itself.
 
 If the card says `▲ resumed — 1 tool call cut off (Bash)`, Mercury stopped while the command ran, for example in a crash. The command does not start again by itself. Write `continue`. The agent then reads which command stopped.
 
@@ -113,6 +113,8 @@ When all seats are taken, a new chat waits 20 seconds for one. The screen then s
 
 ## What stops when you close a window
 
+This table shows the default. A connected [phone](PHONE.md) is like another window.
+
 | You do this | The chat on the screen | The other chats |
 | --- | --- | --- |
 | `shift+←` | continues | continue |
@@ -121,7 +123,9 @@ When all seats are taken, a new chat waits 20 seconds for one. The screen then s
 | `/restart` | stops, and then opens again | continue |
 | `mercury daemon stop` | stops | stop |
 
-A chat stops with all that it started: its turn, its crewmates, its background commands, its watches, its services and its schedules. A machine that a crewmate rented also ends. While a [phone](PHONE.md) is connected, the chats continue, the same as with a window.
+To let all chats continue after you close the last terminal, set `Work with all windows closed` to `on` in `/config`. Only the row `A closed terminal` changes. The Session Manager shows the chats at work below `working`.
+
+A chat stops with all that it started: its turn, its crewmates, its background commands, its watches, its services and its schedules. A machine that a crewmate rented also ends.
 
 If a different chat works, the first `ctrl+c` shows `1 working session still running   ctrl+c again to quit`. After the window closes, the terminal says `1 working session stopped` or `Session saved`.
 
@@ -129,7 +133,7 @@ The chat that stopped is then below `parked` in the Session Manager. When you se
 
 Nothing starts by itself. Its crewmates stay `stopped` until you or the agent resume them. Its schedules stay paused until you resume them in `/schedule`.
 
-To let the agent continue, keep one Mercury window open. Press `shift+←` two times to go to the home screen: the chat continues there.
+To keep a window open without the chat on the screen, press `shift+←` two times to go to the home screen: the chat continues there.
 
 For a task without a window, start `mercury run` from a script. See [Automation](AUTOMATION.md).
 
@@ -216,7 +220,9 @@ The first line of your first prompt is the name. After the second answer, Mercur
 | `/handoff` | Goes to `parked`. Before that, the agent writes a note about the task. | Starts from this note. The screen says `Started from the note the last session left`. |
 | `/compact` | Continues with a summary in place of its older part. See [The chat](CHAT.md). | There is no new chat. |
 
-Use `/handoff` when the task continues, and `/clear` for a new task. A new chat in a folder also reads a few lines about the last one: when it ended, its model and its last request. It does not read the old conversation.
+Use `/handoff` when the task continues, and `/clear` for a new task. A new chat in a folder sees which models you used there and when the last chat ended. It does not read the old conversation.
+
+Memory is off by default. With `/memory on`, a new chat can also read the title and last request of the previous chat.
 
 If the agent works, `/clear` says `this session is mid-turn`. Press `esc` first.
 
@@ -268,7 +274,7 @@ To remove a profile, select it and press `Backspace`. Mercury asks first. The co
 
 ## The daemon
 
-The daemon is the background process that runs your sessions. Mercury starts it when a session needs it. It stops when the last window closes and no phone is connected. If a schedule starts a new chat later, it continues without a window.
+The daemon is the background process that runs your sessions. Mercury starts it when a session needs it. By default, it stops when the last window closes and no phone is connected. With `Work with all windows closed` on, it continues after you close the last terminal. If a schedule starts a new chat later, it continues without a window.
 
 | Command | Effect |
 | --- | --- |

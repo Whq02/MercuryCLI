@@ -213,35 +213,7 @@ function pass(t: schema.Tree, check: bool, counting: bool, meter: times.Meter, a
   }
   let partial = false
   if (b.error == "" && b.deferred < 0) {
-    if (b.issued.length > 0) { loophandles.check(tree, b) }
-    if (b.error == "") { memory.check(tree, b) }
-    if (b.error == "") { stale.check(tree, b) }
-    if (b.error == "") {
-      readings.place(tree, b)
-      readings.check(tree, b)
-    }
-    if (b.error == "") { measures.check(tree, b) }
-    if (b.error == "") { spans.check(tree, b) }
-    if (b.error == "") { twins.check(tree, b) }
-    if (b.error == "") { seals.check(tree, b) }
-    if (b.error == "") {
-      const graph = callers.gathered(tree, b)
-      if (tree.recordPaths.size > 0) { recordpaths.check(tree, b, graph) }
-      if (b.error == "") { ledgers.check(tree, b) }
-      if (b.error == "" && graph.cancelled.length > 0) { jobresults.check(tree, b, graph) }
-      if (b.error == "") { losses.check(tree, b, graph) }
-      if (b.error == "") { overtakes.check(tree, b, graph) }
-      if (b.error == "") { midway.check(tree, b, graph) }
-      if (b.error == "") { wildcards.check(tree, b, graph) }
-      if (b.error == "") { firsts.check(tree, b, graph) }
-      if (b.error == "") { letters.check(tree, b, graph) }
-      if (b.error == "") { lineends.check(tree, b, graph) }
-      if (b.error == "") { kinds.check(tree, b) }
-      if (b.error == "") { catches.check(tree, b) }
-      if (b.error == "") { seals.guard(tree, b, graph) }
-      if (b.error == "") { repeats.check(tree, b, graph) }
-      if (b.error == "" && (graph.filled.size > 0 || graph.fields.length > 0)) { unused.check(tree, b, graph) }
-    }
+    inspect(tree, b)
     times.mark(timing, "check")
     partial = b.error != "" && tree.verified.size > 0
   }
@@ -293,6 +265,47 @@ function pass(t: schema.Tree, check: bool, counting: bool, meter: times.Meter, a
   times.mark(timing, "reach")
   const origin: relink.Origin = { files: tree.files, starts: tree.starts, carried: tree.carried, stamp: tree.stamp }
   return last(t, { program: program, error: tree.error, lacks: "", claims: b.claims, meter: timing, doors: doors(tree, b), origin: origin, links: links, copyNotes: counting ? copied.notes(tree, b).join("\n") : "" })
+}
+
+function inspect(mut tree: schema.Tree, mut b: schema.Table) {
+  const verified = arena inspections(tree, b)
+  tree = verified.tree
+  b = verified.table
+}
+
+function inspections(t: schema.Tree, table: schema.Table): Base {
+  let tree = t
+  let b = table
+  if (b.issued.length > 0) { loophandles.check(tree, b) }
+  if (b.error == "") { memory.check(tree, b) }
+  if (b.error == "") { stale.check(tree, b) }
+  if (b.error == "") {
+    readings.place(tree, b)
+    readings.check(tree, b)
+  }
+  if (b.error == "") { measures.check(tree, b) }
+  if (b.error == "") { spans.check(tree, b) }
+  if (b.error == "") { twins.check(tree, b) }
+  if (b.error == "") { seals.check(tree, b) }
+  if (b.error == "") {
+    const graph = callers.gathered(tree, b)
+    if (tree.recordPaths.size > 0) { recordpaths.check(tree, b, graph) }
+    if (b.error == "") { ledgers.check(tree, b) }
+    if (b.error == "" && graph.cancelled.length > 0) { jobresults.check(tree, b, graph) }
+    if (b.error == "") { losses.check(tree, b, graph) }
+    if (b.error == "") { overtakes.check(tree, b, graph) }
+    if (b.error == "") { midway.check(tree, b, graph) }
+    if (b.error == "") { wildcards.check(tree, b, graph) }
+    if (b.error == "") { firsts.check(tree, b, graph) }
+    if (b.error == "") { letters.check(tree, b, graph) }
+    if (b.error == "") { lineends.check(tree, b, graph) }
+    if (b.error == "") { kinds.check(tree, b) }
+    if (b.error == "") { catches.check(tree, b) }
+    if (b.error == "") { seals.guard(tree, b, graph) }
+    if (b.error == "") { repeats.check(tree, b, graph) }
+    if (b.error == "" && (graph.filled.size > 0 || graph.fields.length > 0)) { unused.check(tree, b, graph) }
+  }
+  return { tree: tree, table: b }
 }
 
 function doors(t: schema.Tree, b: schema.Table): string[] {

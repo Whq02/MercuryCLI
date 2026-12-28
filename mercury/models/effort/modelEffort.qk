@@ -126,7 +126,7 @@ function unserved(): EffortVocabularyView {
 
 function effortVocabularyFor(target: route.Target): EffortVocabularyView {
   if (target.family == "openai") {
-    const row = openaiCatalogue.liveGptModel(target.model)
+    const row = openaiCatalogue.liveGptModel(target.model) ?? openaiCatalogue.pinnedGptCandidate(target.model)?.live
     if (row != null && (row.reasoningEffortsStated || row.supportedReasoningEfforts.length > 0)) {
       return row.supportedReasoningEfforts.length == 0 ? unserved() : { kind: "provider", vocabulary: row.supportedReasoningEfforts, thinkingGated: false, thinkingOffWire: null, steps: new Map() }
     }
@@ -289,7 +289,7 @@ function resolveEffortTruthWithEnv(target: route.Target, sessionEffortValue: str
   const rawRequest = deferred ? "" : envLevel != "" ? envLevel : sessionEffortValue
   const stated = rawRequest
   if (target.family == "openai") {
-    const row = openaiCatalogue.liveGptModel(target.model)
+    const row = openaiCatalogue.liveGptModel(target.model) ?? openaiCatalogue.pinnedGptCandidate(target.model)?.live
     const live = row != null && (row.reasoningEffortsStated || row.supportedReasoningEfforts.length > 0)
     const vocabulary = row != null && live ? row.supportedReasoningEfforts : wireWords(target.variant)
     if (vocabulary.length == 0) {

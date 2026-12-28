@@ -37,20 +37,20 @@ function resolveInstallProvenance(roots: installLayout.LayoutRoots): Provenance 
   return { kind: "unrecognized", activeRoot: dir, owner: null }
 }
 
-function provenanceStatusWords(p: Provenance): string uses files {
+function provenanceStatusWords(p: Provenance, dash: string): string uses files {
   const owner = p.owner
   if (owner != null) {
-    return `installed by ${owner.name} at ${p.activeRoot} \u{2014} ${owner.update}`
+    return `installed by ${owner.name} at ${p.activeRoot} ${dash} ${owner.update}`
   }
   switch (p.kind) {
     case "managed":
-      return `installed by \`${product.binaryName()} install\` or the install script at ${p.activeRoot} \u{2014} \`${product.binaryName()} update\` manages it`
+      return `installed by \`${product.binaryName()} install\` or the install script at ${p.activeRoot} ${dash} \`${product.binaryName()} update\` manages it`
     case "extracted-release":
-      return `a release archive run in place at ${p.activeRoot} \u{2014} \`${product.binaryName()} update\` manages the install under the versions directory`
+      return `a release archive run in place at ${p.activeRoot} ${dash} \`${product.binaryName()} update\` manages the install under the versions directory`
     case "development":
-      return `a source checkout at ${p.activeRoot} \u{2014} ${installProvenance.rebuildRemedy(p.activeRoot)}`
+      return `a source checkout at ${p.activeRoot} ${dash} ${installProvenance.rebuildRemedy(p.activeRoot)}`
     default:
-      return `an unrecognized install shape at ${p.activeRoot != "" ? p.activeRoot : "(no entry path)"} \u{2014} adopt the managed layout with \`${product.binaryName()} install\` for update support`
+      return `an unrecognized install shape at ${p.activeRoot != "" ? p.activeRoot : "(no entry path)"} ${dash} adopt the managed layout with \`${product.binaryName()} install\` for update support`
   }
 }
 
@@ -77,8 +77,8 @@ function bad(reinstall: string, text: string): int uses screen {
   return 1
 }
 
-function accessWords(access: channelTransport.ChannelAccess): string {
-  return access.state == "ok" ? `ok (${channelTransport.describeChannelRoad(access.road)})` : `${access.state} \u{2014} ${access.note}`
+function accessWords(access: channelTransport.ChannelAccess, dash: string): string {
+  return access.state == "ok" ? `ok (${channelTransport.describeChannelRoad(access.road, dash)})` : `${access.state} ${dash} ${access.note}`
 }
 
 function texts(list: string[]): json.Value[] {
@@ -272,14 +272,18 @@ function movedByTheWindow(): handshake.DaemonMoveReceipt | null uses files, shel
   return { state: "stays", line: "each open chat goes on in it after its current step: the window that is open does this" }
 }
 
-function moveDaemonAfterUpdate(): handshake.DaemonMoveReceipt uses files, shell, network, clock, random, screen, secrets {
+function daemonWords(line: string, plain: bool): string {
+  return plain ? line.split(" \u{2014} ").join(" - ") : line
+}
+
+function moveDaemonAfterUpdate(plain: bool = false): handshake.DaemonMoveReceipt uses files, shell, network, clock, random, screen, secrets {
   const stays = staysHere()
   if (stays != "") {
-    return { state: handshake.handshakeDaemon(1500).state == "absent" ? "absent" : "stays", line: stays }
+    return { state: handshake.handshakeDaemon(1500).state == "absent" ? "absent" : "stays", line: daemonWords(stays, plain) }
   }
   const moved = handshake.moveDaemonToDeployedBuild(`${product.binaryName()} update`, null, null)
   const stayed = profiles.familyHomes().filter(member => !member.own).map(daemonOfProfile).filter(line => line != "")
-  return { state: moved.state, line: [moved.line, ...stayed].join("\n") }
+  return { state: moved.state, line: [daemonWords(moved.line, plain), ...stayed].join("\n") }
 }
 
 function daemonOfProfile(member: profiles.Member): string uses files, shell, secrets {
@@ -323,7 +327,7 @@ function updateAction(rest: string[]): int uses files, shell, network, clock, ra
   const code = update(commandLine.on(parsed.given, "check"), commandLine.on(parsed.given, "status"), commandLine.on(parsed.given, "rollback"), commandLine.on(parsed.given, "allowUnsigned"), quiet)
   if (!reads && staysHere() == "") {
     if (code != 0) {
-      const moved = moveDaemonAfterUpdate()
+      const moved = moveDaemonAfterUpdate(files.system() == "windows" && !screen.isTerminal("out"))
       if (!quiet && moved.state != "absent" && moved.state != "current" && moved.state != "unknown") {
         screen.print(moved.line)
       }
@@ -365,34 +369,41 @@ function update(check: bool, status: bool, rollback: bool, allowUnsigned: bool, 
     screen.error(`${product.binaryName()} update: --check, --status and --rollback are mutually exclusive\n${reinstall}`)
     return 2
   }
+  const plain = roots.isWindows && !asJson && !screen.isTerminal("out")
+  const plainError = roots.isWindows && !asJson && !screen.isTerminal("error")
+  const arrow = plain ? "->" : "\u{2192}"
+  const dash = plain ? "-" : "\u{2014}"
+  const errorDash = plainError ? "-" : "\u{2014}"
   const owner = provenance.owner
   if (owner != null && !rollback) {
-    const reason = status ? provenanceStatusWords(provenance) : packageOwner.updateWords(owner)
+    const reason = status ? provenanceStatusWords(provenance, dash) : packageOwner.updateWords(owner)
     if (asJson) {
       const data: Map<string, json.Value> = { mode: status ? "status" : check ? "check" : "update", state: "installer-managed", installed: product.MERCURY_VERSION, runningVersion: product.MERCURY_VERSION, reason: reason, remedy: owner.update, provenance: provenanceJson(provenance) }
       return emitJson(data, 0)
     }
     return ok(reason)
   }
-  const progress = asJson ? quietProgress : progressToStderr
+  const quiet = asJson || plainError
+  const progress = quiet ? quietProgress : progressToStderr
   if (status) {
     const read = updateService.channelStatus(roots)
     const missing = provenance.kind == "managed" ? updateService.missingTools(roots) : 0
     if (asJson) {
       return emitUpdateJson(toolsInto(statusJson(read, provenance), missing), read.installedPointer == "unreadable" ? 1 : 0, reinstall)
     }
-    const installedLine = read.installedPointer == "ok" ? read.installedVersion ?? "" : read.installedPointer == "absent" ? "(no managed install)" : read.installedPointer == "empty" ? "(pointer file empty \u{2014} edit <versions>/current.txt to the active version)" : "(pointer file unreadable \u{2014} fix permissions on <versions>/current.txt)"
+    const statusDash = read.installedPointer == "unreadable" ? errorDash : dash
+    const installedLine = read.installedPointer == "ok" ? read.installedVersion ?? "" : read.installedPointer == "absent" ? "(no managed install)" : read.installedPointer == "empty" ? `(pointer file empty ${statusDash} edit <versions>/current.txt to the active version)` : `(pointer file unreadable ${statusDash} fix permissions on <versions>/current.txt)`
     const lines = [
       `running version:   ${read.runningVersion}`,
-      `this Mercury:      ${provenanceStatusWords(provenance)}`,
+      `this Mercury:      ${provenanceStatusWords(provenance, statusDash)}`,
       `installed version: ${installedLine}`,
       `previous version:  ${read.previousVersion ?? "(none)"}`,
       `versions present:  ${read.versionsPresent.length > 0 ? read.versionsPresent.join(", ") : "(none)"}`,
       `versions dir:      ${read.versionsDir}`,
       ...(missing == 0 ? [] : [`tools:             ${missingWords(missing)}`]),
       `stable command:    ${read.shimPath} (${read.shim})`,
-      `channel:           ${read.channelRepo != null ? `${read.channelRepo} (GitHub releases \u{2014} read anonymously, or through gh when it is signed in)` : "(none)"}`,
-      `channel access:    ${accessWords(read.access)}`,
+      `channel:           ${read.channelRepo != null ? `${read.channelRepo} (GitHub releases ${statusDash} read anonymously, or through gh when it is signed in)` : "(none)"}`,
+      `channel access:    ${accessWords(read.access, statusDash)}`,
     ]
     return read.installedPointer == "unreadable" ? bad(reinstall, lines.join("\n")) : ok(lines.join("\n"))
   }
@@ -402,14 +413,14 @@ function update(check: bool, status: bool, rollback: bool, allowUnsigned: bool, 
       return asJson ? refusedJson("rollback", "", reason, owner.rollback, provenance, "") : bad("", `rollback refused: ${reason}\n  ${owner.rollback}`)
     }
     if (sourceCheckout) {
-      const remedy = `a checkout has no earlier version to return to \u{2014} ${sourceCheckoutRemedy}, or check out an earlier commit`
+      const remedy = `a checkout has no earlier version to return to ${errorDash} ${sourceCheckoutRemedy}, or check out an earlier commit`
       return asJson ? refusedJson("rollback", "", sourceCheckoutReason, remedy, provenance, reinstall) : bad("", `rollback refused: ${sourceCheckoutReason}\n  ${remedy}`)
     }
-    const rolled = updateService.performRollback(roots, progress)
+    const rolled = updateService.performRollback(roots, progress, errorDash)
     if (rolled.state == "rolled-back") {
       installLayout.settleShim(roots, false)
       downDoor.leaves(record.familyDoorFolder())
-      const moved = movedByTheWindow() ?? moveDaemonAfterUpdate()
+      const moved = movedByTheWindow() ?? moveDaemonAfterUpdate(plain)
       const chats = rolled.chats ?? ""
       if (asJson) {
         let out: Map<string, json.Value> = { mode: "rollback", state: rolled.state, from: jsonvalue.textOrNull(rolled.from), to: rolled.to, daemon: daemonJson(moved), openWindows: OPEN_WINDOWS_LINE }
@@ -418,7 +429,7 @@ function update(check: bool, status: bool, rollback: bool, allowUnsigned: bool, 
         }
         return emitJson(out, 0)
       }
-      return ok(`rolled back: ${rolled.from ?? "(unknown)"} \u{2192} ${rolled.to}${chats == "" ? "" : `\n${chats}`}\nthe newer version stays under the versions directory for diagnosis; \`${product.binaryName()} update\` reinstalls it\n${moved.line}\n${OPEN_WINDOWS_LINE}`)
+      return ok(`rolled back: ${rolled.from ?? "(unknown)"} ${arrow} ${rolled.to}${chats == "" ? "" : `\n${chats}`}\nthe newer version stays under the versions directory for diagnosis; \`${product.binaryName()} update\` reinstalls it\n${moved.line}\n${OPEN_WINDOWS_LINE}`)
     }
     if (asJson) {
       const out: Map<string, json.Value> = { mode: "rollback", state: rolled.state, reason: rolled.reason, remedy: rolled.remedy }
@@ -439,17 +450,17 @@ function update(check: bool, status: bool, rollback: bool, allowUnsigned: bool, 
       }
       return emitUpdateJson(out, found.state == "update-available" || found.state == "current" || found.state == "no-releases" ? 0 : 1, reinstall)
     }
-    const thisMercury = provenance.kind != "managed" ? `\n  this Mercury: ${provenanceStatusWords(provenance)}` : ""
+    const thisMercury = provenance.kind != "managed" ? `\n  this Mercury: ${provenanceStatusWords(provenance, dash)}` : ""
     const shellWords = shellAtStart == null ? "" : shellCommandWords(installPath.commandOnPathWarning(roots, shellAtStart))
     switch (found.state) {
       case "update-available": {
-        const next = sourceCheckout ? `this Mercury: ${provenanceStatusWords(provenance)}` : `run \`${product.binaryName()} update\` to install it`
-        return ok(`update available: ${found.tag} (installed: ${found.installed})\n  asset: ${found.assetName}\n  channel: ${found.channelRepo} (${channelTransport.describeChannelRoad(found.road)})${sourceCheckout ? "" : thisMercury}${shellWords}\n${next}`)
+        const next = sourceCheckout ? `this Mercury: ${provenanceStatusWords(provenance, dash)}` : `run \`${product.binaryName()} update\` to install it`
+        return ok(`update available: ${found.tag} (installed: ${found.installed})\n  asset: ${found.assetName}\n  channel: ${found.channelRepo} (${channelTransport.describeChannelRoad(found.road, dash)})${sourceCheckout ? "" : thisMercury}${shellWords}\n${next}`)
       }
       case "current":
-        return ok(`${missing == 0 ? `Mercury is current: ${found.installed}` : `Mercury ${found.installed} is the newest release. ${missingWords(missing)}`} (channel: ${found.channelRepo}, ${channelTransport.describeChannelRoad(found.road)})${thisMercury}${shellWords}`)
+        return ok(`${missing == 0 ? `Mercury is current: ${found.installed}` : `Mercury ${found.installed} is the newest release. ${missingWords(missing)}`} (channel: ${found.channelRepo}, ${channelTransport.describeChannelRoad(found.road, dash)})${thisMercury}${shellWords}`)
       case "no-releases":
-        return ok(`no releases found on ${found.channelRepo} (${channelTransport.describeChannelRoad(found.road)}); installed: ${found.installed}${thisMercury}${shellWords}`)
+        return ok(`no releases found on ${found.channelRepo} (${channelTransport.describeChannelRoad(found.road, dash)}); installed: ${found.installed}${thisMercury}${shellWords}`)
       case "access-unavailable":
         return bad(reinstall, `update check unavailable: ${found.access?.note ?? ""}\n  ${found.access?.remedy ?? ""}`)
       case "unsupported-platform":
@@ -457,20 +468,20 @@ function update(check: bool, status: bool, rollback: bool, allowUnsigned: bool, 
       case "malformed-release":
         return bad(reinstall, `update check refused: ${found.note}`)
       case "invalid-installed-version":
-        return bad(reinstall, `installed version "${found.installed}" is not a channel version (v<major>.<minor>.<patch>-<label>.<n>) \u{2014} this build cannot compare against the channel`)
+        return bad(reinstall, `installed version "${found.installed}" is not a channel version (v<major>.<minor>.<patch>-<label>.<n>) ${errorDash} this build cannot compare against the channel`)
       default:
-        return bad(reinstall, `update check refused: the current-version pointer is unreadable (${found.note})\n  fix permissions on <versions>/current.txt \u{2014} Mercury never guesses through filesystem damage`)
+        return bad(reinstall, `update check refused: the current-version pointer is unreadable (${found.note})\n  fix permissions on <versions>/current.txt ${errorDash} Mercury never guesses through filesystem damage`)
     }
   }
   if (sourceCheckout) {
     return asJson ? refusedJson("update", "provenance", sourceCheckoutReason, sourceCheckoutRemedy, provenance, reinstall) : bad("", `update refused: ${sourceCheckoutReason}\n  ${sourceCheckoutRemedy}\nthe active installation was not changed`)
   }
-  const result = updateService.performUpdate(roots, progress, allowUnsigned, asJson)
+  const result = updateService.performUpdate(roots, progress, allowUnsigned, quiet)
   const current = result.state == "no-update" && result.check != null && result.check.state == "current"
-  const lacking = current && provenance.kind == "managed" ? updateService.layMissingTools(roots, asJson) : 0
+  const lacking = current && provenance.kind == "managed" ? updateService.layMissingTools(roots, quiet) : 0
   const installCurrent = result.state == "updated" || current
   const wishesLine = result.state == "updated" ? wishVerb.followed(installLayout.commandPathOf(roots, installLayout.readCurrentVersion(roots) ?? "")) : ""
-  const moved = installCurrent ? movedByTheWindow() ?? moveDaemonAfterUpdate() : null
+  const moved = installCurrent ? movedByTheWindow() ?? moveDaemonAfterUpdate(lacking > 0 ? plainError : plain) : null
   const daemonLine = moved == null ? "" : `\n${moved.line}`
   const shellCommand = installCurrent ? installPath.commandOnPath(roots) : null
   if (asJson) {
@@ -495,7 +506,7 @@ function update(check: bool, status: bool, rollback: bool, allowUnsigned: bool, 
       const prunedLine = result.pruned.length > 0 ? `\n  removed older versions: ${result.pruned.join(", ")}` : ""
       const leftLine = result.left.length > 0 ? `\n  older versions not removed whole (a file in them is still in use, or could not be deleted; the next update tries again): ${result.left.join(", ")}` : ""
       const toolsLine = result.tools == "" ? "" : `\n  ${result.tools}`
-      return ok(`updated: ${result.from} \u{2192} ${result.to} (${channelTransport.describeChannelRoad(result.road)})\n  signature: ${result.signature}${result.unsignedOverride ? " (accepted by explicit --allow-unsigned)" : ""}\n  ${result.previousKept ? `previous version kept \u{2014} \`${product.binaryName()} update --rollback\` returns to it` : "no earlier version was installed, so there is nothing to roll back to"}${prunedLine}${leftLine}${toolsLine}${shimLine}${wishesLine}${shellCommand == null ? "" : shellCommandWords(installPath.commandOnPathWarning(roots, shellCommand, "the updated one"))}${daemonLine}${files.system() == "windows" ? `\n${OPEN_WINDOWS_LINE}` : ""}`)
+      return ok(`updated: ${result.from} ${arrow} ${result.to} (${channelTransport.describeChannelRoad(result.road, dash)})\n  signature: ${result.signature}${result.unsignedOverride ? " (accepted by explicit --allow-unsigned)" : ""}\n  ${result.previousKept ? `previous version kept ${dash} \`${product.binaryName()} update --rollback\` returns to it` : "no earlier version was installed, so there is nothing to roll back to"}${prunedLine}${leftLine}${toolsLine}${shimLine}${wishesLine}${shellCommand == null ? "" : shellCommandWords(installPath.commandOnPathWarning(roots, shellCommand, "the updated one"))}${daemonLine}${files.system() == "windows" ? `\n${OPEN_WINDOWS_LINE}` : ""}`)
     }
     case "no-update": {
       const found = result.check
@@ -507,9 +518,9 @@ function update(check: bool, status: bool, rollback: bool, allowUnsigned: bool, 
           if (lacking > 0) {
             return bad("", `Mercury ${found.installed} is installed without ${lacking} of its tools; \`${product.binaryName()} update\` tries again${daemonLine}`)
           }
-          return ok(`Mercury is current: ${found.installed} (channel: ${found.channelRepo}, ${channelTransport.describeChannelRoad(found.road)})${shellCommand == null ? "" : shellCommandWords(installPath.commandOnPathWarning(roots, shellCommand))}${daemonLine}`)
+          return ok(`Mercury is current: ${found.installed} (channel: ${found.channelRepo}, ${channelTransport.describeChannelRoad(found.road, dash)})${shellCommand == null ? "" : shellCommandWords(installPath.commandOnPathWarning(roots, shellCommand))}${daemonLine}`)
         case "no-releases":
-          return ok(`no releases found on ${found.channelRepo} (${channelTransport.describeChannelRoad(found.road)}); installed: ${found.installed}`)
+          return ok(`no releases found on ${found.channelRepo} (${channelTransport.describeChannelRoad(found.road, dash)}); installed: ${found.installed}`)
         case "access-unavailable":
           return bad(reinstall, `update unavailable: ${found.access?.note ?? ""}\n  ${found.access?.remedy ?? ""}`)
         case "unsupported-platform":
@@ -519,7 +530,7 @@ function update(check: bool, status: bool, rollback: bool, allowUnsigned: bool, 
         case "invalid-installed-version":
           return bad(reinstall, `installed version "${found.installed}" is not a channel version (v<major>.<minor>.<patch>-<label>.<n>)`)
         case "pointer-unreadable":
-          return bad(reinstall, `update refused: the current-version pointer is unreadable (${found.note})\n  fix permissions on <versions>/current.txt \u{2014} Mercury never guesses through filesystem damage`)
+          return bad(reinstall, `update refused: the current-version pointer is unreadable (${found.note})\n  fix permissions on <versions>/current.txt ${errorDash} Mercury never guesses through filesystem damage`)
         default:
           return bad(reinstall, "update did not run")
       }

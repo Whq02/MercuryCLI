@@ -20,7 +20,7 @@ const FIELD_PAYLOADS = "`{\"schema\":1,\"from\":\"<crewmate, self or main>\"}` a
 
 const FIELD_MODEL = "Model ID or family name from `mercury://models`. Use the model that the operator names. Default: the crewmate setting, else your model."
 
-const FIELD_EFFORT = "Default: the crewmate setting, or your own level with a maximum of `high`."
+const FIELD_EFFORT = "Choose a level that the model supports. Default: the crewmate setting, or your own level with a maximum of `high`."
 
 const FIELD_RUN_IN_BACKGROUND = "Return at once. You get a notice when the crewmate finishes. Do not repeat its work. Do separate work. Or tell the user about the launch in one line. Then stop.\n\nIf the user asks for its progress, read `mercury://agent/<agentId>`."
 

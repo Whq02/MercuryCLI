@@ -4,7 +4,7 @@ The program can use the memory of a value again when nothing holds the value. A 
 
 When nothing holds a value of 20 KiB to 128 KiB, the program keeps its pages for the next request. It returns these pages to the system after a maximum of 1 second. When an `arena` call returns, the program keeps a maximum of 64 MB of the memory of that call for the next `arena` call. It returns the rest of that memory to the system. It also returns the memory that no `arena` call used for 0.5 seconds to 1 second.
 
-When `jobs.cancel` stops a job, the program releases the values that the job held. When a fault in the code of a job stops that job, the program releases the values of each function of the job that waited for a different function. The values of the function that had the fault stay until the program ends.
+When `jobs.cancel` or a fault stops a job, the program releases the values it tracked for the calls it leaves, including the call that stopped. A value still held by the caller or another job stays available. A `catch` can still leave some temporary values in memory when a call stops in the middle of an expression. A loop that catches the same fault on every turn can therefore keep using more memory.
 
 ## Memory limit
 

@@ -22,7 +22,7 @@ Yes, if the project has no `MERCURY.md`. You do not have to do anything. If the 
 - A rule with `globs`, `paths` or `applyTo` applies when the agent opens a file that agrees with it.
 - If a rule has a description and names no files, the model gets the description. It can then read the rule.
 - Mercury does not apply a rule that you must start yourself, for example `trigger: manual` in Windsurf. Write `@` and the path of the rule in your prompt.
-- Mercury reads these files only in a folder that you trust.
+- In a chat, Mercury reads these files only after you trust the folder. `mercury run` also reads them in a folder that you did not trust. See [Automation](AUTOMATION.md#a-folder-that-you-did-not-trust).
 
 `/memory files` lists each file that Mercury found and tells when it loads.
 

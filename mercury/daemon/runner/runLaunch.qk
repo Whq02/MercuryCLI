@@ -187,7 +187,7 @@ function rows(given: Map<string, string[]>, prompt: string | null, record: strin
     }
   }
   const strange = effortCommand.strange(commandLine.text(given, "effort") ?? "", runnerPorts.state().target)
-  if (strange != "") {
+  if (strange != "" && relayBoard.cloudSeat() == null) {
     sessionDoors.refuse(given, strange, "option")
     return 2
   }

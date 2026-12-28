@@ -12,7 +12,7 @@ const MCP_SERVER: subcommands.Sub = {
     { flags: "--allow-sovereign", words: "Permit a later change to Sovereign mode. The session does not start in it" },
     { flags: "--bind <address>", words: "The address for HTTP (default: 127.0.0.1)" },
     { flags: "--client <name>", words: "The client in the token file that uses stdio" },
-    { flags: "--effort <level>", words: "Reasoning effort: low, medium, high, xhigh or max" },
+    { flags: "--effort <level>", words: rootOptions.EFFORT_WORDS },
     { flags: "--lead <session-id>", words: "The session that the name `lead` refers to" },
     { flags: "--max-mode <mode>", words: "The highest permission mode for the sessions of a client", choices: ["default", "dontAsk", "sovereign", "flow"], retired: ["implement", "apollo"] },
     { flags: "--model <model>", words: "The model of the session" },

@@ -10,8 +10,8 @@ door function takeUntold(): string[] from chatReturns {
   return lines
 }
 
-function tellPerson(record: string, line: string) uses files, shell, screen, clock, random {
-  transcriptsWriter.recovered(record, [{ role: "user", parts: [{ kind: "text", id: "", text: line, meta: true, virtual: true, level: "warning" }], at: clock.now() }])
+function tellPerson(record: string, line: string): bool uses files, shell, screen, clock, random {
+  return transcriptsWriter.recovered(record, [{ role: "user", parts: [{ kind: "text", id: "", text: line, meta: true, virtual: true, level: "warning" }], at: clock.now() }])
 }
 
 function tellModel(told: string, news: queueRow.News, id: string = "") uses files, shell, clock, random, screen {

@@ -59,7 +59,7 @@ function heldIn(turns: dialog.Turn[], crewmate: bool): Held {
       if (answer != null && !stopped(answer)) {
         continue
       }
-      if (answer != null && (shellTools.SHELL_TOOL_NAMES.includes(part.name) || behind && skipped(answer))) {
+      if (answer != null && (shellTools.SHELL_TOOL_NAMES.includes(part.name) || turnCut.isHolderLeftUnanswered(answer.text) || behind && skipped(answer))) {
         held.unstarted.push(named(part.name, part.text))
       } else {
         held.sent.push(named(part.name, part.text))

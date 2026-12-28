@@ -198,6 +198,7 @@ function paramsFit(name: string, params: json.Value): bool {
     case "session/side_question": return nonEmpty(v, "question", 1048576) && v is SideQuestionParams
     case "session/quiesce": return v is QuiesceParams
     case "session/leave": return jsonvalue.isMap(v)
+    case "queue/check": return jsonvalue.isMap(v)
     case "queue/add": return rowShaped(v)
     case "queue/withdraw": return v is WithdrawParams
     case "turn/interrupt": return v is InterruptParams

@@ -1,6 +1,8 @@
 const FILE_NAME = "keybindings.json"
 
-type KeybindingsLoadResult = { bindings: keysTypes.ParsedBinding[], warnings: keysValidate.KeybindingWarning[] }
+type Finding = { file: string, warning: keysValidate.KeybindingWarning }
+
+type KeybindingsLoadResult = { bindings: keysTypes.ParsedBinding[], warnings: Finding[] }
 
 type Layer = "user" | "project"
 
@@ -20,8 +22,8 @@ function getKeybindingsPath(): string | null uses files, shell {
   return files.system() == "windows" ? `${home}\\${FILE_NAME}` : `${home}/${FILE_NAME}`
 }
 
-function getProjectKeybindingsPath(): string uses files {
-  return files.system() == "windows" ? `${projectConfig.MERCURY_PROJECT_DIR}\\${FILE_NAME}` : `${projectConfig.MERCURY_PROJECT_DIR}/${FILE_NAME}`
+function getProjectKeybindingsPath(): string | null uses files, shell {
+  return settings.editableSettingsPath(projectConfig.projectLocalPath(filesCwd.getOriginalCwd(), FILE_NAME))
 }
 
 function refuse(message: string): ParsedLayer {
@@ -225,40 +227,36 @@ function parseLayer(raw: string, layer: Layer): ParsedLayer {
 }
 
 function assemble(user: ParsedLayer | null, project: ParsedLayer | null, system: string, extension: keysTypes.KeybindingBlock[]): KeybindingsLoadResult {
-  let bindings = keysParser.parseBindings(defaultBindings.DEFAULT_BINDINGS(system))
-  for (const binding of keysParser.parseBindings(extension)) {
-    bindings.push(binding)
-  }
-  let warnings: keysValidate.KeybindingWarning[] = []
-  let userBlocks: keysTypes.KeybindingBlock[] = []
-  let rawBlocks: json.Value[] = []
-  for (const layer of [user, project]) {
-    if (layer == null) {
-      continue
-    }
-    for (const found of layer.warnings) {
-      warnings.push(found)
-    }
+  const defaults = defaultBindings.DEFAULT_BINDINGS(system)
+  let bindings = keysParser.parseBindings(defaults).concat(keysParser.parseBindings(extension))
+  let warnings: Finding[] = []
+  let previous: keysValidate.SeenBindings = new Map()
+  for (const source of ["user", "project"]) {
+    const layer = source == "user" ? user : project
+    if (layer == null) continue
+    const file = source == "user" ? `user ${FILE_NAME}` : `project ${projectConfig.MERCURY_PROJECT_DIR}/${FILE_NAME}`
+    let issues = layer.warnings
     const blocks = layer.blocks
-    if (blocks == null) {
-      continue
+    if (blocks != null) {
+      bindings = bindings.concat(keysParser.parseBindings(blocks))
+      issues = issues.concat(keysValidate.validateBindings(layer.raw, blocks, defaults, system, previous))
     }
-    for (const binding of keysParser.parseBindings(blocks)) {
-      bindings.push(binding)
-    }
-    for (const block of blocks) {
-      userBlocks.push(block)
-    }
-    for (const block of layer.raw) {
-      rawBlocks.push(block)
-    }
-  }
-  if (userBlocks.length > 0) {
-    for (const found of keysValidate.validateBindings({ kind: "list", list: rawBlocks }, userBlocks, system)) {
-      warnings.push(found)
+    for (const warning of issues) {
+      warnings.push({ file, warning })
     }
   }
   return { bindings, warnings }
+}
+
+function warningSummary(warnings: Finding[]): string {
+  if (warnings.length == 0) return ""
+  const errors = warnings.filter(row => row.warning.severity == "error").length
+  const rest = warnings.length - errors
+  let parts: string[] = []
+  if (errors > 0) parts.push(`${errors} keybinding error${errors == 1 ? "" : "s"}`)
+  if (rest > 0) parts.push(`${rest} keybinding warning${rest == 1 ? "" : "s"}`)
+  const file = warnings.every(row => row.file == warnings[0].file) ? warnings[0].file : "user and project files"
+  return `${parts.join(" and ")} in ${file}`
 }
 
 function readErrorLayer(layer: Layer, path: string): ParsedLayer {

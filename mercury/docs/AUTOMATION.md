@@ -29,7 +29,7 @@ For a new worktree in each run, add the date to the name: `-w nightly-$(date +%F
 
 Write the prompt before an option that takes more than one value, for example `--allowed-tools`. If not, the option takes the prompt as one of its values, and Mercury says `No prompt reached run`.
 
-The run waits for its crewmates and for its shell commands in the background. When one ends, the model gets the result and continues. The run does not wait for a server, or for a command without an end, for example `tail -f`: they stop when the run ends. If a command runs for more than two minutes, the model decides if the run waits for it.
+The run waits for its crewmates and for its shell commands in the background. When one ends, the model gets the result and continues. The run does not wait for a server, or for a command that never ends, for example `tail -f`: they stop when the run ends. If a command runs for more than two minutes, the model decides if the run waits for it.
 
 ## Get JSON from a run
 
@@ -47,7 +47,7 @@ The run waits for its crewmates and for its shell commands in the background. Wh
 | --- | --- |
 | `status` | `completed`, or the reason why the run is not complete. See [the exit codes](#what-the-exit-codes-mean). |
 | `answer` | Last text of the model. Without `--format`, the run prints only this. |
-| `error` | `message` is a sentence and `class` is one word for your program. At a limit of the provider, `resets_at` is the time when it ends, in seconds since 1 January 1970. |
+| `error` | `message` is a sentence and `class` is one word for your program. If the provider limits your usage, `resets_at` tells you when you can continue, in seconds since 1 January 1970. |
 | `denials` | Each tool call that your rules, a hook or a question without an answer refused: `tool`, `call_id`, `input`. |
 | `wards` | Each tool call that [a ward](TRUST.md#a-command-was-refused-by-a-ward) refused, or let through with a warning: `ward`, `tool`, `call_id`, `effect`. If there are none, the field is absent. |
 | `notices` | Warnings. If there are none, the field is absent. |
@@ -72,7 +72,7 @@ The output of this run has `"structured":{"files":["src/sum.ts"]}`. If the model
 | 0 | Complete. This does not tell you that the answer is correct. |
 | 1 | Not complete, or Mercury refused to start the run. |
 | 2 | Incorrect command line. Mercury sent nothing to a model. |
-| 75 | The provider refused the run at [a limit of your account](#a-run-reaches-a-limit-of-your-account). Run it again later. |
+| 75 | Your provider refused the run because [you reached your usage limit](#a-run-reaches-a-limit-of-your-account). Run it again later. |
 | 130, 143, 129 | Stopped by a signal: `SIGINT` (`ctrl+c`), `SIGTERM`, `SIGHUP`. On Windows, `Ctrl+Break` gives 149. |
 
 With `--format json` or `rows`, you get an outcome each time, also when Mercury does not start the run. The field `status` tells the reason:
@@ -89,28 +89,28 @@ With `--format json` or `rows`, you get an outcome each time, also when Mercury 
 
 ## A run reaches a limit of your account
 
-If the limit ends in 20 minutes or less, the run waits. Then it continues. If the provider ends the limit before that time, the run continues then. Standard error tells you, for example `Anthropic says this account's session limit is reached on Opus 5.6   resets 3:04pm. The run goes on then.`
+If you must wait 20 minutes or less, the run waits and then continues. If the provider permits requests earlier, the run continues then. Standard error tells you, for example `Anthropic says this account's session limit is reached on Opus 5.6   resets 3:04pm. The run goes on then.`
 
-If the limit ends later, the run stops with exit code 75. The message names the limit and its end, as the window does: `Anthropic says this account's session limit is reached on Opus 5.6   resets 3:04pm`. With `--format json`, the field `error.resets_at` has the same time.
+If you must wait longer, the run stops with exit code 75. The message tells you which usage limit you reached and when you can continue, as the window does: `Anthropic says this account's session limit is reached on Opus 5.6   resets 3:04pm`. With `--format json`, the field `error.resets_at` has the same time.
 
 If Mercury has a second account of the same provider, the last line of the run names it, for example `To continue with the saved Anthropic API key, add --allow-key. Each request then costs money.`
 
 | Option | What it permits |
 | --- | --- |
-| `--allow-key` | The run can change to your API key. Each request then costs money. If you use the GLM Coding Plan or OpenCode Go, the run can change to the balance of that account. |
-| `--allow-sign-in` | The run can change to your other sign-in. That account then sends and pays. |
+| `--allow-key` | Mercury can continue the run with your API key. The provider then charges you for each request. If you use the GLM Coding Plan or OpenCode Go, the run can change to the balance of that account. |
+| `--allow-sign-in` | Mercury can continue the run with your other sign-in. The run then uses that account for requests and charges. |
 
-Standard error then says `Anthropic says this account's session limit is reached on Opus 5.6   resets 3:04pm. The run goes on with the saved Anthropic API key.` After the limit, the run uses its first account again. The change applies only to that run. To limit the cost, add `--budget`.
+Standard error then says `Anthropic says this account's session limit is reached on Opus 5.6   resets 3:04pm. The run goes on with the saved Anthropic API key.` When the usage limit ends, the run uses its first account again. The change applies only to that run. To limit the cost, add `--budget`.
 
 To permit a change in each run and each chat, set `credentials.allowKey` or `credentials.allowSignIn` to `true` in `~/.quicksilver/settings.json`. A project cannot set them.
 
-To change the longest wait, set `MERCURY_RECOVERY_BUDGET_MINUTES`. With `0`, the run waits until the limit ends. To stop that run earlier, use `--max-time`.
+To change the longest wait, set `MERCURY_RECOVERY_BUDGET_MINUTES`. With `0`, the run waits until the provider lets it continue. To stop that run earlier, use `--max-time`.
 
-The session stays. To continue it after the limit, run `mercury run "Continue" -c`.
+The session stays. To continue it when the provider permits requests again, run `mercury run "Continue" -c`.
 
 ## A sign-in ends, and Mercury has an API key
 
-A provider can end your sign-in, or you can sign out while a run works. If Mercury has an API key of the same provider, the run can go on with the key. Each request then costs money. Standard error tells you, for example `OpenAI refused the account in use. The run goes on with the saved OpenAI API key.`
+A provider can end your sign-in, or you can sign out while a run works. If Mercury has an API key of the same provider, the run can go on with the key. The provider then charges you for each request. Standard error tells you, for example `OpenAI refused the account in use. The run goes on with the saved OpenAI API key.`
 
 - To use the sign-in again, sign in with `mercury auth login`.
 - If you do not want this change, remove the key in `/accounts`.

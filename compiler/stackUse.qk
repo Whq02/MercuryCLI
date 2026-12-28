@@ -1,9 +1,10 @@
 type Bound = { native: int, job: int, checked: int, error: string }
 
-type Boundary = { closed: bool, callback: string }
+type Boundary = { closed: bool, callback: string, targets?: Map<string, callbackTargets.Proof> }
 
 const NATIVE = 1
 const JOB = 2
+const SORT = "rt_sequence.sort"
 const GUARD = "rt_fault.entered"
 
 function requested(t: schema.Tree, b: schema.Table): bool {
@@ -37,9 +38,14 @@ function callback(t: schema.Tree, caller: int, root: int): Boundary {
 }
 
 function boundary(t: schema.Tree, b: schema.Table): Boundary {
-  const unknown: Boundary = { closed: false, callback: "" }
-  if (b.mains.length == 0 || t.verified.size > 0) { return unknown }
+  if (b.mains.length == 0 || t.verified.size > 0) { return { closed: false, callback: "" } }
   const live = b.named.size > 0 ? b.named : growth.reached(t, b)
+  let edge = crossing(t, b, live)
+  edge.targets = callbackTargets.known(t, b, live)
+  return edge
+}
+
+function crossing(t: schema.Tree, b: schema.Table, live: Map<int, bool>): Boundary {
   let within: Map<int, bool> = new Map()
   let outside: Map<int, bool> = new Map()
   let used: int[] = []
@@ -66,7 +72,7 @@ function boundary(t: schema.Tree, b: schema.Table): Boundary {
     }
   }
   for (const root of used) {
-    if (!implicit(t, root)) { return unknown }
+    if (!implicit(t, root)) { return { closed: false, callback: "" } }
   }
   return { closed: crossed, callback: "" }
 }
@@ -93,7 +99,7 @@ function refused(message: string): Bound {
 }
 
 function place(p: schema.Piece, at: int): string {
-  for (let i = at; i >= 0; i -= 1) {
+  for (let i = at < p.ops.length ? at : p.ops.length - 1; i >= 0; i -= 1) {
     const op = p.ops[i]
     if ((op & 127) == opcode.LINE) { return `${ilist.text(p, op)}:${op >> 32}` }
   }
@@ -106,7 +112,9 @@ function text(native: int, job: int, checked: int): string {
   return `native ${native} bytes${first}, job ${job} bytes${second}`
 }
 
-function runtime(program: schema.Program, frames: Map<string, int>): string {
+type Dispatch = { word: int, depths: Map<int, int>, order: int }
+
+function runtime(program: schema.Program, frames: Map<string, int>, mut dispatch: Dispatch): string {
   let names: Map<string, int> = new Map()
   for (let i = 0; i < program.functions.length; i += 1) {
     if (program.functions[i].name.startsWith("rt_")) { names.set(program.functions[i].name, i) }
@@ -123,7 +131,8 @@ function runtime(program: schema.Program, frames: Map<string, int>): string {
   let worst = -1
   for (const name of names.keys()) {
     const at = named(names, name) * 2
-    deepest(program, frames, names, entries, at, depth, next, path, issues)
+    deepest(program, frames, names, entries, at, depth, next, path, issues, dispatch)
+    if (name == SORT) { dispatch.order = slot(dispatch.depths, at) }
     if (worst < 0 || slot(depth, at) > slot(depth, worst)) { worst = at }
   }
   if (worst >= 0 && slot(depth, worst) > layout.FAULT_STACK) {
@@ -175,7 +184,7 @@ function slot(m: Map<int, int>, key: int): int {
   return got == null ? 0 : got
 }
 
-function deepest(program: schema.Program, frames: Map<string, int>, names: Map<string, int>, entries: Map<int, bool>, at: int, mut depth: Map<int, int>, mut next: Map<int, int>, mut path: int[], mut issues: string[]) {
+function deepest(program: schema.Program, frames: Map<string, int>, names: Map<string, int>, entries: Map<int, bool>, at: int, mut depth: Map<int, int>, mut next: Map<int, int>, mut path: int[], mut issues: string[], mut dispatch: Dispatch) {
   if (depth.has(at)) { return }
   const p = program.functions[at >> 1]
   const back = path.indexOf(at)
@@ -192,20 +201,25 @@ function deepest(program: schema.Program, frames: Map<string, int>, names: Map<s
   const fault = (at & 1) == 1
   const entry = entries.has(at >> 1)
   let most = 0
+  let held = -1
   if (fault && entry) {
     const guard = names.get(GUARD)
     if (guard != null) {
-      deepest(program, frames, names, entries, guard * 2 + 1, depth, next, path, issues)
+      deepest(program, frames, names, entries, guard * 2 + 1, depth, next, path, issues, dispatch)
       most = slot(depth, guard * 2 + 1)
       next.set(at, guard * 2 + 1)
     }
   } else {
     const mode = fault || entry ? 1 : 0
     for (let k = 0; k < p.ops.length; k += 1) {
+      const op = p.ops[k]
+      if (held < 0 && (op & 127) == opcode.INTR && ilist.text(p, op) == closures.INVOKE) { held = 0 }
       if ((p.ops[k] & 127) == opcode.CALL) {
         const to = names.get(ilist.text(p, p.ops[k]))
         if (to != null) {
-          deepest(program, frames, names, entries, to * 2 + mode, depth, next, path, issues)
+          deepest(program, frames, names, entries, to * 2 + mode, depth, next, path, issues, dispatch)
+          const through = dispatch.depths.get(to * 2 + mode)
+          if (through != null && through > held) { held = through }
           if (slot(depth, to * 2 + mode) > most) {
             most = slot(depth, to * 2 + mode)
             next.set(at, to * 2 + mode)
@@ -215,13 +229,20 @@ function deepest(program: schema.Program, frames: Map<string, int>, names: Map<s
     }
   }
   path.pop()
+  if (held >= 0) { dispatch.depths.set(at, own(frames, p.name) + dispatch.word * jobs.peak(p) + held) }
   depth.set(at, own(frames, p.name) + 16 + most)
+}
+
+function unknown(p: schema.Piece, where: string, edge: Boundary | null): string {
+  if (p.library && edge != null && edge.callback != "") { return edge.callback }
+  return `${where}: cannot bound an indirect call: call the function by name or use --checked-recursion`
 }
 
 function report(program: schema.Program, target: schema.Target, frames: Map<string, int>): Bound {
   const edge = program.boundary
   const closed = edge != null && edge.closed
-  const chains = runtime(program, frames)
+  let dispatch: Dispatch = { word: target.chip == "arm64" ? 16 : 8, depths: new Map(), order: 0 }
+  const chains = runtime(program, frames, dispatch)
   if (chains != "") {
     return refused(chains)
   }
@@ -230,11 +251,27 @@ function report(program: schema.Program, target: schema.Target, frames: Map<stri
   let state: int[] = []
   let cursor: int[] = []
   let entered: int[] = []
+  const proofs = edge == null || program.checkedRecursion == true ? null : edge.targets
+  let indirect: Map<int, callbackTargets.Proof> = new Map()
   let native: int[] = []
   let job: int[] = []
+  let checked = 0
   for (const p of program.functions) {
     const runtime = p.name.startsWith("rt_")
     if (!runtime) { names.set(p.name, state.length) }
+    if (!runtime && proofs != null && proofs.size > 0) {
+      const proof = callbackTargets.emitted(p, proofs)
+      if (proof != null && proof.names.length > 0) {
+        indirect.set(state.length, proof)
+        if (proof.ordered && dispatch.order == 0) { return refused(unknown(p, proof.places[0], edge)) }
+      } else if (proof != null && (proof.ordered || proof.places.length > 0)) {
+        if (!(p.library && closed)) {
+          const where = proof.places.length > 0 ? proof.places[0] : place(p, p.ops.length)
+          return refused(unknown(p, where, edge))
+        }
+        checked = checked | NATIVE
+      }
+    }
     state.push(runtime ? 2 : 0)
     cursor.push(0)
     entered.push(0)
@@ -243,7 +280,6 @@ function report(program: schema.Program, target: schema.Target, frames: Map<stri
   }
   let high = 0
   let depth = 0
-  let checked = 0
   let path: int[] = []
   for (let root = 0; root < state.length; root += 1) {
     if (state[root] != 0) { continue }
@@ -254,7 +290,8 @@ function report(program: schema.Program, target: schema.Target, frames: Map<stri
       state[i] = 1
       let k = cursor[i]
       while (k < p.ops.length && (p.ops[k] & 127) != opcode.CALL && (p.ops[k] & 127) != opcode.INTR) { k += 1 }
-      if (k == p.ops.length) {
+      const choices = k >= p.ops.length ? indirect.get(i) : null
+      if (k >= p.ops.length && (choices == null || k - p.ops.length == choices.names.length)) {
         const size = frames.get(p.name)
         native[i] += size == null ? 0 : size
         job[i] += p.jobBytes
@@ -264,18 +301,14 @@ function report(program: schema.Program, target: schema.Target, frames: Map<stri
         path.pop()
         continue
       }
-      const op = p.ops[k]
-      const call = ilist.text(p, op)
+      const op = choices == null ? p.ops[k] : 0
+      const call = choices == null ? ilist.text(p, op) : choices.names[k - p.ops.length]
       cursor[i] = k + 1
       const intrinsic = (op & 127) == opcode.INTR
       if (intrinsic || call == "rt_job.call") {
-        if (!intrinsic || call.startsWith(closures.INVOKE)) {
-          if (program.checkedRecursion != true && !(p.library && closed)) {
-            if (p.library && edge != null && edge.callback != "") { return refused(edge.callback) }
-            return refused(`${place(p, k)}: cannot bound an indirect call: call the function by name or use --checked-recursion`)
-          }
-          checked = checked | (intrinsic ? NATIVE : JOB)
-        }
+        if (intrinsic && (!call.startsWith(closures.INVOKE) || indirect.has(i))) { continue }
+        if (program.checkedRecursion != true && !(p.library && closed)) { return refused(unknown(p, place(p, k), edge)) }
+        checked = checked | (intrinsic ? NATIVE : JOB)
         continue
       }
       const suspended = call == "rt_job.enter"
@@ -283,7 +316,10 @@ function report(program: schema.Program, target: schema.Target, frames: Map<stri
       if (suspended && entered[i] >= p.jobCalls.length) { return refused(`${place(p, k)}: missing job call target`) }
       const name = suspended ? p.jobCalls[entered[i]] : call
       const to = names.get(name)
-      if (to == null) { return refused(`${place(p, k)}: cannot bound the call to ${name}: use a function with a known body`) }
+      if (to == null) {
+        const where = choices == null ? place(p, k) : choices.places[k - p.ops.length]
+        return refused(`${where}: cannot bound the call to ${name}: use a function with a known body`)
+      }
       if (state[to] == 0) {
         cursor[i] = k
         path.push(to)
@@ -292,14 +328,16 @@ function report(program: schema.Program, target: schema.Target, frames: Map<stri
       if (state[to] == 1) {
         if (program.checkedRecursion != true && !(closed && inside(program, path, to))) {
           if (p.library && edge != null && edge.callback != "") { return refused(edge.callback) }
-          const callee = suspended ? name.slice(0, name.length - 1) : name
-          return refused(`${place(p, k)}: cannot bound recursion through ${callee}: use a loop or compile with --checked-recursion`)
+          const callee = choices != null ? "a callback" : suspended ? name.slice(0, name.length - 1) : name
+          const where = choices == null ? place(p, k) : choices.places[k - p.ops.length]
+          return refused(`${where}: cannot bound recursion through ${callee}: use a loop or compile with --checked-recursion`)
         }
         checked = checked | (suspended ? JOB : NATIVE)
       } else if (suspended) {
         if (job[to] > job[i]) { job[i] = job[to] }
-      } else if (native[to] > native[i]) {
-        native[i] = native[to]
+      } else {
+        const extra = choices != null && choices.through[k - p.ops.length] ? dispatch.order : 0
+        if (native[to] + extra > native[i]) { native[i] = native[to] + extra }
       }
       if (suspended) { entered[i] += 1 }
     }

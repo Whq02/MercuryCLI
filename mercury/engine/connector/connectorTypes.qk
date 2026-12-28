@@ -238,6 +238,7 @@ type WorkRowV1 = {
   agentType?: string,
   crew?: string,
   effort?: string,
+  effortChosen?: bool,
   transcriptAgentId?: string,
   idle?: bool,
   stopReason?: string,

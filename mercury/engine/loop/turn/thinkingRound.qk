@@ -5,10 +5,7 @@ function opening(mut request: dialog.Request, session: chat.Session) uses files,
     return
   }
   debugLog.logForDebugging(`preserved thinking: ${receipt.text}`, "debug")
-  noToolReply.noted(request, session, "suggestion", receipt.text)
-  if (!runtimePosture.canAnswerAsks()) {
-    chat.noticed("suggestion", receipt.text)
-  }
+  noToolReply.noted(request, session, "info", receipt.text)
 }
 
 function settled(target: route.Target, request: dialog.Request, received: dialog.Reply) uses files, shell, screen, network, clock, random, secrets {

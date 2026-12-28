@@ -1,4 +1,4 @@
-type Look = { calls: callers.Calls, owners: Map<int, int>, found: string[] }
+type Look = { calls: callers.Calls, owners: Map<int, int>, body: int, number: int, byteReads: Map<int, bool>, found: string[] }
 
 const MOST = 12
 
@@ -7,7 +7,7 @@ const DEEP = 6
 const DOTS = ["…", "..."]
 
 function check(t: schema.Tree, mut b: schema.Table, graph: callers.Calls) {
-  let look: Look = { calls: graph, owners: new Map(), found: [] }
+  let look: Look = { calls: graph, owners: new Map(), body: -1, number: 0, byteReads: new Map(), found: [] }
   for (const fn of b.functions) {
     for (const param of callers.paramsOf(t, fn)) {
       look.owners.set(param, fn)
@@ -15,7 +15,8 @@ function check(t: schema.Tree, mut b: schema.Table, graph: callers.Calls) {
   }
   for (const fn of b.functions) {
     if (t.nodes[fn].text.indexOf("<") < 0) {
-      walk(t, look, t.nodes[fn].kids[3])
+      look.body = t.nodes[fn].kids[3]
+      walk(t, look, t.nodes[fn].kids[3], fn, -1)
     }
   }
   if (look.found.length > 0 && b.error == "") {
@@ -23,7 +24,7 @@ function check(t: schema.Tree, mut b: schema.Table, graph: callers.Calls) {
   }
 }
 
-function walk(t: schema.Tree, mut look: Look, id: int) {
+function walk(t: schema.Tree, mut look: Look, id: int, parent: int, index: int) {
   if (id < 0) {
     return
   }
@@ -33,12 +34,14 @@ function walk(t: schema.Tree, mut look: Look, id: int) {
       head(t, look, kids[i], dots(t, kids[i + 1], true))
       tail(t, look, kids[i], dots(t, kids[i - 1], false))
     }
+  } else if (t.nodes[id].tag == tag.IF_STMT || t.nodes[id].tag == tag.TERNARY && !byteUse(t, parent, id)) {
+    matched(t, look, kids, parent, index)
   } else if (joined(t, id)) {
     head(t, look, joined(t, kids[0]) ? t.nodes[kids[0]].kids[1] : kids[0], dots(t, kids[1], true))
     tail(t, look, kids[1], dots(t, joined(t, kids[0]) ? t.nodes[kids[0]].kids[1] : kids[0], false))
   }
-  for (const kid of kids) {
-    walk(t, look, kid)
+  for (let i = 0; i < kids.length; i += 1) {
+    walk(t, look, kids[i], id, i)
   }
 }
 
@@ -64,31 +67,344 @@ function dots(t: schema.Tree, id: int, after: bool): string {
   return ""
 }
 
-function cut(t: schema.Tree, id: int): int[] {
+function cut(t: schema.Tree, id: int): int {
   const callee = t.nodes[id].tag == tag.CALL ? t.nodes[id].kids[0] : -1
   if (callee < 0 || t.nodes[callee].tag != tag.MEMBER || t.nodes[callee].text != "slice" || t.nodes[id].ref >= 0 || typekey.base(t, t.nodes[t.nodes[callee].kids[0]].ty) != typekey.STRING) {
-    return []
+    return -1
   }
-  return ast.tail(t, id, 1)
+  return t.nodes[callee].kids[0]
+}
+
+function byteUse(t: schema.Tree, parent: int, id: int): bool {
+  const node = t.nodes[parent]
+  return node.tag == tag.INDEX && node.kids[0] == id || node.tag == tag.MEMBER && (node.text == "bytes" || node.text == "charCodeAt" || node.text == "charAt" || node.text == "at" || node.text == "length")
+}
+
+function reads(t: schema.Tree, mut look: Look, id: int, parent: int, loop: bool) {
+  if (id < 0) { return }
+  const node = t.nodes[id]
+  if (node.tag == tag.ASSIGN && node.text == "=" && t.nodes[node.kids[0]].tag == tag.NAME) {
+    const binding = t.nodes[node.kids[0]].ref
+    const bytes = !loop && look.byteReads.get(binding) == true
+    if (parent == look.body) { look.byteReads.delete(binding) }
+    const value = t.nodes[node.kids[1]]
+    if (bytes && value.tag == tag.NAME && value.ref >= 0) {
+      if (!look.byteReads.has(value.ref)) { look.byteReads.set(value.ref, true) }
+      return
+    }
+    if (bytes && (value.tag == tag.TERNARY || value.tag == tag.CALL || joined(t, node.kids[1]))) { look.byteReads.set(id, true) }
+    reads(t, look, node.kids[1], id, loop)
+    return
+  }
+  if (node.tag == tag.NAME && node.ref >= 0) {
+    const kind = t.nodes[parent].tag
+    const copy = kind == tag.CONST_DECL || kind == tag.LET_DECL
+    const bytes = byteUse(t, parent, id) || copy && look.byteReads.get(parent) == true
+    if (!bytes || !look.byteReads.has(node.ref)) { look.byteReads.set(node.ref, bytes) }
+  }
+  const repeat = node.tag == tag.WHILE_STMT || node.tag == tag.FOR_STMT || node.tag == tag.FOR_OF
+  for (let i = node.kids.length - 1; i >= 0; i -= 1) { reads(t, look, node.kids[i], id, loop || repeat) }
+  if (repeat && !loop) { loopWrites(t, look, id) }
+}
+
+function loopWrites(t: schema.Tree, mut look: Look, id: int) {
+  if (id < 0) { return }
+  const node = t.nodes[id]
+  if (node.tag == tag.ASSIGN && node.text == "=" && t.nodes[node.kids[0]].tag == tag.NAME && look.byteReads.get(t.nodes[node.kids[0]].ref) == true) {
+    look.byteReads.set(id, true)
+  }
+  for (const kid of node.kids) { loopWrites(t, look, kid) }
+}
+
+function bytesOnly(t: schema.Tree, mut look: Look, parent: int): bool {
+  const node = t.nodes[parent]
+  const binding = node.tag == tag.ASSIGN && t.nodes[node.kids[0]].tag == tag.NAME ? t.nodes[node.kids[0]].ref : node.tag == tag.CONST_DECL || node.tag == tag.LET_DECL ? parent : -1
+  if (binding < 0) { return false }
+  if (look.body >= 0) {
+    const body = look.body
+    look.byteReads = new Map()
+    reads(t, look, body, body, false)
+    look.body = -1
+  }
+  return look.byteReads.get(parent) == true
+}
+
+function snapshot(t: schema.Tree, id: int): int {
+  const node = t.nodes[id]
+  if (node.tag != tag.NAME) { return id }
+  if (node.ref < 0 || t.written.has(node.ref)) { return -1 }
+  const binding = t.nodes[node.ref]
+  if (binding.tag == tag.PARAM && binding.ref < 0) { return id }
+  if (binding.tag != tag.CONST_DECL && binding.tag != tag.LET_DECL) { return -1 }
+  const value = binding.kids[1]
+  return value >= 0 && lends.place(t, value) ? value : id
+}
+
+function sameSnapshot(t: schema.Tree, a: int, b: int, depth: int): bool {
+  if (a < 0 || b < 0 || depth > DEEP) { return false }
+  const left = t.nodes[a]
+  const right = t.nodes[b]
+  if (left.tag == tag.MEMBER && right.tag == tag.MEMBER) {
+    return left.ref == right.ref && left.text == right.text && sameSnapshot(t, left.kids[0], right.kids[0], depth + 1)
+  }
+  const x = snapshot(t, a)
+  const y = snapshot(t, b)
+  if (x < 0 || y < 0) { return false }
+  if (left.tag == tag.NAME && right.tag == tag.NAME && left.ref == right.ref) { return true }
+  return (x != a || y != b) && sameSnapshot(t, x, y, depth + 1)
+}
+
+function samePath(t: schema.Tree, value: int, source: int, items: int[], from: int, until: int): bool {
+  let here = value
+  let wanted = source
+  let i = until
+  while (i > from) {
+    const node = t.nodes[here]
+    const other = t.nodes[wanted]
+    if (node.tag == tag.NAME) {
+      if (other.tag == tag.NAME && node.ref == other.ref) { return true }
+      i -= 1
+      if (items[i] == node.ref) { here = t.nodes[node.ref].kids[1] }
+    } else if (node.tag == tag.MEMBER && other.tag == tag.MEMBER && node.ref == other.ref && node.text == other.text) {
+      here = node.kids[0]
+      wanted = other.kids[0]
+    } else {
+      break
+    }
+  }
+  return lends.same(t, here, wanted) || sameSnapshot(t, here, wanted, 0)
+}
+
+function fixedValue(t: schema.Tree, id: int): int {
+  let value = id
+  for (let i = 0; i < DEEP; i += 1) {
+    const node = t.nodes[value]
+    if (node.ref < 0 || node.tag != tag.NAME && node.tag != tag.MEMBER) { break }
+    const held = t.nodes[node.ref]
+    if (held.tag != tag.GLOBAL && held.tag != tag.CONST_DECL || held.kids[1] < 0 || t.written.has(node.ref)) { break }
+    value = held.kids[1]
+  }
+  return value
+}
+
+function amount(t: schema.Tree, mut look: Look, id: int, depth: int): bool {
+  if (depth > DEEP) { return false }
+  const node = t.nodes[fixedValue(t, id)]
+  if (node.tag == tag.INTEGER) {
+    look.number = emitexpr.integer(node.text)
+  } else if (node.target == builtin.LENGTH) {
+    const mark = t.nodes[fixedValue(t, node.kids[0])]
+    if (mark.tag != tag.STRING_LIT) { return false }
+    look.number = mark.text.length
+  } else if (node.tag == tag.UNARY && node.text == "-") {
+    if (!amount(t, look, node.kids[0], depth + 1)) { return false }
+    look.number = -look.number
+  } else {
+    if (node.tag != tag.BINARY || node.text != "+" && node.text != "-" && node.text != "*" && node.text != "/" && node.text != "%") { return false }
+    if (!amount(t, look, node.kids[0], depth + 1)) { return false }
+    const left = look.number
+    if (!amount(t, look, node.kids[1], depth + 1)) { return false }
+    const right = look.number
+    if (node.text == "/" || node.text == "%") {
+      if (right == 0) { return false }
+      look.number = node.text == "/" ? left / right : left % right
+    } else {
+      look.number = node.text == "+" ? left + right : node.text == "-" ? left - right : left * right
+    }
+  }
+  return true
+}
+
+function localValue(t: schema.Tree, id: int, items: int[], from: int, until: int): int {
+  let value = id
+  for (let i = until - 1; i >= from && t.nodes[value].tag == tag.NAME; i -= 1) {
+    if (items[i] == t.nodes[value].ref) { value = t.nodes[items[i]].kids[1] }
+  }
+  return value
+}
+
+function offset(t: schema.Tree, mut look: Look, id: int, receiver: int, back: bool, items: int[], from: int, until: int): int {
+  const node = t.nodes[back ? localValue(t, id, items, from, until) : id]
+  if (back && node.tag == tag.BINARY && node.text == "-") {
+    const size = t.nodes[localValue(t, node.kids[0], items, from, until)]
+    if (size.target == builtin.LENGTH && lends.same(t, receiver, size.kids[0])) {
+      if (!amount(t, look, node.kids[1], 0)) { return 0 }
+      return look.number
+    }
+  }
+  if (!amount(t, look, id, 0)) { return 0 }
+  return back ? -look.number : look.number
+}
+
+function namedOffset(t: schema.Tree, id: int, receiver: int): bool {
+  const node = t.nodes[id]
+  if (node.tag == tag.BINARY) { return namedOffset(t, node.kids[0], receiver) || namedOffset(t, node.kids[1], receiver) }
+  if (node.tag == tag.UNARY) { return namedOffset(t, node.kids[0], receiver) }
+  if (node.target == builtin.LENGTH) {
+    return t.nodes[node.kids[0]].tag != tag.STRING_LIT && !lends.same(t, receiver, node.kids[0])
+  }
+  return node.tag != tag.INTEGER
+}
+
+function calculation(t: schema.Tree, id: int): string {
+  const node = t.nodes[id]
+  if (node.tag == tag.INTEGER) { return node.text }
+  if (node.tag == tag.BINARY) {
+    return `(${calculation(t, node.kids[0])} ${node.text} ${calculation(t, node.kids[1])})`
+  }
+  if (node.tag == tag.UNARY) { return `-(${calculation(t, node.kids[0])})` }
+  if (node.target == builtin.LENGTH && t.nodes[node.kids[0]].tag == tag.STRING_LIT) {
+    return String(t.nodes[node.kids[0]].text.length)
+  }
+  return atoms.spelled(t, id)
+}
+
+function leaves(t: schema.Tree, id: int, depth: int): bool {
+  if (id < 0 || depth > DEEP) { return false }
+  const node = t.nodes[id]
+  if (node.tag == tag.BLOCK) {
+    return node.kids.length > 0 && leaves(t, node.kids[node.kids.length - 1], depth)
+  }
+  if (node.tag == tag.IF_STMT) {
+    return leaves(t, node.kids[1], depth + 1) && leaves(t, node.kids[2], depth + 1)
+  }
+  return statements.leaves(t, id)
+}
+
+function measured(t: schema.Tree, id: int): bool {
+  const node = t.nodes[id]
+  if (node.target == builtin.LENGTH) {
+    const base = node.kids[0]
+    return t.nodes[base].tag == tag.STRING_LIT || lends.place(t, base)
+  }
+  return node.tag == tag.BINARY && node.text == "-" && measured(t, node.kids[0]) && unused.quiet(t, node.kids[1])
+}
+
+function matched(t: schema.Tree, mut look: Look, arms: int[], parent: int, place: int) {
+  let test = arms[0]
+  let yes = 1
+  while (t.nodes[test].tag == tag.UNARY && t.nodes[test].text == "!") {
+    test = t.nodes[test].kids[0]
+    yes = 3 - yes
+  }
+  const call = t.nodes[test]
+  const back = call.target == builtin.ENDS
+  if (call.tag != tag.CALL || !back && call.target != builtin.STARTS || call.kids.length != 2 && (back || call.kids.length != 3)) {
+    return
+  }
+  let block = arms[yes]
+  let from = 0
+  if (block < 0) {
+    if (t.nodes[parent].tag != tag.BLOCK || !leaves(t, arms[1], 0)) { return }
+    block = parent
+    from = place + 1
+  } else if (t.nodes[block].tag != tag.BLOCK) {
+    checkValue(t, look, test, block, parent, t.emptyKids, 0, 0)
+    return
+  }
+  const items = t.nodes[block].kids
+  for (let i = from; i < items.length; i += 1) {
+    const stmt = t.nodes[items[i]]
+    const local = stmt.tag == tag.CONST_DECL || stmt.tag == tag.LET_DECL
+    const write = stmt.tag == tag.ASSIGN && stmt.text == "=" && t.nodes[stmt.kids[0]].tag == tag.NAME
+    if (!local && !write && stmt.tag != tag.RETURN_STMT) { return }
+    const value = stmt.kids[stmt.tag == tag.RETURN_STMT ? 0 : 1]
+    if (value < 0) { return }
+    if (local && (unused.quiet(t, value) || lends.place(t, value) || measured(t, value) || amount(t, look, value, 0))) { continue }
+    checkValue(t, look, test, value, items[i], items, from, i)
+    return
+  }
+}
+
+function checkValue(t: schema.Tree, mut look: Look, test: int, value: int, parent: int, items: int[], from: int, until: int) {
+  let id = value
+  if (joined(t, value)) {
+    const pair = t.nodes[value].kids
+    if (unused.quiet(t, pair[0])) { id = pair[1] }
+    else if (unused.quiet(t, pair[1])) { id = pair[0] }
+  }
+  const call = t.nodes[test]
+  const back = call.target == builtin.ENDS
+  const receiver = cut(t, id)
+  if (receiver < 0) { return }
+  const kids = t.nodes[id].kids
+  const trim = back && kids.length == 3 && t.nodes[kids[1]].tag == tag.INTEGER && t.nodes[kids[1]].text == "0"
+  if (kids.length != 2 && !trim) {
+    return
+  }
+  if (t.nodes[receiver].ref < 0 || !samePath(t, receiver, t.nodes[call.kids[0]].kids[0], items, from, until)) {
+    return
+  }
+  const mark = t.nodes[fixedValue(t, call.kids[1])]
+  if (mark.tag != tag.STRING_LIT) { return }
+  const prefix = mark.text
+  let base = 0
+  if (call.kids.length == 3) {
+    if (!amount(t, look, call.kids[2], 0)) { return }
+    if (look.number > 0) { base = look.number }
+  }
+  const index = kids[trim ? 2 : 1]
+  const position = offset(t, look, index, receiver, back, items, from, until)
+  if (position <= base) { return }
+  const distance = position - base
+  if (distance >= prefix.length) {
+    return
+  }
+  const at = back ? prefix.length - distance : distance
+  let start = at
+  while (start > 0 && at - start < 3 && (prefix.charCodeAt(start) & 0xc0) == 0x80) {
+    start -= 1
+  }
+  if (start == at) {
+    return
+  }
+  const lead = prefix.charCodeAt(start)
+  const end = start + (lead < 0xe0 ? 2 : lead < 0xf0 ? 3 : 4)
+  if (lead < 0xc2 || lead > 0xf4 || end <= at || end > prefix.length) {
+    return
+  }
+  let low = lead == 0xe0 ? 0xa0 : lead == 0xf0 ? 0x90 : 0x80
+  let high = lead == 0xed ? 0x9f : lead == 0xf4 ? 0x8f : 0xbf
+  for (let i = start + 1; i < end; i += 1) {
+    const byte = prefix.charCodeAt(i)
+    if (byte < low || byte > high) {
+      return
+    }
+    low = 0x80
+    high = 0xbf
+  }
+  if (bytesOnly(t, look, parent)) { return }
+  const text = atoms.spelled(t, receiver)
+  const fixed = back ? start - prefix.length : base + end
+  let adjusted = String(fixed)
+  if (namedOffset(t, index, receiver)) {
+    const value = calculation(t, index)
+    adjusted = back ? `${value} - ${at - start}` : `${value} + ${end - at}`
+  }
+  const args = trim ? `0, ${adjusted}` : adjusted
+  const part = back ? "suffix" : base > 0 ? "text" : "prefix"
+  look.found.push(diag.at(t, t.nodes[id].tok, `write ${text}.slice(${args}): byte ${at} in the matched ${part} splits the UTF-8 character at bytes [${start}, ${end})`))
 }
 
 function head(t: schema.Tree, mut look: Look, id: int, mark: string) {
-  const args = mark == "" ? [] : cut(t, id)
-  if (args.length != 2 || !limit(t, look, args[1], 0)) {
+  const receiver = mark == "" ? -1 : cut(t, id)
+  const kids = t.nodes[id].kids
+  if (receiver < 0 || kids.length != 3 || !limit(t, look, kids[2], 0)) {
     return
   }
-  const text = said(t, t.nodes[t.nodes[id].kids[0]].kids[0], "text")
-  const most = said(t, args[1], "most")
-  const whole = mark == DOTS[0] && t.nodes[args[0]].text == "0"
-  look.found.push(diag.at(t, t.nodes[id].tok, whole ? `write utf8.clip(${text}, ${most}) in place of the slice and the three dots: ${text}.slice counts bytes and can cut a letter in two` : `write utf8.slice(${text}, ${said(t, args[0], "from")}, ${most}): ${text}.slice counts bytes and can cut a letter in two`))
+  const text = said(t, receiver, "text")
+  const most = said(t, kids[2], "most")
+  const whole = mark == DOTS[0] && t.nodes[kids[1]].text == "0"
+  look.found.push(diag.at(t, t.nodes[id].tok, whole ? `write utf8.clip(${text}, ${most}) in place of the slice and the three dots: ${text}.slice counts bytes and can cut a letter in two` : `write utf8.slice(${text}, ${said(t, kids[1], "from")}, ${most}): ${text}.slice counts bytes and can cut a letter in two`))
 }
 
 function tail(t: schema.Tree, mut look: Look, id: int, mark: string) {
-  const args = mark == "" ? [] : cut(t, id)
-  if (args.length == 0 || !limit(t, look, args[0], 0)) {
+  const receiver = mark == "" ? -1 : cut(t, id)
+  const kids = t.nodes[id].kids
+  if (receiver < 0 || kids.length < 2 || !limit(t, look, kids[1], 0)) {
     return
   }
-  const text = said(t, t.nodes[t.nodes[id].kids[0]].kids[0], "text")
+  const text = said(t, receiver, "text")
   look.found.push(diag.at(t, t.nodes[id].tok, `write ${text}.slice(utf8.start(${text}, from)), with the place from the start of ${text} as from: ${text}.slice counts bytes and can cut a letter in two`))
 }
 

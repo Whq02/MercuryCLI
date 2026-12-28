@@ -132,7 +132,7 @@ function restoreSeat(record: string, meta: crew.SeatMeta, allowed: bool, resting
   } else {
     crew.openWith(name, meta.opening ?? ownerLifecycle.stoppedSince(name, spoken ?? 0))
   }
-  crew.keepOnRecord(name, on, meta.effort, allowed, later)
+  crew.keepOnRecord(name, on, meta.effort, allowed, later, meta.droppedThinking)
   if (later) {
     boardStore.receiptsOnWake(meta.agentId, file)
   } else {
@@ -153,7 +153,7 @@ function restoreSeat(record: string, meta: crew.SeatMeta, allowed: bool, resting
     cloudSeat.keepRecord(away)
   }
   crew.settled(meta.agentId, { status: status == "failed" ? "failed" : status == "stopped" ? "stopped" : "completed", report: "", error: "", tokens: 0, costUSD: 0.0, unpriced: 0, context: 0, toolUses: 0, durationMs: 0, lastCalls: [], envelope: "", envelopeWhole: "", structuredBlock: "", statusWord: "", stopReason: "" })
-  crew.enrol(name, crew.brief(engineModel.renderModelName(on.selector)), on.label, on.selector, meta.description, "", meta.launchedAt)
+  crew.enrol(name, crew.brief(engineModel.renderModelName(on.selector)), on.label, on.selector, meta.description, "", meta.launchedAt, meta.effortChosen)
   chat.crewed(crew.change(name, { ended: meta.endedAt, rested: meta.restedMs }))
   return name
 }
@@ -206,12 +206,12 @@ function posted(use: tool.Use, input: Input, payloads: json.Value[], agentId: st
   return answer(use, true, crewResult.join(parts, ""))
 }
 
-type Next = { on: callModelRouter.Opened, wanted: string }
+type Next = { on: callModelRouter.Opened, wanted: string, effortChosen?: bool }
 
 function accept(use: tool.Use, input: Input, agent: crew.Agent, name: string, next: Next | null) uses random, clock fails tools.Refused {
   boardSeam.post(boardSeam.principal(use.seat), { ...boardSeam.emptyPost(`resume:${use.id}`, "notice", prompts.resumeDirectWords(input.message)), taskId: agent.id, refs: [{ uri: `mercury://agent/${agent.id}`, digest: hash.sha256Hex(input.message) }] }, true)
   if (next != null) {
-    crew.switched(name, next.on, next.wanted)
+    crew.switched(name, next.on, next.wanted, next.effortChosen)
   }
   runnerRows.taskNote(agent.id, agent.toolUseId, prompts.MAIN_AGENT_MESSAGE_SUMMARY, clock.now())
   crew.resumedBy(name, use.id)
@@ -266,16 +266,6 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
   if (refused != null) {
     return answer(use, false, unresumed(named, endedWords(agent.id), crewResult.words(refused), false))
   }
-  if (away) {
-    const was = running ? "stopped" : endedWords(agent.id)
-    const body = payloadContracts.messageWithPayloads(input.message, sent.payloads)
-    try {
-      const outputFile = running || cloudRecord == null ? cloudGroup.interruptCloudCrewmate(agent.id, body, use.id, use.allowed) : cloudGroup.resumeCloudCrewmate(cloudRecord, body, use.id, use.allowed)
-      return answer(use, true, resumed(named, was, outputFile))
-    } catch (e: tools.Refused) {
-      return answer(use, false, unresumed(named, was, crewResult.words(e.why, e.modelWhy), false))
-    }
-  }
   let next: Next | null = null
   if (input.model != null || input.effort != null) {
     const kept = crew.current(name)
@@ -287,23 +277,26 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
           return answer(use, false, unresumed(named, endedWords(agent.id), crewResult.words(e.message), true))
         }
       }
-      const level = input.effort
-      if (level != null && level != "max") {
-        const wanted = callModelRouter.resolve(resolved.model, "") catch (e: callModelRouter.Refused) {
-          return answer(use, false, unresumed(named, endedWords(agent.id), crewResult.words(callModelRouter.words(e)), true))
-        }
-        const selectable = modelEffort.resolveEffortTruthIn(wanted.target, level, { thinkingEnabled: true }).selectable
-        if (!selectable.includes(level)) {
-          return answer(use, false, unresumed(named, endedWords(agent.id), resultText.format(crewResultWords.EFFORT, [["level", level], ["model", wanted.selector], ["available", selectable.length > 0 ? selectable.join(" | ") : "no effort control"], ["ladder", effortLadder.EFFORT_LEVELS.join(" | ")]]), true))
-        }
+      const unavailable = crewmateCall.effortIssue(resolved.model, input.effort, true)
+      if (unavailable != null) {
+        return answer(use, false, unresumed(named, endedWords(agent.id), unavailable, true))
       }
       const on = callModelRouter.open(resolved.model, input.effort ?? kept.wanted) catch (e: callModelRouter.Refused) {
         return answer(use, false, unresumed(named, endedWords(agent.id), crewResult.words(callModelRouter.words(e)), true))
       }
-      next = { on, wanted: input.effort ?? kept.wanted }
+      next = { on, wanted: input.effort ?? kept.wanted, effortChosen: input.effort != null ? true : null }
     }
   }
   const body = payloadContracts.messageWithPayloads(input.message, sent.payloads)
+  if (away) {
+    const was = running ? "stopped" : endedWords(agent.id)
+    try {
+      const outputFile = cloudGroup.resumeCloudCrewmate(agent.id, body, use.id, use.allowed, next, running)
+      return answer(use, true, resumed(named, was, outputFile))
+    } catch (e: tools.Refused) {
+      return answer(use, false, unresumed(named, was, crewResult.words(e.why, e.modelWhy), false))
+    }
+  }
   const notice = messageNoticeFor(agent.id, body)
   if (running && crew.enqueue(name, `${notice}${moved(name, agent.id, directory).text}`)) {
     accept(use, input, agent, name, next)

@@ -1,4 +1,5 @@
-const STORE_ANSWERS_WITHIN_MS = 15000
+const STORE_ANSWERS_WITHIN_MS = 30000
+const STORE_READ_FAILED = "sign-in-store-read-failed"
 const STORE_ASKED_AGAIN_MS = 500
 const PROVIDER_ENDING_TRIES = 4
 const LIMITED_DELAYS_MS = [250, 600, 1500, 4000, 8000, 16000, 32000]
@@ -63,9 +64,21 @@ function received(target: route.Target, request: dialog.Request, show: bool, mut
   let first: dialog.Reply | null = null
   let failed = ""
   let tried: string[] = []
+  let storeRetried = false
   while (true) {
     const before = runSlots.inUse(family, target.model)
     const reply = answered(target, request, show, sends)
+    if (storeReadFailed(reply)) {
+      if (storeRetried || reply.fault?.message != prompts.STORE_UNREADABLE || stopped(request)) {
+        return reply
+      }
+      const trouble = stillUnread(target, request)
+      if (trouble != "") {
+        return unreadReply(trouble)
+      }
+      storeRetried = true
+      continue
+    }
     const wall = stopped(request) ? null : wallOf(target, request, reply, clock.now(), tried.length > 0)
     if (wall == null) {
       return reply
@@ -236,6 +249,9 @@ function answered(target: route.Target, request: dialog.Request, show: bool, mut
   const token = renewing == null ? "" : renewing.held()
   const signIns = signInLedger.ledgerStamp()
   let reply = heardOut(target, request, show, account, road, sends)
+  if (storeReadFailed(reply)) {
+    return reply
+  }
   let recovery = ""
   let renewal: refreshTurn.Renewal | null = null
   if (renewing != null && signInRefused(reply)) {
@@ -568,7 +584,7 @@ function passed(target: route.Target, request: dialog.Request, show: bool, accou
       return { ...second, thinkingPrefix: plainWire.thinkingPrefix, sentOn: secondCharge.sentOn, settledPrice: secondCharge.price }
     }
   }
-  if (reply.parts.length > 0 || crew.halted(request.seat ?? "") || !thinkingDisplay.thinkingSummaryRefusedBy(sent.display, reply.fault)) {
+  if (reply.parts.length > 0 || stopped(request) || !thinkingDisplay.thinkingSummaryRefusedBy(sent.display, reply.fault)) {
     return reply
   }
   const again = wireParams.wireParamsFor(target, request, road, false, false)
@@ -707,8 +723,9 @@ function patienceLeft(began: clock.Awake): int uses files, shell, clock {
   return whole < recoveryBudget.UNBOUNDED ? max(0, whole - (clock.awake() - began)) : whole
 }
 
-function stopped(request: dialog.Request): bool uses screen {
-  return crew.halted(request.seat ?? "") || relayServer.dropped(request.relayCall ?? 0)
+function stopped(request: dialog.Request, ticket: int = 0): bool uses screen {
+  const relayed = request.relayCall ?? 0
+  return relayServer.serves(relayed) ? relayServer.dropped(relayed, ticket) : crew.halted(request.seat ?? "", ticket)
 }
 
 const RUN_WAIT_TOLD_MS = 60000
@@ -832,8 +849,13 @@ function pausedForLine(waitMs: int, request: dialog.Request, first: bool): bool 
 
 type Signed = { reply: dialog.Reply, renewal: refreshTurn.Renewal, unread?: bool }
 
-function unreadReply(words: string): dialog.Reply {
-  return { parts: [], stop: "", usage: wirecore.unknown(), fault: { kind: "auth", message: words, retryMs: -1, error: "authentication_failed" } }
+function storeReadFailed(reply: dialog.Reply): bool {
+  const fault = reply.fault
+  return fault != null && fault.kind == "auth" && fault.status == null && fault.code == STORE_READ_FAILED && reply.parts.length == 0
+}
+
+function unreadReply(words: string, opening: bool = false): dialog.Reply {
+  return { parts: [], stop: "", usage: wirecore.unknown(), fault: { kind: "auth", message: words, retryMs: -1, error: "authentication_failed", code: opening ? STORE_READ_FAILED : null } }
 }
 
 function stillUnread(target: route.Target, request: dialog.Request): string uses secrets, files, shell, screen, clock, random {
@@ -976,7 +998,7 @@ function retried(target: route.Target, request: dialog.Request, show: bool, acco
     if (fault == null && turnOwning) {
       governor.served(request.seat ?? "")
     }
-    if (fault == null || reply.parts.length > 0 || stopped(request) || sends.count >= recoveryBudget.replySendLimit()) {
+    if (fault == null || storeReadFailed(reply) || reply.parts.length > 0 || stopped(request) || sends.count >= recoveryBudget.replySendLimit()) {
       return reply
     }
     const limited = planLimit.refusal(target, request.model, fault, clock.now())

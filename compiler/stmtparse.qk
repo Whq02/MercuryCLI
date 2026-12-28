@@ -3,6 +3,7 @@ type Edit = { at: int, cut: int, put: string }
 const GIVE = "give"
 const LOOP = "loop"
 const FINALLY = "finally"
+const ACTIVE = "[protected "
 const STOP = "[stop "
 const LAST = 1
 const EACH = 2
@@ -575,12 +576,13 @@ function finished(mut t: schema.Tree, at: int, inner: int, last: int): int {
     return inner
   }
   sparing(t, last)
-  leaving(t, inner, last, at, 0, 0)
+  const body = ast.branch(t, tag.BLOCK, at, [inner])
+  leaving(t, inner, last, at, 0, 0, [body])
   const name = `[${FINALLY} ${at}]`
-  let again = t.nodes[ast.copy(t, last)].kids
-  again.push(ast.branch(t, tag.FAIL_STMT, at, [ast.leaf(t, tag.TYPE_NAME, name, at), ast.branch(t, tag.RECORD_LIT, at, []), ast.leaf(t, tag.NAME, name, at)]))
+  let again = [ast.copy(t, last)]
+  again.push(ast.at(t, tag.FAIL_STMT, FINALLY, at, [ast.leaf(t, tag.TYPE_NAME, name, at), ast.branch(t, tag.RECORD_LIT, at, []), ast.leaf(t, tag.NAME, name, at)]))
   const handler = ast.makeCatch(t, at, name, [], ast.branch(t, tag.BLOCK, at, again))
-  const whole = ast.branch(t, tag.TRY_STMT, at, [ast.branch(t, tag.BLOCK, at, [inner]), stopped(t, at, last), handler])
+  const whole = ast.branch(t, tag.TRY_STMT, at, [body, stopped(t, at, last), handler])
   return ast.branch(t, tag.BLOCK, at, [whole, last])
 }
 
@@ -598,7 +600,7 @@ function sparing(mut t: schema.Tree, id: int) {
 
 function stopped(mut t: schema.Tree, at: int, last: int): int {
   const name = `${STOP}${at}]`
-  let again = t.nodes[ast.copy(t, last)].kids
+  let again = [ast.copy(t, last)]
   const what = ast.at(t, tag.MEMBER, "what", at, [ast.leaf(t, tag.NAME, name, at)])
   const place = ast.at(t, tag.MEMBER, "at", at, [ast.leaf(t, tag.NAME, name, at)])
   const raised = ast.put(t, tag.CALL, "", -1, t.tokens[at] >> 24, [ast.at(t, tag.MEMBER, "broken", at, [ast.leaf(t, tag.NAME, "vow", at)]), what, place])
@@ -606,7 +608,24 @@ function stopped(mut t: schema.Tree, at: int, last: int): int {
   return ast.makeCatch(t, at, name, [ast.leaf(t, tag.TYPE_NAME, "rt_job.Fault", at)], ast.branch(t, tag.BLOCK, at, again))
 }
 
-function leaving(mut t: schema.Tree, id: int, last: int, at: int, loops: int, switches: int) {
+function activeFlag(t: schema.Tree, body: int): int {
+  if (t.nodes[body].tag != tag.BLOCK || t.nodes[body].kids.length == 0) { return -1 }
+  const first = t.nodes[body].kids[0]
+  return t.nodes[first].tag == tag.LET_DECL && t.nodes[first].text.startsWith(ACTIVE) ? first : -1
+}
+
+function departing(mut t: schema.Tree, body: int, at: int): int {
+  let flag = activeFlag(t, body)
+  if (flag < 0) {
+    flag = ast.at(t, tag.LET_DECL, `${ACTIVE}${body}]`, at, [-1, ast.leaf(t, tag.BOOL_LIT, "true", at)])
+    let items = [flag]
+    for (const item of t.nodes[body].kids) { items.push(item) }
+    t.nodes[body].kids = items
+  }
+  return ast.at(t, tag.ASSIGN, "=", at, [ast.leaf(t, tag.NAME, t.nodes[flag].text, at), ast.leaf(t, tag.BOOL_LIT, "false", at)])
+}
+
+function leaving(mut t: schema.Tree, id: int, last: int, at: int, loops: int, switches: int, regions: int[]) {
   if (id < 0) {
     return
   }
@@ -622,9 +641,10 @@ function leaving(mut t: schema.Tree, id: int, last: int, at: int, loops: int, sw
     if (value >= 0) {
       items.push(ast.at(t, tag.CONST_DECL, name, at, [-1, value]))
     }
-    for (const item of t.nodes[ast.copy(t, last)].kids) {
-      items.push(item)
-    }
+    for (const body of regions) { items.push(departing(t, body, at)) }
+    const cleanup = ast.copy(t, last)
+    t.nodes[cleanup].target = t.nodes[activeFlag(t, regions[0])].text
+    items.push(cleanup)
     let moved = t.emptyKids
     if (!jump) {
       moved = [value < 0 ? -1 : ast.leaf(t, tag.NAME, name, at)]
@@ -635,9 +655,17 @@ function leaving(mut t: schema.Tree, id: int, last: int, at: int, loops: int, sw
     t.nodes[id].kids = items
     return
   }
+  if (kind == tag.TRY_STMT && t.nodes[t.nodes[id].kids[0]].tag == tag.RETURN_STMT) {
+    const returned = t.nodes[id].kids[0]
+    t.nodes[id].kids[0] = ast.branch(t, tag.BLOCK, at, [returned])
+  }
   const inside = kind == tag.WHILE_STMT || kind == tag.FOR_STMT || kind == tag.FOR_OF ? 1 : 0
   for (const kid of t.nodes[id].kids) {
-    leaving(t, kid, last, at, loops + inside, switches + (kind == tag.SWITCH_STMT ? 1 : 0))
+    let crossed = regions
+    if (kind == tag.TRY_STMT && kid == t.nodes[id].kids[0] && t.nodes[kid].tag == tag.BLOCK) {
+      crossed.push(kid)
+    }
+    leaving(t, kid, last, at, loops + inside, switches + (kind == tag.SWITCH_STMT ? 1 : 0), crossed)
   }
 }
 

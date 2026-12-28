@@ -38,6 +38,7 @@ const SESSION_VERBS: SessionVerbRow[] = [
   { key: "sideQuestion", daemon: { op: "sessionControl", action: "side-question", bornAt: 26, caller: "operator" }, runner: { name: "session/side_question", from: "host", kind: "request", scope: "none", deadlineMs: 180000 } },
   { key: "quiesce", runner: { name: "session/quiesce", from: "host", kind: "request", scope: "session", deadlineMs: 10000 } },
   { key: "leave", runner: { name: "session/leave", from: "host", kind: "request", scope: "none" } },
+  { key: "checkQueue", runner: { name: "queue/check", from: "host", kind: "request", scope: "queue" } },
   { key: "sendWords", daemon: { op: "sessionDispatch", legacyOp: "concourseDispatch", bornAt: 3, bornOrder: 2, caller: "operator-or-own-session-report" }, runner: { name: "queue/add", from: "host", kind: "request", scope: "queue", deadlineMs: 5000 } },
   { key: "withdrawSend", daemon: { op: "sessionControl", action: "withdraw-send", bornAt: 9, caller: "operator" }, runner: { name: "queue/withdraw", from: "host", kind: "request", scope: "queue", deadlineMs: 5000 } },
   { key: "interrupt", daemon: { op: "sessionControl", action: "interrupt", caller: "operator" }, runner: { name: "turn/interrupt", from: "host", kind: "request", scope: "none", deadlineMs: 5000 } },

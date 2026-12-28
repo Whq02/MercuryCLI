@@ -26,6 +26,12 @@ function origin(h: block, at: block): int {
   return 0
 }
 
+function savedOrigin(h: block): block {
+  const state = load(h + rt_job.STATE)
+  const task = state == 0 ? 0 : load(state + rt_job.CURRENT)
+  return load(task == 0 ? h + ESCAPED : task + rt_job.ORIGIN)
+}
+
 function suffix(h: block): text {
   const state = load(h + rt_job.STATE)
   const task = state == 0 ? 0 : load(state + rt_job.CURRENT)
@@ -508,6 +514,7 @@ function opened(h: block, landing: block): block {
   store(landing + LIBRARY, load(h + layout.NATIVE))
   store(landing + LEVEL, load(h + layout.ARENA))
   store(landing + DEPTH, rt_job.opened(h))
+  store(landing + WHAT, 0)
   store(h + layout.WITHIN, landing)
   return landing
 }
@@ -531,11 +538,42 @@ function closed(h: block, landing: block): int {
   return 0
 }
 
+function watch(h: block, frame: block, table: text): int {
+  const landing = load(h + layout.WITHIN)
+  if (landing != 0 && load(landing + LEVEL) == load(h + layout.ARENA)) {
+    store(frame, load(landing + WHAT))
+    store(frame + 8, table)
+    store(landing + WHAT, frame)
+  }
+  return 0
+}
+
+function forget(h: block, frame: block): int {
+  const landing = load(h + layout.WITHIN)
+  if (landing != 0 && load(landing + WHAT) == frame) {
+    store(landing + WHAT, load(frame))
+  }
+  return 0
+}
+
+function discarded(h: block, frame: block) {
+  let at = frame
+  while (at != 0) {
+    const table = load(at + 8)
+    const end = table + layout.TEXT + load(table + layout.LENGTH)
+    for (let p = table + layout.TEXT; p < end; p += 4) {
+      rt_share.clear(h, at + (rt_census.digits(p, 4) - 0x8000000) * 8)
+    }
+    at = load(at)
+  }
+}
+
 function contained(h: block, landing: block, what: text, at: text): int {
   if (load(h + layout.NATIVE) != load(landing + LIBRARY)) {
     skipped(h, what, at)
     store(h + layout.NATIVE, load(landing + LIBRARY))
   }
+  const frames = load(landing + WHAT)
   store(landing + WHAT, what)
   store(landing + PLACE, at)
   if (load(h + layout.ARENA) != load(landing + LEVEL)) {
@@ -547,6 +585,7 @@ function contained(h: block, landing: block, what: text, at: text): int {
   }
   const state = load(h + rt_job.STATE)
   const task = state == 0 ? 0 : load(state + rt_job.CURRENT)
+  discarded(h, frames)
   if (task != 0) { rt_job.lowered(h, state, task, load(landing + DEPTH), load(landing + WHAT), load(landing + PLACE)) }
   closed(h, landing)
   return escape(h, landing + REGISTERS)

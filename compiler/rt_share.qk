@@ -197,7 +197,7 @@ function level(cell: slot, a: int, b: text): int {
   }
   const deep = shape == layout.REFS_TAG || shape == layout.MAP_REFS_TAG ? 1 : 0
   if (!list) {
-    rt_map.settle(a)
+    a = rt_map.settle(a)
   }
   let i = 0
   while (i < size) {

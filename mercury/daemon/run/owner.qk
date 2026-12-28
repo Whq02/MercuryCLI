@@ -53,13 +53,14 @@ function stopWithItsWakes(by: string, holder: turnCut.HolderThatLeft, sessions: 
 }
 
 function stopSessions(by: string, holder: turnCut.HolderThatLeft, sessions: concourseRecord.ConcourseWorkerRecordV1[]) uses files, shell, screen, network, clock, random, secrets {
-  if (turnCut.stoppedByThePerson(holder.words)) {
-    concourseMarks.markParkedByThePerson(sessions.map(rec => rec.runnerId))
-  }
+  const byThePerson = turnCut.stoppedByThePerson(holder.words)
   let shorts: string[] = []
   for (const rec of sessions) {
     const work = concourseWindowHold.workOfASessionNow(rec, SESSIONS_SAY_WHAT_RUNS_WITHIN_MS)
     const parked = park.parkConcourseSession(rec.sessionId, by, work == "nothing" ? null : holder.stopped, true)
+    if (byThePerson && (parked.outcome == "applied" || parked.outcome == "draining")) {
+      concourseMarks.markParkedByThePerson([rec.runnerId])
+    }
     if (parked.outcome != "draining") {
       continue
     }
@@ -93,6 +94,13 @@ function settleAfterAWindow(gone: int | null, left: concourseWindowHold.OpenWind
   settleTheDaemon(gone, signal, by, holder)
 }
 
+function chatHold(quit: bool = false): "phone" | "setting" | null uses files, shell, clock {
+  if (phoneDoor.holds(windowStood())) {
+    return "phone"
+  }
+  return !quit && globalConfig.current().typed.workWithWindowsClosed == true ? "setting" : null
+}
+
 function settleTheDaemon(gone: int | null, signal: string, by: string, holder: turnCut.HolderThatLeft) uses files, shell, screen, network, clock, random, secrets {
   if (daemonRunState.isShuttingDown()) {
     return
@@ -108,9 +116,12 @@ function settleTheDaemon(gone: int | null, signal: string, by: string, holder: t
     daemonLogStamp.say(`[daemon] the window that owned this daemon (pid ${gone ?? 0}) is gone (${signal}) \u{2014} ownership passes to the open window pid ${next}; the daemon stays up`)
     return
   }
-  if (phoneDoor.holds(windowStood())) {
-    settleAfterThePhone()
-    daemonLogStamp.say(`[daemon] no window is open (${signal}) \u{2014} a phone holds the chats, so every session goes on`)
+  const held = chatHold(holder.stopped == turnCut.MERCURY_CLOSED.stopped)
+  if (held != null) {
+    if (held == "phone") {
+      settleAfterThePhone()
+    }
+    daemonLogStamp.say(`[daemon] no window is open (${signal}) \u{2014} ${held == "phone" ? "a phone" : "the setting in /config"} holds the chats, so every session goes on`)
     return
   }
   if (turnCut.stoppedByThePerson(holder.words)) {
@@ -133,28 +144,46 @@ function settleTheDaemon(gone: int | null, signal: string, by: string, holder: t
 
 let stood = false
 let phoneWaited = false
-cache(64) let toldToOpenAgain: Map<int, bool> = new Map()
+type WindowBuild = { tree: string | null, reopen: bool }
 
-door function tellsToOpenAgain(pid: int, told: bool) {
-  if (told) {
-    toldToOpenAgain.set(pid, true)
+cache(64) let windowBuilds: Map<int, WindowBuild> = new Map()
+
+door function knownBuild(pid: int): string | null {
+  return windowBuilds.get(pid)?.tree
+}
+
+door function notesWindow(pid: int, tree: string | null, reopen: bool) {
+  if (tree != null || reopen) {
+    windowBuilds.set(pid, { tree, reopen })
   } else {
-    toldToOpenAgain.delete(pid)
+    windowBuilds.delete(pid)
   }
 }
 
 door function leftAs(pid: int | null, holder: turnCut.HolderThatLeft): turnCut.HolderThatLeft {
-  return pid != null && toldToOpenAgain.get(pid) == true ? turnCut.MERCURY_MOVED : holder
+  return pid != null && windowBuilds.get(pid)?.reopen == true ? turnCut.MERCURY_MOVED : holder
+}
+
+function hearsWindowBuild(conn: int, tree: string) uses files, shell, network {
+  if (files.system() != "linux" || tree == "") return
+  const peer = network.peer(conn)
+  const pid = peer.pid
+  if (pid <= 0 || peer.uid != shell.uid() || knownBuild(pid) == tree) return
+  if (pid != daemonRunState.ownerPid() && !concurrentSessions.recordedWindows().some(window => window.pid == pid)) return
+  notesWindow(pid, tree, false)
+  notesItsBuild(pid)
 }
 
 function notesItsBuild(pid: int) uses files, shell {
   const program = runnerScript.runnerScriptOf(pid)
   const installed = handover.deployedRuntime()
-  if (program == null || installed == null) {
+  const tree = knownBuild(pid)
+  if (installed == null || (program == null && (tree == null || installed.buildTree == null))) {
     return
   }
   const servesIt = daemonRunState.planeServedByOther() != null || runnerScript.sameScript(daemonBuild.selfScriptPath(), installed.script)
-  tellsToOpenAgain(pid, servesIt && !runnerScript.sameScript(program, installed.script))
+  const same = program == null ? planeBoot.sameBuildTree(tree, installed.buildTree) : runnerScript.sameScript(program, installed.script)
+  notesWindow(pid, tree, servesIt && !same)
 }
 
 door function aWindowStood() {
@@ -227,7 +256,7 @@ function stillWorks(rec: concourseRecord.ConcourseWorkerRecordV1): bool uses fil
 }
 
 function keepsWithoutAWindow(): bool uses files, shell, screen, clock {
-  return phoneDoor.holds(windowStood()) || owesARun() != null
+  return chatHold() != null || owesARun() != null
 }
 
 function settleAfterTheLastRun() uses files, shell, screen, network, clock, random, secrets {
@@ -306,7 +335,7 @@ function sessionlessBeat(now: int) uses files, shell, screen, clock {
   const births = daemonRunState.births()
   const state = daemonRunState.sessionlessNow()
   const superseded = planeRecords.supersededByLivePlaneOwnerSync() != null
-  const persists = boot.persist || daemonRunState.ownerPid() == null || phoneDoor.holds(windowStood())
+  const persists = boot.persist || daemonRunState.ownerPid() == null || chatHold() != null
   const candidate = live == 0 && births == 0 && (state.hosted || superseded) && !boot.foreground && (superseded || !persists)
   const scheduled = candidate && !superseded && (saturnTicker.boxOwes(concourseWindowHold.openWindows(null).length > 0) != null || concourseStore.readSessionWorkers().values().some(rec => rec.endedAt == null && ((rec.schedules ?? []).length > 0 || (rec.heldFires ?? []).length > 0)))
   const verdict = sessionlessExit.decideSessionlessExit(state, { live, birthsInFlight: births, endHooks: sessionEndHooks.standing(), superseded, persist: persists, foreground: boot.foreground, scheduled, now })

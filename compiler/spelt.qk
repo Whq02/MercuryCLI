@@ -352,7 +352,7 @@ function finite(x: float): bool {
 }
 
 function integral(x: float): bool {
-  return x - x == 0.0 && (x >= 9007199254740992.0 || x <= 0.0 - 9007199254740992.0 || float.of(Math.trunc(x)) == x)
+  return x - x == 0.0 && (x >= 9007199254740992.0 || x <= 0.0 - 9007199254740992.0 || Math.trunc(x) * 1.0 == x)
 }
 
 function gathered<T>(xs: T[]): Map<T, bool> {

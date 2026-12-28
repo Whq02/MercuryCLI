@@ -11,7 +11,7 @@ function buildContextTable(fixed: bool = true): string {
   let rows = ["| Context | Description |", "|---|---|"]
   for (const context of keysSchema.KEYBINDING_CONTEXTS) {
     if (!fixed && actionGraph.fixedContext(context)) continue
-    rows.push(`| ${context} | ${keysSchema.KEYBINDING_CONTEXT_DESCRIPTIONS.get(context) ?? ""} |`)
+    rows.push(`| \`${context}\` | ${keysSchema.KEYBINDING_CONTEXT_DESCRIPTIONS.get(context) ?? ""} |`)
   }
   return rows.join("\n")
 }
@@ -31,16 +31,16 @@ function buildActionTable(system: string, fixed: bool = true): string {
       }
     }
   }
-  let rows = ["| Action | Default key(s) | Context | Does |", "|---|---|---|---|"]
+  let rows = ["| Action | Keys by default | Context | Does |", "|---|---|---|---|"]
   for (const action of keysSchema.KEYBINDING_ACTIONS()) {
     const found = defaults.get(action)
     const meta = actionGraph.metaOf(action)
-    const keys = found != null ? found.keys.join(", ") : "(none)"
+    const keys = found != null ? found.keys.map(key => `\`${key}\``).join(", ") : "(none)"
     const context = found != null ? found.context : meta != null ? meta.contexts.join(" or ") : "Unknown"
     if (!fixed && (actionGraph.fixedAction(action) || actionGraph.fixedContext(found != null ? found.context : meta == null || meta.contexts.length == 0 ? "" : meta.contexts[0]))) continue
     const base = meta != null ? meta.description : ""
     const does = meta != null && meta.rebindOnly != "" ? `${base} (no default: ${meta.rebindOnly})` : base
-    rows.push(`| ${action} | ${keys} | ${context} | ${does} |`)
+    rows.push(`| \`${action}\` | ${keys} | \`${context}\` | ${does} |`)
   }
   return rows.join("\n")
 }

@@ -60,6 +60,10 @@ function holderLeftUnanswered(left: HolderThatLeft): string {
   return prompts.holderLeftUnanswered(left.words)
 }
 
+function isHolderLeftUnanswered(text: string): bool {
+  return HOLDERS_THAT_LEFT.some(left => text == holderLeftUnanswered(left))
+}
+
 function turnCutOf(reason: string | null): TurnCut {
   if (reason == null || OPERATOR_CUT_REASONS.includes(reason)) {
     return { kind: "operator", detail: "" }

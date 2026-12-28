@@ -23,7 +23,7 @@ Most servers need the project file of the language. Examples are `go.mod` for Go
 
 ## Memory and time limits of the helper programs
 
-Mercury starts helper programs, for example the language servers. Each of these programs has a maximum memory and a maximum time without work. A program that goes above one of them ends. It starts again at the next request, and you do nothing. The language servers, the TypeScript compiler and the browser can use more memory than their maximum: they end only when they have no work and less than one eighth of the memory of your computer is free.
+Mercury starts helper programs, for example the language servers. Each of these programs has a maximum memory and a maximum time without work. A program that goes above one of them ends. It starts again at the next request, and you do nothing. The language servers, the TypeScript compiler and the browser can use more memory than their maximum. They end only when they have no work and less than one in eight bytes of memory is available on your computer.
 
 A helper program starts when the agent needs it. The servers for TypeScript, JavaScript, Python, HTML, CSS and JSON start when the agent starts to write a file or asks about one. A server that you installed also starts when the agent reads a file, because it must read the project first. Chats that work in the same folder also use the same language servers.
 

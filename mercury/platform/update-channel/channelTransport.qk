@@ -92,8 +92,8 @@ function ghRoadOrAnonymous(): ChannelRoad uses files, shell {
   return { road: "anonymous", ghState: signIn.state == "gh-missing" ? "gh-missing" : "not-signed-in", ghNote: signIn.note }
 }
 
-function describeChannelRoad(road: string): string {
-  return road == "gh" ? "read through your signed-in GitHub CLI" : "read anonymously \u{2014} no sign-in needed"
+function describeChannelRoad(road: string, dash: string): string {
+  return road == "gh" ? "read through your signed-in GitHub CLI" : `read anonymously ${dash} no sign-in needed`
 }
 
 function headerOf(headers: Map<string, string>, name: string): string | null {

@@ -254,6 +254,10 @@ door function owned(seat: string, ticket: int = 0): string[] {
   return found
 }
 
+door function commandRunning(seat: string): bool {
+  return tasks.values().some(task => task.seat == seat && task.kind == "bash" && (task.status == "running" || task.status == "starting"))
+}
+
 door function owed(seat: string): bool {
   for (const task of tasks.values()) {
     if (task.seat == seat && task.kind == "bash" && task.backgrounded && task.status != "running" && task.status != "starting" && !endsUnsaid(task.stop) && task.delivered != true && !commandQueue.endsWaiting().includes(task.id)) {

@@ -1,4 +1,4 @@
-failure HostFailed { message: string, wrong?: string }
+failure HostFailed { message: string, wrong?: string, hostKeyReadDenied?: bool }
 
 type HostJobStep = { step: string, at: int }
 

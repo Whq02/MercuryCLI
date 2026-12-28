@@ -124,6 +124,7 @@ function arm(mut a: schema.Code, name: string): bool {
     return true
   }
   if (name == "rt_vector.gemm") {
+    armProduct.emit(a)
     for (const step of [
       0xf94053e0, 0xf9404be1, 0xf94043e2, 0xf9403be3, 0xf94033e4, 0xf9402be5, 0xf94023e6, 0xf9401be7,
       0xa90a27e8, 0xa9082fea, 0xa90637ec, 0xa9043fee, 0xf94013e8, 0xf9400be9, 0xfd4003ff, 0x1e6243ff,

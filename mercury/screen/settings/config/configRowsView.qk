@@ -30,6 +30,8 @@ function configFoldRows(kit: configItems.ConfigRowKit): configItems.SettingsItem
   items.push({ ...configItems.item("concourse", "Session Manager", "session manager session concourse live view concourse-off chat plain world", "boolean", concourseValue), setByYou: !concourseOn, warning: kit.facts.chatBoot ? "this boot is --chat: the plain world whatever the switch says \u{2014} the switch governs the next plain `${product.binaryName()}` boot" : null })
   const atStart = configItems.validated(SESSION_MANAGER_AT_START, settings.valueAt(kit.config, ["sessionManagerAtStart"]), "off")
   items.push({ ...configItems.item("sessionManagerAtStart", "Session Manager at start", "session manager start boot land board", "enum", atStart), setByYou: atStart != "off" })
+  const keepWorking = configItems.isTrue(kit.config, ["workWithWindowsClosed"])
+  items.push({ ...configItems.item("workWithWindowsClosed", "Work with all windows closed", "daemon keep working background terminal", "boolean", configItems.boolValue(keepWorking, tokens)), setByYou: keepWorking, warning: "Chats and crewmates continue. /exit and /restart still stop this chat." })
   return items
 }
 
@@ -63,6 +65,11 @@ function changeFold(id: string, direction: int, mut s: Config.ConfigState, kit: 
       const atStartNext = configItems.cycleIn(SESSION_MANAGER_AT_START, configItems.validated(SESSION_MANAGER_AT_START, settings.valueAt(s.config, ["sessionManagerAtStart"]), "off"), direction)
       useConfigWrites.writeGlobal(s, "sessionManagerAtStart", atStartNext == "off" ? null : atStartNext)
       useConfigWrites.recordSet(s, "sessionManagerAtStart", `set the Session Manager at start to ${atStartNext}`)
+      return true
+    case "workWithWindowsClosed":
+      const keepWorking = !configItems.isTrue(s.config, [id])
+      useConfigWrites.writeGlobal(s, id, keepWorking)
+      useConfigWrites.recordToggle(s, id, `set work with all windows closed to ${keepWorking ? "on" : "off"}`)
       return true
     case "concourse":
       const concourseNext = configItems.isFalse(s.config, ["concourseEnabled"])

@@ -12,14 +12,15 @@ const TRUTH = 4
 const WRITTEN = 1
 const TESTED = 2
 const SEVERAL = 1 << 30
+const ALIAS_DEPTH = 32
 
 type Atom = { kind: int, a: int, b: int, yes: bool }
 
-type Case = { params: int[], args: int[], facts: int[], held: bool[], sifted: bool }
+type Case = { fn: int, params: int[], args: int[], facts: int[], held: bool[], quiet: bool }
 
 type Line = { id: int, inner: bool, off: int }
 
-type Web = { terms: int[], inner: bool[], from: int[], to: int[], cost: int[] }
+type Web = { pick: int, terms: int[], inner: bool[], from: int[], to: int[], cost: int[] }
 
 function read(mut t: schema.Tree, at: int, params: int, mut found: Vow[]) {
   let names: string[] = []
@@ -221,16 +222,24 @@ function decide(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, call: 
   if (body < 0) {
     return
   }
-  let c: Case = { params: t.nodes[t.nodes[fn].kids[0]].kids, args: t.nodes[call].kids, facts: [], held: [], sifted: false }
+  let c: Case = { fn: s.rounds == 0 ? s.fn : -1, params: t.nodes[t.nodes[fn].kids[0]].kids, args: t.nodes[call].kids, facts: [], held: [], quiet: true }
+  for (let k = 1; k < c.args.length; k += 1) {
+    if (!calm(t, c.args[k])) {
+      c.quiet = false
+      break
+    }
+  }
   gather(t, s, c)
+  let sifted = false
   for (const statement of t.nodes[body].kids) {
     if (!marked(t, statement) || !required(t, statement)) {
       return
     }
     const test = t.nodes[t.nodes[statement].kids[0]].kids[0]
     let why = refuted(t, c, test)
-    if (why > WRITTEN && !c.sifted) {
+    if (why > WRITTEN && !sifted) {
       sift(t, s, c)
+      sifted = true
       why = refuted(t, c, test)
     }
     if (why != 0) {
@@ -570,7 +579,6 @@ function sift(t: schema.Tree, s: schema.Scope, mut c: Case) {
   }
   c.facts = facts
   c.held = held
-  c.sifted = true
 }
 
 function pen(t: schema.Tree, id: int, inside: bool, mut pens: int[]) {
@@ -599,9 +607,9 @@ function refuted(t: schema.Tree, c: Case, id: int): int {
       return left
     }
     const right = refuted(t, c, kids[1])
-    return right == 0 || left > right ? left : right
+    return right != 0 && left > right ? left : right
   }
-  const known = value(t, id, c.params, c.args)
+  const known = evaluate(t, c, id)
   if (known.kind == 2) {
     return known.n == 0 ? WRITTEN : 0
   }
@@ -621,9 +629,9 @@ function proven(t: schema.Tree, c: Case, id: int): int {
       return left
     }
     const right = proven(t, c, kids[1])
-    return right == 0 || left > right ? left : right
+    return right != 0 && left > right ? left : right
   }
-  const known = value(t, id, c.params, c.args)
+  const known = evaluate(t, c, id)
   if (known.kind == 2) {
     return known.n == 1 ? WRITTEN : 0
   }
@@ -672,8 +680,9 @@ function apart(t: schema.Tree, c: Case, goal: Atom, fact: Atom): bool {
 }
 
 function unlike(t: schema.Tree, c: Case, inside: int, outside: int): bool {
-  const k = bound(t, c, inside)
+  const k = bound(t, inside, c.params, c.args)
   const mine = k < 0 ? inside : c.args[k + 1]
+  if (widened(t, mine) || widened(t, outside)) { return false }
   const one = t.nodes[mine].tag
   const other = t.nodes[outside].tag
   const plain = one == tag.STRING_LIT || one == tag.BOOL_LIT || one == tag.INTEGER
@@ -683,24 +692,32 @@ function unlike(t: schema.Tree, c: Case, inside: int, outside: int): bool {
   return plain && one == other && t.nodes[mine].text != t.nodes[outside].text
 }
 
-function bound(t: schema.Tree, c: Case, id: int): int {
+function bound(t: schema.Tree, id: int, params: int[], args: int[]): int {
   if (t.nodes[id].tag != tag.NAME) {
     return -1
   }
-  for (let k = 0; k < c.params.length && k + 1 < c.args.length; k += 1) {
-    if (t.nodes[c.params[k]].text == t.nodes[id].text) {
+  for (let k = 0; k < params.length && k + 1 < args.length; k += 1) {
+    if (t.nodes[params[k]].text == t.nodes[id].text) {
       return k
     }
   }
   return -1
 }
 
+function steady(t: schema.Tree, c: Case, decl: int): bool {
+  if (c.quiet) { return true }
+  if (c.fn < 0 || t.nodes[decl].tag == tag.MEMORY || closures.captured(t, c.fn, decl)) { return false }
+  const from = closures.origin(t, decl)
+  return !t.stirs.has(-1 - decl) && !t.caught.has(from) && !t.written.has(from)
+}
+
 function alike(t: schema.Tree, c: Case, a: int, ina: bool, b: int, inb: bool): bool {
-  const mine = ina ? bound(t, c, a) : -1
+  if (widened(t, a) || widened(t, b)) { return false }
+  const mine = ina ? bound(t, a, c.params, c.args) : -1
   if (mine >= 0) {
     return alike(t, c, c.args[mine + 1], false, b, inb)
   }
-  const theirs = inb ? bound(t, c, b) : -1
+  const theirs = inb ? bound(t, b, c.params, c.args) : -1
   if (theirs >= 0) {
     return alike(t, c, a, ina, c.args[theirs + 1], false)
   }
@@ -713,7 +730,7 @@ function alike(t: schema.Tree, c: Case, a: int, ina: bool, b: int, inb: bool): b
   const right = t.nodes[b].kids
   switch (kind) {
     case tag.NAME:
-      return ina && inb || !ina && !inb && t.nodes[a].ref >= 0 && t.nodes[a].ref == t.nodes[b].ref
+      return ina && inb || !ina && !inb && t.nodes[a].ref >= 0 && t.nodes[a].ref == t.nodes[b].ref && (a == b || steady(t, c, t.nodes[a].ref))
     case tag.INTEGER:
     case tag.STRING_LIT:
     case tag.BOOL_LIT:
@@ -730,7 +747,9 @@ function alike(t: schema.Tree, c: Case, a: int, ina: bool, b: int, inb: bool): b
 }
 
 function whole(t: schema.Tree, c: Case, id: int, inside: bool): bool {
-  const k = inside ? bound(t, c, id) : -1
+  if (widened(t, id)) { return false }
+  if (!inside) { return t.nodes[id].ty == typekey.INT }
+  const k = bound(t, id, c.params, c.args)
   if (k >= 0) {
     return whole(t, c, c.args[k + 1], false)
   }
@@ -740,11 +759,8 @@ function whole(t: schema.Tree, c: Case, id: int, inside: bool): bool {
   if (kind == tag.INTEGER) {
     return true
   }
-  if (!inside) {
-    return t.nodes[id].ty == typekey.INT
-  }
   if (kind == tag.MEMBER && text == "length") {
-    const of = bound(t, c, kids[0])
+    const of = bound(t, kids[0], c.params, c.args)
     const spelled = of < 0 ? "" : t.nodes[t.nodes[c.params[of]].kids[0]].text
     return spelled == syntax.STRING || spelled.endsWith("[]")
   }
@@ -756,11 +772,11 @@ function whole(t: schema.Tree, c: Case, id: int, inside: bool): bool {
 
 function line(t: schema.Tree, c: Case, id: int, inside: bool): Line {
   if (inside) {
-    const k = bound(t, c, id)
+    const k = bound(t, id, c.params, c.args)
     if (k >= 0) {
       return line(t, c, c.args[k + 1], false)
     }
-    const known = value(t, id, c.params, c.args)
+    const known = evaluate(t, c, id)
     if (known.kind == 1) {
       return { id: -1, inner: false, off: known.n }
     }
@@ -792,6 +808,30 @@ function line(t: schema.Tree, c: Case, id: int, inside: bool): Line {
   return { id: id, inner: inside, off: 0 }
 }
 
+function extent(t: schema.Tree, c: Case, at: Line): bool {
+  return t.nodes[at.id].tag == tag.MEMBER && (at.inner ? whole(t, c, at.id, true) : t.nodes[at.id].target == builtin.LENGTH)
+}
+
+function safeOffset(t: schema.Tree, c: Case, pick: int, at: Line): bool {
+  if (at.id < 0 || at.off == 0 || at.off < 0 && extent(t, c, at)) { return true }
+  const upper = at.off > 0
+  const limit = upper ? 9223372036854775807 - at.off : -9223372036854775807 - 1 - at.off
+  for (let k = 0; k < c.facts.length; k += 1) {
+    if (pick != -1 && pick != k) { continue }
+    const fact = atom(t, c.facts[k], c.held[k])
+    if (fact.kind != UNDER && fact.kind != WITHIN && (fact.kind != EQUAL || !fact.yes)) { continue }
+    const first = fact.kind == EQUAL ? alike(t, c, at.id, at.inner, fact.a, false) : fact.yes == upper
+    const term = first ? fact.a : fact.b
+    const bound = first ? fact.b : fact.a
+    if (!whole(t, c, term, false) || !whole(t, c, bound, false) || !alike(t, c, at.id, at.inner, term, false)) { continue }
+    const strict = fact.kind == UNDER && fact.yes || fact.kind == WITHIN && !fact.yes
+    if (strict && (at.off == 1 || at.off == -1)) { return true }
+    const n = literal(t, bound)
+    if (n.kind == 1 && (upper ? n.n <= limit + (strict ? 1 : 0) : n.n >= limit - (strict ? 1 : 0))) { return true }
+  }
+  return false
+}
+
 function spot(t: schema.Tree, c: Case, mut w: Web, at: Line): int {
   if (at.id < 0) {
     return 0
@@ -803,7 +843,7 @@ function spot(t: schema.Tree, c: Case, mut w: Web, at: Line): int {
   }
   w.terms.push(at.id)
   w.inner.push(at.inner)
-  if (t.nodes[at.id].tag == tag.MEMBER && t.nodes[at.id].text == "length") {
+  if (extent(t, c, at)) {
     w.from.push(w.terms.length - 1)
     w.to.push(0)
     w.cost.push(0)
@@ -814,11 +854,14 @@ function spot(t: schema.Tree, c: Case, mut w: Web, at: Line): int {
 function tie(t: schema.Tree, c: Case, mut w: Web, a: int, b: int, inside: bool, most: int) {
   const one = line(t, c, a, inside)
   const other = line(t, c, b, inside)
+  if (!safeOffset(t, c, w.pick, one) || !safeOffset(t, c, w.pick, other)) { return }
+  const cost = most - one.off + other.off
+  if (other.off > one.off && cost < 0 || other.off < one.off && cost >= 0) { return }
   const x = spot(t, c, w, one)
   const y = spot(t, c, w, other)
   w.from.push(y)
   w.to.push(x)
-  w.cost.push(most - one.off + other.off)
+  w.cost.push(cost)
 }
 
 function strung(t: schema.Tree, c: Case, mut w: Web, held: Atom, inside: bool) {
@@ -836,10 +879,11 @@ function closed(t: schema.Tree, c: Case, goal: Atom, pick: int): bool {
   if (goal.kind == EQUAL && !goal.yes) {
     return closed(t, c, { kind: UNDER, a: goal.a, b: goal.b, yes: true }, pick) && closed(t, c, { kind: UNDER, a: goal.b, b: goal.a, yes: true }, pick)
   }
-  let w: Web = { terms: [-1], inner: [false], from: [], to: [], cost: [] }
+  let w: Web = { pick: pick, terms: [-1], inner: [false], from: [], to: [], cost: [] }
   for (let k = 0; k < c.facts.length; k += 1) {
+    if (pick != -1 && pick != k) { continue }
     const fact = atom(t, c.facts[k], c.held[k])
-    if ((pick == -1 || pick == k) && fact.kind != 0 && fact.kind != TRUTH && (fact.kind != EQUAL || fact.yes) && t.nodes[fact.a].ty == typekey.INT && t.nodes[fact.b].ty == typekey.INT) {
+    if (fact.kind != 0 && fact.kind != TRUTH && (fact.kind != EQUAL || fact.yes) && whole(t, c, fact.a, false) && whole(t, c, fact.b, false)) {
       strung(t, c, w, fact, false)
     }
   }
@@ -864,7 +908,62 @@ function closed(t: schema.Tree, c: Case, goal: Atom, pick: int): bool {
   return true
 }
 
-function value(t: schema.Tree, id: int, params: int[], args: int[]): Known {
+function field(t: schema.Tree, record: int, name: string): int {
+  if (record < 0 || t.nodes[record].tag != tag.RECORD_LIT) {
+    return -1
+  }
+  let found = -1
+  for (const entry of t.nodes[record].kids) {
+    if (t.nodes[entry].tag != tag.ENTRY || t.nodes[entry].kids.length != 1 || (t.nodes[entry].tok & 7) == tokenkind.PUNCT) {
+      return -1
+    }
+    if (t.nodes[entry].text == name) {
+      if (found >= 0) { return -1 }
+      found = t.nodes[entry].kids[0]
+    }
+  }
+  return found
+}
+
+function source(t: schema.Tree, fn: int, id: int, depth: int): int {
+  if (id < 0 || depth == 0) { return -1 }
+  if (widened(t, id)) { return -1 }
+  const kind = t.nodes[id].tag
+  if (kind == tag.MEMBER) {
+    if (t.nodes[id].target == builtin.LENGTH) { return id }
+    const of = source(t, fn, t.nodes[id].kids[0], depth - 1)
+    return source(t, fn, field(t, of, t.nodes[id].text), depth - 1)
+  }
+  if (kind != tag.NAME) { return id }
+  const decl = t.nodes[id].ref
+  if (!t.heeding || fn < 0 || decl < 0 || t.nodes[decl].tag != tag.CONST_DECL || closures.captured(t, fn, decl)) {
+    return -1
+  }
+  if (t.written.has(decl) || t.caught.has(decl) || t.changed.has(t.nodes[decl].tok) || t.stirs.has(-1 - decl)) {
+    return -1
+  }
+  const init = ast.initializer(t, decl, -1)
+  if (init < 0) { return -1 }
+  const tagOf = t.nodes[init].tag
+  return tagOf == tag.RECORD_LIT || tagOf == tag.LIST_LIT || tagOf == tag.STRING_LIT || tagOf == tag.NAME || tagOf == tag.MEMBER ? source(t, fn, init, depth - 1) : -1
+}
+
+function argument(t: schema.Tree, c: Case, id: int): int {
+  if (t.nodes[id].tag == tag.MEMBER) {
+    const of = argument(t, c, t.nodes[id].kids[0])
+    return source(t, c.fn, field(t, of, t.nodes[id].text), ALIAS_DEPTH)
+  }
+  const k = bound(t, id, c.params, c.args)
+  return k < 0 ? -1 : source(t, c.fn, c.args[k + 1], ALIAS_DEPTH)
+}
+
+function widened(t: schema.Tree, id: int): bool {
+  const convert = t.nodes[id].m & 15
+  return convert == builtin.WIDEN || convert == builtin.UNBOX_WIDE || convert == builtin.WIDE_BOX || convert == builtin.UNBOX_WIDE_BOX
+}
+
+function literal(t: schema.Tree, id: int): Known {
+  if (id < 0 || widened(t, id)) { return { kind: 0, n: 0, s: "" } }
   const kind = t.nodes[id].tag
   const text = t.nodes[id].text
   if (kind == tag.INTEGER) {
@@ -880,35 +979,53 @@ function value(t: schema.Tree, id: int, params: int[], args: int[]): Known {
   if (kind == tag.STRING_LIT) {
     return { kind: 4, n: 0, s: text }
   }
-  if (kind == tag.NAME) {
-    for (let k = 0; k < params.length && k + 1 < args.length; k += 1) {
-      if (t.nodes[params[k]].text == text) {
-        const arg = args[k + 1]
-        const given = t.nodes[arg].tag
-        return given == tag.INTEGER || given == tag.BOOL_LIT || given == tag.NONE_LIT || given == tag.STRING_LIT || given == tag.UNARY && t.nodes[arg].text == "-" ? value(t, arg, params, args) : { kind: 0, n: 0, s: "" }
-      }
-    }
-    return { kind: 0, n: 0, s: "" }
+  if (kind == tag.UNARY && text == "-" && t.nodes[t.nodes[id].kids[0]].tag == tag.INTEGER) {
+    const inner = literal(t, t.nodes[id].kids[0])
+    return { kind: inner.kind, n: 0 - inner.n, s: "" }
   }
-  if (kind == tag.MEMBER && text == "length") {
-    const of = t.nodes[id].kids[0]
-    if (t.nodes[of].tag == tag.NAME) {
-      for (let k = 0; k < params.length && k + 1 < args.length; k += 1) {
-        if (t.nodes[params[k]].text == t.nodes[of].text) {
-          const arg = args[k + 1]
-          if (t.nodes[arg].tag == tag.STRING_LIT) {
-            return { kind: 1, n: t.nodes[arg].text.length, s: "" }
-          }
-          if (t.nodes[arg].tag == tag.LIST_LIT) {
-            return { kind: 1, n: t.nodes[arg].kids.length, s: "" }
-          }
-        }
-      }
+  return { kind: 0, n: 0, s: "" }
+}
+
+function size(t: schema.Tree, id: int): Known {
+  if (id >= 0 && t.nodes[id].tag == tag.STRING_LIT) {
+    return { kind: 1, n: t.nodes[id].text.length, s: "" }
+  }
+  if (id >= 0 && t.nodes[id].tag == tag.LIST_LIT) {
+    for (const item of t.nodes[id].kids) {
+      if (t.nodes[item].tag == tag.ENTRY) { return { kind: 0, n: 0, s: "" } }
     }
-    return { kind: 0, n: 0, s: "" }
+    return { kind: 1, n: t.nodes[id].kids.length, s: "" }
+  }
+  return { kind: 0, n: 0, s: "" }
+}
+
+function supplied(t: schema.Tree, c: Case, id: int): Known {
+  if (id >= 0 && t.nodes[id].tag == tag.MEMBER && t.nodes[id].target == builtin.LENGTH) {
+    return size(t, source(t, c.fn, t.nodes[id].kids[0], ALIAS_DEPTH))
+  }
+  return literal(t, id)
+}
+
+function value(t: schema.Tree, id: int, params: int[], args: int[]): Known {
+  const c: Case = { fn: -1, params: params, args: args, facts: [], held: [], quiet: true }
+  return evaluate(t, c, id)
+}
+
+function evaluate(t: schema.Tree, c: Case, id: int): Known {
+  const kind = t.nodes[id].tag
+  const text = t.nodes[id].text
+  if (kind == tag.NAME) {
+    return supplied(t, c, argument(t, c, id))
+  }
+  if (kind == tag.MEMBER) {
+    const of = argument(t, c, t.nodes[id].kids[0])
+    if (of >= 0 && text == "length" && t.nodes[of].tag != tag.RECORD_LIT) {
+      return size(t, of)
+    }
+    return supplied(t, c, source(t, c.fn, field(t, of, text), ALIAS_DEPTH))
   }
   if (kind == tag.UNARY && (text == "!" || text == "-")) {
-    const inner = value(t, t.nodes[id].kids[0], params, args)
+    const inner = evaluate(t, c, t.nodes[id].kids[0])
     if (text == "!" && inner.kind == 2) {
       return { kind: 2, n: 1 - inner.n, s: "" }
     }
@@ -918,10 +1035,10 @@ function value(t: schema.Tree, id: int, params: int[], args: int[]): Known {
     return { kind: 0, n: 0, s: "" }
   }
   if (kind != tag.BINARY) {
-    return { kind: 0, n: 0, s: "" }
+    return literal(t, id)
   }
-  const left = value(t, t.nodes[id].kids[0], params, args)
-  const right = value(t, t.nodes[id].kids[1], params, args)
+  const left = evaluate(t, c, t.nodes[id].kids[0])
+  const right = evaluate(t, c, t.nodes[id].kids[1])
   if (text == "&&" || text == "||") {
     const stop = text == "&&" ? 0 : 1
     if (left.kind == 2 && left.n == stop || right.kind == 2 && right.n == stop) {

@@ -1,5 +1,6 @@
 const LIMIT = 1024
 const SHOWN = 20
+const TOTALS = 16
 const MAIN = "main.main$copies"
 const REPORT = "@copies:report"
 
@@ -89,7 +90,7 @@ function declared(t: schema.Tree): Map<string, string> {
 function entry(argc: int, sites: int): schema.Piece {
   let p = lower.piece("main.main", argc, argc + 1)
   const bad = ilist.label(p)
-  ilist.number(p, 16 * sites)
+  ilist.number(p, TOTALS + 16 * sites)
   ilist.call(p, "rt_os.reserve", 1)
   keep(p, argc)
   ilist.zero(p, bad)
@@ -180,10 +181,10 @@ function report(names: string[]): schema.Piece {
   ilist.jump(p, rank)
   ilist.here(p, done)
   say(p, "copies total ")
-  header(p, 16)
+  ilist.load(p, 0)
   decimal(p)
   say(p, " ")
-  header(p, 24)
+  plus(p, 0, 8)
   decimal(p)
   say(p, "\n")
   ilist.number(p, 0)
@@ -201,7 +202,7 @@ function cell(mut p: schema.Piece, slot: int, offset: int) {
   ilist.load(p, slot)
   apply(p, "*", 16)
   ilist.binary(p, "+")
-  apply(p, "+", offset)
+  apply(p, "+", TOTALS + offset)
 }
 
 function say(mut p: schema.Piece, words: string) {
@@ -233,7 +234,7 @@ function counted(p: schema.Piece, subject: int, offset: int): schema.Piece {
   let q = lower.piece(p.name, p.argc, p.slots)
   q.labels = p.labels
   const size = ilist.temp(q)
-  const top = ilist.temp(q)
+  const table = ilist.temp(q)
   const at = ilist.temp(q)
   const skip = ilist.label(q)
   ilist.load(q, subject)
@@ -249,20 +250,19 @@ function counted(p: schema.Piece, subject: int, offset: int): schema.Piece {
   apply(q, ">", LIMIT)
   ilist.zero(q, skip)
   header(q, 0)
-  keep(q, top)
   ilist.read(q)
-  keep(q, at)
+  keep(q, table)
   ilist.zero(q, skip)
-  ilist.load(q, at)
-  plus(q, top, 8)
+  plus(q, table, TOTALS)
+  header(q, 8)
   ilist.read(q)
   apply(q, "*", 16)
   ilist.binary(q, "+")
   ilist.save(q, at)
   add(q, at, 0, size)
   add(q, at, 8, -1)
-  add(q, top, 16, size)
-  add(q, top, 24, -1)
+  add(q, table, 0, size)
+  add(q, table, 8, -1)
   ilist.here(q, skip)
   for (const word of p.ops) {
     ilist.copy(q, p, word)

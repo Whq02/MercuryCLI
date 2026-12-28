@@ -249,7 +249,7 @@ function limited(h: block, limit: number): int {
 }
 
 function deliver(h: block, native: handle, raw: block, size: number, from: number, end: int, stop: block, progress: block): int {
-  const paced = stop != 0
+  const paced = stop != 0 && rt_os.netPaced(native)
   const bound = paced && end == 0 ? rt_os.sendBound(native) : 0
   let until = bound > 0 ? rt_clock.deadline(h, bound) : end
   let done = from
@@ -285,6 +285,7 @@ function deliver(h: block, native: handle, raw: block, size: number, from: numbe
 }
 
 function offered(h: block, native: handle, raw: block, size: number, progress: block): int {
+  if (!rt_os.netPaced(native)) return 0
   let done = 0
   while (done < size) {
     const sent = rt_os.netWrite(h, native, raw + done, size - done < CHUNK ? size - done : CHUNK, 1)

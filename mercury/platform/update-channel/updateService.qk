@@ -313,7 +313,7 @@ function writeReceipt(roots: installLayout.LayoutRoots, operation: string, recei
   return path
 }
 
-function performRollback(roots: installLayout.LayoutRoots, progress: Progress): RollbackOutcome uses files, shell, screen, clock {
+function performRollback(roots: installLayout.LayoutRoots, progress: Progress, errorDash: string): RollbackOutcome uses files, shell, screen, clock {
   const lock = installLayout.acquireUpdateLock(roots)
   if (lock.state == "failed") {
     return { state: "refused", from: null, to: "", reason: lock.note, remedy: `${lock.remedy}, then rerun \`${rerun()} --rollback\`` }
@@ -321,16 +321,16 @@ function performRollback(roots: installLayout.LayoutRoots, progress: Progress): 
   if (lock.state == "held") {
     return { state: "refused", from: null, to: "", reason: "another update is already running", remedy: `wait for it to finish, then rerun \`${rerun()} --rollback\`` }
   }
-  const outcome = rollBack(roots, progress)
+  const outcome = rollBack(roots, progress, errorDash)
   installLayout.releaseUpdateLock(lock.lock)
   return outcome
 }
 
-function rollBack(roots: installLayout.LayoutRoots, progress: Progress): RollbackOutcome uses files, shell, screen, clock {
+function rollBack(roots: installLayout.LayoutRoots, progress: Progress, errorDash: string): RollbackOutcome uses files, shell, screen, clock {
   const current = installLayout.readCurrentVersion(roots)
   const previous = installLayout.readPreviousVersion(roots)
   if (previous == null) {
-    return { state: "refused", from: current, to: "", reason: "no previous installed version is recorded for this managed install", remedy: "nothing to roll back to \u{2014} install an older release archive explicitly if you need one" }
+    return { state: "refused", from: current, to: "", reason: "no previous installed version is recorded for this managed install", remedy: `nothing to roll back to ${errorDash} install an older release archive explicitly if you need one` }
   }
   if (!installLayout.versionDirIntact(roots, previous)) {
     return { state: "refused", from: current, to: "", reason: `the previous version ${previous} is no longer intact under ${roots.versionsDir}`, remedy: "download and install that release archive again if you need it" }

@@ -13,7 +13,7 @@ const LOST = -0x10000000000
 const SAVED = 0x100000
 const LATE = 0x200000
 
-type Stack = { name: string, items: int[], held: int, wide: int[], modes: int[], homes: int[], pinned: int, fixed: int, top: int, kept: int, made: int, above: int, frame: int, depth: int, spilled: bool, base: int, clears: bool, exit: int, live: bool, sites: int[], marks: int[], spots: int[], view: int, vk: int, gone: int[], to: int[] }
+type Stack = { name: string, items: int[], held: int, wide: int[], modes: int[], homes: int[], pinned: int, fixed: int, top: int, kept: int, made: int, above: int, frame: int, depth: int, spilled: bool, base: int, clears: bool, exit: int, returned: int, live: bool, sites: int[], marks: int[], spots: int[], view: int, vk: int, gone: int[], to: int[] }
 
 function emit(mut a: schema.Code, program: schema.Program, target: schema.Target) {
   parallel.register(a, program)
@@ -262,7 +262,7 @@ function piece(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut c
 }
 
 function body(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut codes: int[], framed: bool): bool {
-  let s: Stack = { name: p.name, items: [], held: 0, wide: [], modes: [], homes: [], pinned: 0xff00, fixed: 0xff00, top: 0, kept: 0, made: -1, above: p.argc > 8 ? p.argc : 0, frame: 0, depth: 0, spilled: false, base: framed ? 29 : 31, clears: a.checked.has("") || a.checked.has(p.name), exit: -1, live: true, sites: [], marks: [], spots: [], view: -1, vk: 0, gone: a.debug ? [] : x64.dead(p), to: x64.thread(p) }
+  let s: Stack = { name: p.name, items: [], held: 0, wide: [], modes: [], homes: [], pinned: 0xff00, fixed: 0xff00, top: 0, kept: 0, made: -1, above: p.argc > 8 ? p.argc : 0, frame: 0, depth: 0, spilled: false, base: framed ? 29 : 31, clears: a.checked.has("") || a.checked.has(p.name), exit: -1, returned: -1, live: true, sites: [], marks: [], spots: [], view: -1, vk: 0, gone: a.debug ? [] : x64.dead(p), to: x64.thread(p) }
   for (let k = 0; k < p.slots; k += 1) { s.homes.push(0) }
   let limit = 17
   let leaf = true
@@ -282,6 +282,7 @@ function body(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut co
       entry = entry && leaf && code > opcode.ZERO
     }
   }
+  for (const slot of holds.watched(p)) { s.homes[slot] = LOST }
   const order = p.slots > 20 ? weights(p, s.homes) : []
   const armed = landing.armed(p)
   let named: bool[] = []
@@ -1277,7 +1278,15 @@ function settle(mut a: schema.Code, mut s: Stack, reg: int) {
   s.live = false
 }
 
-function leave(mut a: schema.Code, s: Stack) {
+function leave(mut a: schema.Code, mut s: Stack) {
+  if (!a.debug && s.frame > 0 && s.depth == 0) {
+    if (s.returned >= 0) {
+      fixup(a, assembly.BRANCH26, s.returned, 0x14000000)
+      return
+    }
+    s.returned = assembly.fresh(a, 1)
+    assembly.place(a, s.returned)
+  }
   const size = s.frame + 16 * s.above
   dwarf.step(a, dwarf.REMEMBER, 0, 0)
   unwind(a, s.base, s.depth)

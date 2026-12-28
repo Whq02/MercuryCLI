@@ -24,7 +24,8 @@ type SeatStatusV1 = {
   stuck: bool,
   isolation?: string,
   branchLabel?: string,
-  runner?: seatProjections.RunnerStateFactV1 | null
+  runner?: seatProjections.RunnerStateFactV1 | null,
+  slow?: string
 }
 
 type LostLineV1 = { text: string, atMs: int }

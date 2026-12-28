@@ -40,20 +40,22 @@
   @p #0 = @p @m L ~ [ R ]
   next
   @u #2626 = [
-   mtlabel !h mtdup @h mtjumpf mtdrop @p #1 + mtbinary @h mtplace
+   mtlabel !h mtdup &rtcondition mtrt @h mtjumpf mtdrop @p #1 + mtbinary either @h mtplace
   | @u #7c7c = [
-   mtlabel !h mtdup @h mtjumpt mtdrop @p #1 + mtbinary @h mtplace
+   mtlabel !h mtdup &rtcondition mtrt @h mtjumpt mtdrop @p #1 + mtbinary either @h mtplace
   |
-   @p #1 + mtbinary @u mtop
+   P @p #1 + mtbinary P @u mtop #0
   ] ]
   #1
  )
 ;
 
-:expr
+:value
  #1 mtbinary
  #3f take [
   mtlabel !a mtlabel !b
-  @a mtjumpf expr #3a expect @b mtjump @a mtplace expr @b mtplace
+  P &rtcondition mtrt @a mtjumpf value #3a expect @b mtjump @a mtplace value either @b mtplace
  ]
 ;
+
+:expr value P ;

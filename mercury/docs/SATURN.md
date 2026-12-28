@@ -74,7 +74,7 @@ Type `/schedule`. Mercury shows the schedules of all your chats and the time unt
 
 To change a schedule, tell the agent in its chat, for example `move the morning brief to 08:00`. You can also delete it and make a new one.
 
-If you stop, close or `/clear` a chat, its schedule continues. At the next time, the chat starts again and uses tokens. To end the schedule, delete it.
+After `/clear`, the schedule continues in the old chat. At the next time, that chat starts again and uses tokens. `/exit` and `/restart` pause the schedules of the chat. To end a schedule, delete it.
 
 ## A schedule did not run
 
@@ -88,9 +88,11 @@ If you stop, close or `/clear` a chat, its schedule continues. At the next time,
 
 ## Run schedules without an open window
 
-A schedule that [starts a new chat for each run](#start-a-new-chat-for-each-run) also runs when no window is open. After you close the last window, Mercury continues in the background for it. It stops after the last run. `mercury daemon status` shows the time until the next run. To stop it immediately, run `mercury daemon stop`. No schedule runs until you start Mercury again.
+A schedule that [starts a new chat for each run](#start-a-new-chat-for-each-run) also runs when no window is open. After you close the last window, Mercury continues in the background for it. By default, it stops after the last run. `mercury daemon status` shows the time until the next run. To stop it immediately, run `mercury daemon stop`. No schedule runs until you start Mercury again.
 
-A schedule in a chat runs only while Mercury is open. To run it without a window, run `mercury daemon run` in a terminal. Keep that terminal open. `ctrl+c` stops the command.
+By default, schedules in a chat pause when you [close the last terminal](SESSIONS.md#what-stops-when-you-close-a-window) and no phone is connected. To let the chat and its schedules continue, set `Work with all windows closed` to `on` in `/config`.
+
+You can also run `mercury daemon run` in a terminal. Keep that terminal open. `ctrl+c` stops the command.
 
 Nothing runs while the computer is off or in sleep mode. After the computer starts again, start Mercury or this command again.
 

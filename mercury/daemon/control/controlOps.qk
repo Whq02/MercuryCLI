@@ -572,12 +572,16 @@ function execute(op: string, raw: Map<string, json.Value>, phone: keeperDispatch
     return phoneDoor.answer(raw)
   }
   if (op == sessionVerbs.daemonOp("phoneDoorStandby")) {
-    phoneDoor.standby()
-    let ended: Map<string, json.Value> = new Map()
-    ended.set("ok", { kind: "bool", bool: true })
-    ended.set("op", { kind: "string", string: op })
-    ended.set("ended", { kind: "bool", bool: true })
-    return json.stringify({ kind: "map", map: ended })
+    const last = raw.get("connected")
+    const connected = phoneDoor.standby(raw.has("connected"), last != null && last.kind == "bool" ? last.bool : null)
+    let reply: Map<string, json.Value> = new Map()
+    reply.set("ok", { kind: "bool", bool: true })
+    reply.set("op", { kind: "string", string: op })
+    reply.set("ended", { kind: "bool", bool: connected == null })
+    if (connected != null) {
+      reply.set("connected", { kind: "bool", bool: connected })
+    }
+    return json.stringify({ kind: "map", map: reply })
   }
   if (op == "concourseWarm") {
     const kitValue = raw.get("kit")

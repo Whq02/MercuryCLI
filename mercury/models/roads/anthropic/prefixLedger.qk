@@ -32,6 +32,8 @@ type PrefixRecord = {
 
 type PersistedPrefixLedger = { version: int, owner: string, transcript?: string, build?: string, buildTree?: string, record: PrefixRecord, drops: json.Value }
 
+type EarlierBuild = { build: string | null, buildTree: string | null }
+
 type PendingRecordWrite = { owner: string, sessionId: string }
 
 type Landed = { path: string, record: PrefixRecord, drops: json.Value, stamped: bool, tail: int }
@@ -63,6 +65,7 @@ let describedFirst: Described | null = null
 let draft: Draft | null = null
 let fixedHeld: Fixed[] = []
 let persistedDrops: json.Value = null
+let earlier: EarlierBuild | null = null
 let pendingWrite: PendingRecordWrite | null = null
 let heldForWire = false
 let queuedLand: PendingRecordWrite | null = null
@@ -501,6 +504,14 @@ door function drops(): json.Value {
   return persistedDrops
 }
 
+door function earlierBuild(): EarlierBuild | null {
+  return earlier
+}
+
+door function keepEarlier(build: EarlierBuild | null) {
+  earlier = build
+}
+
 door function keepDrops(state: json.Value): bool {
   if (json.stringify(state) == json.stringify(persistedDrops)) {
     return false
@@ -770,10 +781,12 @@ function requestsBehind(recorded: (string | null)[], sent: (string | null)[]): i
   return max(0, fresh.size - 1)
 }
 
-function readSessionRecord(owner: string) uses files, shell, clock, random, screen {
-  if (consulted(owner) || !ownsSessionRecord(owner)) {
+function readSessionRecord() uses files, shell, clock, random, screen {
+  const owner = resolveOwner.processMainOwner()
+  if (consulted(owner)) {
     return
   }
+  keepEarlier(null)
   const path = prefixRecordStore.prefixLedgerPath(processState.getSessionId())
   const raw = files.read(path) catch {
     return
@@ -785,17 +798,22 @@ function readSessionRecord(owner: string) uses files, shell, clock, random, scre
   if (parsed.version != 1 || parsed.owner != owner) {
     return
   }
-  const stored = replayed(parsed.record, prefixRecordStore.prefixLedgerTailPath(processState.getSessionId()))
-  const fixedWire = stored.fixedWire
-  keepRecord(owner, { ...stored, fixedWire: fixedWire != null && regex.test(FULL_DIGEST, fixedWire.digest) && fixedWire.bytes >= 0 ? fixedWire : null })
   keepDrops(parsed.drops)
   const build = parsed.build
   const tree = parsed.buildTree
-  debugLog.logForDebugging(`preserved thinking: the prefix ledger's record was read back beside the session (${stored.messages.length} messages recorded by the previous process${build != null ? `, build ${build}` : ""}${tree != null ? `, tree ${tree}` : ""})`, "debug")
+  if (build != product.MERCURY_VERSION || tree != artifactIdentity.runningBuildTree()) {
+    keepEarlier({ build, buildTree: tree })
+    debugLog.logForDebugging(`preserved thinking: another build wrote the prefix ledger's record beside the session${build != null ? ` (build ${build}${tree != null ? `, tree ${tree}` : ""})` : ""}; the update moved the prefix, so that record is not compared`, "debug")
+    return
+  }
+  const stored = replayed(parsed.record, prefixRecordStore.prefixLedgerTailPath(processState.getSessionId()))
+  const fixedWire = stored.fixedWire
+  keepRecord(owner, { ...stored, fixedWire: fixedWire != null && regex.test(FULL_DIGEST, fixedWire.digest) && fixedWire.bytes >= 0 ? fixedWire : null })
+  debugLog.logForDebugging(`preserved thinking: the prefix ledger's record was read back beside the session (${stored.messages.length} messages recorded by the previous process, build ${build}${tree != null ? `, tree ${tree}` : ""})`, "debug")
 }
 
 function persistedDropState(owner: string): json.Value uses files, shell, clock, random, screen {
-  readSessionRecord(owner)
+  readSessionRecord()
   return ownsSessionRecord(owner) ? drops() : null
 }
 
@@ -807,7 +825,7 @@ function rememberDropState(owner: string, state: json.Value) uses files, shell, 
 
 function judgeAndRecordPrefix(owner: string, key: string, system: dialog.TextBlockParam[], r: dialog.Request, replaceRecord: bool): PrefixVerdict uses files, shell, clock, random, screen {
   const current = recordOf(owner, key, system, r, replaceRecord)
-  readSessionRecord(owner)
+  readSessionRecord()
   const previous = recordFor(owner)
   const lastThinkingIndex = lastThinkingMessageIndex(current.messages)
   if (previous != null && previous.key == key && previous.whole == current.whole) {

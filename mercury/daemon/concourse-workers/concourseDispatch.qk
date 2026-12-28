@@ -228,12 +228,17 @@ function withdrawConcourseDispatch(clientMessageId: string, target: string | nul
   return withdrawn
 }
 
-function withdrawHeldLines(sessionId: string): int uses files, shell, clock fails storeLock.LockBusy {
+function awaitsReceipt(rec: ConcourseDispatchRecordV1): bool {
+  return rec.state == "starting" && rec.heldOp != null && rec.deliveredAt == null
+}
+
+function withdrawHeldLines(sessionId: string, onlyUnconfirmed: bool = false): int uses files, shell, clock fails storeLock.LockBusy {
+  if (onlyUnconfirmed && !readConcourseDispatches().values().some(rec => rec.sessionId == sessionId && awaitsReceipt(rec))) return 0
   let withdrawn: ConcourseDispatchRecordV1[] = []
   updateDispatches("", held => {
     let dispatches = held
     for (const rec of dispatches.values()) {
-      if (rec.sessionId != sessionId || rec.heldReason == null || rec.deliveredAt != null) {
+      if (rec.sessionId != sessionId || ((onlyUnconfirmed || rec.heldReason == null) && !awaitsReceipt(rec)) || rec.deliveredAt != null) {
         continue
       }
       dispatches.set(rec.clientMessageId, failedWith(rec, ENDED_BEFORE_SENT))
@@ -452,12 +457,35 @@ function heldFor(rec: ConcourseDispatchRecordV1, reason: string, runnerId: strin
   return { ...answered(held, false), heldReason: reason, error, moves: [move] }
 }
 
-function deliverDispatch(start: ConcourseDispatchRecordV1, runnerId: string, row: json.Value): ConcourseDispatchResult uses files, shell, screen, network, clock, random, secrets fails storeLock.LockBusy {
+function deliverDispatch(start: ConcourseDispatchRecordV1, runnerId: string, row: json.Value, spoken?: ConcourseDispatchRequest): ConcourseDispatchResult uses files, shell, screen, network, clock, random, secrets fails storeLock.LockBusy {
   const ack = roster.reply(runnerId, row, "confirm-written")
   if (ack.pending) {
-    settleBehind(start, start)
+    const waiting = settled(start, spoken == null ? start : { ...start, heldOp: heldOpOf(spoken) })
+    const receipt = ack.receipt
+    if (receipt != null) waitForReceipt(waiting, receipt)
     return { ...answered(start, false), unconfirmed: true, error: UNCONFIRMED_WORDS }
   }
+  return confirmed(start, ack)
+}
+
+door function waitForReceipt(start: ConcourseDispatchRecordV1, receipt: runnerConnection.Receipt) uses files, shell, clock, screen {
+  jobs.kept(spawn heardLater(start, receipt))
+}
+
+function heardLater(start: ConcourseDispatchRecordV1, receipt: runnerConnection.Receipt): int uses files, shell, clock, screen {
+  const ack = runnerConnection.lateAnswer(receipt)
+  if (ack == null) return 0
+  try {
+    confirmed(start, ack)
+    const images = heldImages(start)
+    if (images.length > 0) stagedImages.dropStagedImages(imageStore.cacheHome(), start.clientMessageId, images)
+  } catch (e: storeLock.LockBusy) {
+    screen.error(`[daemon] ${start.clientMessageId}: the late answer could not be saved: ${e.words}`)
+  }
+  return 0
+}
+
+function confirmed(start: ConcourseDispatchRecordV1, ack: runnerConnection.QueueAck): ConcourseDispatchResult uses files, shell, clock, screen fails storeLock.LockBusy {
   const now = clock.now()
   if (ack.accepted || ack.reason == wireMethods.DUPLICATE_ROW) {
     const moved = advanced(start, "working")
@@ -476,7 +504,7 @@ function settled(start: ConcourseDispatchRecordV1, next: ConcourseDispatchRecord
     let dispatches = held
     const current = dispatches.get(start.clientMessageId)
     if (current != null && current.state == start.state && current.stateRevision == start.stateRevision) {
-      standing = { ...current, state: next.state, stateRevision: next.stateRevision, deliveredAt: next.deliveredAt, reason: next.reason }
+      standing = { ...current, state: next.state, stateRevision: next.stateRevision, deliveredAt: next.deliveredAt, reason: next.reason, heldOp: next.state == "starting" ? next.heldOp : null }
       dispatches.set(start.clientMessageId, standing)
     }
     return dispatches
@@ -604,7 +632,7 @@ function attemptRedirectDelivery(start: ConcourseDispatchRecordV1, target: strin
   if (current?.parkIntent != null || current?.parkedAt != null || (!calledOff && runnerQuiescence.fenced(reached.runnerId))) {
     return heldFor(queuedAgain(rec), "session-retiring", reached.runnerId, target, parkWords, parkMove)
   }
-  const sent = deliverDispatch(rec, reached.runnerId, row)
+  const sent = deliverDispatch(rec, reached.runnerId, row, operatorSpoke ? req : null)
   return fresh && sent.unconfirmed == true && diedWithIt(reached) ? startedBefore(rec, target, req) : sent
 }
 
@@ -774,7 +802,8 @@ function dispatch(req: ConcourseDispatchRequest): ConcourseDispatchResult uses f
   } finally {
     if (staged.length > 0) {
       const held = catch heldDispatches(daemonHome.daemonDir())
-      if (held.ok && held.value.get(req.clientMessageId)?.heldReason == null) {
+      const record = held.ok ? held.value.get(req.clientMessageId) : null
+      if (held.ok && record?.heldReason == null && record?.heldOp == null) {
         stagedImages.dropStagedImages(imageStore.cacheHome(), req.clientMessageId, staged)
       }
     }
@@ -790,6 +819,25 @@ function aRunnerTook(sessionId: string, line: string): bool uses files, shell, c
   return resumeSnapshot.queue(record).some(row => row.id == line) catch {
     return false
   }
+}
+
+function checkOldMessage(rec: ConcourseDispatchRecordV1, mut warned: Set<string>) uses files, shell, screen, clock, random fails storeLock.LockBusy {
+  const session = rec.sessionId
+  const worker = concourseStore.readSessionWorkers().get(rec.workerId ?? "")
+  if (session == null || worker == null || worker.sessionId != session || workerIdentity.workerPidAlive(worker)) return
+  const path = revive.concourseTranscriptPath(worker)
+  if (path == null) return
+  const rows = resumeSnapshot.queue(path) catch { return }
+  if (rows.some(row => row.id == rec.clientMessageId)) {
+    settled(rec, { ...rec, state: "working", stateRevision: rec.stateRevision + 1, deliveredAt: clock.now() })
+    return
+  }
+  const words = "The previous version did not send all your messages to this chat. Send the missing messages again."
+  if (!warned.has(session)) {
+    if (!chatNews.tellPerson(path, words)) return
+    warned.add(session)
+  }
+  settled(rec, failedWith(rec, words))
 }
 
 function sentBeforeThisDaemon(req: ConcourseDispatchRequest): bool uses files, shell {
@@ -915,7 +963,7 @@ function requestOfHeld(rec: ConcourseDispatchRecordV1): ConcourseDispatchRequest
 function resumeWaiting(short: string) uses files, shell, screen, network, clock, random, secrets {
   const seat = roster.seatOf(short)
   if (seat == null || seat.ready != true || !seat.connected || seat.intentionalStop) return
-  const waiting = readConcourseDispatches().values().filter(rec => rec.state == "queued" && rec.deliveredAt == null && (rec.heldReason == WAITING_FOR_RUNNER ? rec.workerId == short : rec.heldReason == "session-paused" && rec.heldOp != null))
+  const waiting = readConcourseDispatches().values().filter(rec => awaitsReceipt(rec) || (rec.state == "queued" && rec.deliveredAt == null && (rec.heldReason == WAITING_FOR_RUNNER || rec.heldReason == "session-paused" && rec.heldOp != null)))
   if (waiting.length == 0) return
   const worker = seatState.liveRecordByShort(short)
   if (worker == null || worker.stoppedAt != null || !workerIdentity.workerPidAlive(worker)) return

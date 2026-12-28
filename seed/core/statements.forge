@@ -9,7 +9,7 @@
 :syinit !n annotation #3d expect expr &rtshare mtrt @n bind mtset ;
 
 :syif
- sycondition mtlabel !f @f mtjumpf syblock
+ sycondition &rtcondition mtrt mtlabel !f @f mtjumpf syblock
  #65736c65 take [
   mtlabel !e @e mtjump @f mtplace #6669 take [ syif | syblock ] @e mtplace
  | @f mtplace ]
@@ -21,17 +21,16 @@
 ;
 
 :sywhile
- mtlabel !t mtlabel !e @t mtplace sycondition @e mtjumpf
+ mtlabel !t mtlabel !e @t mtplace sycondition &rtcondition mtrt @e mtjumpf
  @e @t syloop @t mtjump @e mtplace
 ;
 
 :syof
  !n slot !a slot !i expr &rtshare mtrt @a mtset #29 expect @n bind !v
- #0 mtint @i mtset mtlabel !t mtlabel !e mtlabel !c @t mtplace
+ #0 mtint @i mtset mtlabel !t mtlabel !e @t mtplace
  @i mtget @a mtget site &rtlen mtrt &rtlt mtrt @e mtjumpf
- @a mtget @i mtget &rtindex mtrt @v mtset
- @e @c syloop @c mtplace @i mtget #1 mtint &rtadd mtrt @i mtset
- @t mtjump @e mtplace
+ @a mtget @i mtget &rtitem mtrt @v mtset @i mtset
+ @e @t syloop @t mtjump @e mtplace
 ;
 
 :syfor
@@ -39,7 +38,7 @@
  #74736e6f63 take [ name #666f expect syof @s unscope R ]
  #74656c expect name syinit #3b expect
  mtlabel !t mtlabel !c mtlabel !b mtlabel !e
- @t mtplace expr #3b expect @e mtjumpf @b mtjump
+ @t mtplace expr #3b expect &rtcondition mtrt @e mtjumpf @b mtjump
  @c mtplace action #29 expect @t mtjump
  @b mtplace @e @c syloop @c mtjump @e mtplace @s unscope
 ;

@@ -213,15 +213,6 @@ function liveRecordBySession(sessionId: string): concourseRecord.ConcourseWorker
   return null
 }
 
-function rosterRow(short: string): rosterTypes.WireRosterEntry | null uses shell, clock {
-  for (const row of roster.list()) {
-    if (row.short == short) {
-      return row
-    }
-  }
-  return null
-}
-
 function seatTurnOpen(row: rosterTypes.WireRosterEntry | null): bool {
   if (row == null || row.outcome != null) {
     return false
@@ -233,7 +224,7 @@ function seatTurnOpen(row: rosterTypes.WireRosterEntry | null): bool {
 }
 
 function seatBusy(short: string): bool uses shell, clock {
-  return seatTurnOpen(rosterRow(short))
+  return seatTurnOpen(roster.row(short))
 }
 
 function runningWorkOf(answer: json.Value): connectorTypes.WorkRowV1[] | null {

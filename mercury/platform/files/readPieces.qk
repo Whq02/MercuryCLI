@@ -1,7 +1,6 @@
 const LINE_CHARS = 4
 const UNKNOWN = "    "
-const DIGITS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
-const PAIRS = pairs()
+const DIGITS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".split("")
 const MOST_BYTES = 4194304
 const MOST_WHOLE_BYTES = 262144
 
@@ -23,19 +22,10 @@ type Known = { pieces: Pieces | null, numbers: Numbers | null }
 
 type Stand = { start: int, lost: int, now: int, why: "" | "unseen" | "moved" | "counted", places: int[], counted: int[] }
 
-function pairs(): string[] {
-  let out: string[] = []
-  for (const first of DIGITS.split("")) {
-    for (const second of DIGITS.split("")) {
-      out.push(first + second)
-    }
-  }
-  return out
-}
-
 function sumOf(line: string): string {
   const sum = cksum.over(0, line)
-  return PAIRS[sum >> 12 & 4095] + PAIRS[sum & 4095]
+  const digits = DIGITS
+  return digits[sum >> 18 & 63] + digits[sum >> 12 & 63] + digits[sum >> 6 & 63] + digits[sum & 63]
 }
 
 function sumsIn(lines: string): string[] {

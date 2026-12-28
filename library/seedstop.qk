@@ -9,6 +9,9 @@ function explain(stop: string, source: string): string {
   const parts = place.split(":")
   const line = parts.length >= 2 ? int(parts[1]) ?? 0 : 0
   const lines = source.split("\n")
+  if (code == 5 || code >= 41 && code <= 44) {
+    return `${place}: ${general(code)}`
+  }
   let found: string[] = []
   let at = line
   for (const row of [line - 1, line]) {
@@ -155,6 +158,7 @@ function edge(code: string, from: int, step: int, wanted: string): bool {
 
 function general(code: int): string {
   switch (code) {
+    case 5: return "write each byte as \\x followed by two hex digits, as in \\x0a"
     case 16: return "Core wants another token here: write each record field as name: value, and no ??, ?., =>, spread or cast"
     case 17: return "write a name here"
     case 32: return "this name is not a value Core can read"
@@ -165,6 +169,10 @@ function general(code: int): string {
     case 37: return "end the template's ${ with } right after one expression, and build anything else with +"
     case 38: return "Core's slice takes two arguments; get, push, charCodeAt, startsWith, endsWith, indexOf, split, join, has and delete take one; set takes two; pop and keys none"
     case 40: return "write a shorter path: Core changes a value through 31 fields and indexes at most"
+    case 41: return "write a decimal from -9223372036854775808 to 9223372036854775807, or a bit pattern such as 0xffff_ffff_ffff_ffff"
+    case 42: return "write a bit pattern with at most sixteen significant hex digits"
+    case 43: return "write UTF-8 bytes as \\xHH in strings and templates instead of unsupported escapes such as \\u, \\b, \\f or \\v"
+    case 44: return "give parseInt one string of decimal digits and test the result for null; convert other bases first"
   }
   return "write this line in Core, the subset LANGUAGE.md opens with"
 }

@@ -1,8 +1,8 @@
-type Hollow = { fn: int, key: string, catcher: int, value: int, worth: int }
+type Hollow = { fn: int, key: string, catcher: int, value: int, worth: int, test: int, direct: bool }
 
 type Look = { calls: callers.Calls, drops: Map<int, Map<string, int>>, fields: Map<string, int>, raws: callers.Fact[], hollows: Hollow[], seen: Map<string, bool>, found: string[] }
 
-type Walk = { hollow: Hollow, held: Map<int, int>, told: Map<int, bool>, live: bool, fell: bool, sure: bool, out: int, given: int, gives: int, site: int, drops: bool }
+type Walk = { hollow: Hollow, depth: int, held: Map<int, int>, told: Map<int, bool>, tests: Map<int, int>, live: int, changes: int[], fell: bool, sure: bool, out: int, given: int, gives: int, answer: int, site: int, drops: bool }
 
 const MOST = 12
 
@@ -32,6 +32,26 @@ const UNTOLD = 10
 
 const FORMS = 16
 
+const DENIED = 1
+
+const READ = 2
+
+const BOTH = DENIED | READ
+
+const NEITHER = BOTH << 2
+
+const EITHER = BOTH | NEITHER
+
+const EMPTY = DENIED | (READ << 2)
+
+const NONEMPTY = READ | (DENIED << 2)
+
+const TEXT = -1
+
+const LENGTH = -2
+
+const MISSING = -3
+
 const LOOKUPS = ["get", "find", "at", "pop", "shift", "findLast"]
 
 const PARTS = ["filter", "keys", "values", "entries", "slice", "map", "sorted", "toSorted", "reversed", "trim", "flatMap"]
@@ -46,17 +66,18 @@ function check(t: schema.Tree, mut b: schema.Table, graph: callers.Calls) {
     const name = readings.operation(t, graph.doors[i + 1])
     const key = readings.member(callers.READS, name) ? callers.opens(t, graph.doors[i], graph.doors[i + 1], name) : ""
     if (key != "") {
-      asked(t, look, graph.doors[i], key, graph.doors[i + 1], 0)
+      asked(t, look, graph.doors[i], key, graph.doors[i + 1], 0, name == "files.read")
     }
   }
   for (let i = 0; i < look.raws.length; i += 1) {
     const raw = look.raws[i]
     let at = raw.steps >= callers.STEPS ? -1 : callers.first(graph, raw.fn)
+    const direct = raw.deep >= 0 && returned(t, raw.fn, -1) == raw.deep
     while (at >= 0) {
       const caller = look.calls.links[at + 1]
       const key = callers.passed(t, caller, raw.key, look.calls.links[at])
       if (key != "") {
-        asked(t, look, caller, key, look.calls.links[at], raw.steps + 1)
+        asked(t, look, caller, key, look.calls.links[at], raw.steps + 1, direct)
       }
       at = look.calls.links[at + 2]
     }
@@ -69,16 +90,16 @@ function check(t: schema.Tree, mut b: schema.Table, graph: callers.Calls) {
   }
 }
 
-function asked(t: schema.Tree, mut look: Look, fn: int, key: string, call: int, steps: int) {
+function asked(t: schema.Tree, mut look: Look, fn: int, key: string, call: int, steps: int, direct: bool) {
   const catcher = caught(t, look, call)
   if (catcher >= 0) {
-    look.hollows.push({ fn: fn, key: key, catcher: catcher, value: call, worth: OTHER })
+    look.hollows.push({ fn: fn, key: key, catcher: catcher, value: call, worth: OTHER, test: EITHER, direct: direct })
     return
   }
   const mark = `${fn} ${key}`
   if (!look.seen.has(mark) && t.nodes[fn].tag == tag.FN && t.nodes[fn].ty != typekey.VOID && t.nodes[fn].ty != typekey.BOOL) {
     look.seen.set(mark, true)
-    look.raws.push({ fn: fn, key: key, deep: call, steps: steps, hands: 0 })
+    look.raws.push({ fn: fn, key: key, deep: direct ? call : -1, steps: steps, hands: 0 })
   }
 }
 
@@ -101,31 +122,41 @@ function caught(t: schema.Tree, look: Look, call: int): int {
   return -1
 }
 
+function started(hollow: Hollow, depth: int): Walk {
+  return { hollow: hollow, depth: depth, held: new Map(), told: new Map(), tests: new Map(), live: BOTH, changes: [], fell: false, sure: false, out: -1, given: OTHER, gives: OTHER, answer: 0, site: -1, drops: false }
+}
+
 function judge(t: schema.Tree, mut look: Look, hollow: Hollow) {
-  let walk: Walk = { hollow: hollow, held: new Map(), told: new Map(), live: true, fell: false, sure: false, out: -1, given: OTHER, gives: OTHER, site: -1, drops: false }
+  let walk = started(hollow, 0)
+  if (hollow.test != EITHER) {
+    walk.tests.set(hollow.value, hollow.test)
+  }
   step(t, look, walk, t.nodes[hollow.fn].kids[3])
   const mark = `${hollow.catcher}`
   if (walk.site >= 0 && !look.seen.has(mark)) {
     look.seen.set(mark, true)
     const place = diag.where(t, t.nodes[walk.site].tok)
-    const same = "This line takes files.Denied also, so a file that the program cannot read is the same as"
-    const harm = walk.drops ? `do not remove the file. ${same} a file that is not there. Then the program removes it at ${place}` : `do not write the file. ${same} an empty file. Then the program puts a new text in its place at ${place}, and the old text is gone. If the program can make the old text again, use files.bufferedWrite`
-    look.found.push(diag.at(t, t.nodes[hollow.catcher].tok, `write catch (e: files.NotFound) here. After files.Denied, ${harm}`))
+    const harm = walk.drops ? `remove the file at ${place}` : `overwrite the file at ${place}`
+    const cache = walk.drops ? "" : ". If the program can make the old text again, use files.bufferedWrite"
+    look.found.push(diag.at(t, t.nodes[hollow.catcher].tok, `write catch (e: files.NotFound) here. This catch also takes files.Denied, so an unreadable file looks empty or missing. The program can ${harm} and lose the original bytes${cache}`))
   }
-  if (carries(walk.gives) && t.nodes[hollow.fn].ty != typekey.BOOL) {
-    handOn(t, look, hollow, walk.gives)
+  const test = walk.answer
+  const control = test < 0 || test >= FORMS || test == EMPTY || test == NONEMPTY
+  const data = carries(walk.gives) && t.nodes[hollow.fn].ty != typekey.BOOL
+  if (data || control) {
+    handOn(t, look, hollow, data ? walk.gives : OTHER, control ? test : EITHER)
   }
 }
 
-function handOn(t: schema.Tree, mut look: Look, hollow: Hollow, gives: int) {
+function handOn(t: schema.Tree, mut look: Look, hollow: Hollow, gives: int, test: int) {
   let at = callers.first(look.calls, hollow.fn)
   while (at >= 0) {
     const caller = look.calls.links[at + 1]
     const key = callers.passed(t, caller, hollow.key, look.calls.links[at])
-    const mark = `${look.calls.links[at]} ${hollow.catcher} ${gives}`
+    const mark = `${look.calls.links[at]} ${hollow.catcher} ${gives} ${test}`
     if (key != "" && !look.seen.has(mark)) {
       look.seen.set(mark, true)
-      look.hollows.push({ fn: caller, key: key, catcher: hollow.catcher, value: look.calls.links[at], worth: gives })
+      look.hollows.push({ fn: caller, key: key, catcher: hollow.catcher, value: look.calls.links[at], worth: gives, test: test, direct: false })
     }
     at = look.calls.links[at + 2]
   }
@@ -197,8 +228,80 @@ function fieldOf(t: schema.Tree, look: Look, walk: Walk, form: int, name: string
   return spreads ? GAP : NONE
 }
 
+function origin(t: schema.Tree, id: int): int {
+  let at = id
+  while (at >= 0 && t.nodes[at].tag == tag.NAME) {
+    const ref = t.nodes[at].ref
+    if (ref < 0 || t.nodes[ref].tag != tag.CONST_DECL) { break }
+    at = t.nodes[ref].kids[1]
+  }
+  return at
+}
+
+function returned(t: schema.Tree, fn: int, tried: int): int {
+  const body = t.nodes[fn].kids[3]
+  if (body < 0) { return -1 }
+  for (const stmt of t.nodes[body].kids) {
+    const id = stmt == tried ? t.nodes[stmt].kids[0] : stmt
+    if (t.nodes[id].tag == tag.RETURN_STMT && t.nodes[id].kids.length > 0) {
+      return origin(t, t.nodes[id].kids[0])
+    }
+    if (t.nodes[id].tag != tag.CONST_DECL) { break }
+  }
+  return -1
+}
+
+function recovery(t: schema.Tree, id: int): int {
+  const at = origin(t, id)
+  if (at < 0) { return EITHER }
+  const value = t.nodes[at]
+  return value.tag == tag.NONE_LIT ? MISSING : value.tag == tag.STRING_LIT && value.text == "" ? TEXT : EITHER
+}
+
+function recovered(t: schema.Tree, mut look: Look, hollow: Hollow, tried: int, fallback: int): int {
+  const success = returned(t, hollow.fn, tried)
+  if (success == hollow.value) { return recovery(t, fallback) }
+  const failure = origin(t, fallback)
+  if (success < 0 || failure < 0 || t.nodes[success].tag != tag.RECORD_LIT || t.nodes[failure].tag != tag.RECORD_LIT) { return EITHER }
+  let known = false
+  for (const entry of t.nodes[failure].kids) {
+    const name = t.nodes[entry].text
+    if (t.nodes[entry].tag != tag.ENTRY || name == "" || t.nodes[entry].kids.length == 0) { return EITHER }
+    const normal = origin(t, callers.entryOf(t, success, name))
+    const value = origin(t, t.nodes[entry].kids[0])
+    let test = normal == hollow.value ? recovery(t, value) : EITHER
+    if (normal >= 0 && value >= 0 && t.nodes[normal].tag == tag.BOOL_LIT && t.nodes[value].tag == tag.BOOL_LIT && t.nodes[normal].text != t.nodes[value].text) {
+      test = t.nodes[value].text == "true" ? EMPTY : NONEMPTY
+    }
+    if (test != EITHER) {
+      look.fields.set(`test ${entry} ${hollow.catcher}`, test)
+      known = true
+    }
+  }
+  return known ? FORMS + failure : EITHER
+}
+
 function broke(t: schema.Tree, walk: Walk, id: int): bool {
   return walk.hollow.worth == OTHER && t.nodes[id].tag == tag.TRY_STMT && t.nodes[id].kids.indexOf(walk.hollow.catcher) > 0
+}
+
+function assigned(t: schema.Tree, look: Look, tried: int, body: int, target: int, read: int): int {
+  const block = t.nodes[tried].kids[0]
+  if (t.nodes[block].tag != tag.BLOCK || t.nodes[block].kids.length != 1 || t.nodes[body].tag != tag.BLOCK) { return EITHER }
+  const store = t.nodes[block].kids[0]
+  const args = t.nodes[store].kids
+  if (t.nodes[store].tag != tag.ASSIGN || t.nodes[store].text != "=" || t.nodes[args[0]].tag != tag.NAME || args[1] != read) { return EITHER }
+  const items = t.nodes[body].kids
+  if (items.length == 1 && t.nodes[items[0]].tag == tag.ASSIGN && t.nodes[items[0]].text == "=") {
+    const pair = t.nodes[items[0]].kids
+    if (t.nodes[pair[0]].tag == tag.NAME && t.nodes[pair[0]].ref == target) { return recovery(t, pair[1]) }
+  }
+  if (items.length != 0 || t.nodes[target].tag != tag.LET_DECL) { return EITHER }
+  const parent = callers.above(look.calls, tried)
+  if (parent < 0 || t.nodes[parent].tag != tag.BLOCK) { return EITHER }
+  const steps = t.nodes[parent].kids
+  const i = steps.indexOf(tried)
+  return i > 0 && steps[i - 1] == target ? recovery(t, t.nodes[target].kids[1]) : EITHER
 }
 
 function fall(t: schema.Tree, mut look: Look, mut walk: Walk) {
@@ -212,17 +315,79 @@ function fall(t: schema.Tree, mut look: Look, mut walk: Walk) {
     const made = t.nodes[walk.out].tag == tag.LET_DECL ? t.nodes[walk.out].kids[1] : -1
     walk.held.set(walk.out, made < 0 ? BLANK : standIn(t, made))
   }
-  const handler = t.nodes[walk.hollow.catcher].kids
-  step(t, look, walk, handler[handler.length - 1])
+  const body = ast.catchBody(t, walk.hollow.catcher)
+  step(t, look, walk, body)
+  const tried = callers.above(look.calls, walk.hollow.catcher)
+  if (tried >= 0 && walk.hollow.direct) {
+    if (walk.out >= 0 && t.nodes[tried].kids.length == 2) {
+      const test = assigned(t, look, tried, body, walk.out, walk.hollow.value)
+      if (test != EITHER) { changed(walk, walk.out, test) }
+    }
+    const items = t.nodes[body].kids
+    const last = t.nodes[body].tag != tag.BLOCK ? body : items.length > 0 ? items[items.length - 1] : -1
+    if (last >= 0 && stmtparse.given(t, last) && t.nodes[tried].kids[0] == walk.hollow.value) {
+      walk.tests.set(tried, recovery(t, t.nodes[last].kids[0]))
+    } else if (last >= 0 && t.nodes[last].tag == tag.RETURN_STMT && t.nodes[last].kids.length > 0 && items.length == 1) {
+      walk.answer = recovered(t, look, walk.hollow, tried, t.nodes[last].kids[0])
+    }
+  }
   walk.out = -1
 }
 
+function knownTest(tests: Map<int, int>, id: int): int {
+  const test = tests.get(id)
+  return test == null ? EITHER : test
+}
+
+function changed(mut walk: Walk, id: int, next: int) {
+  const prior = knownTest(walk.tests, id)
+  if (next != prior) {
+    walk.changes.push(id)
+    walk.changes.push(prior)
+    walk.tests.set(id, next)
+  }
+}
+
+function branches(t: schema.Tree, mut look: Look, mut walk: Walk, kids: int[], test: int) {
+  const edits = walk.changes.length
+  const before = walk.live
+  walk.live = before & test
+  step(t, look, walk, kids[1])
+  const went = walk.live
+  const split = walk.changes.length
+  let left: Map<int, int> = new Map()
+  for (let i = split - 2; i >= edits; i -= 2) {
+    const decl = walk.changes[i]
+    if (!left.has(decl)) { left.set(decl, knownTest(walk.tests, decl)) }
+    walk.tests.set(decl, walk.changes[i + 1])
+  }
+  walk.live = before & (test >> 2)
+  step(t, look, walk, kids[2])
+  if (went == 0) { return }
+  for (let i = split; i < walk.changes.length; i += 2) {
+    const decl = walk.changes[i]
+    if (!left.has(decl)) { left.set(decl, walk.changes[i + 1]) }
+  }
+  for (const decl of left.keys()) {
+    const one = knownTest(left, decl)
+    const other = knownTest(walk.tests, decl)
+    if (walk.live == 0 || one == other) {
+      walk.tests.set(decl, one)
+    } else {
+      const unknown = one < 0 || one >= FORMS || other < 0 || other >= FORMS
+      walk.tests.set(decl, unknown ? EITHER : (one & lanes(went)) | (other & lanes(walk.live)))
+    }
+  }
+  walk.live = walk.live | went
+}
+
 function step(t: schema.Tree, mut look: Look, mut walk: Walk, id: int) {
-  if (id < 0 || !walk.live || walk.site >= 0) {
+  if (id < 0 || walk.live == 0 || walk.site >= 0) {
     return
   }
   const kind = t.nodes[id].tag
   const kids = t.nodes[id].kids
+  const entry = walk.live
   if (broke(t, walk, id)) {
     if (t.nodes[kids[0]].tag == tag.BLOCK) {
       for (const kid of t.nodes[kids[0]].kids) {
@@ -232,7 +397,7 @@ function step(t: schema.Tree, mut look: Look, mut walk: Walk, id: int) {
         step(t, look, walk, kid)
       }
     }
-    if (walk.live) {
+    if (walk.live != 0) {
       fall(t, look, walk)
     }
   } else if (kind == tag.IF_STMT) {
@@ -241,16 +406,13 @@ function step(t: schema.Tree, mut look: Look, mut walk: Walk, id: int) {
     const truth = plain(told)
     const sure = walk.sure
     walk.sure = sure || told == YES || told == NO
-    if (told == YES || told == NO) {
+    if (walk.live != READ && (told == YES || told == NO)) {
       missed(t, look, walk, kids[told == NO ? 1 : 2])
     }
-    if (truth != NO) {
-      step(t, look, walk, kids[1])
-    }
-    const went = truth != NO && walk.live
-    walk.live = truth != YES
-    step(t, look, walk, kids[2])
-    walk.live = walk.live || went
+    const choices = walk.tests.size > 0 ? options(t, look, walk, kids[0]) : EITHER
+    const known = truth == YES ? BOTH : truth == NO ? NEITHER : EITHER
+    const test = choices != EITHER ? choices : walk.tests.size == 0 ? known : known | READ | (READ << 2)
+    branches(t, look, walk, kids, test)
     walk.sure = sure
   } else if (kind == tag.FOR_OF) {
     looked(t, look, walk, kids[0])
@@ -264,12 +426,12 @@ function step(t: schema.Tree, mut look: Look, mut walk: Walk, id: int) {
           step(t, look, walk, kid)
         }
       }
-      walk.live = true
+      walk.live = entry
     }
   } else if (kind == tag.WHILE_STMT || kind == tag.FOR_STMT || kind == tag.SWITCH_STMT || kind == tag.CASE_STMT) {
     for (const kid of kids) {
       step(t, look, walk, kid)
-      walk.live = true
+      walk.live = entry
     }
   } else if (kind == tag.BLOCK) {
     for (const kid of kids) {
@@ -314,16 +476,35 @@ function acted(t: schema.Tree, mut look: Look, mut walk: Walk, id: int) {
   for (const kid of kids) {
     looked(t, look, walk, kid)
   }
-  if (!walk.live) {
+  if (walk.live == 0) {
     return
   }
-  if (kind == tag.RETURN_STMT) {
+  if ((kind == tag.CONST_DECL || kind == tag.LET_DECL || kind == tag.ASSIGN) && (walk.tests.size > 0 || kind == tag.LET_DECL && kids[1] >= 0 && t.nodes[kids[1]].tag == tag.BOOL_LIT)) {
+    const target = kind == tag.ASSIGN ? callers.rootOf(t, kids[0]) : id
+    if (target >= 0) {
+      const simple = kind != tag.ASSIGN || t.nodes[id].text == "=" && t.nodes[kids[0]].tag == tag.NAME
+      const same = kind == tag.ASSIGN && simple && walk.live == DENIED ? recovery(t, kids[1]) : EITHER
+      const next = simple ? tested(t, look, walk, kids[1]) : EITHER
+      if (kind != tag.ASSIGN) {
+        if (next != EITHER) { walk.tests.set(target, next) }
+      } else if (same == EITHER || walk.tests.get(target) != same) {
+        changed(walk, target, next)
+      }
+    }
+  }
+  if (kind == tag.RETURN_STMT && kids.length > 0) {
+    const answer = walk.tests.size == 0 ? EITHER : tested(t, look, walk, kids[0])
+    walk.answer = walk.answer == 0 || walk.answer == answer ? answer : EITHER
+  }
+  if (kind == tag.RETURN_STMT && walk.live != READ) {
     const plain = kids.length == 0 ? NONE : formed(t, look, walk, kids[0])
     const worth = kids.length > 0 && plain == OTHER && walk.fell ? standIn(t, kids[0]) : plain
     walk.gives = carries(walk.gives) && carries(worth) && walk.gives != worth ? MADE : carries(worth) ? worth : walk.gives
-    walk.live = false
-  } else if (kind == tag.FAIL_STMT || kind == tag.BREAK_STMT || kind == tag.CONTINUE_STMT) {
-    walk.live = false
+    walk.live = 0
+  } else if (kind == tag.RETURN_STMT || kind == tag.FAIL_STMT || kind == tag.BREAK_STMT || kind == tag.CONTINUE_STMT) {
+    walk.live = 0
+  } else if (walk.live == READ) {
+    return
   } else if (kind == tag.CONST_DECL || kind == tag.LET_DECL) {
     walk.held.set(id, valued(t, look, walk, kids[1]))
   } else if (kind == tag.ASSIGN) {
@@ -354,11 +535,18 @@ function formed(t: schema.Tree, mut look: Look, walk: Walk, id: int): int {
 }
 
 function looked(t: schema.Tree, mut look: Look, mut walk: Walk, id: int) {
-  if (id < 0 || !walk.live || walk.site >= 0) {
+  if (id < 0 || walk.live == 0 || walk.site >= 0) {
     return
   }
   const kind = t.nodes[id].tag
   const kids = t.nodes[id].kids
+  if (walk.live == READ) {
+    if (kind != tag.BLOCK && kind != tag.ARROW) {
+      for (const kid of kids) { looked(t, look, walk, kid) }
+      if (kind == tag.CALL) { callTests(t, look, walk, id) }
+    }
+    return
+  }
   if (broke(t, walk, id)) {
     fall(t, look, walk)
     walk.held.set(id, walk.given)
@@ -367,10 +555,13 @@ function looked(t: schema.Tree, mut look: Look, mut walk: Walk, id: int) {
   } else if (kind == tag.UNARY && id == walk.hollow.catcher) {
     walk.fell = true
   } else if (kind == tag.BLOCK) {
+    const entry = walk.live
     const gives = walk.gives
+    const answer = walk.answer
     step(t, look, walk, id)
-    walk.live = true
+    walk.live = entry
     walk.gives = gives
+    walk.answer = answer
   } else if (kind == tag.TERNARY) {
     looked(t, look, walk, kids[0])
     const truth = plain(holds(t, look, walk, kids[0]))
@@ -384,22 +575,70 @@ function looked(t: schema.Tree, mut look: Look, mut walk: Walk, id: int) {
     for (const kid of kids) {
       looked(t, look, walk, kid)
     }
+    if (kind == tag.RECORD_LIT && walk.tests.size > 0) {
+      for (const entry of kids) {
+        if (t.nodes[entry].tag == tag.ENTRY && t.nodes[entry].kids.length > 0) {
+          const value = tested(t, look, walk, t.nodes[entry].kids[0])
+          look.fields.set(`test ${entry} ${walk.hollow.catcher}`, value)
+        }
+      }
+    }
     if (kind == tag.CALL && id != walk.hollow.value) {
       made(t, look, walk, id)
     }
   }
 }
 
-function made(t: schema.Tree, look: Look, mut walk: Walk, id: int) {
+function replacement(t: schema.Tree, fn: int, param: int): int {
+  const body = t.nodes[fn].kids[3]
+  if (body < 0 || t.nodes[body].kids.length != 1) { return EITHER }
+  const stmt = t.nodes[t.nodes[body].kids[0]]
+  if (stmt.tag != tag.ASSIGN || stmt.text != "=") { return EITHER }
+  const target = t.nodes[stmt.kids[0]]
+  return target.tag == tag.NAME && target.ref == param ? recovery(t, stmt.kids[1]) : EITHER
+}
+
+function callTests(t: schema.Tree, look: Look, mut walk: Walk, id: int): Map<int, int> | null {
+  const fn = t.nodes[id].ref
+  if (walk.tests.size > 0 && fn >= 0 && t.nodes[fn].tag == tag.FN) {
+    const params = callers.paramsOf(t, fn)
+    const args = t.nodes[id].kids
+    const result = returned(t, fn, -1)
+    const effect = walk.live != READ && walk.depth < callers.STEPS && (look.calls.writes.has(fn) || look.drops.has(fn))
+    let testedArgs: Map<int, int> = new Map()
+    for (let i = 0; i < params.length && i + 1 < args.length; i += 1) {
+      if (t.nodes[params[i]].tag == tag.MUT_PARAM) {
+        const target = callers.rootOf(t, args[i + 1])
+        const prior = walk.tests.get(target)
+        if (prior != null && (walk.live != DENIED || prior != replacement(t, fn, params[i]))) {
+          changed(walk, target, EITHER)
+        }
+      } else if (result >= 0 || effect) {
+        const value = tested(t, look, walk, args[i + 1])
+        if (value != EITHER) { testedArgs.set(params[i], value) }
+      }
+    }
+    if (testedArgs.size > 0 && result >= 0) {
+      let inside = walk
+      inside.tests = testedArgs
+      const answer = tested(t, look, inside, result)
+      walk.tests.set(id, answer)
+    }
+    if (effect && testedArgs.size > 0) { return testedArgs }
+  }
+  return null
+}
+
+function made(t: schema.Tree, mut look: Look, mut walk: Walk, id: int) {
   let some = false
   for (const arg of ast.tail(t, id, 1)) {
     some = some || carries(valued(t, look, walk, arg))
   }
-  const site = some ? puts(t, look, look.calls.writes, walk.hollow, id) : -1
-  const drop = site < 0 && walk.sure ? puts(t, look, look.drops, walk.hollow, id) : -1
-  if (walk.site < 0 && (site >= 0 || drop >= 0)) {
-    walk.site = site >= 0 ? site : drop
-    walk.drops = site < 0
+  const tests = callTests(t, look, walk, id)
+  const selected = walk.live == DENIED
+  if (some || selected || tests != null) { puts(t, look, walk, id, false, tests) }
+  if (walk.site < 0 && (selected || tests != null || walk.sure && t.nodes[walk.hollow.catcher].tag == tag.UNARY)) {
+    puts(t, look, walk, id, true, tests)
   }
   const callee = t.nodes[id].kids[0]
   const root = callee >= 0 && t.nodes[callee].tag == tag.MEMBER && t.nodes[callee].ref < 0 && GROWS.indexOf(t.nodes[callee].text) >= 0 ? callers.rootOf(t, t.nodes[callee].kids[0]) : -1
@@ -488,6 +727,104 @@ function answered(t: schema.Tree, look: Look, walk: Walk, id: int): int {
   return some ? MADE : OTHER
 }
 
+function lanes(live: int): int {
+  return live | (live << 2)
+}
+
+function opposed(t: schema.Tree, op: string, first: int, last: int): bool {
+  const right = t.nodes[last]
+  if (right.tag != tag.BINARY || right.text != "==" && right.text != "!=") { return false }
+  for (const arg of right.kids) {
+    if (t.nodes[arg].tag < tag.NAME || t.nodes[arg].tag > tag.NONE_LIT) { return false }
+  }
+  const left = t.nodes[first]
+  return keeps.relation(t, left.tag == tag.BINARY && left.text == op ? left.kids[1] : first, last) < 0
+}
+
+function options(t: schema.Tree, look: Look, walk: Walk, id: int): int {
+  const value = tested(t, look, walk, id)
+  return value < 0 ? NONEMPTY : value >= FORMS ? EITHER : value
+}
+
+function tested(t: schema.Tree, look: Look, walk: Walk, id: int): int {
+  if (id < 0) { return EITHER }
+  const kind = t.nodes[id].tag
+  const kids = t.nodes[id].kids
+  const op = t.nodes[id].text
+  if (kind == tag.NAME || kind == tag.TRY_STMT || kind == tag.CALL) {
+    const value = walk.tests.get(kind == tag.NAME ? t.nodes[id].ref : id)
+    if (value != null) { return value }
+    const at = origin(t, id)
+    return at >= 0 && t.nodes[at].tag == tag.BOOL_LIT ? t.nodes[at].text == "true" ? BOTH : NEITHER : EITHER
+  }
+  if (kind == tag.BOOL_LIT) { return op == "true" ? BOTH : NEITHER }
+  if (kind == tag.RECORD_LIT) { return FORMS + id }
+  if (kind == tag.MEMBER || kind == tag.OPTIONAL_MEMBER) {
+    const owner = tested(t, look, walk, kids[0])
+    if (op == "length" && owner == TEXT) { return LENGTH }
+    if (op == "length" && owner == MISSING && kind == tag.OPTIONAL_MEMBER) { return MISSING }
+    if (owner >= FORMS) {
+      for (const entry of t.nodes[owner - FORMS].kids) {
+        if (t.nodes[entry].tag != tag.ENTRY || t.nodes[entry].text == "") { return EITHER }
+        if (t.nodes[entry].text == op) {
+          const field = look.fields.get(`test ${entry} ${walk.hollow.catcher}`)
+          return field == null ? EITHER : field
+        }
+      }
+    }
+    return EITHER
+  }
+  if (kind == tag.UNARY && op == "!") { return inverted(options(t, look, walk, kids[0])) }
+  if (kind == tag.TERNARY && t.nodes[id].ty == typekey.BOOL) {
+    const test = options(t, look, walk, kids[0])
+    return (options(t, look, walk, kids[1]) & lanes(test & BOTH)) | (options(t, look, walk, kids[2]) & lanes(test >> 2))
+  }
+  if (kind != tag.BINARY) { return EITHER }
+  if (op == "&&" || op == "||") {
+    if (opposed(t, op, kids[0], kids[1])) { return op == "&&" ? NEITHER : BOTH }
+    const one = options(t, look, walk, kids[0])
+    const other = options(t, look, walk, kids[1])
+    const all = one & other
+    const any = one | other
+    return op == "&&" ? (all & BOTH) | (any & NEITHER) : (any & BOTH) | (all & NEITHER)
+  }
+  const a = origin(t, kids[0])
+  const b = origin(t, kids[1])
+  if (a < 0 || b < 0) { return EITHER }
+  const first = t.nodes[a].tag
+  const reverse = first == tag.INTEGER || first == tag.STRING_LIT || first == tag.NONE_LIT || first == tag.BOOL_LIT
+  const left = tested(t, look, walk, kids[reverse ? 1 : 0])
+  const right = t.nodes[reverse ? a : b]
+  const zero = left == LENGTH && right.tag == tag.INTEGER && right.text == "0"
+  const one = left == LENGTH && right.tag == tag.INTEGER && right.text == "1"
+  const blank = right.tag == tag.STRING_LIT && right.text == ""
+  if (op == "??" && !reverse && left == MISSING) {
+    return blank ? TEXT : right.tag == tag.INTEGER && right.text == "0" ? LENGTH : EITHER
+  }
+  if (one && op == (reverse ? ">" : "<")) { return EMPTY }
+  if (one && op == (reverse ? "<=" : ">=")) { return NONEMPTY }
+  if (zero && op == (reverse ? ">=" : "<=")) { return EMPTY }
+  if (zero && op == (reverse ? "<" : ">")) { return NONEMPTY }
+  if (op != "==" && op != "!=") { return EITHER }
+  if (first == t.nodes[b].tag && (first == tag.INTEGER || first == tag.BOOL_LIT || first == tag.STRING_LIT)) {
+    return (t.nodes[a].text == t.nodes[b].text) == (op == "==") ? BOTH : NEITHER
+  }
+  if (left == TEXT && right.tag == tag.STRING_LIT && !blank) {
+    return op == "==" ? READ | NEITHER : BOTH | (READ << 2)
+  }
+  if (zero || left == TEXT && blank || left == MISSING && right.tag == tag.NONE_LIT) {
+    return op == "==" ? EMPTY : NONEMPTY
+  }
+  if (left >= 0 && left < FORMS && right.tag == tag.BOOL_LIT) {
+    return (op == "==") == (right.text == "true") ? left : inverted(left)
+  }
+  return EITHER
+}
+
+function inverted(test: int): int {
+  return (test >> 2) | ((test & BOTH) << 2)
+}
+
 function holds(t: schema.Tree, look: Look, walk: Walk, id: int): int {
   const kind = t.nodes[id].tag
   const kids = t.nodes[id].kids
@@ -556,28 +893,47 @@ function equal(t: schema.Tree, worth: int, id: int): int {
   return OTHER
 }
 
-function puts(t: schema.Tree, look: Look, facts: Map<int, Map<string, int>>, hollow: Hollow, call: int): int {
+function puts(t: schema.Tree, mut look: Look, mut walk: Walk, call: int, drops: bool, tests: Map<int, int> | null) {
+  const hollow = walk.hollow
+  const facts = drops ? look.drops : look.calls.writes
   const ref = t.nodes[call].ref
   if (ref < 0) {
-    const args = ast.tail(t, call, 1)
     const name = t.nodes[call].target.startsWith("#files.") ? readings.operation(t, call) : ""
+    const effect = drops ? name == DROP : readings.member(callers.WRITES, name)
     const mine = facts.get(hollow.fn)
-    return (name == DROP || readings.member(callers.WRITES, name)) && mine != null && mine.get(hollow.key) == call && readings.spot(t, callers.paramsOf(t, hollow.fn), args[name == "files.rename" ? 1 : 0], 0) == hollow.key ? call : -1
+    if (effect && (walk.live == DENIED || mine != null && mine.get(hollow.key) == call) && callers.opens(t, hollow.fn, call, name) == hollow.key) {
+      walk.site = call
+      walk.drops = drops
+    }
+    return
   }
   const mine = facts.get(ref)
-  if (mine == null) {
-    return -1
-  }
-  let asks = false
+  if (mine == null) { return }
   const known = look.calls.reads.get(ref)
   const texts: string[] = known == null ? [] : known.keys()
   for (const key of texts) {
-    asks = asks || callers.passed(t, hollow.fn, key, call) == hollow.key
+    if (callers.passed(t, hollow.fn, key, call) == hollow.key) { return }
   }
   for (const key of mine.keys()) {
-    if (!asks && callers.passed(t, hollow.fn, key, call) == hollow.key) {
-      return call
+    if (callers.passed(t, hollow.fn, key, call) != hollow.key) { continue }
+    if (tests == null) {
+      walk.site = call
+      walk.drops = drops
+      return
+    }
+    let child = started({ fn: ref, key: key, catcher: hollow.catcher, value: -1, worth: OTHER, test: EITHER, direct: false }, walk.depth + 1)
+    child.live = walk.live
+    child.tests = tests
+    const args = t.nodes[call].kids
+    const params = callers.paramsOf(t, ref)
+    for (let i = 0; i < params.length && i + 1 < args.length; i += 1) {
+      child.held.set(params[i], valued(t, look, walk, args[i + 1]))
+    }
+    step(t, look, child, t.nodes[ref].kids[3])
+    if (child.site >= 0) {
+      walk.site = child.site
+      walk.drops = child.drops
+      return
     }
   }
-  return -1
 }

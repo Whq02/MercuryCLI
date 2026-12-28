@@ -41,6 +41,11 @@ function levels(model: string, subscription: bool, native: bool): Map<string, st
     }
     served.set(word, level)
   }
+  for (const level of live.supportedReasoningEfforts) {
+    if (level != gptPins.PERSISTENT && !served.has(level)) {
+      served.set(level, level)
+    }
+  }
   if (subscription && live.supportedReasoningEfforts.includes(gptPins.PERSISTENT)) served.set(gptPins.PERSISTENT, gptPins.PERSISTENT_ON_A_PLAN)
   return served
 }

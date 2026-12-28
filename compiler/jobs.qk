@@ -1,3 +1,4 @@
+const ENTRY = "$job"
 const STEP = "main.main$step"
 const TURNABLE = 0x100000000
 const CATCHES = 0x200000000
@@ -63,18 +64,33 @@ function lower(mut t: schema.Tree, mut b: schema.Table, mut functions: schema.Pi
     }
     codes.set("main.main", 0)
   }
+  let spawned: string[] = []
+  if (t.arenas.length > 0) {
+    spawned = codes.keys()
+    codes = new Map()
+  }
   let on: bool[] = []
   let calls: int[][] = []
   for (const p of functions) {
     on.push(codes.has(p.name))
     calls.push(on[on.length - 1] || p.name.startsWith("rt_") ? [] : waits(p, codes, index))
   }
+  let exact: Map<int, bool> = new Map()
+  if (spawned.length > 0) {
+    const reached = inArena(t, b, functions, index, calls, spots, values, exact)
+    for (const name of spawned) {
+      const i = at(index, name)
+      if (reached.has(i)) { continue }
+      codes.set(name, codes.size)
+      on[i] = true
+    }
+  }
   let waiting: Map<string, int[]> = new Map()
   let grew = true
   while (grew) {
     grew = false
     for (let i = 0; i < functions.length; i += 1) {
-      if (!on[i] && (coded(calls[i], on) || paused(t, spots[i], waiting))) {
+      if (!on[i] && (coded(calls[i], on) || spots[i].length > 0 && !exact.has(i) && paused(t, spots[i], waiting))) {
         codes.set(functions[i].name, codes.size)
         on[i] = true
         grew = true
@@ -103,13 +119,11 @@ function lower(mut t: schema.Tree, mut b: schema.Table, mut functions: schema.Pi
       diag.reject(t, b, order, "order with a comparator that does not wait: sort calls it between two items, where no job can pause")
     }
   }
-  let levels: int[][] = []
-  for (const piece of functions) {
-    if (codes.has(piece.name)) {
-      const before = depths(piece)
-      levels.push(before)
-      sizes.set(piece.name, piece.slots + before[piece.ops.length] + 2)
-    }
+  if (lower.reviewOnly(t)) {
+    let ending = lower.piece("main.main", 1, 1)
+    jobemit.finish(t, b, ending)
+    functions.push(ending)
+    return true
   }
   let heaps: Map<string, int> = new Map()
   for (const root of t.roots) {
@@ -131,6 +145,23 @@ function lower(mut t: schema.Tree, mut b: schema.Table, mut functions: schema.Pi
     const ty = values.get(name)
     if (ty == null || !typekey.heap(t.sigs[t.outer[ty]].result)) { continue }
     gives.set(name, 1)
+  }
+  for (const name of spawned) {
+    if (codes.has(name)) { continue }
+    const entry = jobEntry(functions[at(index, name)])
+    index.set(entry.name, functions.length)
+    codes.set(entry.name, codes.size)
+    if (gives.has(name)) { gives.set(entry.name, 1) }
+    functions.push(entry)
+    spots.push([])
+  }
+  let levels: int[][] = []
+  for (const piece of functions) {
+    if (codes.has(piece.name)) {
+      const before = depths(piece)
+      levels.push(before)
+      sizes.set(piece.name, piece.slots + before[piece.ops.length] + 2)
+    }
   }
   const places = located(functions, codes, index)
   const held = holding(functions, codes, index)
@@ -516,6 +547,152 @@ function paused(t: schema.Tree, shapes: string[], waiting: Map<string, int[]>): 
 
 function target(code: int, text: string): string {
   return code == opcode.CALL && text == "rt_door.call" ? "rt_job.door" : text
+}
+
+function visit(mut seen: Map<int, bool>, mut queue: int[], piece: int) {
+  if (piece >= 0 && !seen.has(piece)) {
+    seen.set(piece, true)
+    queue.push(piece)
+  }
+}
+
+function initial(t: schema.Tree, body: int, decl: int, read: int): bool {
+  for (const stmt of t.nodes[body].kids) {
+    if (stmt == decl) { continue }
+    const node = t.nodes[stmt]
+    if ((node.tag == tag.CONST_DECL || node.tag == tag.LET_DECL) && node.kids.length == 2 && node.kids[1] == read) { return true }
+    if (emitwrite.mentions(t, stmt, decl)) { return false }
+  }
+  return false
+}
+
+function replacements(t: schema.Tree, body: int, decl: int, mut callees: int[]): bool {
+  const before = callees.length
+  let nodes = [body]
+  for (let k = 0; k < nodes.length; k += 1) {
+    const node = t.nodes[nodes[k]]
+    if (node.tag == tag.ASSIGN && callers.rootOf(t, node.kids[0]) == decl) {
+      if (node.text != "=" || t.nodes[node.kids[0]].tag != tag.NAME) { return false }
+      callees.push(node.kids[1])
+    } else if (node.tag == tag.CALL && node.ref >= 0) {
+      const params = callers.paramsOf(t, node.ref)
+      for (let j = 1; j < node.kids.length && j <= params.length; j += 1) {
+        const param = params[j - 1]
+        if (t.nodes[param].tag != tag.MUT_PARAM || callers.rootOf(t, node.kids[j]) != decl) { continue }
+        if (t.nodes[decl].tag == tag.MUT_PARAM || t.nodes[node.ref].tag != tag.FN) { return false }
+        if (!replacements(t, t.nodes[node.ref].kids[3], param, callees)) { return false }
+      }
+    }
+    for (const child of node.kids) {
+      if (child >= 0) { nodes.push(child) }
+    }
+  }
+  return callees.length > before
+}
+
+function fixedCalls(t: schema.Tree, b: schema.Table, name: string, index: Map<string, int>, count: int): int[] {
+  const fn = bindings.found(b, name)
+  if (fn < 0 || t.nodes[fn].tag != tag.FN || t.nodes[fn].target != name) { return [] }
+  let callees: int[] = []
+  let nodes = [t.nodes[fn].kids[3]]
+  for (let k = 0; k < nodes.length; k += 1) {
+    const node = t.nodes[nodes[k]]
+    if (node.tag == tag.ARROW && closures.lifted(t, nodes[k])) { continue }
+    if (node.tag == tag.CALL && node.target == closures.ARROW) { callees.push(node.kids[0]) }
+    for (const child of node.kids) {
+      if (child >= 0) { nodes.push(child) }
+    }
+  }
+  if (callees.length != count) { return [] }
+  let seen: Map<int, bool> = new Map()
+  let found: int[] = []
+  for (let k = 0; k < callees.length; k += 1) {
+    const id = callees[k]
+    if (id < 0) { return [] }
+    if (seen.has(id)) { continue }
+    seen.set(id, true)
+    const node = t.nodes[id]
+    if (node.tag == tag.ARROW) {
+      const to = index.get(closures.ARROW + String(id))
+      if (to == null) { return [] }
+      found.push(to)
+    } else if (node.tag == tag.TERNARY) {
+      callees.push(node.kids[1])
+      callees.push(node.kids[2])
+    } else if (node.tag == tag.NAME && node.ref >= 0) {
+      const decl = t.nodes[node.ref]
+      if (decl.tag != tag.CONST_DECL && decl.tag != tag.LET_DECL || decl.kids.length != 2) { return [] }
+      const body = t.nodes[fn].kids[3]
+      if (seen.has(node.ref)) { continue }
+      if (t.written.has(node.ref) && !initial(t, body, node.ref, id)) {
+        if (!replacements(t, body, node.ref, callees)) { return [] }
+        seen.set(node.ref, true)
+      }
+      callees.push(decl.kids[1])
+    } else {
+      return []
+    }
+  }
+  return found
+}
+
+function inArena(t: schema.Tree, b: schema.Table, functions: schema.Piece[], index: Map<string, int>, mut calls: int[][], spots: string[][], values: Map<string, int>, mut exact: Map<int, bool>): Map<int, bool> {
+  let seen: Map<int, bool> = new Map()
+  let queue: int[] = []
+  let asked: Map<string, bool> = new Map()
+  for (const id of t.arenas) {
+    const mode = t.nodes[id].target
+    if (mode != arenas.RUNTIME && mode != arenas.READS) { continue }
+    const name = t.nodes[t.nodes[id].kids[0]].target
+    const root = index.get(mode == arenas.READS ? name + arenas.HERE : name)
+    if (root == null) { continue }
+    visit(seen, queue, root)
+  }
+  for (let k = 0; k < queue.length; k += 1) {
+    const i = queue[k]
+    for (const to of calls[i]) { visit(seen, queue, to) }
+    if (spots[i].length == 0) { continue }
+    const fixed = fixedCalls(t, b, functions[i].name, index, spots[i].length)
+    if (fixed.length > 0) {
+      exact.set(i, true)
+      for (const to of fixed) {
+        calls[i].push(to)
+        visit(seen, queue, to)
+      }
+      continue
+    }
+    let fresh: string[] = []
+    for (const spot of spots[i]) {
+      if (asked.has(spot)) { continue }
+      asked.set(spot, true)
+      fresh.push(spot)
+    }
+    if (fresh.length == 0) { continue }
+    for (const name of values.keys()) {
+      const to = index.get(name)
+      const ty = values.get(name)
+      if (to == null || ty == null || seen.has(to)) { continue }
+      let candidate: Map<string, int[]> = new Map()
+      hold(candidate, closures.shape(t, ty, false), ty)
+      hold(candidate, closures.shape(t, ty, true), ty)
+      if (paused(t, fresh, candidate)) { visit(seen, queue, to) }
+    }
+  }
+  return seen
+}
+
+function jobEntry(p: schema.Piece): schema.Piece {
+  let q = lower.piece(p.name + ENTRY, p.argc, p.argc)
+  q.library = p.library
+  for (const word of p.ops) {
+    if ((word & 127) == opcode.LINE) {
+      ilist.copy(q, p, word)
+      break
+    }
+  }
+  doorwrap.invoke(q, p.name, -1)
+  ilist.finish(q)
+  return q
 }
 
 function waits(p: schema.Piece, codes: Map<string, int>, index: Map<string, int>): int[] {
@@ -915,6 +1092,16 @@ function step(t: schema.Tree, p: schema.Piece, codes: Map<string, int>, sizes: M
   const gone = ended(p, waits, levels)
   ilist.jump(q, pick)
   ilist.here(q, stops[0])
+  for (const slot of p.temporary) {
+    cell(q, slot)
+    ilist.number(q, 0)
+    ilist.put(q)
+  }
+  if (p.holding.length > 0 || p.temporary.length > 0) {
+    cell(q, -3)
+    ilist.number(q, -1)
+    ilist.put(q)
+  }
   for (let i = 0; i < p.ops.length; i += 1) {
     const word = p.ops[i]
     const code = word & 127
@@ -974,9 +1161,10 @@ function step(t: schema.Tree, p: schema.Piece, codes: Map<string, int>, sizes: M
       ilist.here(q, done)
     } else if (to != "") {
       enter(q, words, depth)
-      ilist.number(q, at(codes, text))
+      const entry = codes.has(text) ? text : text + ENTRY
+      ilist.number(q, at(codes, entry))
       ilist.number(q, n)
-      ilist.number(q, at(sizes, text))
+      ilist.number(q, at(sizes, entry))
       if (code == opcode.CALL) {
         q.jobCalls.push(text + "#")
         pause(q, stops, to, 6, 0)
@@ -1009,7 +1197,12 @@ function step(t: schema.Tree, p: schema.Piece, codes: Map<string, int>, sizes: M
       settle(q, words, depth - 1, handler)
     } else if (code == opcode.LOAD) {
       cell(q, n)
-      ilist.read(q)
+      if (i + 1 < p.ops.length && (p.ops[i + 1] & 127) == opcode.CALL && ilist.text(p, p.ops[i + 1]) == holds.LOSE && holds.listed(p.temporary, n)) {
+        ilist.call(q, "rt_share.clear", 2)
+        i += 1
+      } else {
+        ilist.read(q)
+      }
     } else if (code == opcode.SAVE) {
       cell(q, n)
       ilist.swap(q)
@@ -1088,7 +1281,7 @@ function holding(functions: schema.Piece[], codes: Map<string, int>, index: Map<
   let start = codes.size * 4
   for (const name of codes.keys()) {
     const at = index.get(name)
-    const slots: int[] = at == null ? [] : functions[at].holding
+    const slots: int[] = at == null ? [] : holds.join(functions[at].holding, functions[at].temporary)
     let list = digits(slots.length, 3)
     for (const slot of slots) { list += digits(slot, 3) }
     starts.push(digits(start, 4))

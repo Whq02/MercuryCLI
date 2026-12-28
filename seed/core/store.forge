@@ -29,6 +29,8 @@
  #1 die
 ;
 
+:failat !e G #20 + s @e fail ;
+
 :alloc
  #7 + #fffffffffffffff8 & !n G q !p
  @p @n + G #20000000 + L #0 = [ #1 fail ]

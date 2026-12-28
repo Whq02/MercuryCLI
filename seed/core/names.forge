@@ -93,8 +93,8 @@
 ;
 
 :body
- pos !a module name lookup !p @p symval mtplace #0 G #90 + s
- @p symkind #4 = [ #0 mtenter annotation #3d expect expr mtleave #0 mtframe R ]
+ pos !a module name lookup !p @p symval mtplace #0 G #90 + s #0 G #98 + s
+ @p symkind #4 = [ #0 mtenter annotation #3d expect expr mtleave G #90 + q mtframe R ]
  @p #38 + q mtenter #28 expect
  #29 take #0 = [
   (

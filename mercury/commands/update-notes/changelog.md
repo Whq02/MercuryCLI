@@ -1,5 +1,64 @@
 # Mercury changelog
 
+## 2.0.4
+- Agents can test changes and keep the project rules for code and tools.
+- When you save the `Auto-compact window`, the chat confirms your choice and updates how many tokens you have before the next summary.
+- The check of controlled English accepts the project rules for agents.
+- After `mercury daemon stop` on Windows, the crewmates of a chat stay stopped.
+- If you update Mercury while the agent starts a command, the answer of the command tells the agent that it did not run.
+- A chat that you stopped and opened again stays stopped also after you update Mercury, until you write to it.
+- On Windows, Mercury shows an answer only one time when the text of the chat moves.
+- After you update Mercury while a window is open, `/restart` in a chat without a prompt opens a new chat in the installed version.
+- After `mercury daemon stop`, `/restart` opens the chat again.
+- After you update Mercury, no chat or crewmate reports a change of its history when the API removes part of an earlier reply.
+- When the API removes part of an earlier reply, the chat shows a row only if Mercury changed the chat.
+- After Mercury starts again, it does not report a second time that the API removed part of a crewmate's reply.
+- On Windows, Mercury removes old copies of the program when you change versions.
+- On Windows, only one copy of Mercury waits for old windows to close if you change versions again.
+- You can start or resume a crewmate at any effort level that its model supports.
+- When you start or resume a cloud crewmate, it uses the effort level you select.
+- When you go back to an earlier version, a new chat in the same window answers your first prompt.
+- You can let your chats continue when you close the last terminal.
+- By default, the chats stop 30 seconds after the connection to the phone ends.
+- After `mercury daemon stop`, `/restart` opens the chat in the version you installed while the daemon was stopped.
+- On Linux, your crewmates continue when you close the window as Mercury asks after you update it.
+- In `/crewmates`, Mercury shows an effort level only if you or your agent selected it.
+- A cloud crewmate can use a new effort level from its provider before you update Mercury.
+- The guides tell you what Linux needs, which release `mise` selects and when a new chat reads the last request.
+- If Mercury cannot read a saved SSH host file, it tells you and leaves the file as it is.
+- Mercury shows which file has an incorrect keyboard setting.
+- If Mercury cannot read the sign-in store for a short time, your chat and its crewmates continue when it opens again.
+- On Windows, your chat no longer stops when Mercury sends a large file to a language server.
+- On Windows, Mercury sends a screen update in one step when other jobs run.
+- The guides tell you which project instructions a run reads and how to start the current version of Mercury.
+- On Windows, a folder can replace an empty folder for all correct forms of its path.
+- Mercury tells you why it starts the earlier version and how to start the new one.
+- When Mercury starts a new process for a chat, the chat gets the messages that waited for it.
+- If Mercury finds that your chat no longer works, it tells you and starts a new process.
+- A crewmate is not idle while its command runs or it waits with `Sleep`.
+- On Windows, `mercury update` writes its result to a pipe without a false error.
+- Mercury explains account limits, chat costs and memory use in plain English.
+- Mercury explains the keys, commands, settings and providers in plain English.
+- Mercury shows the two account defaults and names the NVIDIA trial.
+- The guides show the new message for an error in a keyboard setting.
+- On Windows, a command starts in the named folder when the path of the folder is long.
+- Quicksilver finds more errors in your programs, and the first build of Mercury from its source uses less memory.
+- When you open a chat again, the prompt line no longer shows the `/exit` command that closed it.
+- A Quicksilver program gets the right keys and values of a `Map` in an `arena` call after it deletes an entry.
+- When you update Mercury from 2.0.1 during a turn, the turn continues.
+- Mercury does not stop a chat that needs more time to answer.
+- On Windows, Mercury gives a chat more time when the chat waits for a file.
+- On Windows, Mercury waits to see if the chat is still at work before it starts the chat again.
+- The guide says what Mercury does when a chat needs more time to answer.
+- When a Quicksilver program changes the item of a `for` loop, the program continues and the other items stay the same.
+- The guide says when Mercury starts a chat again.
+- On Windows, Mercury measures how long a chat waits for a file, also on a computer with a high load.
+- When you press `Esc` in a chat, the reply of its cloud crewmate continues.
+- The guide says that a chat can start again later on a computer with a high load.
+- `Number.isInteger` gives `true` for a whole number in a `float`, for example 3.0.
+- The guide says what you can do when a chat on Windows waits for a file.
+- On Windows, the window tells you when a chat waits for a file.
+
 ## 2.0.3
 - After you make a Git repository during a chat, a crewmate gets its own worktree in each folder of that repository.
 - The chat can move a crewmate out of its worktree with the next task, and Mercury tells them first where the crewmate can write.
