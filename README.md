@@ -43,7 +43,7 @@
   <a href="https://github.com/Whq02/MercuryCLI/blob/v1.1.11/docs/translations/README.vi.md">Tiếng Việt</a>
 </p>
 
-An agent reads and edits files, runs shell commands, steps through tests and debuggers and checks the results. You pick the model provider, the model and what the agent may do. A new session is told how the last one ended and what it was last asked, and reads your pinned rules; `/handoff` ends a session with a note for the next one and starts it.
+An agent reads and edits files, runs shell commands, steps through tests and debuggers and checks the results. You pick the model provider, the model and what the agent may do. A new session is told how the last one ended. With memory on (`/memory on`), it is also told what the last one was asked, and it reads your pinned rules. `/handoff` ends a session with a note for the next one and starts it.
 
 ![The entire Mercury window as a lead and 4 crewmates fix an invoice CSV that is 6 cents high. The crew rail fills up, the 4 crewmates post their findings, and the lead checks the fix and responds with 13 of 13 passing tests.](docs/media/crew-invoice-fix.gif)
 
@@ -58,7 +58,7 @@ curl -fsSL https://mercury-cli.ai/install | sh     # macOS and Linux (x64 and ar
 irm https://mercury-cli.ai/install.ps1 | iex        # Windows (x64 and arm64), in PowerShell 7 or Windows PowerShell 5.1
 brew install Whq02/mercury/mercury                 # Homebrew: macOS and Linux x64
 npm install -g mercury-tech-cli                    # npm; `bun install -g mercury-tech-cli` is the same package
-mise use -g npm:mercury-tech-cli                   # mise, through the npm package
+mise use -g github:Whq02/MercuryCLI@2.0.3          # mise, from the GitHub release
 ```
 
 `npm`, `bun`, `mise` and Homebrew install Mercury 2.0.
@@ -72,7 +72,7 @@ The install addresses keep an approximate count of script requests by source and
 - **Model providers, `/llmhost` and `/localsetup`:** keep every provider signed in at once: 24 provider families (OpenAI, Anthropic, Google, DeepSeek, Moonshot, Z.AI, OpenRouter, Hugging Face, xAI, Meta, Mistral, Nous Portal, OpenCode Zen, Qwen, MiniMax, Together AI, Cohere, Groq, Cerebras, Fireworks AI, Melious AI, OrcaRouter, Devin, Amazon Bedrock), the key hosts and sign-ins that [mercury/docs/PROVIDERS.md](mercury/docs/PROVIDERS.md) lists, or your own local/hosted weights, and switch models mid-chat; new sessions default to your most recently connected provider. Hosts that take one API key each stand in `/model` as `compat/<id>/<model>` once their key is set in `/logins` or by its variable. Rent or host weights with `/llmhost` and `mercury host` ([mercury/docs/LLM-HOST.md](mercury/docs/LLM-HOST.md)), connect Ollama, LM Studio, vLLM or llama.cpp with `/localsetup` ([mercury/docs/LOCAL-SETUP.md](mercury/docs/LOCAL-SETUP.md)), and see [mercury/docs/PROVIDERS.md](mercury/docs/PROVIDERS.md) and [mercury/docs/MODELS.md](mercury/docs/MODELS.md) for sign-ins and models.
 - **The daily loop, Session Manager and crewmates:** interactive launches open the home screen (New Session, Continue Last once session history exists, Logins/Keys, Session Manager, Default Model and Profiles; use `/health`, `/schedule`, and `/sessions` inside a chat); run parallel sessions from the Session Manager and delegate to cross-provider crewmates (`Crewmate`) in isolated `git worktree` checkouts with project file leases ([mercury/docs/SESSIONS.md](mercury/docs/SESSIONS.md), [mercury/docs/CREW.md](mercury/docs/CREW.md)).
 - **Headless CLI and JSON-RPC runner:** run one-shot prompts with `mercury run "<prompt>"` (`--format json|rows`, `--input rows`, `--partial`), or host multi-turn sessions over stdio with `mercury runner` ([mercury/docs/AUTOMATION.md](mercury/docs/AUTOMATION.md)).
-- **Mneme hybrid RAG project memory:** on-device 118 MB BGE semantic embeddings (`bge-base-en-v1.5`, bundled in every release archive) fused with BM25 word ranking, citation tracking, verbatim pinned rules, contradiction checks, session handoff notes, and the `/memory page` browser page ([mercury/docs/MNEME.md](mercury/docs/MNEME.md)).
+- **Mneme hybrid RAG project memory:** on-device 118 MB BGE semantic embeddings (`bge-base-en-v1.5`, bundled in every release archive) fused with BM25 word ranking, citation tracking, verbatim pinned rules, contradiction checks, session handoff notes, and the `/memory page` browser page ([mercury/docs/MNEME.md](mercury/docs/MNEME.md)). Memory is off until you type `/memory on`, your stored memory stays, and the agent can search your earlier chats while memory is off.
 - **LSP, 57-language AST, DAP debugger and `Eval` cells:** anchored multi-file edits, LSP navigation and previewed refactors ([mercury/docs/LANGUAGE-SERVICE.md](mercury/docs/LANGUAGE-SERVICE.md)), 57-language tree-sitter search and rewrites, Debug Adapter Protocol stepping for failing Python, JS/TS, Go and Rust tests ([mercury/docs/DEBUGGER.md](mercury/docs/DEBUGGER.md)), and persistent Python and JavaScript code cells with browser samples ([mercury/docs/EVAL.md](mercury/docs/EVAL.md), [mercury/docs/SAMPLES.md](mercury/docs/SAMPLES.md)).
 - **Keyless `WebSearch` and markdown `WebFetch`:** asks Google, DuckDuckGo and Brave Search through Mercury's own browser (`/browser install`), reads DuckDuckGo's results page without it, and reads public pages as markdown within a 38,000-character call budget ([mercury/docs/MODELS.md](mercury/docs/MODELS.md), [mercury/docs/WEBFETCH.md](mercury/docs/WEBFETCH.md)).
 - **Computer use, Whisper voice, Saturn, video and editor bridges:** desktop control with `Computer` ([mercury/docs/COMPUTER-USE.md](mercury/docs/COMPUTER-USE.md)), on-device Whisper dictation with `/voice` ([mercury/docs/VOICE.md](mercury/docs/VOICE.md)), recurring or one-shot schedules with `/schedule` ([mercury/docs/SATURN.md](mercury/docs/SATURN.md)), MiniMax video generation ([mercury/docs/MEDIA.md](mercury/docs/MEDIA.md)), and bridges for VS Code (`mercury bridge install`), Zed and other ACP editors (`mercury acp`) and Blender (the `blender` extension, [mercury/docs/EXTENSIONS.md](mercury/docs/EXTENSIONS.md)).
@@ -101,7 +101,7 @@ The install addresses keep an approximate count of script requests by source and
 | `/imagesetup` | Set up local image and video models. |
 | `/llmhost` | Pick a model to rent from Runpod, Vast.ai, Lambda, Hugging Face Inference Endpoints, Hyperstack, Verda or DigitalOcean. Or run it on your own computer. Or connect an existing server. |
 | `/cloud` | Run this project's CI or a Mercury agent on a Linux machine you rent or own, and get the result back. Model keys and sign-ins stay on this computer. |
-| `/restart` | Switch this chat to the installed Mercury build (stops running watches and background shells). |
+| `/restart` | Stop this chat. It opens again on the installed version, and all that it started stays stopped. |
 | `/mcp` | Inspect servers, log in, see the tools and parameters of each server. Reconnect, or turn a server on/off for this chat. |
 
 ## Author
