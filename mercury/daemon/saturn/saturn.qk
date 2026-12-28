@@ -759,6 +759,33 @@ function dropSaturnSelfWakes(sessionId: string, by: string, why: SaturnSelfWakeD
   return out
 }
 
+function pauseSaturnSchedules(sessionId: string, by: string): int uses files, shell, clock, screen fails storeLock.LockBusy | concourseStore.RecordsUnread {
+  let paused = 0
+  concourseStore.updateConcourseWorkers(workers => {
+    let next = workers
+    const key = liveKeyOf(next, sessionId)
+    if (key == null) {
+      return next
+    }
+    const rec = next[key]
+    const standing = rec.schedules ?? []
+    const running = standing.filter(s => s.paused != true)
+    if (running.length == 0) {
+      return next
+    }
+    next.set(key, withSchedules(rec, standing.map(s => s.paused == true ? s : { ...s, paused: true })))
+    for (const s of running) {
+      let details: Map<string, json.Value> = new Map()
+      details.set("op", jsonvalue.text("pause"))
+      details.set("id", jsonvalue.text(s.id))
+      rowScheduleReceipt(rec, by, `schedule '${s.id}' paused — the session was stopped`, details)
+    }
+    paused = running.length
+    return next
+  })
+  return paused
+}
+
 function saturnFactsOf(rec: concourseRecord.ConcourseWorkerRecordV1): SaturnFactsV1 uses files, shell {
   let out: SaturnFactsV1 = {}
   const schedules = rec.schedules

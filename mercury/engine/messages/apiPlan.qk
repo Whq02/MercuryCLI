@@ -1,19 +1,11 @@
-const RULES_ATTACHMENT = "operator_rules"
-
-type Row = { kind: "plain" | "attachment" | "rules" | "result", parts: dialog.Part[] }
+type Row = { kind: "plain" | "attachment" | "result", parts: dialog.Part[] }
 
 function rowKind(part: dialog.Part): string {
   if (part.kind == "result") {
     return "result"
   }
-  if (part.kind == "text") {
-    const attachment = part.attachment ?? ""
-    if (attachment == RULES_ATTACHMENT) {
-      return "rules"
-    }
-    if (attachment != "") {
-      return "attachment"
-    }
+  if (part.kind == "text" && (part.attachment ?? "") != "") {
+    return "attachment"
   }
   return "plain"
 }
@@ -109,8 +101,6 @@ function rowsOf(given: dialog.Part[]): Row[] {
       rows.push({ kind: "result", parts: [part] })
     } else if (kind == "attachment") {
       rows.push({ kind: "attachment", parts: [part] })
-    } else if (kind == "rules") {
-      rows.push({ kind: "rules", parts: [part] })
     } else {
       rows.push({ kind: "plain", parts: [part] })
     }
@@ -701,7 +691,7 @@ function requestFamilyPlan(history: dialog.Turn[], binding: string): dialog.Turn
       }
       if (ask.length > 0 || part.kind == "text" && part.closes == true) {
         ask.push({ ...turn, parts: [part] })
-      } else if (rowKind(part) != "attachment" && rowKind(part) != "rules") {
+      } else if (rowKind(part) != "attachment") {
         own.push(part)
       } else if (part.kind != "text" || part.text != "") {
         apart.push({ role: "user", parts: [part] })

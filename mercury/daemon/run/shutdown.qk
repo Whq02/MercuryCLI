@@ -4,7 +4,13 @@ function stopVerb(reapWorkers: bool): Stopped uses files, shell, screen, network
   let workers: rosterTypes.LiveWorkerFact[] = []
   if (reapWorkers) {
     const live = roster.liveWorkerFacts()
-    const parked = park.parkAllConcourseSessions("daemon:stop", "parked \u{2014} the daemon was stopped")
+    const parked = park.parkAllConcourseSessions("daemon:stop", turnCut.DAEMON_STOPPED.stopped)
+    concourseMarks.markParkedByThePerson(parked.parked)
+    for (const rec of concourseStore.readSessionWorkers().values()) {
+      if (parked.parked.includes(rec.runnerId)) {
+        owner.wakesStop(rec.sessionId, "daemon:stop")
+      }
+    }
     daemonLogStamp.say(`[daemon] stop parks every active session: parked ${parked.parked.length}, released ${parked.released.length} newborn(s), skipped ${parked.skipped.length}${parked.refused.length > 0 ? `, refused ${parked.refused.join(", ")}` : ""}`)
     for (const w of live) {
       if (roster.kill(w.short, "SIGTERM")) {

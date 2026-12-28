@@ -338,8 +338,7 @@ function press(mut s: chat.Screen, bytes: string, now: int, root: bool) uses fil
     }
     if (!covered) {
       let state = s.state
-      const offered = key.name == "tab" && composer.emptyPlainPrompt(state.composer) && composer.suggested(state.composer, useComposerState.facts(state)).ghost != null
-      const railed = helmFocus.press(state, key, composer.emptyPlainPrompt(state.composer) && !offered, now)
+      const railed = helmFocus.press(state, key, composer.emptyPlainPrompt(state.composer), now)
       s.state = state
       if (railed.run != "") {
         queued(s, railed.run, true)

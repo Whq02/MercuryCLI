@@ -26,7 +26,7 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
   if (existing != null) {
     fail gitResult.refused(gitResult.worktreeAlreadyEntered(existing.worktreePath))
   }
-  const root = git.findCanonicalGitRoot(filesCwd.getCwd(""))
+  const root = git.askedCanonicalGitRoot(filesCwd.getCwd(""))
   let options: worktree.SessionWorktreeOptions = { permission: permissionDoor.toolPermissionContext() }
   if (root != null) {
     options.gitRoot = root

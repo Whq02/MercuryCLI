@@ -58,11 +58,11 @@ function announcedAgain(folded: dialog.Turn[]): dialog.Turn[] {
   return parts.length == 0 ? [] : [{ role: "user", parts }]
 }
 
-function projectManualFold(history: dialog.Turn[], meter: foldMeasure.FoldMeter, now: string, tail: foldTail.Needs): ManualFoldProjection | null {
+function projectManualFold(history: dialog.Turn[], meter: foldMeasure.FoldMeter, tail: foldTail.Needs): ManualFoldProjection | null {
   if (history.length == 0) {
     return null
   }
-  const recap: dialog.Turn = { role: "user", parts: [dialog.text(foldEntries.recap([{ from: "", to: "", text: standInEntry() }], now, ""))] }
+  const recap: dialog.Turn = { role: "user", parts: [dialog.text(foldEntries.recap([{ from: "", to: "", text: standInEntry() }], ""))] }
   const wants: foldTail.Needs = { ...tail, base: foldMeasure.count(meter, [recap]), wall: null }
   const choice = foldTail.chooseFoldTail(wants) catch (e: foldLimits.Failed) {
     return null

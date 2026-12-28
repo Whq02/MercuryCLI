@@ -30,7 +30,7 @@ function askedAfterResults(turn: dialog.Turn): int {
   return at < 0 ? 0 : turn.parts.length - 1 - at
 }
 
-function addCacheBreakpoints(messages: dialog.Turn[], enablePromptCaching: bool, skipCacheWrite: bool, cacheControl: dialog.CacheControl, outside: int): dialog.CacheMarker | null {
+function addCacheBreakpoints(messages: dialog.Turn[], enablePromptCaching: bool, skipCacheWrite: bool, cacheControl: dialog.CacheControl): dialog.CacheMarker | null {
   let markerIndex = messages.length - 1
   const asked = skipCacheWrite && markerIndex >= 0 ? askedAfterResults(messages[markerIndex]) : 0
   if (skipCacheWrite && asked == 0) {
@@ -39,9 +39,7 @@ function addCacheBreakpoints(messages: dialog.Turn[], enablePromptCaching: bool,
   if (markerIndex < 0) {
     return null
   }
-  const msg = messages[markerIndex]
-  const rides = markerIndex == messages.length - 1 ? max(outside, asked) : 0
-  const part = msg.role == "user" ? messageParams.encodeAnthropicTurn(msg, true, enablePromptCaching, rides) : messageParams.encodeAnthropicTurn(msg, true, enablePromptCaching, rides)
+  const part = messageParams.encodeAnthropicTurn(messages[markerIndex], true, enablePromptCaching, asked)
   return part < 0 ? null : { turn: markerIndex, part, cacheControl }
 }
 

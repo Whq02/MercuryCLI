@@ -234,10 +234,10 @@ door function settle(): int uses files, random, clock {
   return queued(whole.path, whole.image, whole.base)
 }
 
-door function resumed(path: string, image: boardStore.Board, withSteps: bool) uses files, random, clock {
+door function resumed(path: string, image: boardStore.Board, rewrite: bool) uses files, random, clock {
   const whole = based(path, image)
-  announced = withSteps ? whole : { ...whole, base: "", landed: true }
-  if (withSteps) {
+  announced = rewrite ? whole : { ...whole, base: "", landed: true }
+  if (rewrite) {
     queued(path, image, whole.base)
   }
 }
@@ -410,9 +410,9 @@ function kept(history: dialog.Turn[]): bool uses files, random, clock {
     return false
   }
   const steps = stepsOf(path)
-  const loaded = boardStore.restore(text, steps)
+  const { loaded, waitsChanged } = boardStore.restore(text, steps)
   if (loaded) {
-    resumed(path, boardStore.snapshot(), steps.length > 0)
+    resumed(path, boardStore.snapshot(), steps.length > 0 || waitsChanged)
     restoreReceipts(LEAD, history)
     const view = savedView(crew.attached())
     if (view != null) boardStore.restoreChat(view)
@@ -600,7 +600,7 @@ function dispatchWakes() uses files, shell, screen, network, clock, random, secr
     boardStore.receiptsBefore(wake.agent)
     const seat = crew.seatOf(wake.agent)
     if (seat == "") {
-      if (boardStore.claim(wake, now) && boardStore.holdWake(wake, "The crewmate is not loaded in this session.", null)) {
+      if (boardStore.claim(wake, now)) {
         saved()
       }
       continue
@@ -616,7 +616,7 @@ function dispatchWakes() uses files, shell, screen, network, clock, random, secr
       reason = `The recorded directory is unavailable: ${folder}.`
     }
     const waits = boardStore.awaits(wake.agent)
-    if (boardResumeRefusal(wake.agent, seat, wake.event.channel?.kind == "whisper") != null || !boardStore.claim(wake, now)) {
+    if (boardResumeRefusal(wake.agent, seat, wake.event.channel?.kind == "whisper") != null || !boardStore.claim(wake, now, problem)) {
       continue
     }
     const agent = crew.agentNamed(seat)
@@ -625,9 +625,7 @@ function dispatchWakes() uses files, shell, screen, network, clock, random, secr
       reason = "The triggering post could not be delivered; the lead can resume this crewmate."
     }
     if (packet == null || reason != "") {
-      if (boardStore.holdWake(wake, reason, problem)) {
-        saved()
-      }
+      saved()
       debugLog.logForDebugging(`crew board: ${wake.agent} could not resume: ${reason}`, "debug")
       continue
     }
@@ -697,6 +695,13 @@ function settled(agent: string, name: string, status: string, report: string, de
   if (status != "stopped" && crew.seatFacts(name)?.pause == null) {
     boardStore.ended(agent, row)
   }
+}
+
+function leadWaitRows(): systemNotice.Notice[] uses files, random, clock {
+  const rows = boardStore.takeWaitRows()
+  if (rows.length == 0) return []
+  saved()
+  return [systemNotice.reminder(prompts.systemReminder(`${prompts.BOARD_PACKET_RULE}\n${rows.join("\n")}`))]
 }
 
 function leadWakeFree(): systemNotice.Notice[] uses clock {

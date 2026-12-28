@@ -179,7 +179,7 @@ function ContextVisualization(data: analyzeContext.ContextData, plan: contextHea
   for (const file of data.memoryFiles) {
     memoryRows.push({ label: file.path, tokens: file.tokens, note: "" })
   }
-  lines = lines.concat(DetailSection("Memory files", "/memory", memoryRows, ""))
+  lines = lines.concat(DetailSection("Memory files", "/memory files", memoryRows, ""))
   const skills = data.skills
   let skillRows: DetailRow[] = []
   if (skills != null) {

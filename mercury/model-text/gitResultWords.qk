@@ -104,6 +104,10 @@ const WORKTREE_HOLDS_OTHERS = "The lead or the user made these changes. Commit o
 
 const WORKTREE_OWN_COPY = "Your folder is a git worktree, your own copy of {folder}. A path in this prompt that begins with {folder} means the same file in your copy."
 
+const WORKTREE_ONLY = "In this permission mode, Mercury refuses your changes in {folder} and in the other worktrees of the repository. If the task needs a change there, tell the lead. The lead can move you with `cwd` of ResumeCrewmate."
+
+const WORKTREE_ONLY_LEAD = "In this permission mode, Mercury refuses the changes of the crewmate in {folder} and in the other worktrees of the repository. To let it write there, resume it with `cwd`."
+
 const WORKTREE_LEAVES_OUT: resultText.Pair = { today: "The worktree starts at {commit}. The uncommitted changes of {files} in {folder} are not in it: {names}.", text: "The worktree starts at {commit}. The uncommitted changes of {files} in {folder} are not in it: {names}." }
 
 const ENTERED: resultText.Pair = { today: "Created worktree {location}.", text: "Created worktree {location}." }

@@ -83,7 +83,7 @@ function forkedTurn(name: string, text: string): string uses files, shell, scree
   const parent = agent.toolUseId == "" ? forkedAgent.getLastCacheSafeParams(processState.getSessionId()) : null
   let request = parent == null ? crew.asked(first.on.selector, name, first.on.effort, text, []) : forkedAgent.requestForFork(parent, name, first.on.selector, first.on.effort)
   const guards = parent == null ? crew.guardsOf(name) : workGuards.lead(first.on.selector)
-  let session: chat.Session = { user: 0, model: 0, crew: { name, target: first.on.target, allowed: first.allowed }, rules: "", fold: makeRequest.unrecorded() }
+  let session: chat.Session = { user: 0, model: 0, crew: { name, target: first.on.target, allowed: first.allowed }, fold: makeRequest.unrecorded() }
   request.history.push({ role: "user", parts: turnAttachments.firstTurnContext(request).concat([dialog.text(text)], opening), at: clock.now() })
   makeRequest.opened(session, request.history)
   const status = answered(name, guards, first.on.target, request, session)
@@ -112,7 +112,7 @@ function bareTurn(name: string, text: string): BareEnd uses files, shell, screen
     return { answered: false, answer: null, turns: 0, detail: prompts.TURN_FAILED }
   }
   let request = crew.asked(first.on.selector, name, first.on.effort, text, [])
-  let session: chat.Session = { user: 0, model: 0, crew: { name, target: first.on.target, allowed: first.allowed }, rules: "", fold: makeRequest.unrecorded() }
+  let session: chat.Session = { user: 0, model: 0, crew: { name, target: first.on.target, allowed: first.allowed }, fold: makeRequest.unrecorded() }
   request.history.push({ role: "user", parts: turnAttachments.firstTurnContext(request).concat([dialog.text(text)]), at: clock.now() })
   makeRequest.opened(session, request.history)
   const status = answered(name, crew.guardsOf(name), first.on.target, request, session)
@@ -201,7 +201,7 @@ function oneTurn(name: string, input: crew.SeatTurn, opening: dialog.Part[]): in
   let request = crew.asked(first.on.selector, name, first.on.effort, input.kind == "message" ? input.text : "", first.history)
   const guards = first.history.length == 0 ? crew.guardsOf(name) : workGuards.asTold()
   refusedPictures.remember(first.history)
-  let session: chat.Session = { user: 0, model: 0, crew: { name, target: first.on.target, allowed: first.allowed }, rules: "", fold: makeRequest.unrecorded() }
+  let session: chat.Session = { user: 0, model: 0, crew: { name, target: first.on.target, allowed: first.allowed }, fold: makeRequest.unrecorded() }
   const initial = input.kind == "wake" ? attachmentDrain.noticeParts(ungranted == "" ? input.notices : [...input.notices, systemNotice.reminder(prompts.wokenWithoutLeases(ungranted))], clock.now()) : input.from == "mercury" ? attachmentDrain.noticeParts([systemNotice.reminder(input.text)], clock.now()) : [dialog.text(input.text)]
   let opened: dialog.Turn = { role: "user", parts: turnAttachments.firstTurnContext(request).concat(initial, attachmentDrain.noticeParts(crew.openingNotices(name).map(notice => systemNotice.reminder(notice)), clock.now()), opening), at: clock.now() }
   if (input.kind == "message" && input.from == "main") {

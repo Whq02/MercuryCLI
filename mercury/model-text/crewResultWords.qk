@@ -128,7 +128,7 @@ const RESUME_MESSAGE_EMPTY: resultText.Pair = { today: "The message must not be 
 
 const RESUME_MAIN: resultText.Pair = { today: "Cannot resume \"main\": the main agent is not a crewmate. A crewmate reaches it with a CrewBoard post that names main.", text: "Cannot resume \"main\". The main agent is not a crewmate. A crewmate can name main in a CrewBoard post to reach it." }
 
-const RESUME_LEAD_ONLY_OVERRIDES: resultText.Pair = { today: "Only the lead can interrupt a seat or change its model or effort. Ask the lead on its next active turn.", text: "Only the lead can interrupt a seat or change its model or effort. Ask on the next active lead turn." }
+const RESUME_LEAD_ONLY_OVERRIDES: resultText.Pair = { today: "Only the lead can interrupt a seat or change its model, effort or directory. Ask the lead on its next active turn.", text: "Only the lead can interrupt a seat or change its model, effort or directory. Ask on the next active lead turn." }
 
 const RESUME_LEAD_ONLY: resultText.Pair = { today: "Only the lead resumes a seat with ResumeCrewmate. A CrewBoard post that starts with the name of a finished seat gives it a turn; a seat that was stopped or paused waits for the lead, so ask the lead on its next active turn.", text: "Only the lead can use ResumeCrewmate to resume a seat. A CrewBoard post that starts with the name of a finished seat gives it a turn. Stopped or paused seats wait for the lead. Ask the lead on its next active turn." }
 
@@ -152,6 +152,8 @@ const ENGINE: resultText.Pair = { today: "engine: {provider} ({model}) via the n
 const CWD_ABSOLUTE: resultText.Pair = { today: "cwd must be an absolute directory: {spelling} (the session folder is {session})", text: "Use an absolute directory for cwd: {spelling}. Session folder: {session}" }
 
 const CWD_MISSING: resultText.Pair = { today: "cwd does not exist: {spelling} (the session folder is {session})", text: "Missing cwd: {spelling}. Session folder: {session}" }
+
+const CWD_LOCAL: resultText.Pair = { today: "cwd moves a crewmate on this machine. This crewmate runs on a different machine.", text: "`cwd` moves a crewmate on this machine. This crewmate runs on a different machine." }
 
 const CWD_TYPE: resultText.Pair = { today: "cwd is not a folder: {spelling}", text: "Not a folder for cwd: {spelling}" }
 
@@ -224,6 +226,10 @@ const NOT_SENT: resultText.Pair = { today: "{reason}. Nothing was sent.", text: 
 const NOT_WRITTEN: resultText.Pair = { today: "{reason}. Nothing was posted.", text: "{reason}. No post sent." }
 
 const PARENT_CHECKOUT: resultText.Pair = { today: " NOTE: its worktree is gone (already folded or cleaned) — the revived crewmate runs in the PARENT checkout; anything it edits lands in the real tree.", text: " NOTE: A fold or cleanup removed the worktree. The crewmate now runs in the PARENT checkout. Its edits change the actual tree." }
+
+const MOVED: resultText.Pair = { today: " NOTE: the lead moved you to the directory {directory}. Commands and relative paths start there, and you can write there.", text: " NOTE: The lead moved you to the directory {directory}. Commands and relative paths start there. You can write there." }
+
+const MOVED_LEAD: resultText.Pair = { today: " The crewmate now works in {directory} and can write there.", text: " The crewmate now works in {directory} and can write there." }
 
 const EARLIER_WORK: resultText.Pair = { today: " Its earlier work is on the branch {branch}.", text: " Its earlier work is on the branch {branch}." }
 

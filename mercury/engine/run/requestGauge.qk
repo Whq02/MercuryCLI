@@ -177,7 +177,7 @@ function turnFeed(turn: dialog.Turn): string {
   const role = turn.role == "assistant" ? "assistant" : "user"
   let rows: string[] = []
   for (const part of turn.parts) {
-    if (part.kind == "text" && (part.attachment == "operator_rules" || part.virtual == true)) {
+    if (part.kind == "text" && part.virtual == true) {
       continue
     }
     const row = (turn.role == "assistant" ? null : dialog.rowOf(part)) ?? partJson(part)

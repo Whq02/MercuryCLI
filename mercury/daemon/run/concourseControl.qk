@@ -290,6 +290,10 @@ function concourseControl(action: string, sessionId: string, by: string, raw: Ma
     dropSelfWakesAtFlip(sessionId, by, "interrupted")
     return { outcome: "applied", detail: `${hard ? "second interrupt" : action} ${rec.runnerId}` }
   }
+  if (action == sessionVerbs.daemonAction("stopWithItsWork")) {
+    owner.stopsLater(by, sessionId)
+    return { outcome: "applied", detail: `${rec.runnerId} stops with all that it started` }
+  }
   if (action == sessionVerbs.daemonAction("stop")) {
     owner.cutTurn(rec.runnerId, "")
     const out = stop.stopConcourseSession(sessionId, by, null)

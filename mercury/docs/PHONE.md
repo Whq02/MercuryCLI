@@ -69,7 +69,7 @@ On a Mac, your terminal application must have the `Screen Recording` permission.
 
 The phone can be on a different network, for example on mobile data. Tailscale must be on, on both devices. Without Tailscale there is no connection, also not on the same Wi-Fi.
 
-While a phone is paired and `/phone` is on, the phone can start new work when no Mercury window is open. This work continues. But a task that you started on the computer stops when you close its window. To prevent this, first send a message to this chat from the phone.
+While a phone is paired and `/phone` is on, the phone can start Mercury when no Mercury window is open: select `Start`. While the phone is connected, the chats continue after you close the last window on the computer. The chats stop 30 seconds after the connection to the phone ends.
 
 A computer on mains power does not go into sleep mode by itself while a phone is paired and `/phone` is on.
 

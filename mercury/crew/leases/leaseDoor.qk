@@ -45,6 +45,10 @@ function leaseRefusalForProgram(root: string, text: string, written: string[], s
   return leaseGate.leaseRefusalForProgram(root, text, written, leaseHolders.acting(seat))
 }
 
+function laneFence(seat: string): leaseGate.Fence | null uses files, shell, clock, random {
+  return leaseGate.fenceFor(leaseHolders.acting(seat))
+}
+
 function writtenPathsOf(name: string, given: json.Value): string[] {
   if (name == "Write" || name == "Edit") {
     const path = wirecore.filled(wirecore.at(given, "file_path"))

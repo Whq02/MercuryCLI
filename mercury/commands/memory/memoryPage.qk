@@ -1,9 +1,7 @@
-const MEMORY_PAGE_MEMORY_OFF_SENTENCE = "memory is off (memory.enabled is false in settings) \u{2014} there is no library to draw."
-
 function openMemoryPage(): string uses files, shell, network, clock, random, screen {
   const dir = mnemePaths.mnemeLibraryDir()
-  if (!mnemePaths.isMnemeEnabled() || dir == null) {
-    return MEMORY_PAGE_MEMORY_OFF_SENTENCE
+  if (dir == null) {
+    return "this project has no memory folder."
   }
   const mesh = mnemeMeshPage.memoryMesh(dir, mnemeFootnotes.currentLedger(), null)
   const html = mnemeMeshPage.renderMemoryMeshPage(mesh)

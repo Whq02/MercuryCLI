@@ -10,17 +10,9 @@ type FoldAsked = { at: int, text: string, counts: turnReceipt.TurnReceiptCounts 
 
 type Entry = { from: string, to: string, text: string, work?: FoldWork, capsule?: string, asked?: FoldAsked }
 
-type Split = { entry: string, now: string }
-
-function split(answer: string): Split {
+function entryOf(answer: string): string {
   const lines = prompts.cleanedSummary(answer).split("\n")
-  const start = lines.length > 0 && lines[0].trim() == "Summary:" ? 1 : 0
-  for (let i = start; i < lines.length; i += 1) {
-    if (lines[i].startsWith("6. ")) {
-      return { entry: lines.slice(start, i).join("\n").trim(), now: lines.slice(i).join("\n").trim() }
-    }
-  }
-  return { entry: lines.slice(start).join("\n").trim(), now: "" }
+  return lines.slice(lines.length > 0 && lines[0].trim() == "Summary:" ? 1 : 0).join("\n").trim()
 }
 
 function closing(keptTail: bool, newest: operatorTurns.Sender | null, resumes: bool, seat: string): string uses files, shell, random {
@@ -208,19 +200,16 @@ function renderFoldedWork(work: FoldWork | null): string | null {
   return lines.join("\n")
 }
 
-function recap(entries: Entry[], now: string, closes: string): string {
+function recap(entries: Entry[], closes: string): string {
   let body: string[] = []
   let work: FoldWork | null = null
   for (const entry of entries) {
     body.push(entry.text)
     work = entry.work ?? work
   }
-  if (now != "") {
-    body.push(now)
-  }
   const worked = renderFoldedWork(work)
   const capsule = entries.length == 0 ? null : entries[entries.length - 1].capsule ?? null
-  let blocks = [prompts.TURNOVER_INTRO, `Summary:\n${body.join("\n")}${capsule == null ? "" : `\n\n${capsule}`}${worked == null ? "" : `\n\n${worked}`}`, prompts.SUMMARY_STYLE_NOTE]
+  let blocks = [prompts.TURNOVER_INTRO, `Summary:\n${body.join("\n")}${capsule == null ? "" : `\n\n${capsule}`}${worked == null ? "" : `\n\n${worked}`}`]
   if (closes != "") {
     blocks.push(closes)
   }

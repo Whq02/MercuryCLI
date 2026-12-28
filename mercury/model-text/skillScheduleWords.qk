@@ -16,7 +16,7 @@ const SCHEDULE_DAEMON_STOPPED_2 = " daemon\` (or \`"
 
 const SCHEDULE_DAEMON_STOPPED_3 = " daemon run\` in the foreground)."
 
-const SCHEDULE_SKILL_PROMPT = "Manage scheduled local agents. The local daemon runs jobs in this session, even when parked. It uses the user's credentials and local tools, never cloud agents. There is no separate trigger object. For a new scheduled session instead, the user presses \`a\` on \`/schedule\`.\n\n"
+const SCHEDULE_SKILL_PROMPT = "Manage scheduled local agents. The local daemon runs jobs in this session, even when parked. When the user stops the chat or closes Mercury, the jobs stay on hold. It uses the user's credentials and local tools, never cloud agents. There is no separate trigger object. For a new scheduled session instead, the user presses \`a\` on \`/schedule\`.\n\n"
 
 const SCHEDULE_SKILL_PROMPT_2 = "\nProject root: "
 

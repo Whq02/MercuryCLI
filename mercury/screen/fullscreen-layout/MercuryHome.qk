@@ -1,7 +1,5 @@
 type HomeFacts = { git: string, signIn: wallet.NotLoggedInGate, memory: string | null, signpost: bool, onboarding: projectOnboarding.Hint | null }
 
-const MEMORY_OFF = "off (memory.enabled is false in settings)"
-
 function idle(): HomeFacts {
   return { git: "\u{2026}", signIn: { state: "ok" }, memory: null, signpost: false, onboarding: null }
 }
@@ -150,7 +148,7 @@ function gitWord(tree: git.WorkingTree | null): string {
 }
 
 function restOf(model: string, cwd: string): HomeFacts uses files, shell, secrets, clock, random, screen {
-  let memory: string | null = MEMORY_OFF
+  let memory: string | null = `off (${memorySwitch.memoryOffStep()})`
   if (mnemePaths.isMnemeEnabled()) {
     entryKnapsack.composeMemoryAtStart("", processState.getSessionId(), filesCwd.getOriginalCwd(), clock.now(), false)
     const status = entryKnapsack.memoryAtStartStatus()

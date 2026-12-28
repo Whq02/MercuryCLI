@@ -1,4 +1,4 @@
-type Input = { to: string, message: string, model?: string, effort?: string, interrupt?: bool }
+type Input = { to: string, message: string, model?: string, effort?: string, interrupt?: bool, cwd?: string }
 
 function answer(use: tool.Use, success: bool, message: resultText.Pair): dialog.Part {
   return { kind: "result", id: use.id, text: message.today, modelText: resultText.changed(message.today, message.text), failed: !success, blocks: [{ kind: "text", text: message.today }] }
@@ -54,6 +54,20 @@ function unknown(to: string): resultText.Pair {
   const active = running.length == 0 ? crewResult.words("") : resultText.format(crewResultWords.RUNNING, [["names", running.join(", ")]])
   const ended = finished.length == 0 ? crewResult.words("") : resultText.format(crewResultWords.FINISHED, [["names", finished.join(", ")]])
   return { today: resultText.fill(crewResultWords.NO_NAME.today, [["to", to], ["running", active.today], ["finished", ended.today]]), text: resultText.fill(crewResultWords.NO_NAME.text, [["to", to], ["running", active.text], ["finished", ended.text]]) }
+}
+
+function moved(name: string, agentId: string, directory: string): resultText.Pair uses files {
+  if (directory == "") {
+    return crewResult.words("")
+  }
+  filesCwd.seatIn(name, directory)
+  filesCwd.seatIn(agentId, directory)
+  crew.writeSeatMeta(name)
+  return resultText.format(crewResultWords.MOVED, [["directory", directory]])
+}
+
+function movedLead(directory: string): resultText.Pair {
+  return directory == "" ? crewResult.words("") : resultText.format(crewResultWords.MOVED_LEAD, [["directory", directory]])
 }
 
 function recordedSeat(record: string, to: string): crew.SeatMeta | null uses files, clock {
@@ -167,8 +181,9 @@ function validated(given: json.Value, _use: tool.Use): tool.Validation {
   return { today: refusal.today, text: refusal.text }
 }
 
-function posted(use: tool.Use, input: Input, payloads: json.Value[], agentId: string, named: string): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
-  const receipt = boardSeam.post(boardSeam.principal(use.seat), { ...boardSeam.emptyPost(`resume:${use.id}`, "ask", input.message), mentions: [agentId], payloads: payloads.length == 0 ? null : payloads }, false)
+function posted(use: tool.Use, input: Input, payloads: json.Value[], agentId: string, named: string, directory: string): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
+  const note = moved(crew.seatOf(agentId), agentId, directory)
+  const receipt = boardSeam.post(boardSeam.principal(use.seat), { ...boardSeam.emptyPost(`resume:${use.id}`, "ask", `${input.message}${note.text}`), mentions: [agentId], payloads: payloads.length == 0 ? null : payloads }, false)
   if (!receipt.ok) {
     return answer(use, false, crewResult.nested(crewResultWords.NOT_POSTED, [["who", named]], "reason", crewResult.words(receipt.reason, receipt.modelReason)))
   }
@@ -180,7 +195,7 @@ function posted(use: tool.Use, input: Input, payloads: json.Value[], agentId: st
   if (input.effort != null) {
     overrides.push(`effort ${input.effort}`)
   }
-  let parts = [resultText.format(crewResultWords.POSTED, [["who", named]])]
+  let parts = [resultText.format(crewResultWords.POSTED, [["who", named]]), movedLead(directory)]
   if (receipt.note != "") {
     parts.push(crewResult.words(" "))
     parts.push(crewResult.words(receipt.note, receipt.modelNote))
@@ -231,22 +246,27 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
     crew.settles(name)
   }
   const running = crew.busy(name)
-  if (use.seat != "" && (input.interrupt == true || input.model != null || input.effort != null)) {
+  if (use.seat != "" && (input.interrupt == true || input.model != null || input.effort != null || input.cwd != null)) {
     return answer(use, false, crewResultWords.RESUME_LEAD_ONLY_OVERRIDES)
   }
   if (use.seat != "" && !running) {
     return answer(use, false, crewResultWords.RESUME_LEAD_ONLY)
   }
   const named = who(name, agent.id)
+  const cloudRecord = cloudSeat.cloudSeatRecordOf(agent.id)
+  const away = cloudSeat.isCloudSeatRunning(agent.id) || (!running && cloudRecord != null)
+  if (away && input.cwd != null) {
+    return answer(use, false, crewResultWords.CWD_LOCAL)
+  }
+  const directory = input.cwd == null ? "" : crewmateCall.crewmateDirectory(input.cwd)
   if (running && input.interrupt != true) {
-    return posted(use, input, sent.payloads, agent.id, named)
+    return posted(use, input, sent.payloads, agent.id, named, directory)
   }
   const refused = running ? null : launchAuthority.launchRefusal()
   if (refused != null) {
     return answer(use, false, unresumed(named, endedWords(agent.id), crewResult.words(refused), false))
   }
-  const cloudRecord = cloudSeat.cloudSeatRecordOf(agent.id)
-  if (cloudSeat.isCloudSeatRunning(agent.id) || (!running && cloudRecord != null)) {
+  if (away) {
     const was = running ? "stopped" : endedWords(agent.id)
     const body = payloadContracts.messageWithPayloads(input.message, sent.payloads)
     try {
@@ -285,28 +305,29 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
   }
   const body = payloadContracts.messageWithPayloads(input.message, sent.payloads)
   const notice = messageNoticeFor(agent.id, body)
-  if (running && crew.enqueue(name, notice)) {
+  if (running && crew.enqueue(name, `${notice}${moved(name, agent.id, directory).text}`)) {
     accept(use, input, agent, name, next)
     crew.stopping(name, prompts.CREWMATE_CUT_BY_LEAD)
     crew.cut(name)
-    return answer(use, true, resumed(named, "stopped", crew.outputFile(name)))
+    return answer(use, true, crewResult.join([resumed(named, "stopped", crew.outputFile(name)), movedLead(directory)], ""))
   }
   const ended = endedWords(agent.id)
   if (pauseGate.holds(pauseGate.PAUSE_GATE_MAIN_SEAT) || pauseGate.holds(name)) {
     return answer(use, false, unresumed(named, ended, crewResultWords.PAUSE_IN_FORCE, false))
   }
-  const directory = continuationNote.directoryFactsOf(name, agent)
+  const recorded = continuationNote.directoryFactsOf(name, agent)
   if (!crew.taken(name)) {
-    return posted(use, input, sent.payloads, agent.id, named)
+    return posted(use, input, sent.payloads, agent.id, named, directory)
   }
   const current = crew.agentNamed(name)
-  if (directory.cwdFallback == "parent-checkout" && current != null) {
+  if (recorded.cwdFallback == "parent-checkout" && current != null) {
     crew.admit({ ...current, worktreePath: "", worktreeBranch: "", gitRoot: "" })
   }
-  const directoryNote = continuationNote.continuationDirectoryNote(directory, filesCwd.getCwd(""))
+  const directoryNote = directory == "" ? continuationNote.continuationDirectoryNote(recorded, filesCwd.getCwd("")) : movedLead(directory)
+  const told = directory == "" ? directoryNote.today : moved(name, agent.id, directory).text
   crew.revive(name)
   accept(use, input, agent, name, next)
-  crew.begin(name, `${notice}${directoryNote.today}`, "main")
+  crew.begin(name, `${notice}${told}`, "main")
   const turn = crewmateResultBlock.turnWait(name)
   return answer(use, true, crewResult.join([resumed(named, ended, crew.outputFile(name)), directoryNote, turn == null ? resultText.data("") : crewmateResultBlock.turnWaitWords(crewResultWords.RESUMED_WAITS_TURN, turn)], ""))
 }

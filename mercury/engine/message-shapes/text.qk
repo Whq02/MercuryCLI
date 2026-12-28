@@ -139,9 +139,6 @@ function taskNoticeHead(raw: string): string {
 }
 
 function wrapCommandText(raw: string, origin: string): string {
-  if (origin == "" || origin == "human" || origin == "screen-command") {
-    return `${prompts.OPERATOR_NOTICE_HEAD}\n${raw}\n\n${prompts.OPERATOR_NOTICE_TAIL}`
-  }
   if (origin == "task-notification") {
     return wholeReminderWords(raw) ?? `${taskNoticeHead(raw)}\n${raw}`
   }
@@ -149,13 +146,4 @@ function wrapCommandText(raw: string, origin: string): string {
     return `${prompts.ADVISOR_NOTE_HEAD}\n${raw}\n\n${prompts.ADVISOR_NOTE_TAIL}`
   }
   return `${prompts.RUNTIME_NOTICE_HEAD}\n${raw}`
-}
-
-function operatorWordsOf(text: string): string | null {
-  const head = `<${REMINDER_TAG}>\n${prompts.OPERATOR_NOTICE_HEAD}\n`
-  const tail = `\n\n${prompts.OPERATOR_NOTICE_TAIL}\n</${REMINDER_TAG}>`
-  if (!text.startsWith(head) || !text.endsWith(tail) || text.length < head.length + tail.length) {
-    return null
-  }
-  return text.slice(head.length, text.length - tail.length).split(`<\u{200b}/${REMINDER_TAG}`).join(`</${REMINDER_TAG}`).split(`<\u{200b}${REMINDER_TAG}`).join(`<${REMINDER_TAG}`)
 }

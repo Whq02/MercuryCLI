@@ -24,8 +24,6 @@ type Turning = {
   pending: Pending | null,
   advance: foldPolicy.FoldPolicyState,
   entries: foldEntries.Entry[],
-  now: string,
-  rules: operatorRules.Rule[],
   asked: transcriptReader.Asked[],
   openerAt: int,
   submitted?: { id: string | null, said: dialog.Part[], extra: dialog.Part[] },
@@ -39,11 +37,11 @@ type Turning = {
 type Decision = "go" | "again" | "end" | "halt"
 
 function unrecorded(): Turning {
-  return { tracking: null, episode: overflowRecovery.freshOverflowEpisode(), pending: null, advance: { lastFiredTurn: null, rearmed: true }, entries: [], now: "", rules: [], asked: [], openerAt: -1, ledger: null, recorded: 0, turn: 0, record: "" }
+  return { tracking: null, episode: overflowRecovery.freshOverflowEpisode(), pending: null, advance: { lastFiredTurn: null, rearmed: true }, entries: [], asked: [], openerAt: -1, ledger: null, recorded: 0, turn: 0, record: "" }
 }
 
 function recalled(past: transcriptReader.Past, turn: int, record: string): Turning {
-  return { ...unrecorded(), entries: past.entries, now: past.now, rules: past.rules, asked: past.asked, ledger: past.ledger, recorded: past.history.length, turn, record }
+  return { ...unrecorded(), entries: past.entries, asked: past.asked, ledger: past.ledger, recorded: past.history.length, turn, record }
 }
 
 function opened(mut session: chat.Session, history: dialog.Turn[]) {
@@ -323,15 +321,8 @@ function landed(mut request: dialog.Request, mut session: chat.Session, result: 
   }
   const openerAt = session.fold.openerAt
   session.fold.openerAt = carry.length > 0 ? history.length : openerAt >= result.folded ? openerAt - result.folded + 1 : result.facts.turnAsk ? 0 : -1
-  const rules = result.rules ?? null
-  if (rules != null) {
-    noted(session, operatorRules.rulesNote(now, rules), history, history.length)
-    session.fold.rules = rules
-    session.rules = operatorRules.block(rules)
-  }
   session.fold.entries = entries
   session.fold.ledger = result.ledger
-  session.fold.now = result.now
   session.fold.recorded = history.length
   request.history = [...history, ...carry]
   if (recorded) {
@@ -376,8 +367,6 @@ function makeRequest(target: route.Target, mut request: dialog.Request, mut sess
       head,
       carry,
       entries: session.fold.entries,
-      now: session.fold.now,
-      rules: session.fold.rules,
       openerAt: session.fold.openerAt >= split.head ? -1 : session.fold.openerAt,
       ledger: session.fold.ledger,
       zone: localtime.load(),

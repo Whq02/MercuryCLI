@@ -8,8 +8,6 @@ type FoldInput = {
   history: dialog.Turn[],
   carry: dialog.Turn[],
   entries: foldEntries.Entry[],
-  now: string,
-  rules: operatorRules.Rule[],
   openerAt: int,
   ledger: foldLedger.FoldLedger | null,
   instructions: string,
@@ -38,8 +36,8 @@ function makeFitsUnder(params: FitsParams): foldTail.FitsUnder {
   }
 }
 
-function recapTurn(entries: foldEntries.Entry[], now: string, closes: string, ask: dialog.Part[], at: int | null, ledger: foldLedger.FoldLedger | null): dialog.Turn {
-  const summary: dialog.Part = { kind: "text", id: "", text: foldEntries.recap(entries, now, closes), row: ledger == null ? null : transcriptMessages.derived(ledger.boundary, "summary") }
+function recapTurn(entries: foldEntries.Entry[], closes: string, ask: dialog.Part[], at: int | null, ledger: foldLedger.FoldLedger | null): dialog.Turn {
+  const summary: dialog.Part = { kind: "text", id: "", text: foldEntries.recap(entries, closes), row: ledger == null ? null : transcriptMessages.derived(ledger.boundary, "summary") }
   return { role: "user", parts: [summary, ...ask], at }
 }
 
@@ -132,7 +130,7 @@ function foldConversation(input: FoldInput): foldResult.FoldResult uses files, s
   let landing: int | null = ceiling == null ? null : verbatimTail.foldLandingCeiling(ceiling, history, density, meter.density.residuals, turnReserve)
   const own = autoFoldWindow.getModelFoldThreshold(seated, fixed)
   let wall: int | null = ceiling != null && autoFoldWindow.chosenBelowModel(seated) && own > ceiling ? own : null
-  const obligations = foldMeasure.count(meter, [recapTurn(input.entries, input.now, "", [], null, ledger), ...attachedTurns(beforeHookRows, 0)])
+  const obligations = foldMeasure.count(meter, [recapTurn(input.entries, "", [], null, ledger), ...attachedTurns(beforeHookRows, 0)])
   const bar = wall == null ? ceiling : wall
   if (bar != null && input.entries.length > 0 && obligations >= bar) {
     fail foldLimits.Failed { message: obligationsOverThresholdMessage(obligations, ceiling ?? bar), cause: "error" }
@@ -141,22 +139,21 @@ function foldConversation(input: FoldInput): foldResult.FoldResult uses files, s
     fail foldLimits.Failed { message: obligationsOverThresholdMessage(fixed + meter.carry, ceiling ?? bar), cause: "error" }
   }
   const newest = input.partial != true && input.carry.length > 0 ? operatorTurns.senderOf(input.carry[input.carry.length - 1]) : null
-  const stands: turnAsk.Standing = input.partial == true ? { first: null, turn: null, opens: false } : turnAsk.standing(history, input.openerAt, newest == null)
-  const asks = turnAsk.asks(stands)
+  const ask = input.partial == true ? null : turnAsk.standing(history, input.openerAt, newest == null)
+  const asks = turnAsk.asks(ask)
   const keepTail = input.partial != true && verbatimTail.isMercuryFoldKeepTailEnabled()
   const tokenBudget = autoFoldWindow.getFoldTailTokenBudget(seated, null)
   const start = firstWorking(history)
   const fitsUnder = makeFitsUnder({ messages: history, asks, density })
   const selectTail: foldTail.TailSelector = opts => verbatimTail.computeVerbatimRecentTail(history, { tokenBudget, density, maxRounds: opts.maxRounds, fits: opts.fits, asks })
   const capsule = runContinuationCapsule.buildRunContinuationCapsule(owner, [])
-  const gathers = input.seat == "" && input.partial != true && notes == null
-  const promptText = prompts.foldPrompt(instructions, capsule != null, gathers ? foldWords.RULES_ASK : "")
+  const promptText = prompts.foldPrompt(instructions, false)
   const instructed = input.instructions.trim() != ""
   const whole = input.partial == true ? [...input.carry, ...history] : [...history, ...input.carry]
   const base: dialog.Request = { ...toolSchemaDelta.ofConversation({ ...input.request, history: [] }, { ...input.request, history: whole }), admitted: toolEconomy.discoveredToolNames(checkpointRewind.projectRewoundWindows(whole)) }
-  const s: summarise.Summariser = { target: input.target, base, seat: input.seat, family: input.target.family, rules: operatorRules.block(input.rules), instructed }
-  const priorBase = foldMeasure.count(meter, [recapTurn(input.entries, input.now, "", [], null, ledger), ...attachedTurns(beforeHookRows, 0)])
-  const summarised: foldSummary.Summarised = notes != null ? { splitRounds: 0, rawSummary: notes.summary, proseSkipped: null, proseSkippedReceipt: null } : foldSummary.summariseForFold(s, {
+  const s: summarise.Summariser = { target: input.target, base, seat: input.seat, family: input.target.family, update: prompts.foldPrompt(instructions, true), instructed }
+  const priorBase = foldMeasure.count(meter, [recapTurn(input.entries, "", [], null, ledger), ...attachedTurns(beforeHookRows, 0)])
+  const summarised: foldSummary.Summarised = notes != null ? { splitRounds: 0, rawSummary: notes.summary } : foldSummary.summariseForFold(s, {
     messages: history,
     seated,
     fixedTokens: fixed,
@@ -166,9 +163,7 @@ function foldConversation(input: FoldInput): foldResult.FoldResult uses files, s
     tail: { keepTail, tokenBudget, density, asks, selectTail, fitsUnder, base: priorBase, landing, ceiling, wall },
     instructed
   })
-  const offered = gathers && summarised.proseSkipped == null ? operatorRules.offered(summarised.rawSummary) : null
-  const answer = summarised.proseSkipped ?? operatorRules.without(summarised.rawSummary)
-  const skipped = summarised.proseSkippedReceipt
+  const answer = summarised.rawSummary
   if (overflow != null && overflow.source == "provider") {
     const providerLimit = overflow.limitTokens
     if (providerLimit != null) {
@@ -179,11 +174,10 @@ function foldConversation(input: FoldInput): foldResult.FoldResult uses files, s
     }
   }
   foldStatusAndRestore.progress(input.seat, { kind: "stage", stage: "restoring" })
-  const parts = foldEntries.split(answer)
-  const now = parts.now == "" ? input.now : parts.now
+  const text = foldEntries.entryOf(answer)
   const closes = foldEntries.closing(true, newest, input.auto || overflow != null, input.seat)
   const sample = entryPage.stampLocal(input.zone, clock.now())
-  const base = foldMeasure.count(meter, [recapTurn([...input.entries, { from: sample, to: sample, text: parts.entry, capsule }], now, closes, [], null, ledger), ...attachedTurns(beforeHookRows, 0)])
+  const base = foldMeasure.count(meter, [recapTurn([...input.entries, { from: sample, to: sample, text, capsule }], closes, [], null, ledger), ...attachedTurns(beforeHookRows, 0)])
   const wants: foldTail.Needs = { keepTail, tokenBudget, density, asks, selectTail, fitsUnder, base, landing, ceiling, wall }
   const choice = notes != null ? notesChoice(history, notes, tokenBudget) : chosenTail(wants)
   const chosen = choice.tail
@@ -194,7 +188,7 @@ function foldConversation(input: FoldInput): foldResult.FoldResult uses files, s
   const opens = headFirst.opens(history)
   const opening = opens < 0 ? [] : history[opens].parts.filter(headFirst.catalogue).map(part => transcriptMessages.rekeyedPart(part, boundary))
   const above = input.partial == true ? input.carry : []
-  let attached = [...opening, ...(notes != null ? foldAttachments.notesAttachments(input.request, held, preserved) : foldAttachments.assembleAttachments(input.request, held, preserved, [...above, ...foldedHistory(recapTurn(input.entries, now, closes, [], null, ledger), preserved, opening, 0)]))]
+  let attached = [...opening, ...(notes != null ? foldAttachments.notesAttachments(input.request, held, preserved) : foldAttachments.assembleAttachments(input.request, held, preserved, [...above, ...foldedHistory(recapTurn(input.entries, closes, [], null, ledger), preserved, opening, 0)]))]
   if (input.partial != true) attached = attached.map(part => headFirst.inOriginalPosition(part, history))
   const weighed = (parts: dialog.Part[]): int => parts.length == 0 ? 0 : requestGauge.weightedEstimate([{ role: "user", parts }], density)
   const estimateWith = (parts: dialog.Part[]): int => foldLanding.estimate(history, preserved.length, { ...wants, base: base + weighed(parts) }, new Map())
@@ -220,9 +214,9 @@ function foldConversation(input: FoldInput): foldResult.FoldResult uses files, s
   const from = stamps.length > 0 ? stamps[0] : ""
   const to = stamps.length > 0 ? stamps[stamps.length - 1] : ""
   const prior = input.entries.length > 0 ? input.entries[input.entries.length - 1].work ?? null : null
-  const carriedAsk = turnAsk.rows(stands, cut).map(part => transcriptMessages.rekeyedPart(part, boundary))
+  const carriedAsk = turnAsk.rows(ask, cut).map(part => transcriptMessages.rekeyedPart(part, boundary))
   const asked = askedOf(history, cut, input.entries.length > 0 ? input.entries[input.entries.length - 1].asked ?? null : null)
-  const entries: foldEntries.Entry[] = [{ from, to, text: parts.entry, work: foldEntries.foldedWorkOf(history, start, cut, prior), capsule, asked }]
+  const entries: foldEntries.Entry[] = [{ from, to, text, work: foldEntries.foldedWorkOf(history, start, cut, prior), capsule, asked }]
   const closed = foldEntries.closing(landed.keep > 0, newest, input.auto || overflow != null, input.seat)
   let replaced: Map<string, string> = new Map()
   for (const result of landed.results) {
@@ -239,7 +233,7 @@ function foldConversation(input: FoldInput): foldResult.FoldResult uses files, s
   }
   sessionEnvNotice.resetSessionEnvNoticeOnFold(input.seat)
   const byItself = input.auto || overflow != null
-  contextEpochs.advanceContextEpoch(owner, { kind: byItself ? "auto-compact" : "manual-compact", reason: byItself ? "auto-compact threshold" : "operator /compact", at: clock.now() }, skipped != null ? { state: "degraded", reason: skipped } : answer.trim().length < foldLimits.DEGRADED_SUMMARY_LENGTH ? { state: "degraded", reason: `semantic summary under ${foldLimits.DEGRADED_SUMMARY_LENGTH} chars` } : capsule != null ? { state: "installed", reason: "summary + capsule" } : { state: "none", reason: "no substantive run" })
+  contextEpochs.advanceContextEpoch(owner, { kind: byItself ? "auto-compact" : "manual-compact", reason: byItself ? "auto-compact threshold" : "operator /compact", at: clock.now() }, answer.trim().length < foldLimits.DEGRADED_SUMMARY_LENGTH ? { state: "degraded", reason: `semantic summary under ${foldLimits.DEGRADED_SUMMARY_LENGTH} chars` } : capsule != null ? { state: "installed", reason: "summary + capsule" } : { state: "none", reason: "no substantive run" })
   const facts: foldResult.Fold = {
     rounds: landed.rounds,
     tail: landed.tokens,
@@ -249,9 +243,8 @@ function foldConversation(input: FoldInput): foldResult.FoldResult uses files, s
     after: tokensAfter,
     trigger,
     folded: landed.results.length,
-    turnAsk: turnAsk.opened(stands, cut),
-    who: overflow == null ? "" : overflowSignal.overflowWhoClause(overflow),
-    proseSkipped: skipped != null
+    turnAsk: carriedAsk.length > 0,
+    who: overflow == null ? "" : overflowSignal.overflowWhoClause(overflow)
   }
   return {
     summary: answer,
@@ -265,14 +258,11 @@ function foldConversation(input: FoldInput): foldResult.FoldResult uses files, s
     ask: carriedAsk,
     results: landed.results,
     entries,
-    now,
-    history: foldedHistory(recapTurn(entries, now, closed, carriedAsk, clock.now(), kept), tail, posted, clock.now()),
+    history: foldedHistory(recapTurn(entries, closed, carriedAsk, clock.now(), kept), tail, posted, clock.now()),
     attached: posted,
     ledger: kept,
     handedIn: handedIn.length,
     preFoldTokenCount,
-    truePostFoldTokenCount: landed.truePostFoldTokenCount,
-    notes: skipped == null ? [] : [skipped],
-    rules: offered == null ? null : operatorRules.checked(offered, input.rules, [...history, ...input.carry], cut)
+    truePostFoldTokenCount: landed.truePostFoldTokenCount
   }
 }

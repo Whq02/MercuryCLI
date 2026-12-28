@@ -86,7 +86,9 @@ function composeEntryPage(entries: ledger.Entry[], sessionId: string, zone: loca
   if (engines != "") {
     lines.push(engines)
   }
-  lines.push(rulingsLine(dirs))
+  if (mnemePaths.isMnemeEnabled()) {
+    lines.push(rulingsLine(dirs))
+  }
   for (const session of ledger.liveSessions(projectKey)) {
     if (session.sessionId != sessionId && session.sessionId != left) {
       lines.push(`Another session of this work has been live here since ${session.startedAt == "" ? "an unknown time" : stampLocalIso(zone, session.startedAt)}.`)

@@ -1,8 +1,16 @@
 # Memory
 
-<!-- answers: how to make Mercury remember something, what it remembers about you, how to correct, forget or delete it, /memory and its keys, rules for each chat, one project or all projects, what happens to the memory when you rename, move, copy or clone a project, where memory is on the disk, what a provider gets, how to turn memory off -->
+<!-- answers: how to make Mercury remember something, what it remembers about you, how to correct, forget or delete it, /memory and its keys, rules for each chat, one project or all projects, what happens to the memory when you rename, move, copy or clone a project, where memory is on the disk, what a provider gets, how to turn memory on or off -->
 
-Mercury keeps a memory for each project: facts and rules that a later chat can use. It writes there only when you ask. The memory is a folder of text files on your computer. It is on until you turn it off.
+Mercury can keep a memory for each project: facts and rules that a later chat can use. Memory is off until you turn it on. When it is on, Mercury writes there only when you ask. The memory is a folder of text files on your computer.
+
+## Turn memory on
+
+Type `/memory on`. From your next message, Mercury saves a fact or a rule when you ask. Each new chat gets your rules and the facts that match your prompt. Memory stays on in all projects until you type `/memory off`.
+
+While memory is off, `/memory` gives this answer: `Memory is off: /memory on turns it on.`
+
+Earlier versions of Mercury had memory on. If you used it, your facts and rules are still on the disk. Type `/memory on` to use them again.
 
 ## Ask Mercury to remember
 
@@ -99,7 +107,7 @@ If you tell Mercury a rule of the project, it can write the rule into `MERCURY.m
 
 ## What leaves your computer
 
-Memory has no server. The files stay on your computer, and Mercury searches them there. But a model reads what a chat uses, and most models run at a provider. The provider of the chat gets:
+Memory has no server. The files stay on your computer, and Mercury searches them there. But a model reads what a chat uses, and most models run at a provider. When memory is on, the provider of the chat gets:
 
 - the names of the topics and all rules, when each chat starts
 - the facts that match your first prompt, up to 4,000 characters
@@ -110,11 +118,11 @@ If a text must not leave your computer, use a [local model](LLM-HOST.md) or do n
 
 ## Turn memory off
 
-Type `/memory off`. From your next message, Mercury does not save or search, also not in your earlier chats. A new chat gets no facts, no rules and no text of an earlier chat. The files stay. `/memory on` turns it on again.
+Type `/memory off`. From your next message, Mercury does not save or search the memory. A new chat gets no facts, no rules and no text of an earlier chat. The files stay. `/memory on` turns it on again.
 
-A chat that is open keeps the last request of the chat before it. To remove that text also, start a new chat with `/clear`. A new chat still gets the number, the times and the models of your earlier chats in this project.
+A chat that is open keeps the last request of the chat before it. To remove that text also, start a new chat with `/clear`. A new chat still gets the number, the times and the models of your earlier chats in this project. When you ask about an earlier chat, the agent can still read it. See [Sessions](SESSIONS.md).
 
-The switch applies to all projects. The row `Memory` in `/config` does the same. If the settings of the project or managed settings decide, the answer is `Memory stays on.` and the name of these settings.
+The switch applies to all projects. The row `Memory` in `/config` does the same. If the settings of the project or managed settings decide, the answer is `Memory stays off.` or `Memory stays on.` and the name of these settings.
 
 For one start without memory, use `mercury --lean`.
 

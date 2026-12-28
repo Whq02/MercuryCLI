@@ -136,9 +136,7 @@ To make the summary yourself, for example between two tasks, type `/compact`. Yo
 
 After a summary the model does not have the exact older words. Your files do not change. `ctrl+o` shows the summary and the part that stayed. The older part stays in a file on your disk. To find something in it, ask the agent to search the transcript of this chat.
 
-The first message of the chat stays word for word after each summary, to a maximum of 8,000 bytes. If it is longer, its first 8,000 bytes stay.
-
-Put a fact that must stay in `/rules`. Mercury sends your rules with every request. A rule that you add or change in `/rules` stays until you delete it. For each summary, the model also lists the rules from your messages. Mercury keeps a rule from this list only if it is in one of your messages word for word. If a later list does not have that rule, Mercury removes it.
+If Mercury writes the summary while the agent works on a prompt, that prompt stays word for word.
 
 For a new task, type `/clear`. It starts an empty chat in the same folder. The old chat stays in the [Session Manager](SESSIONS.md).
 
@@ -198,7 +196,6 @@ To use the cards without a mouse, press `tab` in the empty composer. Move with `
 | Command | Effect |
 | --- | --- |
 | `/goal all tests pass` | Lets the agent work until the goal is complete. `/goal` shows the goal. |
-| `/rules` | Shows your own rules. Mercury sends them with every request. `a` adds one and `d` deletes one. |
 | `/workbench` | Shows your prompts in this chat and the saved prompts of the project. In `SAVED PROMPTS`, `a` writes one and `s` puts it in the composer. |
 | `/browse` | Shows the files of the project. |
 | `/codemode` | Lets the model write one program for work that needs many tool calls. The same command turns it off. |

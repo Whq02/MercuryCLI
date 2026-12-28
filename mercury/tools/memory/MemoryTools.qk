@@ -214,7 +214,7 @@ function correctCall(given: json.Value, use: tool.Use): dialog.Part uses files, 
   }
   const dir = mnemePaths.mnemeLibraryDir()
   if (dir == null) {
-    return dialog.result(use.id, `${op} refused (off): ${mnemeCorrect.OFF_MESSAGE}`, true)
+    return dialog.result(use.id, `${op} refused (off): ${mnemeCorrect.offMessage()}`, true)
   }
   const consolidated = memoryVerbs.consolidatedIdOf(givenId, dir)
   const id = consolidated ?? givenId

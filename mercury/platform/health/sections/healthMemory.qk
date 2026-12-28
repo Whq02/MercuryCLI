@@ -38,7 +38,7 @@ function thinkingDropGone(): healthCertCore.RemedyOutcome uses files, shell {
 function memoryFrontPage(): healthReport.CheckResult uses files, shell {
   const dir = mnemePaths.mnemeLibraryDir()
   if (!mnemePaths.isMnemeEnabled() || dir == null) {
-    return { status: "off", evidence: "memory is off (memory.enabled is false in settings) \u{2014} nothing is loaded or saved" }
+    return { status: "off", evidence: `${memorySwitch.memoryOffWords()} \u{2014} nothing is loaded or saved` }
   }
   const page = mnemeFrontPage.readFrontPage(dir)
   if (page == null) {
@@ -72,7 +72,7 @@ function semanticEmbedder(): healthReport.CheckResult uses files, shell {
   const ready = embedModels.describeSemanticReadiness()
   const pack = ready.state == "ok" ? `present: ${ready.model} (${ready.dimension} dimensions)` : `degraded: ${ready.words} (${ready.note})`
   if (!mnemePaths.isMnemeEnabled()) {
-    return { status: "off", evidence: `memory is off (memory.enabled is false in settings); the embedder pack is ${pack}` }
+    return { status: "off", evidence: `${memorySwitch.memoryOffWords()}; the embedder pack is ${pack}` }
   }
   const evidence = `${pack}${itemGap.GAP}Recall ranks by ${embedModels.memoryRecallModeWords()}`
   return ready.state == "ok" ? { status: "ok", evidence } : { status: "info", evidence, link: "/memory" }

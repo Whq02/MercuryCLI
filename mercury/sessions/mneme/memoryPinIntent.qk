@@ -37,7 +37,7 @@ const CREWMATE_CORRECT_REFUSAL = "Correct is refused: a crewmate never writes me
 function latestPinIntent(history: dialog.Turn[], crewmate: bool): Request | null {
   if (!crewmate) {
     for (let i = history.length - 1; i >= 0; i -= 1) {
-      const text = operatorRules.ownWords(history[i]).join("\n")
+      const text = operatorTurns.ownWords(history[i]).join("\n")
       if (text.trim() != "") {
         return { at: i, text, history }
       }
@@ -288,7 +288,7 @@ function pinIntentSpan(intent: Request | null, content: string): Pin | null {
   }
   const pin = regex.test(RULE_WORDS, intent.text)
   for (let i = intent.at - 1; i >= 0; i -= 1) {
-    const text = operatorRules.ownWords(intent.history[i]).join("\n")
+    const text = operatorTurns.ownWords(intent.history[i]).join("\n")
     if (text.trim() == "") {
       continue
     }

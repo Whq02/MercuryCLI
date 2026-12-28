@@ -17,7 +17,6 @@ type Note =
   | { kind: "mode", mode: string, chosen: bool }
   | { kind: "grants", chat: string, folder: string, rules: string[] }
   | { kind: "tabs", chat: string, tabs: keptTabs.KeptTab[] }
-  | { kind: "rules", at: int, rules: operatorRules.Rule[] }
   | { kind: "prLink", link: PrLink }
   | { kind: "spend", reply: json.Value }
   | { kind: "restamp", at: int, lastPrompt: string, title: string, agentName: string, link?: PrLink }

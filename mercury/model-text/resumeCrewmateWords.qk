@@ -10,4 +10,6 @@ const FIELD_MODEL = "Model for a finished crewmate's next turn (default: recorde
 
 const FIELD_EFFORT = "Effort for the resumed turn (default: recorded effort). `max` is valid. Unsupported lower tiers fail without adjustment."
 
+const FIELD_CWD = "Absolute directory where the crewmate works from this turn. Default: no change."
+
 const FIELD_INTERRUPT = "Interrupt the current turn for this new turn. Default or false: deliver at the next tool boundary."

@@ -135,15 +135,6 @@ function placed(mut st: FoldState, given: leanRow.Row) {
   st.asking = null
 }
 
-function rulesIn(entry: Map<string, json.Value>): operatorRules.Rule[] {
-  let rules: operatorRules.Rule[] = []
-  for (const each of wirecore.list(jsonvalue.map(entry), "rules")) {
-    const rule: operatorRules.Rule = json.parse(json.stringify(each)) catch { continue }
-    rules.push(rule)
-  }
-  return rules
-}
-
 function replacementsIn(entry: Map<string, json.Value>): pruneToolResults.Replaced[] {
   let replacements: pruneToolResults.Replaced[] = []
   for (const each of wirecore.list(jsonvalue.map(entry), "replacements")) {
@@ -183,8 +174,6 @@ function marked(mut st: FoldState, entry: Map<string, json.Value>) {
       st.order = []
       st.prunes = []
       st.elected = null
-    case "rules":
-      st.past.rules = rulesIn(entry)
     case "prune":
       st.prunes.push({ at: jsonvalue.intOf(entry.get("at")) ?? 0, replacements: replacementsIn(entry) })
     case "file-history-snapshot":
@@ -224,7 +213,7 @@ function chainEndingAt(st: FoldState, tip: string): leanRow.Row[] uses clock {
 }
 
 function recapOf(past: transcriptReader.Past): dialog.Part | null {
-  return past.entries.length == 0 ? null : foldConversation.recapTurn(past.entries, past.now, past.closes, [], null, past.ledger).parts[0]
+  return past.entries.length == 0 ? null : foldConversation.recapTurn(past.entries, past.closes, [], null, past.ledger).parts[0]
 }
 
 function turnsOfChain(chain: leanRow.Row[], recap: dialog.Part | null, first: int): dialog.Turn[] uses clock {
@@ -239,7 +228,7 @@ function shaped(turns: dialog.Turn[], chain: leanRow.Row[], recap: dialog.Part |
   const newest = chain.findLast(row => leanRow.summary(row))
   if (first == 0 && recap != null && history.length > 0 && summary != null && newest != null && summary.uuid == newest.uuid && history[0].parts.length > 0) {
     const row = summary.uuid
-    const rest = history[0].parts.filter(part => dialog.rowOf(part) != row)
+    const rest = turnAsk.withoutEarlier(history[0].parts.filter(part => dialog.rowOf(part) != row))
     history[0].parts = [recap, ...rest.filter(part => !headFirst.constant(part)), ...rest.filter(headFirst.constant)]
   }
   return history

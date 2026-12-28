@@ -3,7 +3,7 @@ const STILLED_WORDS_MS = 250
 const RECEIPT = 8000
 const BOARD = 500
 
-type Session = { user: int, model: int, crew: crew.Crew, rules: string, fold: makeRequest.Turning }
+type Session = { user: int, model: int, crew: crew.Crew, fold: makeRequest.Turning }
 
 type Chatting = { target: route.Target, selector: string, allowed: bool, kept: transcriptsWriter.Kept, status: int, pending: dialog.Part | null, effort: string, prompted: dialog.Part[], sendId?: string }
 

@@ -6,7 +6,6 @@ type Target = { library: mnemeStore.Library, place: mnemeStore.Place, nowIso: st
 
 type Numbered = { library: mnemeStore.Library, seq: int }
 
-const OFF_MESSAGE = "memory is off (memory.enabled is false in settings)."
 const WAITING = "pending:"
 const WAS_HEAD = 120
 const REASON_HEAD = 60
@@ -49,9 +48,13 @@ function numbered(library: mnemeStore.Library, id: string, nowIso: string): Numb
   return { library: { ...put.library, waiting: library.waiting.filter(each => mnemeBuffer.identity(each.row) != own) }, seq: put.seq }
 }
 
+function offMessage(): string uses files, shell {
+  return `${memorySwitch.memoryOffWords()}.`
+}
+
 function onLive(id: string, dir: string, byUser: bool, now: int, change: (target: Target) => Change): MnemeCorrectResult uses files, shell, clock, random {
   if (!mnemePaths.isMnemeEnabled()) {
-    return refusal("off", OFF_MESSAGE)
+    return refusal("off", offMessage())
   }
   const nowIso = dates.iso(now)
   let out = absent(id)
@@ -170,7 +173,7 @@ function unpinFact(seq: int, dir: string, now: int): MnemeCorrectResult uses fil
 
 function strikeWaiting(ts: string, dir: string, byUser: bool, now: int): MnemeCorrectResult uses files, shell, clock, random {
   if (!mnemePaths.isMnemeEnabled()) {
-    return refusal("off", OFF_MESSAGE)
+    return refusal("off", offMessage())
   }
   const id = `${WAITING}${ts}`
   let out = absent(id)

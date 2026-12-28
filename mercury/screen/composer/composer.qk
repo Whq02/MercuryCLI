@@ -18,7 +18,7 @@ function suggested(c: useComposerState.Composer, facts: useComposerState.Facts):
   if (c.recall.historyIndex != 0 || c.search.searching) {
     return useTypeahead.nothing()
   }
-  return useTypeahead.shown(c.typeahead, c.input.text, c.input.at, c.mode, facts.system == "windows", facts.home, facts.now, facts.seats, facts.commands, facts.recentCommands, facts.board, facts.servers, facts.follows)
+  return useTypeahead.shown(c.typeahead, c.input.text, c.input.at, c.mode, facts.system == "windows", facts.home, facts.now, facts.seats, facts.commands, facts.recentCommands, facts.board, facts.servers)
 }
 
 function completed(c: useComposerState.Composer, files: fileSuggestions.SuggestionItem[], index: int, viaEnter: bool): useComposerState.Composer {
@@ -601,8 +601,8 @@ function escape(c: useComposerState.Composer, facts: useComposerState.Facts): Pr
   return edited({ ...cleared, input: input.clear(c.input), recall: useArrowKeyHistory.resetHistory(c.recall), notifications: notificationQueue.enqueueNotification(c.notifications, { key: ESCAPE_CLEAR_NOTIFICATION_KEY, text: CLEARED_NOTIFICATION, priority: "immediate", timeoutMs: CLEARED_NOTIFICATION_MS }, facts.now) })
 }
 
-function taken(c: useComposerState.Composer, text: string, now: int, follows: string = ""): useComposerState.Composer {
-  promptHistory.addToHistory({ display: c.mode == "bash" ? inputModes.BASH_MODE_CHARACTER + text : text, pastedContents: c.pastedContents, follows: follows == "" ? null : follows }, now)
+function taken(c: useComposerState.Composer, text: string, now: int): useComposerState.Composer {
+  promptHistory.addToHistory({ display: c.mode == "bash" ? inputModes.BASH_MODE_CHARACTER + text : text, pastedContents: c.pastedContents }, now)
   return { ...c, mode: "prompt", input: input.take(c.input, text), recall: useArrowKeyHistory.resetHistory(c.recall), pastedContents: new Map() }
 }
 
@@ -615,10 +615,10 @@ function enter(c: useComposerState.Composer, key: keys.Key, facts: useComposerSt
     }
     return edited(changed(c, broken))
   }
-  return submitted(c, facts.now, facts.follows)
+  return submitted(c, facts.now)
 }
 
-function submitted(c: useComposerState.Composer, now: int, follows: string = ""): Pressed {
+function submitted(c: useComposerState.Composer, now: int): Pressed {
   if (c.input.text.trim() == "") {
     return edited(c)
   }
@@ -626,7 +626,7 @@ function submitted(c: useComposerState.Composer, now: int, follows: string = "")
   if (dangling.length > 0) {
     return edited({ ...c, notifications: notificationQueue.enqueueNotification(c.notifications, { key: "paste-ref-dangling", text: promptHistory.pasteUnavailableLine(dangling[0].match), color: "warning", priority: "high", timeoutMs: DANGLING_NOTICE_MS }, now) })
   }
-  return { composer: taken(c, trimEnd(c.input.text), now, follows), act: "submit", text: trimEnd(line(c)), pastedContents: c.pastedContents }
+  return { composer: taken(c, trimEnd(c.input.text), now), act: "submit", text: trimEnd(line(c)), pastedContents: c.pastedContents }
 }
 
 function trimEnd(text: string): string {

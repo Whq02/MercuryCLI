@@ -233,7 +233,7 @@ function withImports(rows: Rows, parts: Part[]): Part[] {
   let runs: Part[] = []
   let at = 0
   while (at < rows.text.length) {
-    if (!regex.test(IMPORTED, rows.text[at])) {
+    if (rows.indent[at] > 0 || !regex.test(IMPORTED, rows.text[at])) {
       at += 1
       continue
     }

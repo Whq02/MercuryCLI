@@ -43,7 +43,7 @@ function typed(part: dialog.Part): string {
   if (part.kind != "text") {
     return ""
   }
-  const queued = text.operatorWordsOf(part.text)
+  const queued = operatorTurns.queuedPrompt(part.attachment, part.fields)
   if (queued != null) {
     return queued
   }

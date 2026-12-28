@@ -253,7 +253,7 @@ function conversationIn(file: string): dialog.Turn[] uses files {
     for (const line of heldRecords.textOf(file).split("\n")) {
       remembered(reading, line)
     }
-    return heardWhole(reading)
+    return turnAsk.settled(heardWhole(reading))
   }
   try {
     const size = files.stat(file).size
@@ -268,7 +268,7 @@ function conversationIn(file: string): dialog.Turn[] uses files {
   } catch {
     return []
   }
-  return heardWhole(reading)
+  return turnAsk.settled(heardWhole(reading))
 }
 
 function remembered(mut reading: Reading, line: string) {

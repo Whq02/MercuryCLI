@@ -56,9 +56,13 @@ function framed(thing: queueRow.Thing, id: string | null, at: int | null, now: i
     fields.set("sentAt", dates.iso(at))
     fields.set("deliveredAt", dates.iso(now))
   }
-  const words = origin == "outside-report" ? outsideReport.outsideReportText(value.text, { sender: thing.sender ?? "", sentBy: thing.sentBy }) : text.wrapCommandText(value.text, origin)
+  let words = value.text
+  if (scheduled == null && !operatorTurns.promptOrigin(origin)) {
+    const notice = origin == "outside-report" ? outsideReport.outsideReportText(value.text, { sender: thing.sender ?? "", sentBy: thing.sentBy }) : text.wrapCommandText(value.text, origin)
+    words = text.wrapInSystemReminder(notice)
+  }
   const modelText = value.kind == "notice" && origin == "task-notification" ? noticeForModel.reminder(value.text) : null
-  let parts: dialog.Part[] = [{ kind: "text", id: "", text: scheduled == null ? text.wrapInSystemReminder(words) : value.text, modelText, meta: true, attachment: "queued_command", fields: jsonvalue.map(fields) }]
+  let parts: dialog.Part[] = [{ kind: "text", id: "", text: words, modelText, meta: true, attachment: "queued_command", fields: jsonvalue.map(fields) }]
   if (pastes != null) {
     for (const paste of ids) {
       const content = pastes.get(paste)

@@ -259,6 +259,17 @@ function resetSince(family: string, at: int): bool uses files, shell {
   return reset != null && reset.kind == "int" && reset.int >= at && reset.int > (signInsOf(file).get(family)?.at ?? 0)
 }
 
+function movedSince(family: string, at: int): bool uses files, shell {
+  const name = normaliseFamily(family)
+  const file = readFile()
+  const signedIn = name == null ? null : signInsOf(file).get(name)
+  if (signedIn != null && signedIn.at >= at) {
+    return true
+  }
+  const reset = wirecore.at(tableOf(file, "resets").get(family), "at")
+  return reset != null && reset.kind == "int" && reset.int >= at
+}
+
 function recordSignIn(family: string, kind: string): bool uses files, shell, clock, random, screen {
   const name = normaliseFamily(family)
   if (name == null || !KINDS.includes(kind)) {

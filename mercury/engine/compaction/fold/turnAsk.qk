@@ -1,111 +1,47 @@
-const BRIEF_BOUND = 32000
-const FIRST_MESSAGE_BOUND = 8000
+const EARLIER_NOTES = ["The {sender}'s message that began this chat follows, word for word. It still holds where no later message changed it.", "The first part of the {sender}'s message that began this chat follows, word for word. The summary has the rest of the message. It still holds where no later message changed it."]
 
 type Who = "operator" | "lead"
-
-type Group = { first: bool, whole: bool, who: Who, parts: dialog.Part[] }
-
-type Standing = { first: verbatimTail.Ask | null, turn: verbatimTail.Ask | null, opens: bool }
-
-function firstNote(who: Who, whole: bool): string {
-  return prompts.systemReminder(resultText.fill(whole ? foldWords.FIRST_MESSAGE : foldWords.FIRST_MESSAGE_HEAD, [["sender", who]]))
-}
 
 function turnNote(who: Who): string {
   return prompts.systemReminder(prompts.turnAskNote(who))
 }
 
-function headed(words: string): Group | null {
-  const senders: Who[] = ["operator", "lead"]
-  for (const who of senders) {
-    if (words == turnNote(who)) {
-      return { first: false, whole: true, who, parts: [] }
-    }
-    if (words == firstNote(who, true)) {
-      return { first: true, whole: true, who, parts: [] }
-    }
-    if (words == firstNote(who, false)) {
-      return { first: true, whole: false, who, parts: [] }
-    }
-  }
-  return null
-}
-
 function isNote(words: string): bool {
-  return headed(words) != null
+  return words == turnNote("operator") || words == turnNote("lead")
 }
 
-function ofTurn(parts: dialog.Part[]): bool {
+function earlierNote(words: string): bool {
+  const senders: Who[] = ["operator", "lead"]
+  return EARLIER_NOTES.some(note => senders.some(who => words == prompts.systemReminder(note.split("{sender}").join(who))))
+}
+
+function withoutEarlier(parts: dialog.Part[]): dialog.Part[] {
+  let out: dialog.Part[] = []
+  let inside = false
   for (const part of parts) {
-    const head = part.kind == "text" ? headed(part.text) : null
-    if (head == null || head.first) {
+    if (part.kind == "text" && earlierNote(part.text)) {
+      inside = true
       continue
     }
-    return true
-  }
-  return false
-}
-
-function carried(recap: dialog.Turn): Group[] {
-  let groups: Group[] = []
-  for (const part of recap.parts.slice(1)) {
-    if (headFirst.constant(part)) {
+    if (inside && (part.kind != "text" || (part.meta != true && part.attachment == null && !isNote(part.text)))) {
       continue
     }
-    const head = part.kind == "text" ? headed(part.text) : null
-    if (head != null) {
-      groups.push(head)
-    }
-    if (groups.length == 0) {
-      groups.push({ first: false, whole: true, who: "operator", parts: [] })
-    }
-    groups[groups.length - 1].parts.push(part)
+    inside = false
+    out.push(part)
   }
-  return groups
+  return out
 }
 
-function began(history: dialog.Turn[]): int {
-  for (let i = 0; i < history.length; i += 1) {
-    if (history[i].role != "user") {
-      return -1
-    }
-    if (operatorTurns.isOperatorTurn(history[i])) {
-      return i
-    }
+function settled(history: dialog.Turn[]): dialog.Turn[] {
+  if (history.length == 0 || !ladder.isFoldCapsule(history[0])) {
+    return history
   }
-  return -1
+  return [{ ...history[0], parts: [history[0].parts[0], ...withoutEarlier(history[0].parts.slice(1))] }, ...history.slice(1)]
 }
 
-function headOf(text: string, room: int): string {
-  const end = utf8.start(text, room)
-  const line = text.lastIndexOf("\n", end)
-  return text.slice(0, line >= end / 2 ? line : end)
-}
-
-function noted(who: Who, whole: bool, words: dialog.Part[]): dialog.Part[] {
-  return words.length == 0 ? [] : [{ kind: "text", id: "", text: firstNote(who, whole), row: dialog.rowOf(words[0]) }, ...words]
-}
-
-function bounded(who: Who, whole: bool, words: dialog.Part[]): dialog.Part[] {
-  let kept: dialog.Part[] = []
-  let room = who == "lead" ? BRIEF_BOUND : FIRST_MESSAGE_BOUND
-  let all = whole
-  for (const part of words) {
-    if (part.kind != "text") {
-      continue
-    }
-    if (part.text.length <= room) {
-      kept.push(part)
-      room -= part.text.length
-      continue
-    }
-    all = false
-    if (room > 0) {
-      kept.push({ ...part, text: headOf(part.text, room), modelText: null })
-    }
-    break
-  }
-  return noted(who, all, kept)
+function kept(parts: dialog.Part[]): dialog.Part[] {
+  const from = parts.findIndex(part => part.kind == "text" && isNote(part.text))
+  return from < 0 ? [] : parts.slice(from)
 }
 
 function turnAskOf(history: dialog.Turn[], openerAt: int): verbatimTail.Ask | null {
@@ -121,72 +57,21 @@ function turnAskOf(history: dialog.Turn[], openerAt: int): verbatimTail.Ask | nu
   return { at: openerAt, parts: [{ kind: "text", id: "", text: turnNote(who), row: dialog.rowOf(words[0]) }, ...words] }
 }
 
-function folded(recap: dialog.Turn, openerAt: int, midTurn: bool): Standing {
-  const inside = midTurn && openerAt == 0
-  let asked: dialog.Part[] = []
-  for (const group of carried(recap)) {
-    if (!group.first) {
-      asked = asked.concat(group.parts)
-    }
+function standing(history: dialog.Turn[], openerAt: int, midTurn: bool): verbatimTail.Ask | null {
+  if (!midTurn || history.length == 0) {
+    return null
   }
-  const opens = inside && asked.length == 0
-  let first: verbatimTail.Ask | null = null
-  for (const group of carried(recap)) {
-    if (group.first) {
-      const parts = opens ? group.parts : bounded(group.who, group.whole, group.parts.slice(1))
-      first = parts.length == 0 ? null : { at: 0, parts }
-    }
+  if (openerAt == 0 && ladder.isFoldCapsule(history[0])) {
+    const parts = kept(history[0].parts.slice(1).filter(part => !headFirst.constant(part)))
+    return parts.length == 0 ? null : { at: 0, parts }
   }
-  return { first, turn: inside && asked.length > 0 ? { at: 0, parts: asked } : null, opens: opens && first != null }
+  return turnAskOf(history, openerAt)
 }
 
-function standing(history: dialog.Turn[], openerAt: int, midTurn: bool): Standing {
-  if (history.length == 0) {
-    return { first: null, turn: null, opens: false }
-  }
-  if (ladder.isFoldCapsule(history[0])) {
-    const kept = folded(history[0], openerAt, midTurn)
-    return midTurn && openerAt > 0 ? { ...kept, turn: turnAskOf(history, openerAt) } : kept
-  }
-  const turn = midTurn ? turnAskOf(history, openerAt) : null
-  const at = began(history)
-  const words = at < 0 ? [] : operatorTurns.words(history[at])
-  if (words.length == 0) {
-    return { first: null, turn, opens: false }
-  }
-  const who: Who = operatorTurns.senderOf(history[at]) == "lead" ? "lead" : "operator"
-  if (turn != null && at == openerAt) {
-    return { first: { at, parts: noted(who, true, words) }, turn: null, opens: true }
-  }
-  const parts = bounded(who, true, words)
-  return { first: parts.length == 0 ? null : { at, parts }, turn, opens: false }
+function asks(ask: verbatimTail.Ask | null): verbatimTail.Ask[] {
+  return ask == null ? [] : [ask]
 }
 
-function asks(s: Standing): verbatimTail.Ask[] {
-  let out: verbatimTail.Ask[] = []
-  const first = s.first
-  if (first != null) {
-    out.push(first)
-  }
-  const turn = s.turn
-  if (turn != null) {
-    out.push(turn)
-  }
-  return out
-}
-
-function rows(s: Standing, from: int): dialog.Part[] {
-  let out: dialog.Part[] = []
-  for (const ask of asks(s)) {
-    if (ask.at < from) {
-      out = out.concat(ask.parts)
-    }
-  }
-  return out
-}
-
-function opened(s: Standing, from: int): bool {
-  const first = s.first
-  const turn = s.turn
-  return (turn != null && turn.at < from) || (s.opens && first != null && first.at < from)
+function rows(ask: verbatimTail.Ask | null, from: int): dialog.Part[] {
+  return ask != null && ask.at < from ? ask.parts : []
 }

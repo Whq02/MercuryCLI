@@ -1,8 +1,5 @@
 function statsReply(): string uses files, shell, clock {
   const status = mnemeMaintenance.mnemeStatus()
-  if (!status.enabled) {
-    return "memory is off (memory.enabled is false in settings) \u{2014} no buffer, no topic pages, no memory verbs."
-  }
   const receipts = mnemeMaintenance.readMaintenanceReceipts(50)
   let refusals = 0
   for (const r of receipts) {
@@ -10,7 +7,6 @@ function statsReply(): string uses files, shell, clock {
       refusals += 1
     }
   }
-  const verbs = mnemePaths.isMnemeEnabled() ? "Retain/Recall/Reflect/Correct available" : "memory verbs absent \u{2014} unknown"
   const key = mnemePaths.mnemeProjectKey()
   const own = mnemePaths.mnemeLibraryDir()
   const records = key == null ? null : mnemePaths.projectRecordsDir(key)
@@ -29,7 +25,7 @@ function statsReply(): string uses files, shell, clock {
     `library: ${memoryCentreLayout.plurals(status.topicCount, "topic page")}${itemGap.GAP}${memoryCentreLayout.plurals(status.entryCount, "live fact")}${itemGap.GAP}${status.historyCount} in history`,
     `last consolidation: ${last == null ? "never" : entryPage.stampLocalIso(localtime.load(), last)}${itemGap.GAP}due now: ${status.due ? `yes (${status.dueReason ?? ""})` : "no"}`,
     `validator refusals (last ${memoryCentreLayout.plurals(receipts.length, "maintenance run")}): ${refusals}`,
-    verbs
+    "Retain/Recall/Reflect/Correct available"
   ]
   if (unread != null) {
     lines.push(unread)
@@ -56,6 +52,13 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
     return "done"
   }
   const trimmed = args.trim()
+  if (trimmed == "off" || trimmed == "on") {
+    return processSlashCommand.closed("memory", args, memorySwitch.memorySwitchReceipt(memorySwitch.setMemory(trimmed == "on")), "system", false, chatting)
+  }
+  const off = trimmed == "files" ? null : memorySwitch.memoryOffRefusal()
+  if (off != null) {
+    return processSlashCommand.closed("memory", args, off, "system", false, chatting)
+  }
   if (trimmed == "stats") {
     return processSlashCommand.closed("memory", args, statsReply(), "system", false, chatting)
   }
@@ -64,9 +67,6 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
   }
   if (trimmed == "page") {
     return processSlashCommand.closed("memory", args, memoryPage.openMemoryPage(), "system", false, chatting)
-  }
-  if (trimmed == "off" || trimmed == "on") {
-    return processSlashCommand.closed("memory", args, memorySwitch.memorySwitchReceipt(memorySwitch.setMemory(trimmed == "on")), "system", false, chatting)
   }
   instructionFiles.clearInstructionFileCaches()
   instructionFiles.getInstructionFiles()

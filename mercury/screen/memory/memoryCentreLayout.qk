@@ -197,7 +197,7 @@ function lineageWidths(inner: int): int[] {
 
 function factsRow(facts: OverviewFacts, zone: localtime.Zone): OverviewRow {
   if (!facts.enabled) {
-    return { id: "facts", section: "facts and decisions", count: NO_DATE, newest: NO_DATE, state: "off", detail: `${facts.offStep}${itemGap.GAP}memory is disabled in settings (memory.enabled) \u{2014} nothing is loaded, saved or looked up`, action: null }
+    return { id: "facts", section: "facts and decisions", count: NO_DATE, newest: NO_DATE, state: "off", detail: `${facts.offStep}${itemGap.GAP}memory is off \u{2014} nothing is loaded, saved or looked up`, action: null }
   }
   const recent = facts.recent > 0 ? `${itemGap.GAP}${facts.recent} recent` : ""
   return {

@@ -697,12 +697,6 @@ function recordsOf(mut tail: Tail, record: string | null, line: string, fold?: f
       fields.set("tabs", json.parse(json.stringify(note.tabs)))
       fields.set("sessionId", tail.sessionId)
       out.push(encoded(tail, meta("tabs", fields), now))
-    case "rules":
-      let fields: Map<string, json.Value> = new Map()
-      fields.set("at", note.at)
-      fields.set("rules", json.parse(json.stringify(note.rules)))
-      fields.set("sessionId", tail.sessionId)
-      out.push(encoded(tail, meta("rules", fields), now))
     case "prLink":
       out.push(prLinked(tail, note.link, now))
     case "spend":

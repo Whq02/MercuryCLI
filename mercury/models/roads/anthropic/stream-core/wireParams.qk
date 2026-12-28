@@ -38,18 +38,6 @@ function fixedTokens(system: string[], tools: dialog.Tool[]): int {
   })
 }
 
-function outsideMarkedPrefix(messages: dialog.Turn[]): int {
-  if (messages.length == 0) {
-    return 0
-  }
-  const last = messages[messages.length - 1]
-  if (last.role != "user" || last.parts.length < 2) {
-    return 0
-  }
-  const tail = last.parts[last.parts.length - 1]
-  return tail.kind == "text" && tail.text.startsWith(prompts.RULES_HEADING) ? 1 : 0
-}
-
 function configuredOutput(limits: factsCapabilities.OutputTokens): int uses shell {
   const override = envValidation.wholePositive(flagRegistry.flagEnv("MERCURY_MAX_OUTPUT_TOKENS") ?? "")
   return override == null ? limits.byDefault : min(override, limits.upperLimit)
@@ -108,7 +96,7 @@ function wireParamsFor(target: route.Target, given: dialog.Request, road: anthro
   const longLife = chooses && cacheLife.chosen(target, request, given.history) == "1h"
   const span = chooses ? headLife.keeps(request, headLife.CLAUDE, longLife) : headLife.SHORT
   const headControl = span.fixed ? longest : requestParams.CACHE_CONTROL
-  const marker = cacheAndUsage.addCacheBreakpoints(messages.turns, enablePromptCaching, request.skipCacheWrite ?? false, longLife ? longest : requestParams.CACHE_CONTROL, outsideMarkedPrefix(messages.turns))
+  const marker = cacheAndUsage.addCacheBreakpoints(messages.turns, enablePromptCaching, request.skipCacheWrite ?? false, longLife ? longest : requestParams.CACHE_CONTROL)
   const prefix: dialog.WirePrefix = {
     system: headControl.ttl != null ? planned.system.map(block => block.cacheControl != null ? { ...block, cacheControl: headControl } : block) : planned.system,
     marker,

@@ -1542,8 +1542,6 @@ function userText(mut w: Walk, board: crew.Line[] | null, said: string, asWritte
     heard(w, board, said, at)
   } else if (reminderOnly(said)) {
     return false
-  } else if (text.operatorWordsOf(said) != null) {
-    w.rows.push({ kind: "prompt", at, text: text.operatorWordsOf(said) ?? "", drained: true })
   } else if (UserLocalCommandOutputMessage.isLocalCommandOutput(said)) {
     w.rows.push({ kind: "command", text: said, asWritten, system })
   } else if (UserCommandMessage.isCommand(said)) {

@@ -15,7 +15,7 @@ const LINE_ENDS = regex.compile("\\r\\n?|\\x{85}|\\x{2028}|\\x{2029}", "")
 
 type Ref = { uri: string, digest: string }
 type Predicate = { kind: "seat" | "about" | "kind" | "team", agent: string, name: string, subject: string, value: string, team: string }
-type Wait = { eventId: string, seq: int, version: int, predicate: Predicate, standing: bool }
+type Wait = { eventId: string, seq: int, version: int, predicate: Predicate, standing: bool, told?: bool }
 type WakeProblem = { kind: "worktree-missing", path: string }
 type CloudMark = { target: string }
 type Seat = { agent: string, name: string, team: string, captain: bool, state: "running" | "parked", wait: Wait | null, wakeProblem?: WakeProblem, cloud?: CloudMark }
@@ -1396,6 +1396,37 @@ function nobodyMeets(b: Board, seat: Seat, wait: Wait): string {
   return b.wakeSeats.some(other => other.agent != seat.agent && other.agent != LEAD && other.state == "running") ? "" : prompts.BOARD_NOBODY_WORKS
 }
 
+door function takeWaitRows(): string[] {
+  return waitRows(board)
+}
+
+function waitRows(mut b: Board): string[] {
+  if (!b.waits.values().some(wait => wait.told != true)) return []
+  let rows: string[] = []
+  for (const seat of seatsOf(b)) {
+    const wait = seat.wait
+    if (seat.state != "parked" || wait == null || wait.told == true) continue
+    const nobody = nobodyMeets(b, seat, wait)
+    if (nobody == "") continue
+    b.waits.set(seat.agent, { ...wait, told: true })
+    rows.push(crewFrames.proseForCaller(`${seat.name}${itemGap.GAP}waiting on ${waitWords(wait.predicate)}${itemGap.GAP}${nobody}`))
+  }
+  return rows
+}
+
+function withoutPastWaits(words: string, fields: json.Value): string | null {
+  const ids = wirecore.list(fields, "boardEventIds")
+  const first = ids.at(0)
+  if (first == null || first.kind != "string" || !first.string.startsWith("waits:")) return words
+  if (ids.length == 1) return null
+  const body = text.wholeReminderWords(words)
+  if (body == null) return words
+  const start = body.indexOf("\n") + 1
+  const end = body.indexOf(`\n${EVENT_HEAD}`, start)
+  if (start == 0 || end < start || `waits:${hash.sha256Hex(body.slice(start, end))}` != first.string) return words
+  return prompts.systemReminder(body.slice(0, start) + body.slice(end + 1))
+}
+
 type BoundaryInput = { own: Member, pending: int[], quiet: bool, joins: bool }
 
 function boundaryInput(b: Board, agent: string, mut boxes: Inboxes): BoundaryInput | null {
@@ -1406,7 +1437,7 @@ function boundaryInput(b: Board, agent: string, mut boxes: Inboxes): BoundaryInp
   if (own == null || cloudTargetOf(b, agent) != null) {
     return null
   }
-  const quiet = pending.length == 0 && b.notices.length == 0 && (b.cloud?.joinNotices.length ?? 0) == 0 && (agent != LEAD || b.waits.size == 0)
+  const quiet = pending.length == 0 && b.notices.length == 0 && (b.cloud?.joinNotices.length ?? 0) == 0
   const joins = agent != LEAD && boxes.joins.length > 0 && boxes.joins[boxes.joins.length - 1] >= (own.told ?? own.joined)
   return quiet && !joins ? null : { own, pending, quiet, joins }
 }
@@ -1419,21 +1450,6 @@ function boundaryOf(b: Board, agent: string, seen: string[], trigger: string, mu
   if (input.quiet && arrived.length == 0) return null
   let parts: string[] = []
   let ids: string[] = []
-  if (agent == LEAD && b.waits.size > 0) {
-    let words: string[] = []
-    for (const seat of seatsOf(b)) {
-      if (seat.wait == null) {
-        continue
-      }
-      const nobody = nobodyMeets(b, seat, seat.wait)
-      words.push(crewFrames.proseForCaller(`${seat.name}${itemGap.GAP}waiting on ${waitWords(seat.wait.predicate)}${nobody == "" ? "" : `${itemGap.GAP}${nobody}`}`))
-    }
-    const id = `waits:${hash.sha256Hex(words.join("\n"))}`
-    if (words.length > 0 && !seen.includes(id)) {
-      parts.push(words.join("\n"))
-      ids.push(id)
-    }
-  }
   for (const notice of b.notices) {
     if (notice.recipient == agent && !seen.includes(notice.id)) {
       parts.push(`${EVENT_HEAD}${notice.id}\n${notice.text}`)
@@ -1934,17 +1950,19 @@ function restored(text: string, steps: string[]): Board | null {
   let whole = joined(text, steps)
   if (whole != null) {
     whole.base = null
+    whole.notices = whole.notices.filter(notice => !notice.id.startsWith("notice:wake:"))
     boardPacks.pack(whole)
   }
   return whole
 }
 
-door function restore(text: string, steps: string[]): bool {
+door function restore(text: string, steps: string[]): { loaded: bool, waitsChanged: bool } {
   const kept = arena restored(text, steps)
   if (kept == null) {
-    return false
+    return { loaded: false, waitsChanged: false }
   }
   board = kept
+  const waitsChanged = waitRows(board).length > 0
   deferred.clear()
   for (const [agent, id] of board.claims) {
     const seq = numberOf(board, id)
@@ -1963,7 +1981,7 @@ door function restore(text: string, steps: string[]): bool {
   for (const seat of cloudOf(board).seats) {
     cloudDoor.released(board, seat.agent)
   }
-  return true
+  return { loaded: true, waitsChanged }
 }
 
 function reserve(agent: string, name: string, team: string, captain: bool, sender: string, live: string[]) uses files fails tools.Refused {
@@ -2260,30 +2278,10 @@ door function running(agent: string) {
       board.wakeSeats[i] = { ...board.wakeSeats[i], state: "running", outcome: "" }
     }
   }
+  const wait = board.waits.get(agent)
+  if (wait != null && wait.told == true) board.waits.set(agent, { ...wait, told: false })
   board.claims.delete(agent)
   board.problems?.delete(agent)
-}
-
-door function holdWake(wake: Wake, reason: string, problem: WakeProblem | null): bool {
-  if (board.claims.get(wake.agent) != wake.eventId) {
-    return false
-  }
-  let name = wake.agent
-  for (const one of board.members) {
-    if (one.agent == wake.agent) {
-      name = one.name
-    }
-  }
-  const id = `notice:wake:${wake.agent}:${wake.eventId}`
-  if (!board.notices.some(notice => notice.id == id)) {
-    leadNotice(board, id, `${name}: The board resume did not start: ${reason} The lead can use ResumeCrewmate.`)
-  }
-  if (problem != null) {
-    let problems = board.problems ?? new Map()
-    problems.set(wake.agent, problem)
-    board.problems = problems
-  }
-  return true
 }
 
 door function cloudOpen(asked: cloudDoor.Asked, ids: cloudDoor.Ids, now: int, stamp: string): cloudDoor.Settled fails cloudDoor.CloudDoorRefused {
@@ -2328,10 +2326,15 @@ door function gatheredUntil(now: int): int {
   return first
 }
 
-door function claim(wake: Wake, now: int): bool {
+door function claim(wake: Wake, now: int, problem: WakeProblem | null = null): bool {
   for (const one of pendingWakes(board, now)) {
     if (one.agent == wake.agent && one.eventId == wake.eventId && one.version == wake.version) {
       board.claims.set(wake.agent, wake.eventId)
+      if (problem != null) {
+        let problems = board.problems ?? new Map()
+        problems.set(wake.agent, problem)
+        board.problems = problems
+      }
       consume(board, wake.agent, wake.version)
       board.wakeEvents = board.wakeEvents.filter(each => each.agent != wake.agent)
       board.turns += 1
@@ -2384,9 +2387,6 @@ function wakeDue(agent: string, seen: string[], now: int): bool {
 }
 
 door function wakeIn(agent: string, seen: string[], now: int): int {
-  if (board.notices.some(notice => notice.recipient == agent && notice.id.startsWith("notice:wake:") && !seen.includes(notice.id))) {
-    return 0
-  }
   let soonest = clock.NO_DEADLINE
   indexDeliveries(board, inboxes)
   for (const i of inboxes.pending.get(agent) ?? []) {

@@ -230,9 +230,6 @@ function marked(mut marks: Marks, mut past: transcriptReader.Past, line: string,
       marks.starts += marks.open ? 1 : 0
     case "custom-title":
       past.title = entryCodec.str((parsed(line) ?? new Map()).get("customTitle"))
-    case "rules":
-      const entry = parsed(line) ?? new Map()
-      past.rules = json.parse(json.stringify(entryCodec.orList(entry.get("rules")))) catch { return }
     case "clear":
       past = { ...transcriptReader.empty(), began: jsonvalue.intOf((parsed(line) ?? new Map()).get("at")) ?? 0 }
   }
@@ -780,7 +777,7 @@ function foldMark(text: string, base: int, from: int, stop: int): FoldMark | nul
   const end = base + stop + 1
   if (text.startsWith(SESSION_META, kind)) {
     const meta = metaOf(text.slice(from, min(stop, from + HEAD_BYTES)), kind - from)
-    const line = meta == "clear" || meta == "custom-title" || meta == "rules" ? text.slice(from, stop) : ""
+    const line = meta == "clear" || meta == "custom-title" ? text.slice(from, stop) : ""
     return { at, end, meta, line }
   }
   return text.startsWith(FOLD, kind) && !text.slice(kind, min(stop, kind + HEAD_BYTES)).includes(ASIDE) ? { at, end, meta: null, line: "" } : null

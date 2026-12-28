@@ -3,8 +3,8 @@ const FAREWELLS = ["See you next time.", "Until next time.", "Happy shipping.", 
 const ORDER = "exit:quit"
 const TYPED = "exit:typed"
 
-function farewellAtThisClose(): string uses files, shell, clock {
-  const stopped = concourseWindowHold.workingWhereNoWindowStays(shell.self(), "")
+function farewellAtThisClose(): string uses files, shell, network, clock {
+  const stopped = concourseWindowHold.workingWhereNoWindowStays(shell.self(), "", focusedConnector.shownSessionId(), windowLeaves.aPhoneHolds())
   if (stopped == 0) {
     return chat.history().length == 0 ? "" : FAREWELL
   }
@@ -20,7 +20,7 @@ function liveWorkAtExit(): taskRegistry.LiveWorkCounts {
   return { ...counts, total: counts.total + hosted.shells + hosted.services + hosted.agents, shells: counts.shells + hosted.shells, services: hosted.services, agents: counts.agents + hosted.agents }
 }
 
-function quit(): processSlashCommand.Answer uses files, shell, screen, clock, random {
+function quit(): processSlashCommand.Answer uses files, shell, screen, network, clock, random {
   const farewell = farewellAtThisClose()
   windowLeaves.quits()
   chat.end()
@@ -48,7 +48,7 @@ function obeyWorktree(order: string): processSlashCommand.Answer uses files, she
   return leave(WorktreeExitDialog.obey(order))
 }
 
-function call(asks: bool = true): processSlashCommand.Answer uses files, shell, screen, clock, random {
+function call(asks: bool = true): processSlashCommand.Answer uses files, shell, screen, network, clock, random {
   if (session.getCurrentWorktreeSession() != null) {
     const done = WorktreeExitDialog.open(asks)
     return done == null ? "done" : leave(done)

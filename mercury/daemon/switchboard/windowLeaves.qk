@@ -38,6 +38,11 @@ function leaving(): Map<string, json.Value> uses shell {
   return frame
 }
 
+function aPhoneHolds(): bool uses files, shell, network, clock {
+  const reply = controlSocket.daemonControlRpc(keeper.doorAsk("state"), { timeoutMs: TELL_BUDGET_MS })
+  return reply.ok && wirecore.isTrue(reply.fields.get("door") ?? null, "holds")
+}
+
 function tellDaemonTheWindowLeaves() uses files, shell, network, clock, random, screen {
   if (!windowStep.going() && tellsOnce()) {
     controlSocket.daemonControlRpc(leaving(), { timeoutMs: TELL_BUDGET_MS })

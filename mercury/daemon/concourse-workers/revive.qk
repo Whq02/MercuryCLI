@@ -169,6 +169,9 @@ function runnerRestartReasonOf(rec: concourseRecord.ConcourseWorkerRecordV1, ove
   if (rec.crash != null) {
     return "crash"
   }
+  if (rec.parkedByThePerson == true) {
+    return launchReceipts.STOPPED_BY_THE_PERSON
+  }
   return concourseRecord.turnCutStanding(rec) ? "stop" : "relaunch"
 }
 

@@ -94,11 +94,11 @@ If `mise` or `nix` installed Mercury, `mercury update` changes nothing and tells
 - `mercury update --status` shows the versions on this computer.
 - `mercury update --rollback` goes back to the version before the last update.
 
-When a new release is out, the home screen and the chat show `v2.0.2 available` with the command `mercury update`. To hide that notice, set the environment variable `MERCURY_UPDATE_NOTICE` to `0`.
+When a new release is out, the home screen and the chat show `v2.0.3 available` with the command `mercury update`. To hide that notice, set the environment variable `MERCURY_UPDATE_NOTICE` to `0`.
 
-When you run `mercury update`, each open chat continues in the new version. A chat at work moves between two of its steps, with its crewmates, its windows and your phone. A chat that started a background command stays in its version until that command ends. The terminal names each chat that stays, and gives the reason. To move that chat immediately, type `/restart` in it. `/restart` stops the background commands of that chat.
+When you run `mercury update`, each open chat continues in the new version. A chat at work moves between two of its steps, with its crewmates, its windows and your phone. A chat that started a background command stays in its version until that command ends. The terminal names each chat that stays, and gives the reason. To move that chat immediately, type `/restart` in it. `/restart` stops that chat with all that it started, and all of that stays stopped.
 
-On macOS and Linux, a window of Mercury 2.0.2 or later continues in the new version, and your draft stays. A window that cannot continue tells you to close it and to open Mercury again.
+On macOS and Linux, a window of Mercury 2.0.2 or later continues in the new version, and your draft stays. A window that cannot continue tells you to close it and to open Mercury again. When you open that chat again, the agent and its crewmates continue by themselves.
 
 ## Move from Mercury 1.1 to 2.0
 

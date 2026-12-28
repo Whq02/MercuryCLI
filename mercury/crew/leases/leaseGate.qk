@@ -148,7 +148,7 @@ function fenceRefusal(absolute: string, routes: leaseRoutes.StoreRoute[], fence:
     return null
   }
   const inside = target.rel == leaseKeys.WHOLE_TREE ? fence.top : paths.join(filesPath.style(), fence.top, target.rel)
-  const remedy = `Write ${inside} instead: work lands in the other checkout when this lane is folded.`
+  const remedy = `Write ${inside} instead: work lands in the other checkout when this lane is folded. To change ${nearest.top} itself, ask the lead to resume you with cwd ${nearest.top}.`
   return { kind: "outside_workspace", target: target.rel, remedy, message: `${refusedWords(reach, absolute)} this lane works in its own worktree ${fence.top}, and ${nearest.top} is another checkout of the same repository. ${remedy}${reach == "named" ? READ_INSTEAD : ""}` }
 }
 
@@ -281,6 +281,10 @@ function fenceOf(holder: leaseHolders.LeaseHolder, directory: string): Fence | n
   return checkout == null || checkout.root == checkout.top ? null : { root: checkout.root, top: checkout.top }
 }
 
+function fenceFor(acting: leaseHolders.Acting): Fence | null uses files, shell, clock {
+  return crewmatePermissionPosture.sovereign(acting.holder.seat ?? "") ? null : fenceOf(acting.holder, acting.directory)
+}
+
 function absoluteTarget(root: string, target: string): string uses files {
   const absolute = paths.join(filesPath.style(), root, target)
   return (target.endsWith("/") || target.endsWith("\\")) && !absolute.endsWith("/") ? `${absolute}/` : absolute
@@ -294,7 +298,7 @@ function refusalAmong(root: string, targetPaths: string[], acting: leaseHolders.
   const strict = reach != "named" && (leaseStore.leaseHolderStrictHere(holder) || leaseHolders.requireOwnedBySetting())
   const home = strict ? homeOf(acting.directory) : null
   const owned: Owned | null = home == null ? null : { home, scratchpad: acting.scratchpad }
-  const fence = fenced && !crewmatePermissionPosture.sovereign(holder.seat ?? "") ? fenceOf(holder, acting.directory) : null
+  const fence = fenced ? fenceFor(acting) : null
   for (const target of targetPaths.map(path => absoluteTarget(root, path)).filter(path => !otherComputer.closed(path))) {
     const refusal = verdictFor(target, holder, owned, fence, reach)
     if (refusal == null) {
@@ -306,7 +310,7 @@ function refusalAmong(root: string, targetPaths: string[], acting: leaseHolders.
 }
 
 function leaseFenceRefusalFor(directories: string[], acting: leaseHolders.Acting): permissions.LeaseRefusal | null uses files, shell, clock {
-  const fence = crewmatePermissionPosture.sovereign(acting.holder.seat ?? "") ? null : fenceOf(acting.holder, acting.directory)
+  const fence = fenceFor(acting)
   if (fence == null) {
     return null
   }

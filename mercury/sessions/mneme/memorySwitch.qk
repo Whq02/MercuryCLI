@@ -70,7 +70,7 @@ function memoryInForce(): MemoryInForce uses files, shell {
   }
   if (setter == null) {
     return sources.includes("userSettings")
-      ? { on, yours: true, decider: "", decidedBy: "no settings file sets memory.enabled, and memory is on unless one sets it to false" }
+      ? { on, yours: true, decider: "", decidedBy: "no settings file sets memory.enabled, and memory is off unless one sets it to true" }
       : { on, yours: false, decider: "--config-layers leaves your settings out", decidedBy: "this session was started with --config-layers and does not read your settings" }
   }
   const source: settingSources.SettingSource = isYourOwnFile(setter) ? "userSettings" : setter
@@ -82,6 +82,10 @@ function memoryInForce(): MemoryInForce uses files, shell {
 function memoryOffStep(): string uses files, shell {
   const inForce = memoryInForce()
   return inForce.yours ? MEMORY_ON_STEP : inForce.decider
+}
+
+function memoryOffWords(): string uses files, shell {
+  return `memory is off (${memoryOffStep()})`
 }
 
 function memoryOffRefusal(): string | null uses files, shell {

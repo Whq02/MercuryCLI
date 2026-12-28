@@ -454,9 +454,6 @@ function entriesOfTurn(mut chain: Chain, turn: dialog.Turn): Map<string, json.Va
   for (const part of turn.parts) {
     if (part.kind == "text") {
       const kind = part.attachment ?? ""
-      if (kind == "operator_rules") {
-        continue
-      }
       const level = part.level
       if (level != null) {
         said(chain, sent ?? at, blocks, out, turn.origin, id, row)
@@ -821,8 +818,11 @@ function attachmentText(row: Map<string, json.Value>): dialog.Part | null {
     }
   }
   const own = jsonvalue.fieldsOf(row.get("quicksilver"))
-  const kept: string | null = own == null ? null : jsonvalue.textOf(own.get("text"))
-  const rendered = kept == null ? attachmentText.attachmentPart(kind, attachment) : kept
+  const kept = operatorTurns.queuedPrompt(kind, attachment) ?? (own == null ? null : jsonvalue.textOf(own.get("text")))
+  let rendered = kept == null ? attachmentText.attachmentPart(kind, attachment) : kept
+  if (kind == "queued_command" && rendered != null) {
+    rendered = boardStore.withoutPastWaits(rendered, attachment)
+  }
   if (rendered == null && wirecore.at(attachment, "capsuleReceipt") == null) {
     return null
   }
@@ -1144,9 +1144,6 @@ function lacksRows(turn: dialog.Turn): bool {
     return turn.row == null
   }
   for (const part of turn.parts) {
-    if (part.kind == "text" && part.attachment == "operator_rules") {
-      continue
-    }
     if (part.kind != "thinking" && part.kind != "call" && dialog.rowOf(part) == null) {
       return true
     }
@@ -1180,9 +1177,6 @@ function withRows(turn: dialog.Turn): dialog.Turn uses random {
         }
         each.hooks = kept
       }
-    } else if (each.kind == "text" && each.attachment == "operator_rules") {
-      parts.push(each)
-      continue
     } else if (each.kind == "text" && ((each.attachment ?? "") != "" || (each.meta ?? false))) {
       if (!(each.attachment == "user_context" || ((each.attachment ?? "") != "" && each.fields != null))) {
         group = ""

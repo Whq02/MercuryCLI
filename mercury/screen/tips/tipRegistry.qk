@@ -164,6 +164,8 @@ function isRelevant(id: string): bool uses files, shell, secrets {
       return wirecore.at(wirecore.at(settings.getSettingsForSource("policySettings"), "engine"), "effort") == null
     case "rails-tab":
       return !jsonvalue.isTrue(wirecore.at(wirecore.at(settings.getInitialSettings(), "view"), "zen"))
+    case "remember-card":
+      return mnemePaths.isMnemeEnabled()
     case "localsetup-sources":
       return !isLocalModelActive() && localServerCount() == 0
     case "local-discovery-picker":

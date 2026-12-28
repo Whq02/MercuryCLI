@@ -21,8 +21,12 @@ door function remember(startPath: string, memo: RootMemo) {
 
 function findGitRoot(startPath: string): string | null uses files {
   const here = paths.normalize(filesPath.style(), startPath)
-  const memo = remembered(here)
-  return memo != null && (memo.root == here) == (kindOf(here, ".git") != "") ? memo.root : look(here)
+  const root = remembered(here)?.root
+  return root != null && (root == here) == (kindOf(here, ".git") != "") && (root == here || kindOf(root, ".git") != "") ? root : look(here)
+}
+
+function askedGitRoot(startPath: string): string | null uses files {
+  return look(paths.normalize(filesPath.style(), startPath))
 }
 
 function look(folder: string): string | null uses files {

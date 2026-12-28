@@ -275,6 +275,11 @@ function seated(callId: string, plan: Prepared, allowed: bool, agentId: string, 
   crew.keep(name, on, wanted, allowed)
   filesCwd.seatIn(name, seatFolder)
   filesCwd.seatIn(agentId, seatFolder)
+  const fence = leaseDoor.laneFence(name)
+  if (fence != null) {
+    notices.push(resultText.fill(gitResultWords.WORKTREE_ONLY, [["folder", fence.root]]))
+    start = [start, resultText.fill(gitResultWords.WORKTREE_ONLY_LEAD, [["folder", fence.root]])].filter(said => said != "").join("\n")
+  }
   crew.openWith(name, notices)
   crew.blank(name)
   crew.linkOutput(name)

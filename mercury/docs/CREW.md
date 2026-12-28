@@ -14,7 +14,7 @@ Use two crewmates. One fixes the parser tests. One writes docs/guide.md.
 
 The chat writes a brief for each crewmate and starts them. A row says `2 background crewmates launched`, and the card `crew 2` opens at the left side of the screen.
 
-A crewmate does not see your chat. It reads its brief and the `MERCURY.md` of the project. Put the facts that it needs in your prompt. A crewmate keeps its brief word for word after each summary of its work, to a maximum of 32,000 bytes.
+A crewmate does not see your chat. It reads its brief and the `MERCURY.md` of the project. Put the facts that it needs in your prompt. If Mercury writes a summary while a crewmate works on its brief, the brief stays word for word.
 
 You can add these words to your prompt:
 
@@ -194,7 +194,7 @@ If you go to the Session Manager or to another chat, the crewmates continue. The
 
 If you press `ctrl+c` to close Mercury, it tells you first: `2 crewmates still running   ctrl+c again to quit`. When the last Mercury window closes, all crewmates stop.
 
-When you open the chat again with `Continue Last` or `/sessions`, they continue from their last step, and the chat says so: `2 background crewmates continue after the window closed`. A crewmate that you stopped stays `stopped`.
+When you open the chat again with `Continue Last` or `/sessions`, they stay `stopped`. To continue one, press `r` on its row, or tell the agent to resume it. After a crash, or after you update Mercury, they continue from their last step by themselves, and the chat says so: `2 background crewmates continue after a crash`.
 
 Crewmates that finished keep their rows and reports in the saved chat.
 
@@ -210,6 +210,7 @@ With its own worktree, it works in a separate copy, and your files stay the same
 - The worktree starts as your folder is: from your last commit, with your uncommitted changes. Mercury gives the names of these files to the chat and to the crewmate. A file that a deny rule protects is not in it.
 - Files that git ignores, for example `node_modules` or `.env`, are also in the worktree. If the file system cannot share disk space between copies, only the dependency folders are there, as links.
 - The project must be a git repository with a commit. If not, the crewmate does not start: `Could not resolve the worktree base ref HEAD`.
+- In Flow mode and in Default mode, Mercury refuses the changes of the crewmate in your folder and in the other worktrees of the repository: `Writing notes.txt is refused: this lane works in its own worktree`. If it must write in your folder, tell the chat to move the crewmate there.
 
 The folder and the branch stay after the crewmate ends. To get the changes, ask the chat to merge the branch, or use git:
 

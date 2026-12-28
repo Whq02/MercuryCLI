@@ -1,9 +1,9 @@
-type Summariser = { target: route.Target, base: dialog.Request, seat: string, family: string, rules: string, instructed: bool }
+type Summariser = { target: route.Target, base: dialog.Request, seat: string, family: string, update: string, instructed: bool }
 
 function runSummarization(s: Summariser, messages: dialog.Turn[], asked: dialog.Turn[], estTokens: int): dialog.Reply uses files, shell, screen, network, clock, random, secrets fails foldLimits.Failed {
   const asking: dialog.Request = { ...s.base, history: [...checkpointRewind.projectRewoundWindows(messages), ...asked], querySource: "compact", skipCacheWrite: true }
   foldBound.armFoldBound(s.seat, s.family, estTokens, clock.now())
-  const reply = await spawn withRetry.sent(s.target, operatorRules.tailed(asking, s.rules))
+  const reply = await spawn withRetry.sent(s.target, asking)
   crew.charged(s.seat, reply, asking.model, false)
   if (foldBound.hitDeadline(s.seat)) {
     fail foldLimits.Failed { message: foldBound.ERROR_MESSAGE_FOLD_TIMEOUT, cause: "error" }

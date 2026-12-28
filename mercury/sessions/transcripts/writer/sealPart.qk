@@ -1,5 +1,4 @@
-const RULES = "rules"
-const STICKY = [...leanRow.SETTLED, RULES, "summary", "custom-title", "ai-title", "last-prompt", "tag", "agent-name", "agent-color", "agent-setting", "model", "pr-link"]
+const STICKY = [...leanRow.SETTLED, "summary", "custom-title", "ai-title", "last-prompt", "tag", "agent-name", "agent-color", "agent-setting", "model", "pr-link"]
 const PRIVATE: durablePublish.DurablePublishOptions = { mode: 0o600 }
 
 type Range = { at: int, len: int }
@@ -79,8 +78,6 @@ function walk(file: string, mut layout: Prepared, mut chosen: Chosen, end: int, 
       if (STICKY.includes(metaKind)) {
         const owner = metaKind == "summary" ? entryCodec.str(fields.get("leafUuid")) : entryCodec.str(record.get("sessionId"))
         layout.metadata.set(json.stringify([metaKind, owner]), range)
-      } else if (metaKind == "clear") {
-        layout.metadata.delete(json.stringify([RULES, entryCodec.str(record.get("sessionId"))]))
       } else if (chosen.choosing && metaKind == "file-history-snapshot") {
         const messageId = wirecore.text(fields.get("snapshot"), "messageId")
         if (chosen.selected.has(messageId)) {

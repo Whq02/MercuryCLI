@@ -41,7 +41,7 @@ const SETTINGS: schemaOutput.SettingKey[] = [
   { path: "briefs.git", setBy: "project", shape: "{\"description\":\"`false` removes the rules for git from the instructions to the model. Default: `true`.\",\"type\":\"boolean\"}" },
   { path: "briefs.profile", setBy: "project", shape: "{\"description\":\"`auto` also reads `AGENTS.md`, `CLAUDE.md` and more if a project has no `MERCURY.md`. `native` reads only the files of Mercury. Default: `auto`.\",\"type\":\"string\",\"enum\":[\"auto\",\"native\"]}" },
   { path: "memory", setBy: "project", shape: "{\"type\":\"object\",\"properties\":{},\"additionalProperties\":{}}" },
-  { path: "memory.enabled", setBy: "project", shape: "{\"description\":\"`false` turns memory off. Saved facts stay. Default: `true`.\",\"type\":\"boolean\"}" },
+  { path: "memory.enabled", setBy: "project", shape: "{\"description\":\"`true` turns memory on. Saved facts stay. Default: `false`.\",\"type\":\"boolean\"}" },
   { path: "memory.directory", setBy: "project", shape: "{\"description\":\"The folder for the memory of your projects. Shared project settings cannot set it.\",\"type\":\"string\"}" },
   { path: "memory.embeddingModel", setBy: "project", shape: "{\"description\":\"The model that finds related facts: the name of an installed model, or the path of a `.gguf` file.\",\"type\":\"string\"}" },
   { path: "memory.pinnedLimit", setBy: "project", shape: "{\"description\":\"The size of your pinned rules, in characters, at which Mercury warns you. Default: 8000.\",\"type\":\"integer\",\"minimum\":1000,\"maximum\":9007199254740991}" },

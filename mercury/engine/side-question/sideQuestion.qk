@@ -44,10 +44,10 @@ function askApart(target: route.Target, request: dialog.Request): string uses fi
   return whole(await spawn withRetry.sent(target, request))
 }
 
-function askWith(target: route.Target, request: dialog.Request, refusal: string, maxTurns: int, rules: string, allowed: string[], run: Runner): Answered uses files, shell, screen, network, clock, random, secrets {
+function askWith(target: route.Target, request: dialog.Request, refusal: string, maxTurns: int, allowed: string[], run: Runner): Answered uses files, shell, screen, network, clock, random, secrets {
   let asking = request
   const before = asking.history.length
-  let reply = await spawn withRetry.sent(target, operatorRules.tailed(asking, rules))
+  let reply = await spawn withRetry.sent(target, asking)
   for (let turn = 1; turn < maxTurns && reply.fault == null && !chat.stopped(); turn += 1) {
     let refused: dialog.Part[] = []
     for (const part of reply.parts) {
@@ -60,7 +60,7 @@ function askWith(target: route.Target, request: dialog.Request, refusal: string,
     }
     asking.history.push({ role: "assistant", parts: reply.parts })
     asking.history.push({ role: "user", parts: refused })
-    reply = await spawn withRetry.sent(target, operatorRules.tailed(asking, rules))
+    reply = await spawn withRetry.sent(target, asking)
   }
   return { reply, asked: asking.history.slice(before) }
 }

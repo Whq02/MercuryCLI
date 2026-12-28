@@ -330,14 +330,31 @@ function printfAssigns(argv: string[]): bool {
   return false
 }
 
-function plainLiteralOperand(arg: string): bool {
-  if (arg == "" || regex.test(UNCERTAIN_MOVE_WORD, arg)) {
-    return false
+function quotedLiteral(arg: string): string | null {
+  if (arg.length < 3 || (arg[0] != "'" && arg[0] != "\"") || arg[arg.length - 1] != arg[0]) {
+    return null
   }
-  return !(arg.startsWith("~") && arg != "~" && !arg.startsWith("~/"))
+  const inner = arg.slice(1, arg.length - 1)
+  let plain = ""
+  for (let i = 0; i < inner.length; i += 1) {
+    if (inner[i] != "\\") {
+      plain += inner[i]
+    } else if (arg[0] == "\"" && (i + 1 >= inner.length || "\$`\"\\\n".includes(inner[i + 1]))) {
+      return null
+    }
+  }
+  return inner.startsWith("~") || inner.startsWith("-") ? null : plain
 }
 
-function plainMoveKind(turn: reading.ReadCommand, ungated: bool): string {
+function plainLiteralOperand(arg: string, quoted: bool): bool {
+  const word = (quoted ? quotedLiteral(arg) : null) ?? arg
+  if (word == "" || regex.test(UNCERTAIN_MOVE_WORD, word)) {
+    return false
+  }
+  return !(word.startsWith("~") && word != "~" && !word.startsWith("~/"))
+}
+
+function plainMoveKind(turn: reading.ReadCommand, ungated: bool, quoted: bool): string {
   const move = layers.moveOf(turn.argv, turn.dialect)
   if (move == null) {
     return ""
@@ -364,10 +381,10 @@ function plainMoveKind(turn: reading.ReadCommand, ungated: bool): string {
     if (raw[1] == "-") {
       return "cd-return"
     }
-    return raw[1].startsWith("-") || !plainLiteralOperand(raw[1]) ? "uncertain" : "cd-entry"
+    return raw[1].startsWith("-") || !plainLiteralOperand(raw[1], quoted) ? "uncertain" : "cd-entry"
   }
   if (head == "pushd") {
-    if (raw.length != 2 || raw[1].startsWith("-") || raw[1].startsWith("+") || !plainLiteralOperand(raw[1])) {
+    if (raw.length != 2 || raw[1].startsWith("-") || raw[1].startsWith("+") || !plainLiteralOperand(raw[1], quoted)) {
       return "uncertain"
     }
     return "pushd-entry"
@@ -392,7 +409,7 @@ function startsWithReturnPair(text: string, prevText: string, turnText: string):
   return text.startsWith(turnText, turnAt) && regex.test(AFTER_RETURN, text.slice(turnAt + turnText.length))
 }
 
-function placesCertain(read: reading.ShellRead, text: string, ungated: bool = true): bool {
+function placesCertain(read: reading.ShellRead, text: string, ungated: bool = true, quoted: bool = false): bool {
   if (regex.test(UNCERTAIN_PLACE_WORDS, text) || regex.test(UNCERTAIN_SYNTAX, text) || read.exported.size > 0) {
     return false
   }
@@ -403,7 +420,7 @@ function placesCertain(read: reading.ShellRead, text: string, ungated: bool = tr
     if (turn.body != null) {
       return false
     }
-    const kind = plainMoveKind(turn, ungated)
+    const kind = plainMoveKind(turn, ungated, quoted)
     if (kind == "uncertain") {
       return false
     }

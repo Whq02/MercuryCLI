@@ -35,8 +35,8 @@ function restartEndsHostedCaller(first: handshake.DaemonHandshakeVerdict): bool 
   return first.heal == "operator" || (first.live == 0 && (first.daemon?.predecessorPids ?? []).length == 0)
 }
 
-function hostedCallerRefusalLine(verb: "stop" | "restart"): string {
-  return `[daemon] ${verb} refused \u{2014} ${HOSTED_CALLER_REFUSAL}`
+function hostedCallerRefusalLine(): string {
+  return `[daemon] restart refused \u{2014} ${HOSTED_CALLER_REFUSAL}`
 }
 
 const WORKER_WATCH_INTERVAL_MS = 4000

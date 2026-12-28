@@ -17,10 +17,6 @@ const USAGE_LIFT = [
   ["speed", "speed"],
 ]
 
-function orList(v: json.Value): json.Value {
-  return v == null ? jsonvalue.list([]) : v
-}
-
 function str(v: json.Value): string {
   return v != null && v.kind == "string" ? v : ""
 }

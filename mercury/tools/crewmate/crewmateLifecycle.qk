@@ -321,8 +321,12 @@ door function refusedWith(name: string): string | null {
 function signedInAgain(name: string): bool uses files, shell, clock, secrets {
   const refused = refusedWith(name)
   const road = roadOf(name)
-  if (refused == null || road == null) {
+  if (road == null) {
     return true
+  }
+  if (refused == null) {
+    const since = pausedAt(name)
+    return since == null || signInLedger.movedSince(road.target.family, since)
   }
   const now = signInRefusal.credentialInUse(road.target)
   return now != "" && now != refused

@@ -21,11 +21,26 @@ let sockets: Map<int, Socket> = new Map()
 let serial = 0
 let directoryOut = false
 let offeredVoice: json.Value = null
+let lastLeft: clock.Mark | null = null
 
 door function opened() {
   sockets = new Map()
   directoryOut = false
   offeredVoice = null
+  lastLeft = null
+}
+
+door function connected(): int {
+  return sockets.values().filter(socket => socket.greeted != null).length
+}
+
+door function leftForMs(): int | null uses clock {
+  const at = lastLeft
+  return at == null ? null : clock.mark() - at
+}
+
+door function phoneLeft() uses clock {
+  lastLeft = clock.mark()
 }
 
 door function taken(paired: string | null, helloDevice: string | null, greeting: string | null): int uses clock {
@@ -363,6 +378,7 @@ function leave(id: int) uses clock {
   if (ungreet(id) == null) {
     return
   }
+  phoneLeft()
   chatWatch.unwatchSocket(id)
   directory.attended(lookers())
 }

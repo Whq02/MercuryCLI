@@ -1,5 +1,34 @@
 # Mercury changelog
 
+## 2.0.3
+- After you make a Git repository during a chat, a crewmate gets its own worktree in each folder of that repository.
+- The chat can move a crewmate out of its worktree with the next task, and Mercury tells them first where the crewmate can write.
+- After you sign in to another account, only the crewmates that wait for that provider continue, and the other crewmates keep their wait.
+- For a crewmate with its own worktree, Mercury tells you only what it refuses: changes in the other worktrees of the repository.
+- In Flow mode, after a `cd` into a folder in quotation marks, Mercury asks only about files that the command can change.
+- In Flow mode and in Default mode, `echo` and `printf` can print text in quotation marks that names the folder of your sign-ins.
+- For `echo` and `printf`, Mercury reads a word that has a variable or a command in it as before.
+- Mercury no longer keeps chat messages as rules or sends saved rules with each request.
+- The chat guide and the language reference no longer describe the removed rules command.
+- Mercury builds on Windows from a default copy of the Git repository.
+- When you write while the agent works, Mercury sends your words to the model and adds no instructions.
+- Memory is off until you type `/memory on`, your stored memory stays, and the agent can search your earlier chats while memory is off.
+- When the board cannot resume a crewmate, it no longer wakes the lead or adds a notice to the chat.
+- When the model calls Answer with other tools, the turn ends immediately after their results are saved.
+- The prompt line no longer shows text from your earlier prompts before you type or while you type.
+- When the agent reads a long file, a local import no longer hides the methods it asked for.
+- When Mercury copies chats from 1.1, it tells you how many did not move before.
+- `/exit`, `/restart`, `mercury daemon stop` and the last closed window stop a chat with all that it started, and it stays stopped.
+- `mercury daemon stop` also stops Mercury when you run it from a chat.
+- `/restart` in a chat that has not started opens a new chat in the installed version, and the command list tells all that `/restart` stops.
+- After Mercury starts again, a chat does not tell you a second time that the API removed part of an earlier reply.
+- A compaction writes a plain summary, no longer repeats your first message, and keeps the chat as it was if the summary fails.
+- When a window tells you to close it after you update Mercury, the chat and its crewmates continue after you open the chat again.
+- When no other crewmate can wake a parked seat, Mercury tells the lead once and skips old waits.
+- When you sign in to another provider, a crewmate that uses a key from your shell keeps its wait.
+- `/restart` in a chat without a prompt opens a new chat in the installed version, or tells you that there is nothing to restart.
+- After you change a setting, the next prompt in a chat uses the new setting, also when you send it immediately.
+
 ## 2.0.2
 - Use `/wish` to tell Mercury what to change in Mercury itself. It shows you the change and builds a new version on your computer.
 - Press `ctrl+x u` or type `/undo` to take back your last prompt and its changes to your files.

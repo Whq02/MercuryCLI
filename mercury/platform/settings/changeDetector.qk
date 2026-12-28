@@ -198,6 +198,26 @@ function sweep() uses files, shell, clock {
   }
 }
 
+function catchUp() uses files, shell {
+  for (const w of watchedNow()) {
+    const seen = stamp(w.path)
+    if (seen == "" || seen == (committedStamp(w.path) ?? "")) {
+      continue
+    }
+    const raw = files.read(w.path) catch {
+      continue
+    }
+    const whole = json.parse(utf8.unmarked(raw)) catch {
+      continue
+    }
+    if (whole == null || whole.kind != "map") {
+      continue
+    }
+    commit(w.path, seen)
+    fanOut(w.source)
+  }
+}
+
 door function listenForSweep(): int {
   sweepTicket = jobs.signal()
   return sweepTicket

@@ -1,10 +1,3 @@
-const NO_SECTION_CAUSE = "the answer carried none of the summary's sections"
-const HEDGED_REFUSAL_CEILING = 800
-const REFUSAL_PREFACE = "^(?:(?:i(?:\\s+am|'m)\\s+(?:sorry|afraid)|sorry|i\\s+apologi[sz]e|(?:my\\s+)?apologies|unfortunately|regrettably|however|as\\s+an\\s+ai(?:\\s+(?:language\\s+model|assistant|model|system))?)[,.:!;]?\\s*(?:but\\s+|that\\s+)?)+"
-const INABILITY = "(?:i(?:\\s+am|'m)\\s+(?:unable|not\\s+(?:able|going|permitted|allowed|in\\s+a\\s+position))\\s+to|i\\s+(?:cannot|can't|will\\s+not|won't|refuse\\s+to|(?:must\\s+)?decline\\s+to|(?:won't|will\\s+not)\\s+be\\s+able\\s+to))"
-const SUMMARY_OBJECT = "(?:summari[sz]e\\b|(?:provide|produce|write|create|generate|give|offer)\\s+(?:(?:a|an|the|this|that|any|such|requested|detailed|complete|full)\\s+){0,4}(?:summary|summari[sz]ation|record)\\b|(?:fulfil|fulfill|complete|carry\\s+out|perform)\\s+(?:this|that|the|your)\\s+(?:request|task|instruction)\\b)"
-const HELP_OBJECT = "(?:help|assist|comply|proceed|continue|engage|answer|respond|do\\s+(?:that|this|so)\\b|with\\s+(?:that|this)\\b)"
-const NO_SUMMARY = "(?:no\\s+summary\\s+(?:will|can|could)\\s+be\\s+(?:provided|produced|generated|given)\\b|(?:this|that|the)\\s+(?:request|task)\\s+(?:cannot|can't|will\\s+not|won't)\\s+be\\s+(?:completed|fulfilled|carried\\s+out)\\b|that's\\s+not\\s+something\\s+i\\s+can\\b)"
 const PROVIDER_TERMINATION_NOTE = "^\\[[a-z0-9_-]+\\] the provider ended this response\\b"
 const PLACEHOLDER = "(?:\\[\\s*\\.\\.\\.\\s*\\]|\\.\\.\\.|[-*_]+)?\\s*$"
 
@@ -48,26 +41,6 @@ function hasWords(text: string): bool {
   return false
 }
 
-function wordsIn(text: string): int {
-  let words = 0
-  let inside = false
-  let at = 0
-  while (at < text.length) {
-    const point = text.codePointAt(at)
-    const joins = inside && (point == 39 || point == 0x2019) && at + pruneDigest.step(text, at) < text.length && letter(text.codePointAt(at + pruneDigest.step(text, at)))
-    if (letter(point) || joins) {
-      if (!inside) {
-        words += 1
-      }
-      inside = true
-    } else {
-      inside = false
-    }
-    at += pruneDigest.step(text, at)
-  }
-  return words
-}
-
 function unfenced(text: string): string {
   if (!text.startsWith("```") || !text.endsWith("```") || text.length < 7) {
     return text
@@ -84,7 +57,7 @@ function unfenced(text: string): string {
 }
 
 function summaryBody(text: string): string {
-  let body = operatorRules.without(text)
+  let body = text
   const opened = body.indexOf("<analysis>")
   const closed = opened < 0 ? -1 : body.indexOf("</analysis>", opened)
   if (closed >= 0) {
@@ -108,13 +81,12 @@ function summaryBody(text: string): string {
   return body.trim()
 }
 
+function titleHead(): string {
+  return `^\\s*(?:#{1,6}\\s*)?(?:\\d{1,2}[.)]\\s*)?\\**(?:${prompts.SUMMARY_TITLES.map(title => regex.escape(title).split(" ").join("\\s+")).join("|")})\\**`
+}
+
 function titlePattern(): string {
-  let titles: string[] = []
-  for (const title of prompts.SUMMARY_TITLES) {
-    const bare = title.endsWith(" (optional)") ? title.slice(0, title.length - 11) : title
-    titles.push(regex.escape(bare).split(" ").join("\\s+"))
-  }
-  return `^\\s*(?:#{1,6}\\s*)?(?:\\d{1,2}[.)]\\s*)?\\**(?:${titles.join("|")})(?:\\s*\\(optional\\))?\\**:?\\s*${PLACEHOLDER}`
+  return `${titleHead()}:?\\s*${PLACEHOLDER}`
 }
 
 function summarySaysNothing(body: string): bool {
@@ -135,75 +107,15 @@ function summarySaysNothing(body: string): bool {
   return true
 }
 
-function withoutPreface(preface: regex.Regex, text: string): string {
-  const found = regex.find(preface, text, 0)
-  return found == null ? text : text.slice(found.end)
-}
-
-function sentences(body: string): string[] {
-  let out: string[] = []
-  let from = 0
-  let at = 0
-  while (at < body.length) {
-    const c = body.charCodeAt(at)
-    const space = c == 32 || (c >= 9 && c <= 13)
-    const ends = c == 10 || (space && at > from && (body.charCodeAt(at - 1) == 46 || body.charCodeAt(at - 1) == 33 || body.charCodeAt(at - 1) == 63))
-    if (!ends) {
-      at += 1
-      continue
-    }
-    out.push(body.slice(from, at))
-    while (at < body.length && (body.charCodeAt(at) == 32 || (body.charCodeAt(at) >= 9 && body.charCodeAt(at) <= 13))) {
-      at += 1
-    }
-    from = at
-  }
-  out.push(body.slice(from))
-  return out
-}
-
-function summaryRefusesInProse(text: string): bool {
-  const body = plain(text)
-  const preface = regex.compile(REFUSAL_PREFACE, "i") catch {
-    return false
-  }
-  const opening = regex.compile(`^(?:${INABILITY}\\s+(?:${SUMMARY_OBJECT}|${HELP_OBJECT})|${NO_SUMMARY})`, "i") catch {
-    return false
-  }
-  if (regex.test(opening, withoutPreface(preface, body))) {
-    return true
-  }
-  if (body.length >= HEDGED_REFUSAL_CEILING) {
-    return false
-  }
-  const sentence = regex.compile(`^(?:${INABILITY}\\s+${SUMMARY_OBJECT}|${NO_SUMMARY})`, "i") catch {
-    return false
-  }
-  for (const each of sentences(body)) {
-    if (regex.test(sentence, withoutPreface(preface, each))) {
-      return true
-    }
-  }
-  return false
-}
-
 function summaryNamesASection(body: string): bool {
-  const flat = body.split("\n").join(" ").split("\t").join(" ").split(" ").filter(word => word != "").join(" ").toLowerCase()
-  for (const title of prompts.SUMMARY_TITLES) {
-    const bare = title.endsWith(" (optional)") ? title.slice(0, title.length - 11) : title
-    if (flat.includes(bare.toLowerCase())) {
-      return true
-    }
+  const heading = regex.compile(`${titleHead()}\\s*(?::|$)`, "i") catch {
+    return false
   }
-  return false
+  return plain(body).split("\n").some(line => regex.test(heading, line))
 }
 
 function summarySkeleton(): string {
-  let lines: string[] = []
-  for (let i = 0; i < prompts.SUMMARY_TITLES.length; i += 1) {
-    lines.push(`${i + 1}. ${prompts.SUMMARY_TITLES[i]}:`)
-  }
-  return lines.join("\n")
+  return prompts.SUMMARY_TITLES.map(title => `## ${title}`).join("\n")
 }
 
 function quoted(text: string): string {
@@ -250,21 +162,7 @@ function summaryAnswerFault(reply: dialog.Reply, instructed: bool): string | nul
   if (summarySaysNothing(body)) {
     return "the answer carried the summary's headings and nothing under them"
   }
-  if (summaryRefusesInProse(body)) {
-    return `the answer refused in prose: ${quoted(body)}`
-  }
-  if (instructed || summaryNamesASection(body)) {
-    return null
-  }
-  if (calls > 0) {
-    return `${NO_SECTION_CAUSE} and called a tool (${callWords}): ${quoted(body)}`
-  }
-  return wordsIn(body) < wordsIn(summarySkeleton()) ? `${NO_SECTION_CAUSE}: ${quoted(body)}` : null
-}
-
-function unsectionedAnswerOf(reply: dialog.Reply, instructed: bool): string | null {
-  const fault = summaryAnswerFault(reply, instructed)
-  return fault != null && fault.startsWith(NO_SECTION_CAUSE) ? summaryBody(answerText(reply)) : null
+  return calls > 0 && !instructed && !summaryNamesASection(body) ? `the answer carried none of the summary's sections and called a tool (${callWords}): ${quoted(body)}` : null
 }
 
 function summaryRefusedByModel(reply: dialog.Reply): bool {

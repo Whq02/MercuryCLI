@@ -39,6 +39,34 @@ function fromAsker(turn: dialog.Turn): bool {
   return kind == null || kind.kind == "string" && (kind.string == "human" || kind.string == MAIN_ORIGIN)
 }
 
+function promptOrigin(origin: string): bool {
+  return origin == "" || origin == "human" || origin == "screen-command"
+}
+
+function queuedPrompt(kind: string | null, fields: json.Value): string | null {
+  if (kind != "queued_command" || wirecore.text(fields, "commandMode") != "prompt" || !promptOrigin(wirecore.text(wirecore.at(fields, "origin"), "kind"))) {
+    return null
+  }
+  return jsonvalue.textOf(wirecore.at(fields, "prompt"))
+}
+
+function ownWords(turn: dialog.Turn): string[] {
+  let said: string[] = []
+  if (turn.role == "user" && fromAsker(turn)) {
+    for (const part of turn.parts) {
+      if (part.kind != "text" || part.text.startsWith(prompts.TURNOVER_INTRO) || part.text.startsWith(prompts.INTERRUPT_MESSAGE.slice(0, prompts.INTERRUPT_MESSAGE.length - 1)) || crew.posted(part.text) || turnCut.turnCutOfText(part.text) != null || turnAsk.isNote(part.text)) {
+        continue
+      }
+      const sent = queuedPrompt(part.attachment, part.fields)
+      if (sent == null && (part.meta == true || part.attachment != null)) {
+        continue
+      }
+      said.push(sent ?? part.text)
+    }
+  }
+  return said
+}
+
 function isSaid(text: string): bool {
   return text.trim() != "" && turnCut.turnCutOfText(text) == null
 }

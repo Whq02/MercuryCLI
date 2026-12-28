@@ -51,9 +51,15 @@ door function rememberCanonical(root: string, canonical: string) {
 
 function findCanonicalGitRoot(startPath: string): string | null uses files {
   const root = gitRoot.findGitRoot(startPath)
-  if (root == null) {
-    return null
-  }
+  return root == null ? null : canonicalRoot(root)
+}
+
+function askedCanonicalGitRoot(startPath: string): string | null uses files {
+  const root = gitRoot.askedGitRoot(startPath)
+  return root == null ? null : canonicalRoot(root)
+}
+
+function canonicalRoot(root: string): string uses files {
   const known = rememberedCanonical(root)
   if (known != null) {
     return known

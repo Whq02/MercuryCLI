@@ -126,7 +126,7 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
         budgetGuard.reach(unpaid.status, unpaid.sentence)
         return 1
       }
-      const prepared = requestForRound(request, session.rules, state.maxOutputTokensOverride, pruning)
+      const prepared = requestForRound(request, state.maxOutputTokensOverride, pruning)
       const asking = prepared.asking
       const oversized = imageValidation.validateImagesForAPI(asking.history, request.model)
       if (oversized != null) {
@@ -153,6 +153,10 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
       }
       if ((request.seat ?? "") == "") {
         forkedAgent.recordSentRequest(processState.getSessionId(), asking)
+        const waits = boardSeam.leadWaitRows()
+        if (waits.length > 0) {
+          asking.history.push({ role: "user", parts: attachmentDrain.noticeParts(waits, clock.now()) })
+        }
       }
       thinkingRound.opening(request, session)
       const ask = request.yieldAsk == true ? structuredResult.yieldAsk(request.history) : "over"
@@ -293,7 +297,6 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
       if (turn.watched) end.returned(turn, results)
       results = results.concat(toolExecution.takenMessages(request.seat ?? ""))
       const guarded = loopGuard.closeRound(seat, roundID, seat != "" || noToolReply.runLeftAlone(""), loopGuard.isLoopGuardStopEnabled(), clock.awake())
-      const hookEnds = toolHooks.stopsTurn(results)
       if (results.length == 0) {
         if (!halted && reply.stop == "end_turn" && unpaired.length == 0 && commandWait.goesOn(request, session, awaitingReply)) {
           state = turnState.afterTools(state)
@@ -325,7 +328,9 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
           return 0
         }
       }
-      const board = boardSeam.boundaryParts(seat, receipts)
+      const finalAnswer = reply.parts.some(spokenAnswer.said)
+      const endsTurn = finalAnswer || toolHooks.stopsTurn(results)
+      const board = finalAnswer ? [] : boardSeam.boundaryParts(seat, receipts)
       const rewound = checkpointRewind.buildRewindRecordIfSettled(request.history, reply.parts, results, null)
       if (rewound != null) {
         results.push(rewound)
@@ -339,7 +344,7 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
       results = results.concat(toolHooks.taken(request.seat ?? ""))
       const cut = halted || crew.halted(request.seat ?? "")
       const posts = attachmentDrain.noticeParts(board, clock.now())
-      if (cut || hookEnds) {
+      if (cut || endsTurn) {
         results = results.concat(posts)
       } else {
         results = results.concat(attachmentDrain.atToolBoundary(seat, reply.parts.some(part => part.kind == "call" && part.name == "Sleep"), request.model, awaitingReply))
@@ -347,7 +352,7 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
       if (seat == "") {
         request.tools = refreshedTools(request)
       }
-      if (!cut && !hookEnds) {
+      if (!cut && !endsTurn) {
         results = results.concat(turnAttachments.getAttachmentParts({ ...request, history: [...request.history, { role: "user", parts: results }] }, request.seat ?? "", null, posts))
       }
       if (guarded.endTurn) {
@@ -377,10 +382,10 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
         chat.noticed(guarded.rowLevel, guarded.row)
         if (guarded.rowLevel == "warning") runnerRows.noticed("warning", guarded.row, "", clock.now())
       }
-      if (!cut && !hookEnds && !guarded.endTurn && budgetGuard.maxTurnsExceeded(turnCount + 1, session.crew.name == crew.LEAD ? budgetGuard.runLimits().maxTurns : crew.configOf(seat)?.maxTurns)) {
+      if (!cut && !endsTurn && !guarded.endTurn && budgetGuard.maxTurnsExceeded(turnCount + 1, session.crew.name == crew.LEAD ? budgetGuard.runLimits().maxTurns : crew.configOf(seat)?.maxTurns)) {
         results.push({ kind: "text", id: "", text: budgetGuard.MAX_TURNS_CLOSING_TEXT, meta: true })
       }
-      const word = cut || hookEnds || guarded.endTurn ? null : lastWordOf(reply.parts, results)
+      const word = cut || endsTurn || guarded.endTurn ? null : lastWordOf(reply.parts, results)
       request.history.push({ role: "user", parts: apiPlan.attachmentsFirst(results), at: clock.now() })
       makeRequest.flush(request, session, request.history.length)
       crew.spoken(session.crew, request.history)
@@ -401,7 +406,7 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
         }
         return 130
       }
-      if (hookEnds) {
+      if (endsTurn) {
         return 0
       }
       const late = session.crew.name == crew.LEAD ? budgetGuard.overdue(clock.awake()) : null
@@ -564,10 +569,10 @@ function cut(mut request: dialog.Request, session: chat.Session): int uses files
   return 130
 }
 
-function requestForRound(request: dialog.Request, rules: string, override: int | null, pruning: bool): RoundRequest uses files, shell, clock, screen, random, secrets {
+function requestForRound(request: dialog.Request, override: int | null, pruning: bool): RoundRequest uses files, shell, clock, screen, random, secrets {
   let asking = request
   asking.history = requestContextPlan.plannedHistory(request.seat ?? "", request.history, request.tools.map(t => t.name), request.model, pruning)
-  asking = toolSchemaDelta.ofConversation(operatorRules.tailed(asking, rules), request)
+  asking = toolSchemaDelta.ofConversation(asking, request)
   if (override != null) asking.maxOutput = override
   asking = turnAttachments.withFirstTurnContext(asking)
   asking.history = imageStore.readStoredImageRefsForRequest(asking.history)

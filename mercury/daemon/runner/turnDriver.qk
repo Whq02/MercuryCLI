@@ -145,7 +145,7 @@ function goesOnAfter(e: Fault): bool uses files, shell, screen, network, clock, 
       chatNews.tellPerson(record, apiErrorRows.ownFault(e.what, e.at))
     case "stands":
       conversationRecovery.opensAgain(record)
-      restartCarry.recoverLive(runnerPorts.state(), queueRow.rowsOf(record), new Map(), null, now)
+      restartCarry.recoverLive(runnerPorts.state(), queueRow.rowsOf(record), new Map(), null, false, now)
     case "done":
       break
   }

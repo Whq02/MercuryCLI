@@ -1331,7 +1331,7 @@ function scanReading(command: string, cwd: string | null, mut scan: Scan, nested
     }
   }
   let places: (string | null)[] | null = null
-  if (unread == null && !shellFolders.placesCertain(read, command)) {
+  if (unread == null && !shellFolders.placesCertain(read, command, true, true)) {
     let gathered: (string | null)[] = [cwd]
     for (const place of shellFolders.oldFolderPlaces(read, command, cwd, home, [])) {
       addPlace(gathered, place)

@@ -59,7 +59,7 @@ function clip(text: string): string {
 }
 
 function memoryVerbsWhyNot(): string | null uses files, shell {
-  return mnemePaths.isMnemeEnabled() ? null : "memory is off (memory.enabled is false in settings)"
+  return mnemePaths.isMnemeEnabled() ? null : memorySwitch.memoryOffWords()
 }
 
 function recallSlug(doc: mnemeTopicDocs.MnemeTopicDoc): string {

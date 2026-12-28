@@ -59,7 +59,7 @@ function generateContextSuggestions(data: analyzeContext.ContextData): ContextSu
     }
     if (totalMemory >= INSTRUCTION_FILES_MIN_TOKENS && analyzeContext.fraction(totalMemory, windowTokens) * 100 >= INSTRUCTION_FILES_MIN_SHARE_PERCENT) {
       const largest = data.memoryFiles.sorted((a, b) => b.tokens - a.tokens).slice(0, 3).map(file => `${FilePathLink.getDisplayPath(file.path)} (${textFormat.formatTokens(file.tokens)})`).join(", ")
-      suggestions.push({ severity: "info", title: `Memory files are using ${textFormat.formatTokens(totalMemory)} tokens (${percentOf(totalMemory, windowTokens)}%)`, detail: `Largest: ${largest}. Review and prune them through /memory.`, savingsTokens: part(totalMemory, 0.3) })
+      suggestions.push({ severity: "info", title: `Memory files are using ${textFormat.formatTokens(totalMemory)} tokens (${percentOf(totalMemory, windowTokens)}%)`, detail: `Largest: ${largest}. Review and prune them through /memory files.`, savingsTokens: part(totalMemory, 0.3) })
     }
   }
   return suggestions.sorted((a, b) => a.severity != b.severity ? (a.severity == "warning" ? -1 : 1) : (b.savingsTokens ?? 0) - (a.savingsTokens ?? 0))

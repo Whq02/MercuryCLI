@@ -196,7 +196,7 @@ type DropOutcome = {
   behind?: int
 }
 
-type OwnerDropState = { mark: PrefixMark, kind: string, consecutive: int, defectNoticed: bool, editNoticed: bool }
+type OwnerDropState = { mark: PrefixMark, kind: string, consecutive: int, defectNoticed: bool, editNoticed: bool, dead?: DeadThinkingMark[] }
 
 type DeadThinkingMark = { messageId: string, blockIndex: int }
 
@@ -365,6 +365,7 @@ function priorDropState(owner: string): OwnerDropState | null uses files, shell,
   if (!DROP_KINDS.includes(revived.kind)) {
     return null
   }
+  markDropped(revived.dead ?? [])
   keepDropState(owner, revived)
   return revived
 }
@@ -377,12 +378,11 @@ function holdDropState(owner: string, state: OwnerDropState) uses files, shell, 
   prefixLedger.rememberDropState(owner, value)
 }
 
-function classifyThinkingDrops(owner: string, list: dialog.InputTransformation[], mark: PrefixMark, byteMoved: bool): DropOutcome uses files, shell, clock, random, screen {
+function classifyThinkingDrops(owner: string, previous: OwnerDropState | null, list: dialog.InputTransformation[], mark: PrefixMark, byteMoved: bool, dead: DeadThinkingMark[]): DropOutcome uses files, shell, clock, random, screen {
   const dropped = list.filter(entry => entry.type == "thinking_dropped")
-  const previous = priorDropState(owner)
   const declared = lawfulPrefixChange.consumeLawfulPrefixChange(owner)
   if (dropped.length == 0) {
-    holdDropState(owner, { mark, kind: "none", consecutive: 0, defectNoticed: previous?.defectNoticed ?? false, editNoticed: previous?.editNoticed ?? false })
+    holdDropState(owner, { mark, kind: "none", consecutive: 0, defectNoticed: previous?.defectNoticed ?? false, editNoticed: previous?.editNoticed ?? false, dead })
     return { kind: "none", lawful: null, detail: null, rosterChange: null, consecutive: 0, count: 0, path: null, reason: null, paint: false, part: null }
   }
   let lawful: string | null = null
@@ -439,7 +439,7 @@ function classifyThinkingDrops(owner: string, list: dialog.InputTransformation[]
   const isSelfEdit = lawful == "thinking-cleared" || lawful == "context-edited"
   const defectNoticed = previous?.defectNoticed ?? false
   const editNoticed = previous?.editNoticed ?? false
-  holdDropState(owner, { mark, kind, consecutive, defectNoticed: defectNoticed || kind == "recurrent", editNoticed: editNoticed || isSelfEdit })
+  holdDropState(owner, { mark, kind, consecutive, defectNoticed: defectNoticed || kind == "recurrent", editNoticed: editNoticed || isSelfEdit, dead })
   const first = dropped[0]
   return { kind, lawful, detail, rosterChange: lawful == "roster-switch" ? mark.rosterChange : null, consecutive, count: dropped.length, path: first.path, reason: first.reason, paint: isSelfEdit ? !editNoticed : kind != "recurrent", part: null }
 }
@@ -895,12 +895,14 @@ function settleDroppedThinking(owner: string, rosterOwner: string, turnOwning: b
     prefixLedger.recordDroppedThinking(rosterOwner, allDrops)
   }
   const wireMessageIds = prefixVerdict?.wireMessageIds ?? []
+  const previous = priorDropState(owner)
+  const reported = marksFromDrops(allDrops, wireMessageIds)
   const drops = freshDrops(allDrops, wireMessageIds, droppedThinkingMarks())
   if (drops.length < allDrops.length) {
     debugLog.logForDebugging(`preserved thinking: the API dropped ${allDrops.length - drops.length} already-dropped block(s) again; they stay on the wire unbilled and the cached prefix stands`, "debug")
   }
   const rewrite = prefixVerdict?.mismatch ?? null
-  let outcome = classifyThinkingDrops(owner, drops, prefixMarkOf(history, model, settings, artifactIdentity.runningBuildTree()), rewrite != null)
+  let outcome = classifyThinkingDrops(owner, previous, drops, prefixMarkOf(history, model, settings, artifactIdentity.runningBuildTree()), rewrite != null, reported.length > 0 ? reported : previous?.dead ?? [])
   if (rewrite != null && outcome.kind != "none" && outcome.lawful == null) {
     outcome.part = rewrite.part
   }

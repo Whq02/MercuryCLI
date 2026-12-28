@@ -196,8 +196,6 @@ function headOf(log: transcriptEntries.SessionListing, zone: localtime.Zone): st
 }
 
 function sessionsOf(selectors: resourceContracts.Selectors): resourceContracts.ResourceResult uses files, shell, clock {
-  const off = memorySwitch.memoryOffRefusal()
-  if (off != null) return resourceContracts.missing("unavailable", off)
   const dir = transcriptsPaths.activeProjectDir()
   const all = dir == null ? [] : sessionListings.sessionFilesLite(dir, null)
   if (all.length == 0) return resourceContracts.missing("absent", "this project has no saved session")

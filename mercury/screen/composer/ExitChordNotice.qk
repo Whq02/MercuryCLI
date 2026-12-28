@@ -10,7 +10,7 @@ door function stillRunning(): string {
 
 function armed() uses files, shell, clock {
   const counts = exitCommand.liveWorkAtExit()
-  const sessions = concourseWindowHold.workingWhereNoWindowStays(shell.self(), focusedConnector.focusedSessionId())
+  const sessions = concourseWindowHold.workingWhereNoWindowStays(shell.self(), focusedConnector.focusedSessionId(), focusedConnector.shownSessionId(), false)
   let parts: string[] = []
   if (counts.total > 0) {
     parts.push(taskRegistry.liveWorkWords(counts))

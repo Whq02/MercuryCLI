@@ -12,9 +12,12 @@ const WINDOW_CLOSED: HolderThatLeft = { words: "the window closed", stopped: "st
 const MERCURY_CLOSED: HolderThatLeft = { words: "Mercury was closed", stopped: "stopped: Mercury closed" }
 const PHONE_DOOR_CLOSED: HolderThatLeft = { words: "the phone\u{2019}s door closed", stopped: "stopped: phone\u{2019}s door closed" }
 const PHONE_UNPAIRED: HolderThatLeft = { words: "the phone was unpaired", stopped: "stopped: phone unpaired" }
+const PHONE_LEFT: HolderThatLeft = { words: "the connection to the phone ended", stopped: "stopped: phone left" }
+const DAEMON_STOPPED: HolderThatLeft = { words: "the daemon was stopped", stopped: "stopped: daemon stopped" }
 const DAEMON_ENDED: HolderThatLeft = { words: "the daemon ended", stopped: "stopped: daemon ended" }
 const MERCURY_MOVED: HolderThatLeft = { words: "Mercury moved this chat to another version", stopped: "stopped: Mercury moved" }
-const CLOSED_BY_HAND: HolderThatLeft[] = [WINDOW_CLOSED, MERCURY_CLOSED, MERCURY_MOVED, PHONE_DOOR_CLOSED, PHONE_UNPAIRED]
+const STOPPED_BY_THE_PERSON: HolderThatLeft[] = [WINDOW_CLOSED, MERCURY_CLOSED, PHONE_DOOR_CLOSED, PHONE_UNPAIRED, PHONE_LEFT, DAEMON_STOPPED]
+const CLOSED_BY_HAND: HolderThatLeft[] = [...STOPPED_BY_THE_PERSON, MERCURY_MOVED]
 const HOLDERS_THAT_LEFT: HolderThatLeft[] = [...CLOSED_BY_HAND, DAEMON_ENDED]
 
 function interruptedToolsLine(toolNames: string[]): string {
@@ -47,6 +50,10 @@ function holderStoppedAs(label: string | null): HolderThatLeft | null {
     }
   }
   return null
+}
+
+function stoppedByThePerson(words: string | null): bool {
+  return STOPPED_BY_THE_PERSON.some(left => left.words == words)
 }
 
 function holderLeftUnanswered(left: HolderThatLeft): string {

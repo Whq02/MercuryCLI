@@ -1,6 +1,6 @@
 type PastedContent = { id: int, type: "text" | "image", content: string, contentHash?: string, mediaType?: string, filename?: string, dimensions?: imageResizer.ImageDimensions, sourcePath?: string, stored?: json.Value }
 
-type HistoryEntry = { display: string, pastedContents: Map<int, PastedContent>, follows?: string }
+type HistoryEntry = { display: string, pastedContents: Map<int, PastedContent> }
 
 type GlobalConfig = {
   numStartups: int,

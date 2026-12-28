@@ -1015,7 +1015,7 @@ function createWorktreeForSession(sessionId: string, slug: string, tmuxSessionNa
     fail WorktreeError { message: e.message }
   }
   const originalCwd = filesCwd.getCwd("")
-  const root = options.gitRoot ?? git.findCanonicalGitRoot(originalCwd)
+  const root = options.gitRoot ?? git.askedCanonicalGitRoot(originalCwd)
   if (root == null || root == "") {
     fail WorktreeError { message: "Cannot create a worktree: this is not a git repository." }
   }
@@ -1183,12 +1183,12 @@ function cleanupWorktree(keepsIgnored: bool): Kept | null uses files, shell, clo
 }
 
 function preflightWorktreeCapability(cwd: string): WorktreeCapability uses files {
-  const root = git.findCanonicalGitRoot(cwd)
+  const root = git.askedCanonicalGitRoot(cwd)
   if (root != null && root != "") {
     return { available: true, detail: `git repository at ${root}` }
   }
   const repeatCount = countRefusal(cwd)
-  let detail = `Worktree isolation is unavailable in ${cwd}: not a git repository. For read-only work, retry the same call WITHOUT the isolation parameter. For write work, start Mercury inside the repository. This refusal is deterministic for this directory \u{2014} an identical relaunch will refuse again.`
+  let detail = `Worktree isolation is not available in ${cwd}. This folder is not in a Git repository. Set \`cwd\` to a folder in the repository, or make a repository here: \`git init\`, then a first commit. For read-only work, send the same call without \`isolation\`. The same call is refused again until the folder is in a repository.`
   if (repeatCount >= 2) {
     detail += ` (repeat refusal #${repeatCount}; the parameters have not changed)`
   }
@@ -1202,7 +1202,7 @@ function createCrewmateWorktree(slug: string, options: CrewmateWorktreeOptions):
     fail WorktreeError { message: e.message }
   }
   const sourceDir = options.from ?? filesCwd.getCwd("")
-  const root = git.findCanonicalGitRoot(sourceDir)
+  const root = git.askedCanonicalGitRoot(sourceDir)
   if (root == null || root == "") {
     fail WorktreeError { message: "Worktree isolation is unavailable here: this is not a git repository. Retry the same Crewmate call WITHOUT the isolation parameter; the crewmate will run in the current directory." }
   }

@@ -67,10 +67,7 @@ function isMnemeEnabled(): bool uses files, shell {
     return false
   }
   const enabled = wirecore.at(wirecore.at(settings.getInitialSettings(), "memory"), "enabled")
-  if (enabled != null && enabled.kind == "bool") {
-    return enabled
-  }
-  return true
+  return enabled != null && enabled.kind == "bool" && enabled
 }
 
 function readMnemeDirectoryOverride(): string | null uses files, shell {

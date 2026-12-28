@@ -81,7 +81,7 @@ function requestContextRow(): healthReport.CheckResult uses files, shell {
 function memoryLifecycle(): healthReport.CheckResult uses files, shell, clock {
   const dir = mnemePaths.mnemeLibraryDir()
   if (!mnemePaths.isMnemeEnabled() || dir == null) {
-    return { status: "off", evidence: "memory is off (memory.enabled is false in settings) \u{2014} nothing saved or recalled this session" }
+    return { status: "off", evidence: `${memorySwitch.memoryOffWords()} \u{2014} nothing saved or recalled this session` }
   }
   const st = mnemeMaintenance.mnemeStatus()
   const unread = mnemeUnread.mnemeUnreadSentence([dir], null)

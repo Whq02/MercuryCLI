@@ -95,7 +95,7 @@ const STRUCTURED_OUTPUT_PROMPT = structuredOutputWords.DESCRIPTION.today
 
 const RESUME_CREWMATE_PROMPT = resumeCrewmateWords.DESCRIPTION.today
 
-const RESUME_CREWMATE_SCHEMA = `{"type":"object","properties":{"to":{"type":"string","description":${json.stringify(resumeCrewmateWords.FIELD_TO)}},"message":{"type":"string","description":${json.stringify(resumeCrewmateWords.FIELD_MESSAGE)}},"payloads":{"description":${json.stringify(resumeCrewmateWords.FIELD_PAYLOADS)},"type":"array","items":{"type":"string"}},"model":{"description":${json.stringify(resumeCrewmateWords.FIELD_MODEL)},"type":"string"},"effort":{"description":${json.stringify(resumeCrewmateWords.FIELD_EFFORT)},"type":"string","enum":["low","medium","high","xhigh","max"]},"interrupt":{"description":${json.stringify(resumeCrewmateWords.FIELD_INTERRUPT)},"type":"boolean"}},"required":["to","message"]}`
+const RESUME_CREWMATE_SCHEMA = `{"type":"object","properties":{"to":{"type":"string","description":${json.stringify(resumeCrewmateWords.FIELD_TO)}},"message":{"type":"string","description":${json.stringify(resumeCrewmateWords.FIELD_MESSAGE)}},"payloads":{"description":${json.stringify(resumeCrewmateWords.FIELD_PAYLOADS)},"type":"array","items":{"type":"string"}},"model":{"description":${json.stringify(resumeCrewmateWords.FIELD_MODEL)},"type":"string"},"effort":{"description":${json.stringify(resumeCrewmateWords.FIELD_EFFORT)},"type":"string","enum":["low","medium","high","xhigh","max"]},"interrupt":{"description":${json.stringify(resumeCrewmateWords.FIELD_INTERRUPT)},"type":"boolean"},"cwd":{"description":${json.stringify(resumeCrewmateWords.FIELD_CWD)},"type":"string"}},"required":["to","message"]}`
 
 const NOTEBOOK_EDIT_PROMPT = notebookEditWords.DESCRIPTION.today
 

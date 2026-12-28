@@ -30,7 +30,7 @@ const FIELD_TEAM = "Team label on the crew board."
 
 const FIELD_CAPTAIN = "Assign this seat as captain of its `team`. Only the lead can do this, before seat five."
 
-const FIELD_ISOLATION = "A git worktree for this crewmate only. It starts with your uncommitted changes. The result includes its path and branch."
+const FIELD_ISOLATION = "A git worktree for this crewmate only. It starts with your uncommitted changes. The result includes its path and branch. Except in sovereign mode, Mercury refuses its changes in the other worktrees of the repository. To move the crewmate, give `cwd` to ResumeCrewmate."
 
 const FIELD_WORKTREE_AT = "Commit reference for a detached worktree."
 

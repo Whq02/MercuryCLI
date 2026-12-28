@@ -63,6 +63,27 @@ function markConcourseWorkerCrash(runnerId: string, reason: string, respawning: 
   }
 }
 
+function markParkedByThePerson(runnerIds: string[]) uses files, shell, clock, screen {
+  if (runnerIds.length == 0) {
+    return
+  }
+  try {
+    concourseStore.updateConcourseWorkers(held => {
+      let workers = held
+      for (const runnerId of runnerIds) {
+        const rec = workers.get(runnerId)
+        if (rec == null || rec.endedAt != null) {
+          continue
+        }
+        workers.set(runnerId, { ...rec, parkedByThePerson: true })
+      }
+      return workers
+    })
+  } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
+    screen.error(`[daemon] the stop was not stamped on the session records, so their work goes on when the chats open again: ${e.words}`)
+  }
+}
+
 function pidFieldsOf(pid: int | null, startToken: string | null): PidFields uses files, shell {
   if (pid == null) {
     return {}

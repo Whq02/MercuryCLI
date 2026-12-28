@@ -148,8 +148,7 @@ function heldByThatWindowAlone(rec: concourseRecord.ConcourseWorkerRecordV1, win
   return onItsProject(window, rec.workspaceId) && !aWindowIsOn(rec.workspaceId, windows.filter(other => other.pid != window.pid))
 }
 
-function workingWhereNoWindowStays(gone: int, named: string): int uses files, shell, clock {
-  const leaving = recordedWindow(gone)
-  const windows = openWindows(gone)
-  return concourseStore.readSessionWorkers().values().filter(rec => rec.endedAt == null && rec.parkedAt == null && rec.stoppedAt == null && (rec.sessionId == named ? concourseRecord.turnInFlightOf(rec) : sessionRunsWork(rec) || serviceRows.endsWith(rec.workspaceId, rec.sessionId)) && heldByThatWindow(rec, leaving) && !heldByAWindow(rec, windows, gone, "")).length
+function workingWhereNoWindowStays(gone: int, named: string, showing: string, aPhoneHolds: bool): int uses files, shell, clock {
+  const last = !aPhoneHolds && openWindows(gone).length == 0
+  return concourseStore.readSessionWorkers().values().filter(rec => rec.endedAt == null && rec.parkedAt == null && rec.stoppedAt == null && (last || rec.sessionId == showing) && (rec.sessionId == named ? concourseRecord.turnInFlightOf(rec) : sessionRunsWork(rec) || serviceRows.endsWith(rec.workspaceId, rec.sessionId))).length
 }

@@ -4,6 +4,7 @@ const NOT_AGREED = "The phone\u{2019}s door turns on only once its first questio
 const TAILSCALE_SAID_NOTHING = "Tailscale gave no answer Mercury could read: type /phone on again in a moment."
 const TURNING_ON = "Another Mercury window is turning the phone\u{2019}s door on right now: type /phone in a moment to see where it stands."
 const LOGINS_KEPT_EVERY_MS = 30000
+const PHONE_BACK_WITHIN_MS = 30000
 const LOOKED_AT_KEPT_EVERY_MS = 1000
 
 type Answer = { refused: string, elsewhere: bool, door: json.Value, result: json.Value }
@@ -660,7 +661,9 @@ function ask(raw: Map<string, json.Value>): Answer uses files, shell, screen, ne
   }
   const look = raw.get("look") ?? null
   if (what == "state" && (!(look != null && look.kind == "bool" && look.bool) || !door.isOpen())) {
-    return answered(thisVersion(standing()), null)
+    let m = standing()
+    m.set("holds", { kind: "bool", bool: holds(owner.windowStood()) })
+    return answered(thisVersion(m), null)
   }
   if (!door.isOpen()) {
     return refused(DOOR_IS_CLOSED)
@@ -862,8 +865,15 @@ function keepAwake() uses files, shell, screen, network, clock, random {
   asleep.hears(serves)
 }
 
-function keepsTheDaemon(): bool {
-  return (door.isOpen() && door.pairedCount() > 0) || hold.anySibling()
+function comesBackWithinMs(aWindowStood: bool): int uses clock {
+  if (!door.isOpen() || door.pairedCount() == 0 || machine.connected() > 0) {
+    return 0
+  }
+  return max(0, PHONE_BACK_WITHIN_MS - (machine.leftForMs() ?? (aWindowStood ? PHONE_BACK_WITHIN_MS : door.openForMs())))
+}
+
+function holds(aWindowStood: bool): bool uses clock {
+  return door.isOpen() && door.pairedCount() > 0 && (machine.connected() > 0 || comesBackWithinMs(aWindowStood) > 0) || hold.anySibling()
 }
 
 function end() uses files, shell, screen, network, clock, random, secrets {
