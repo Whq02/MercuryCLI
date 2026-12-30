@@ -1,0 +1,113 @@
+const MOST = 12
+
+function lean(g: graph.Graph, b: int): bool {
+  const last = g.last[b]
+  if (b == 0 || g.head[b] == b || g.preds[b].length < 2 || g.op[last] != graph.BRANCH) { return false }
+  const phi = g.first[b]
+  if (g.op[phi] != graph.PHI || g.a[last] != phi) { return false }
+  let id = g.next[phi]
+  while (select.cheap(g.op[id])) { id = g.next[id] }
+  return id == last
+}
+
+function lone(g: graph.Graph, phi: int, last: int): bool {
+  for (const b of g.order) {
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      if (id == last) { continue }
+      if (g.a[id] == phi || g.b[id] == phi || g.c[id] == phi) { return false }
+      const end = g.x[id] + g.k[id]
+      for (let i = g.x[id]; i < end; i += 1) {
+        if (g.pool[i] == phi) { return false }
+      }
+    }
+  }
+  return true
+}
+
+function way(mut g: graph.Graph, from: int, to: int): int {
+  const id = graph.block(g)
+  g.cold[id] = g.cold[to]
+  graph.put(g, id, graph.JUMP, graph.VOID, -1, -1, 0, 0)
+  g.preds[id].push(from)
+  g.s0[id] = to
+  g.preds[to].push(id)
+  return id
+}
+
+function sent(mut g: graph.Graph, b: int) {
+  const phi = g.first[b]
+  const last = g.last[b]
+  const yes = g.s0[b]
+  const no = g.s1[b]
+  let id = g.next[phi]
+  while (id != last) {
+    const next = g.next[id]
+    graph.remove(g, id)
+    graph.before(g, g.last[g.idom[b]], id)
+    id = next
+  }
+  const ways = g.preds[b]
+  g.preds[yes] = []
+  g.preds[no] = []
+  for (let i = 0; i < ways.length; i += 1) {
+    const from = ways[i]
+    const end = g.last[from]
+    const value = g.pool[g.x[phi] + i]
+    if (g.op[value] == graph.CONST) {
+      const to = g.n[value] != 0 ? yes : no
+      g.s0[from] = to
+      g.preds[to].push(from)
+    } else {
+      g.op[end] = graph.BRANCH
+      g.a[end] = value
+      g.s0[from] = way(g, from, yes)
+      g.s1[from] = way(g, from, no)
+    }
+  }
+  g.preds[b] = []
+  g.s0[b] = -1
+  g.s1[b] = -1
+}
+
+function ends(mut g: graph.Graph): bool {
+  let changed = false
+  for (const b of g.order) {
+    const phi = g.first[b]
+    const last = g.last[b]
+    if (g.op[phi] != graph.PHI || g.op[last] != graph.RETURN || g.a[last] != phi || g.next[phi] != last) { continue }
+    let ways: int[] = []
+    for (let i = 0; i < g.preds[b].length; i += 1) {
+      const from = g.preds[b][i]
+      const value = g.pool[g.x[phi] + i]
+      if ((g.op[value] == graph.CALL || g.op[value] == graph.INVOKE) && g.prev[g.last[from]] == value) { ways.push(from) }
+    }
+    for (const from of ways) {
+      const end = g.last[from]
+      g.op[end] = graph.RETURN
+      g.a[end] = g.prev[end]
+      g.s0[from] = -1
+      graph.cut(g, from, b)
+      changed = true
+    }
+  }
+  return changed
+}
+
+function run(mut g: graph.Graph): bool {
+  let changed = g.rows.length == 1 && ends(g)
+  for (const b of g.order) {
+    if (!lean(g, b) || g.preds[b].length > MOST || g.op[g.first[g.s0[b]]] == graph.PHI || g.op[g.first[g.s1[b]]] == graph.PHI) { continue }
+    if (!lone(g, g.first[b], g.last[b])) { continue }
+    sent(g, b)
+    changed = true
+  }
+  if (changed) {
+    simplify.prune(g)
+    simplify.join(g)
+    graph.shape(g)
+    for (const b of g.order) {
+      for (let id = g.first[b]; id >= 0; id = g.next[id]) { graph.resolve(g, id) }
+    }
+  }
+  return changed
+}

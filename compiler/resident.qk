@@ -1,0 +1,186 @@
+type Spot = { base: int, index: int, stride: int }
+
+type Item = { load: int, store: int }
+
+function spot(g: graph.Graph, id: int): Spot {
+  const a = g.a[id]
+  const b = g.b[id]
+  if (b >= 0) { return { base: a, index: b, stride: 1 << (g.f[id] >> graph.SCALE & 15) } }
+  if (g.op[a] != graph.ADD || g.b[a] < 0) { return { base: a, index: -1, stride: 0 } }
+  const by = g.b[a]
+  if (g.op[by] == graph.MUL && simplify.fixed(g, g.b[by])) { return { base: g.a[a], index: g.a[by], stride: g.n[g.b[by]] } }
+  if (g.op[by] == graph.SHL && simplify.fixed(g, g.b[by])) { return { base: g.a[a], index: g.a[by], stride: 1 << (g.n[g.b[by]] & 63) } }
+  return { base: a, index: -1, stride: 0 }
+}
+
+function later(g: graph.Graph, x: int, y: int): bool {
+  if (g.op[y] != graph.PHI || g.k[y] != 2 || g.head[g.home[y]] != g.home[y]) { return false }
+  const way = graph.above(g, g.home[y], g.preds[g.home[y]][0]) ? 1 : 0
+  const start = g.pool[g.x[y] + way]
+  const next = g.pool[g.x[y] + 1 - way]
+  return g.op[start] == graph.ADD && g.a[start] == x && simplify.value(g, g.b[start]) == 1 && g.op[next] == graph.ADD && g.a[next] == y && simplify.value(g, g.b[next]) == 1
+}
+
+function size(g: graph.Graph, id: int): int {
+  return 1 << (g.f[id] & 15)
+}
+
+function apart(g: graph.Graph, x: int, y: int): bool {
+  if (g.a[x] == g.a[y] && g.b[x] == g.b[y] && (g.b[x] < 0 || (g.f[x] >> graph.SCALE & 15) == (g.f[y] >> graph.SCALE & 15))) {
+    return g.n[x] + size(g, x) <= g.n[y] || g.n[y] + size(g, y) <= g.n[x]
+  }
+  const one = spot(g, x)
+  const two = spot(g, y)
+  if (one.base != two.base || one.stride != two.stride || one.index < 0 || two.index < 0) { return false }
+  if (later(g, one.index, two.index)) { return one.stride + g.n[y] - g.n[x] >= size(g, x) }
+  return later(g, two.index, one.index) && one.stride + g.n[x] - g.n[y] >= size(g, y)
+}
+
+function closed(g: graph.Graph, h: int): int[] {
+  let all: int[] = []
+  if (g.preds[h].length != 2 || !graph.inside(g, g.s0[h], h) || graph.inside(g, g.s1[h], h)) { return all }
+  for (const b of g.order) {
+    if (!graph.inside(g, b, h)) { continue }
+    if (g.head[b] != h || b != h && (g.s0[b] < 0 || !graph.inside(g, g.s0[b], h) || g.s1[b] >= 0 && !graph.inside(g, g.s1[b], h))) { return [] }
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      const op = g.op[id]
+      if (simplify.outside(g, id)) { return [] }
+      if (op == graph.LOAD || op == graph.STORE) { all.push(id) }
+      if (op != graph.STORE && simplify.writes(op) && !(op == graph.COLD && g.names[g.n[id]] == "math.sqrt")) { return [] }
+    }
+  }
+  return all
+}
+
+function alike(g: graph.Graph, x: int, y: int): bool {
+  return g.a[x] == g.a[y] && g.b[x] == g.b[y] && g.n[x] == g.n[y] && (g.f[x] & 255) == (g.f[y] & 255)
+}
+
+function kept(g: graph.Graph, all: int[], store: int, p: int, latch: int): int {
+  if (size(g, store) != 8 || g.c[store] < 0 || g.op[g.c[store]] != graph.BITS || !loops.ready(g, g.a[store], p) || !loops.ready(g, g.b[store], p) || !graph.above(g, g.home[store], latch)) { return -1 }
+  let load = -1
+  for (const id of all) {
+    if (id == store) { continue }
+    if (g.op[id] == graph.LOAD && alike(g, id, store)) {
+      if (load >= 0 || !graph.earlier(g, id, store)) { return -1 }
+      load = id
+    } else if (!apart(g, id, store) && simplify.spoils(g, g.op[id] == graph.STORE ? id : store, g.op[id] == graph.STORE ? store : id)) {
+      return -1
+    }
+  }
+  return load
+}
+
+function first(g: graph.Graph, h: int, way: int, id: int): int {
+  return g.op[id] == graph.PHI && g.home[id] == h ? g.pool[g.x[id] + way] : id
+}
+
+function plain(g: graph.Graph, h: int, p: int): bool {
+  if (g.op[g.last[h]] != graph.BRANCH) { return false }
+  const test = g.a[g.last[h]]
+  if (!simplify.comparing(g.op[test])) { return false }
+  for (const id of [g.a[test], g.b[test]]) {
+    if (!(g.op[id] == graph.PHI && g.home[id] == h) && !loops.ready(g, id, p)) { return false }
+  }
+  let id = g.first[h]
+  while (g.op[id] == graph.PHI) { id = g.next[id] }
+  return id == test && g.next[test] == g.last[h]
+}
+
+function bits(mut g: graph.Graph, before: int, real: int): int {
+  const id = graph.node(g, graph.BITS, graph.INT, real, -1, 0, g.at[before])
+  graph.before(g, before, id)
+  return id
+}
+
+function joined(mut g: graph.Graph, b: int, x: int, y: int, ty: int): int {
+  const id = graph.node(g, graph.PHI, ty, -1, -1, 0, g.at[y])
+  g.x[id] = g.pool.length
+  g.k[id] = 2
+  g.pool.push(x)
+  g.pool.push(y)
+  graph.before(g, g.first[b], id)
+  return id
+}
+
+function renamed(mut g: graph.Graph, h: int, old: int, by: int) {
+  for (const b of g.order) {
+    if (graph.inside(g, b, h)) { continue }
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      if (g.a[id] == old) { g.a[id] = by }
+      if (g.b[id] == old) { g.b[id] = by }
+      if (g.c[id] == old) { g.c[id] = by }
+      for (let i = g.x[id]; i < g.x[id] + g.k[id]; i += 1) {
+        if (g.pool[i] == old) { g.pool[i] = by }
+      }
+    }
+  }
+}
+
+function moved(mut g: graph.Graph, h: int, p: int, items: Item[]) {
+  const way = g.preds[h].indexOf(p)
+  const out = g.s1[h]
+  const at = g.at[g.last[h]]
+  const test = g.a[g.last[h]]
+  const enter = graph.block(g)
+  const skip = graph.block(g)
+  const leave = graph.block(g)
+  const join = graph.block(g)
+  for (const b of [enter, skip, leave, join]) { graph.put(g, b, graph.JUMP, graph.VOID, -1, -1, 0, at) }
+  const last = g.last[p]
+  g.op[last] = graph.BRANCH
+  g.a[last] = simplify.fresh(g, last, g.op[test], first(g, h, way, g.a[test]), first(g, h, way, g.b[test]))
+  g.s0[p] = -1
+  graph.edge(g, p, enter)
+  graph.edge(g, p, skip)
+  g.s0[enter] = h
+  g.preds[h][way] = enter
+  g.s1[h] = leave
+  g.preds[leave].push(h)
+  graph.edge(g, skip, join)
+  graph.edge(g, leave, join)
+  g.s0[join] = out
+  simplify.follow(g, out, h, join)
+  let phis: int[] = []
+  for (let id = g.first[h]; g.op[id] == graph.PHI; id = g.next[id]) { phis.push(id) }
+  for (const id of phis) { renamed(g, h, id, joined(g, join, g.pool[g.x[id] + way], id, g.ty[id])) }
+  for (const each of items) {
+    const load = each.load
+    const store = each.store
+    const from = graph.node(g, graph.LOAD, g.ty[load], g.a[load], g.b[load], g.n[load], g.at[load])
+    g.f[from] = g.f[load]
+    graph.before(g, g.last[enter], from)
+    const real = graph.node(g, graph.REAL, graph.REALS, from, -1, 0, g.at[load])
+    graph.before(g, g.last[enter], real)
+    const next = g.a[g.c[store]]
+    const phi = joined(g, h, way == 0 ? real : next, way == 0 ? next : real, graph.REALS)
+    graph.replace(g, load, bits(g, g.next[load], phi))
+    graph.remove(g, store)
+    graph.before(g, g.last[leave], store)
+    g.c[store] = bits(g, store, phi)
+  }
+  graph.shape(g)
+  select.settled(g)
+}
+
+function run(mut g: graph.Graph): bool {
+  if (g.op.indexOf(graph.BITS) < 0) { return false }
+  let changed = false
+  for (const h of g.order) {
+    if (g.head[h] != h || g.cold[h]) { continue }
+    const p = loops.entry(g, h)
+    if (p < 0 || !plain(g, h, p)) { continue }
+    const all = closed(g, h)
+    const latch = g.preds[h][1 - g.preds[h].indexOf(p)]
+    let items: Item[] = []
+    for (const id of all) {
+      if (g.op[id] != graph.STORE) { continue }
+      const load = kept(g, all, id, p, latch)
+      if (load >= 0) { items.push({ load: load, store: id }) }
+    }
+    if (items.length == 0 || simplify.live(g, false)[g.a[g.last[h]]] != 1) { continue }
+    moved(g, h, p, items)
+    changed = true
+  }
+  return changed
+}

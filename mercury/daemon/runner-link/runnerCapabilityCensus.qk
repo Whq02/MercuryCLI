@@ -36,7 +36,8 @@ function runnerCapabilityHolds(rest: bool): CapabilityHold[] uses files, shell, 
     counted("service", serviceManager.liveServiceChildren().length, true),
     saying("turn", live.inFlight ? 1 : 0, "a turn is running"),
     saying("prompt", commandQueue.nextBegins() && runnerRows.closesFor(clock.now()) == 0 ? 1 : 0, "a prompt is queued"),
-    saying("background task", busy, `${busy} background task(s) still running`)
+    saying("background task", busy, `${busy} background task(s) still running`),
+    saying("version before", processBefore.hostsNow().length, "the version before still ends what it did for this chat")
   ]
   if (rest) {
     holds = holds.concat([

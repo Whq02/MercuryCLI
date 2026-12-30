@@ -1,12 +1,12 @@
 type CapsuleRole = "primary edit" | "test" | "import neighbour" | "active work" | "recent change" | "instruction" | "knowledge"
 
-type CapsuleItem = { ref: string, path: string, role: CapsuleRole, reason: string, tier: int, freshness: string, bodyPresent: bool }
+type CapsuleItem = { ref: string, path: string, role: CapsuleRole, reason: string, tier: int, bodyPresent: bool }
 
 type Omitted = { count: int, reasons: string[] }
 
 type CapsuleCaps = { maxItems: int, maxBytes: int, omitted: Omitted }
 
-type ContextCapsule = { schema: int, workspace: string, generation: projectIntelContracts.SnapshotGeneration, task: string, goal: string | null, items: CapsuleItem[], caps: CapsuleCaps, digest: string, assembleMs: int }
+type ContextCapsule = { schema: int, workspace: string, task: string, goal: string | null, items: CapsuleItem[], caps: CapsuleCaps, digest: string, assembleMs: int }
 
 type CapsuleInput = {
   workspace: string,
@@ -19,9 +19,8 @@ type CapsuleInput = {
   drops: string[],
   maxItems: int | null,
   maxBytes: int | null,
-  snapshotMaxStaleMs: int | null,
-  snapshotRead: projectIntelContracts.SnapshotRead | null,
-  snapshotGiven: bool,
+  map: projectIntelContracts.ProjectMap,
+  changed: projectIntelContracts.ChangedPath[],
 }
 
 type CodeScan = { files: string[], capped: bool }
@@ -361,18 +360,8 @@ function endsOf(task: string): string {
   return task.length <= 2 * TASK_END ? task : `${task.slice(0, utf8.start(task, TASK_END))}\n${task.slice(utf8.ahead(task, task.length - TASK_END))}`
 }
 
-function assembleContextCapsule(input: CapsuleInput): ContextCapsule | null uses files, shell, clock, random, screen {
-  if (!projectIntelContracts.projectIntelEnabled()) {
-    return null
-  }
+function assembleContextCapsule(input: CapsuleInput): ContextCapsule uses files, clock, shell {
   const t0 = clock.awake()
-  const read = input.snapshotGiven ? input.snapshotRead : projectSnapshot.getProjectSnapshot(input.workspace, input.snapshotMaxStaleMs)
-  if (read == null) {
-    return null
-  }
-  const snapshot = read.snapshot
-  const treeDigest = snapshot.generation.treeDigest
-  const genStamp = treeDigest == null ? "live" : treeDigest.slice(0, 12)
   const wantedItems = input.maxItems ?? DEFAULT_MAX_ITEMS
   const maxItems = wantedItems > 1 ? wantedItems : 1
   const wantedBytes = input.maxBytes ?? DEFAULT_MAX_BYTES
@@ -390,7 +379,7 @@ function assembleContextCapsule(input: CapsuleInput): ContextCapsule | null uses
       return
     }
     taken.push(path)
-    candidates.push({ ref: fileRef(path), path, role, reason, tier, freshness: genStamp, bodyPresent: false })
+    candidates.push({ ref: fileRef(path), path, role, reason, tier, bodyPresent: false })
   }
   const task = endsOf(input.task)
   const exact = pathTokens(task, input.workspace)
@@ -418,30 +407,28 @@ function assembleContextCapsule(input: CapsuleInput): ContextCapsule | null uses
       add(n, isTestPath(n) ? "test" : "import neighbour", 3, `imported by ${p}`)
     }
   }
-  if (snapshot.git.state == "ok" && read.from != "cache-ttl") {
-    for (const c of snapshot.git.changed.sorted((a, b) => tools.localeOrder(a.path, b.path))) {
-      add(c.path, "recent change", 4, "currently changed in the working tree")
-    }
+  for (const c of input.changed.sorted((a, b) => tools.localeOrder(a.path, b.path))) {
+    add(c.path, "recent change", 4, "currently changed in the working tree")
   }
   for (const r of input.recentFiles) {
     if (existsFile(input.workspace, r)) {
       add(r, "recent change", 4, RECENTLY_OBSERVED_REASON)
     }
   }
-  if (snapshot.instructions.mercuryMd) {
+  if (input.map.instructions.mercuryMd) {
     add("MERCURY.md", "instruction", 5, "repository instructions")
   }
-  if (snapshot.instructions.agentsMd) {
+  if (input.map.instructions.agentsMd) {
     add("AGENTS.md", "instruction", 5, "repository agent instructions")
   }
-  if (snapshot.knowledge.wikiIndex) {
+  if (input.map.knowledge.wikiIndex) {
     add("docs/wiki/INDEX.md", "instruction", 5, "the repo's architecture router")
   }
   if (existsFile(input.workspace, "docs/ARCHITECTURE.md")) {
     add("docs/ARCHITECTURE.md", "instruction", 5, "architecture overview")
   }
   const taskTokens = mnemeLookup.lookupTokens(task)
-  const surface = snapshot.surface
+  const surface = input.map.surface
   if (surface != null) {
     for (const doc of surface.docs) {
       const nameWords = regex.split(NOT_WORD, regex.replace(DOC_EXTENSION, filesPath.afterSlash(doc).toLowerCase(), ""))
@@ -471,7 +458,6 @@ function assembleContextCapsule(input: CapsuleInput): ContextCapsule | null uses
   return {
     schema: 1,
     workspace: input.workspace,
-    generation: snapshot.generation,
     task: utf8.slice(input.task, 0, 400),
     goal: input.goal,
     items,
@@ -482,8 +468,7 @@ function assembleContextCapsule(input: CapsuleInput): ContextCapsule | null uses
 }
 
 function renderCapsule(capsule: ContextCapsule): string {
-  const treeDigest = capsule.generation.treeDigest
-  let lines: string[] = [`# Working set (task-scoped, generation ${treeDigest == null ? "no-digest" : treeDigest.slice(0, 12)})`]
+  let lines: string[] = ["# Working set (task-scoped)"]
   for (const item of capsule.items) {
     lines.push(`- ${item.path} \u{2014} ${item.role}; ${item.reason}`)
   }

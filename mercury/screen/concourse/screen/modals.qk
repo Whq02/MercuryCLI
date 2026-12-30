@@ -18,7 +18,7 @@ function TrustAskModal(cols: int, dir: string, hover: string, t: mercuryTokens.T
   body.push(optionLine("n", " keep the current ground \u{2014} nothing changes", "trust-ask:decline", hover, t.warning, inner, t))
   body.push("")
   body.push(color.paint(`esc keeps the current ground${itemGap.GAP}the grant persists in the trust ledger`, t.textInstruction))
-  return GroundPicker.roundBox(body, PopupGutter.popupWidth(width, cols), 2, t.warning)
+  return GroundPicker.roundBox(body, PopupOverlay.popupWidth(width, cols), 2, t.warning)
 }
 
 function CapacityAskModal(cols: int, hover: string, t: mercuryTokens.Tokens): string[] {
@@ -33,7 +33,7 @@ function CapacityAskModal(cols: int, hover: string, t: mercuryTokens.Tokens): st
   body.push(optionLine("n", " no probe \u{2014} the machine's own reading decides", "capacity-ask:decline", hover, t.info, inner, t))
   body.push("")
   body.push(color.paint(`esc keeps the default${itemGap.GAP}asked once, never again`, t.textInstruction))
-  return GroundPicker.roundBox(body, PopupGutter.popupWidth(width, cols), 2, t.info)
+  return GroundPicker.roundBox(body, PopupOverlay.popupWidth(width, cols), 2, t.info)
 }
 
 function stageOpts(reduced: bool, selection: controlManifest.BoardSelectionClass | null, chatSession: bool): controlManifest.RegionOpts {
@@ -99,5 +99,5 @@ function ConcourseKeyAtlas(cols: int, rows: int, chat: bool, splitOn: bool, redu
     body.push("")
   }
   body.push(color.paint("esc close", t.textInstruction))
-  return { lines: GroundPicker.roundBox(body, PopupGutter.popupWidth(width, cols), 2, t.info), height: composedHeight(shown, hidden > 0) - 2, width }
+  return { lines: GroundPicker.roundBox(body, PopupOverlay.popupWidth(width, cols), 2, t.info), height: composedHeight(shown, hidden > 0) - 2, width }
 }

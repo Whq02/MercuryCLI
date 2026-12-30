@@ -1,0 +1,60 @@
+function forms(t: schema.Tree, b: schema.Table, id: int): int[] {
+  if (t.nodes[id].tag != tag.MEMBER || t.nodes[id].target != "" || (t.nodes[id].m & 15) != 0) { return [] }
+  const arms = matching.members(t, b, t.nodes[t.nodes[id].kids[0]].ty)
+  let seen: Map<string, bool> = new Map()
+  for (const arm of arms) {
+    const label = literal(t, arm, t.nodes[id].text)
+    if (label < 0 || seen.has(t.nodes[label].text)) { return [] }
+    seen.set(t.nodes[label].text, true)
+  }
+  let found: int[] = []
+  for (const arm of arms) {
+    found.push(literal(t, arm, t.nodes[id].text))
+    found.push(arm)
+  }
+  return arms.length < 2 ? [] : found
+}
+
+function literal(t: schema.Tree, arm: int, name: string): int {
+  const field = records.find(t, t.nodes[arm].kids, name)
+  if (field < 0) { return -1 }
+  const label = t.nodes[field].kids[0]
+  return t.nodes[label].tag == tag.KIND_TYPE ? label : -1
+}
+
+function named(t: schema.Tree, forms: int[], id: int): int {
+  const text = emitop.constant(t, id)
+  for (let i = 0; text >= 0 && i < forms.length; i += 2) {
+    if (t.nodes[forms[i]].text == t.nodes[text].text) { return forms[i + 1] }
+  }
+  return -1
+}
+
+function chosen(t: schema.Tree, b: schema.Table, id: int, tests: int[]): int[] {
+  const found = forms(t, b, id)
+  for (const test of tests) {
+    if (named(t, found, test) < 0) { return [] }
+  }
+  return found
+}
+
+function subject(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, forms: int[]) {
+  if (forms.length == 0) {
+    emitexpr.value(t, b, p, id)
+    return
+  }
+  emitexpr.value(t, b, p, t.nodes[id].kids[0])
+  ilist.description(p)
+}
+
+function test(t: schema.Tree, b: schema.Table, mut p: schema.Piece, left: int, right: int, op: string): bool {
+  const first = emitop.constant(t, left) >= 0
+  const id = first ? right : left
+  const found = forms(t, b, id)
+  const arm = named(t, found, first ? left : right)
+  if (arm < 0) { return false }
+  subject(t, b, p, id, found)
+  ilist.shape(p, arm)
+  ilist.binary(p, op)
+  return true
+}

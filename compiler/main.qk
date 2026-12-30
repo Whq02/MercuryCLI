@@ -4,16 +4,22 @@ function main(args: string[]): int uses files, screen, clock fails NotFound | De
   let first = 0
   let name = files.target()
   let flags = ""
-  while (first + 1 < args.length && (args[first] == "--copies" || args[first] == "--carry" || args[first] == "--times" || args[first] == "--debug" || args[first] == "--own" || args[first] == "--proved" || args[first] == "--checked-recursion" || args[first] == "--one-system" || args[first] == "--fresh" || args[first] == "--target")) {
+  let counts = "0"
+  while (first + 1 < args.length && (args[first] == "--copies" || args[first] == "--carry" || args[first] == "--times" || args[first] == "--debug" || args[first] == "--own" || args[first] == "--proved" || args[first] == "--checked-recursion" || args[first] == "--one-system" || args[first] == "--from-seed" || args[first] == "--unmerged" || args[first] == "--fresh" || args[first] == "--counts-from" || args[first] == "--target")) {
     flags = flags + args[first]
-    if (args[first] == "--target") {
+    if (args[first] == "--counts-from") {
+      first += 1
+      counts = args[first]
+    } else if (args[first] == "--target") {
       first += 1
       name = args[first]
     }
     first += 1
   }
-  if (args.length < first + 2) {
-    screen.error("usage: quick [--target NAME] [--copies] [--carry] [--times] [--debug] [--own] [--proved] [--checked-recursion] [--one-system] [--fresh] OUTPUT|--check|--seat|--stack|--effects|--diagnostics PROGRAM.qk ...")
+  const oneSystem = flags.indexOf("--one-system") >= 0
+  const fromSeed = flags.indexOf("--from-seed") >= 0
+  if (args.length < first + 2 || fromSeed && !oneSystem) {
+    screen.error("usage: quick [--target NAME] [--copies] [--carry] [--times] [--debug] [--own] [--proved] [--checked-recursion] [--one-system [--from-seed]] [--unmerged] [--counts-from N] [--fresh] OUTPUT|--check|--seat|--stack|--map|--graph|--effects|--diagnostics PROGRAM.qk ...")
     return 1
   }
   const runtime = flags.indexOf("--fresh") >= 0 ? "" : files.catalog()
@@ -25,6 +31,11 @@ function main(args: string[]): int uses files, screen, clock fails NotFound | De
     screen.error(`${output}: OUTPUT ends in .qk like a source; name the program without .qk, before the sources`)
     return 1
   }
+  const born = parseInt(counts)
+  if (born == null) {
+    screen.error(`--counts-from ${counts}: this is not a whole number`)
+    return 1
+  }
   const chosen = targets.choose(name)
   if (chosen == null) {
     screen.error(`--target ${name}: unknown target`)
@@ -33,21 +44,24 @@ function main(args: string[]): int uses files, screen, clock fails NotFound | De
   const base = flags.indexOf("--debug") >= 0 ? targets.debugging(chosen) : chosen
   const owned = flags.indexOf("--own") >= 0 ? targets.owning(base) : base
   const proved = flags.indexOf("--proved") >= 0 ? targets.proving(owned) : owned
-  const target = flags.indexOf("--one-system") >= 0 ? targets.alone(proved) : proved
+  const apart = flags.indexOf("--unmerged") >= 0 ? targets.unmerged(proved) : proved
+  const counted = targets.counting(apart, born)
+  const target = oneSystem ? targets.alone(counted) : counted
   const sources = slashed(args.slice(first + 1, args.length))
   const counting = flags.indexOf("--copies") >= 0
   const carrying = flags.indexOf("--carry") >= 0
   const built = output == "--seat" ? build.seats(sources, target, runtime) : build.program(sources, new Map(), target, runtime, true, carrying, check, counting, meter)
   meter = built.meter
+  const error = built.error
   if (diagnostics) {
-    screen.print(diagnosticDocument(built.error, sources))
+    screen.print(diagnosticDocument(error, sources))
     times.report(meter)
-    return built.error == "" ? 0 : 1
+    return error == "" ? 0 : 1
   }
   const notes = built.copyNotes
   if ((counting || check) && notes != null && notes != "") { screen.error(notes) }
-  if (built.error != "") {
-    screen.error(built.error)
+  if (error != "") {
+    screen.error(error)
     times.report(meter)
     return 1
   }
@@ -71,16 +85,18 @@ function main(args: string[]): int uses files, screen, clock fails NotFound | De
     return 0
   }
   let program = counting ? copies.link(built.program) : built.program
+  if (fromSeed) { program.fromSeed = true }
   if (flags.indexOf("--checked-recursion") >= 0) { program.checkedRecursion = true }
   let object = relink.empty(false, 0)
-  const image = targets.generate(program, target, object, output == "--stack")
+  const listing = output == "--stack" || output == "--map" || output == "--graph" ? output : ""
+  const image = targets.generate(program, target, object, listing)
   times.mark(meter, "emit")
   if (image.error != "") {
     screen.error(image.error)
     times.report(meter)
     return 1
   }
-  if (output != "--stack") {
+  if (listing == "") {
     files.image(output, image.words, image.size)
     times.mark(meter, "write")
   }

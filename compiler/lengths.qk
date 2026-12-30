@@ -1,0 +1,133 @@
+type Flow = { head: int, list: int, first: int, start: int[], end: int[] }
+
+const CALM = ["rt_text.", "rt_num.", "rt_real.", "rt_strings.", "rt_search.", "rt_utf8.", "rt_bytes.", "rt_record.", "rt_heap.", "rt_lookup.", "rt_hash."]
+
+function named(name: string): bool {
+  return known.pure(name) || known.makes(name) || name == "rt_share.gain" || CALM.indexOf(name.slice(0, name.indexOf(".") + 1)) >= 0
+}
+
+function calm(g: graph.Graph, id: int, list: int): bool {
+  const op = g.op[id]
+  if (op == graph.STORE) {
+    const kind = g.f[id] >> graph.CLASS & 255
+    return kind == graph.WORD || kind == graph.PLACE || kind == graph.KEPT || known.inside(kind)
+  }
+  if (op == graph.PUSH) { return g.a[id] == list || apart.lists(g, g.a[id], list) }
+  if (op == graph.CALL) { return named(g.names[g.n[id]]) }
+  if (op == graph.COLD) {
+    const name = g.names[g.n[id]]
+    return (g.f[id] & graph.TRAP) != 0 || name == "math.sqrt" || name == "rt_share.unique" || name == "rt_share.own"
+  }
+  return op != graph.INVOKE && op != graph.SYSTEM
+}
+
+function entry(g: graph.Graph, h: int): int {
+  let from = -1
+  for (const p of g.preds[h]) {
+    if (graph.above(g, h, p)) { continue }
+    if (from >= 0) { return -1 }
+    from = p
+  }
+  return from >= 0 && g.s1[from] < 0 ? from : -1
+}
+
+function entering(mut g: graph.Graph, mut f: Flow, b: int): int {
+  if (f.start[b] >= 0) { return f.start[b] }
+  if (g.preds[b].length == 1) {
+    const only = leaving(g, f, g.preds[b][0])
+    f.start[b] = only
+    return only
+  }
+  const id = graphBuild.phi(g, g.preds[b].length, -1)
+  graph.before(g, g.first[b], id)
+  f.start[b] = id
+  for (let i = 0; i < g.preds[b].length; i += 1) {
+    const from = leaving(g, f, g.preds[b][i])
+    g.pool[g.x[id] + i] = from
+  }
+  return id
+}
+
+function leaving(mut g: graph.Graph, mut f: Flow, b: int): int {
+  if (!graph.inside(g, b, f.head)) { return f.first }
+  return f.end[b] >= 0 ? f.end[b] : entering(g, f, b)
+}
+
+function length(g: graph.Graph, id: int, list: int): bool {
+  return g.op[id] == graph.LOAD && g.a[id] == list && g.b[id] < 0 && g.n[id] == layout.LENGTH && (g.f[id] & 15) == 3 && g.ty[id] == graph.INT
+}
+
+function keep(mut g: graph.Graph, h: int, from: int, list: int) {
+  const first = graph.node(g, graph.LOAD, graph.INT, list, -1, layout.LENGTH, g.at[g.last[from]])
+  g.f[first] = 3 | graph.HEAD << graph.CLASS
+  graph.before(g, g.last[from], first)
+  let f: Flow = { head: h, list: list, first: first, start: moduleEdges.filled(-1, g.first.length), end: moduleEdges.filled(-1, g.first.length) }
+  for (const b of g.order) {
+    if (!graph.inside(g, b, h)) { continue }
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      if (g.op[id] == graph.PUSH && g.a[id] == list) { f.end[b] = id }
+    }
+  }
+  for (const b of g.order) {
+    if (!graph.inside(g, b, h)) { continue }
+    let now = -1
+    let id = g.first[b]
+    while (id >= 0) {
+      const next = g.next[id]
+      const pushed = g.op[id] == graph.PUSH && g.a[id] == list
+      if (pushed || length(g, id, list)) {
+        if (now < 0) { now = entering(g, f, b) }
+        if (pushed) {
+          g.c[id] = now
+          now = id
+        } else {
+          graph.replace(g, id, now)
+        }
+      }
+      id = next
+    }
+  }
+}
+
+function loop(mut g: graph.Graph, h: int): bool {
+  let lists: int[] = []
+  for (const b of g.order) {
+    if (!graph.inside(g, b, h)) { continue }
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      if (g.op[id] == graph.PUSH && g.c[id] < 0 && lists.indexOf(g.a[id]) < 0) { lists.push(g.a[id]) }
+    }
+  }
+  let changed = false
+  for (const list of lists) {
+    if (graph.inside(g, g.home[list], h) || g.op[list] == graph.CONST) { continue }
+    const from = entry(g, h)
+    if (from < 0 || !graph.above(g, g.home[list], from)) { continue }
+    let quiet = true
+    for (const b of g.order) {
+      if (!quiet || !graph.inside(g, b, h)) { continue }
+      for (let id = g.first[b]; id >= 0 && quiet; id = g.next[id]) { quiet = calm(g, id, list) }
+    }
+    if (!quiet) { continue }
+    keep(g, h, from, list)
+    changed = true
+  }
+  return changed
+}
+
+function run(mut g: graph.Graph): bool {
+  let some = false
+  for (const b of g.order) {
+    for (let id = g.first[b]; id >= 0 && !some; id = g.next[id]) { some = g.op[id] == graph.PUSH && g.depth[b] > 0 }
+  }
+  if (!some) { return false }
+  let changed = false
+  for (const h of g.order) {
+    if (g.head[h] == h && loop(g, h)) { changed = true }
+  }
+  if (changed) {
+    for (const b of g.order) {
+      for (let id = g.first[b]; id >= 0; id = g.next[id]) { graph.resolve(g, id) }
+    }
+  }
+  return changed
+}

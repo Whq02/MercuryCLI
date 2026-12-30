@@ -29,6 +29,10 @@ function applyProjectRoot(args: string[]): ProjectRoot uses files, shell {
   if (kind != "folder") {
     return { args, fault: "--project must name a directory" }
   }
+  const refused = windowsPaths.noStartIn(target)
+  if (refused != null) {
+    return { args, fault: refused }
+  }
   try {
     files.chdir(target)
   } catch {

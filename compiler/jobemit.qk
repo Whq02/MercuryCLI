@@ -42,14 +42,15 @@ function ready(t: schema.Tree, mut p: schema.Piece, item: int, first: int, i: in
 }
 
 function awaited(t: schema.Tree, mut p: schema.Piece, id: int) {
+  const code = opcode.AWAIT | (typekey.heap(t.nodes[id].ty) ? 0 : 1 << 32)
   if (p.blind > 0) {
-    p.ops.push(opcode.AWAIT)
+    p.ops.push(code)
   } else {
-    p.ops.push(opcode.AWAIT | p.texts.length << 8)
+    p.ops.push(code | p.texts.length << 8)
     p.texts.push(`|${p.caught.join("|")}|`)
   }
   ilist.check(p, p.handler)
-  holds.lent(p, t.nodes[id].ty)
+  holds.lent(t, p, t.nodes[id].ty)
 }
 
 function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
@@ -192,7 +193,7 @@ function finish(t: schema.Tree, b: schema.Table, mut p: schema.Piece) {
     for (const arm of ast.typeDeclArms(t, decl)) {
       const next = ilist.label(p)
       ilist.load(p, lost)
-      ilist.read(p)
+      ilist.description(p)
       ilist.shape(p, arm)
       ilist.binary(p, "==")
       ilist.zero(p, next)
@@ -211,7 +212,7 @@ function interrupted(t: schema.Tree, mut p: schema.Piece, slot: int) {
     if (t.nodes[root].tag == tag.TYPE_DECL && t.nodes[root].text == "Interrupted" && bindings.moduleOf(t, root) == "rt_job") {
       const other = ilist.label(p)
       ilist.load(p, slot)
-      ilist.read(p)
+      ilist.description(p)
       ilist.shape(p, ast.typeDeclArms(t, root)[0])
       ilist.binary(p, "==")
       ilist.zero(p, other)

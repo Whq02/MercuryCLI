@@ -1,0 +1,177 @@
+function owner(starts: int[], site: int): int {
+  let lo = 0
+  let hi = starts.length
+  while (lo + 1 < hi) {
+    const mid = (lo + hi) >> 1
+    if (starts[mid] <= (site >> 3)) { lo = mid } else { hi = mid }
+  }
+  return lo
+}
+
+function reopen(t: schema.Tree, mut b: schema.Table, unit: int) {
+  if (t.currentFiles.has(unit) && b.traceUnits.indexOf(unit) < 0) { b.traceUnits.push(unit) }
+}
+
+function exposed(files: schema.Source[], starts: int[], unit: int, site: int, cause: int): bool {
+  if (unit >= files.length || (cause >> 3) < starts[unit]) { return true }
+  const file = files[unit]
+  const at = (site >> 3) - starts[unit]
+  return (cause >> 3) > starts[unit] + file.text.length || file.text.slice(at, at + 6) == "number"
+}
+
+function promotions(t: schema.Tree, prior: freshcheck.Receipt, fresh: freshcheck.Receipt | null): bool {
+  if (t.currentFiles.size == 0) { return false }
+  if (fresh != null && added(t.currentFiles, t.floated, fresh.files, fresh.starts, fresh.floated)) { return true }
+  let active: Map<int, bool> = new Map()
+  for (const site of prior.floated.keys()) {
+    const unit = owner(prior.starts, site)
+    const cause = prior.floated[site]
+    if (!exposed(prior.files, prior.starts, unit, site, cause)) { continue }
+    if (!t.currentFiles.has(unit) || !t.currentFiles.has(owner(prior.starts, cause))) { return true }
+    active.set(unit, true)
+  }
+  if (active.size == 0 || fresh == null) { return false }
+  const units = active.keys()
+  for (let user = 0; user < fresh.links.length; user += 1) {
+    if (t.currentFiles.has(user)) { continue }
+    const links = fresh.links[user]
+    for (let k = 0; k < links.length; k += 2) {
+      if (active.has(links[k])) { return true }
+    }
+    for (const unit of units) {
+      if (fresh.observed[user].indexOf(fresh.files[unit].name + ".") >= 0) { return true }
+    }
+  }
+  return false
+}
+
+function added(clean: Map<int, bool>, prior: Map<int, int>, files: schema.Source[], starts: int[], floated: Map<int, int>): bool {
+  if (floated.size == prior.size) { return false }
+  for (const site of floated.keys()) {
+    if (prior.has(site)) { continue }
+    const unit = owner(starts, site)
+    if (clean.has(unit) || exposed(files, starts, unit, site, floated[site])) { return true }
+  }
+  return false
+}
+
+function incomplete(t: schema.Tree): bool {
+  return t.currentFiles.size > 0 && added(t.currentFiles, t.priorFloats, t.files, t.starts, t.floated)
+}
+
+type Range = { start: int, end: int }
+
+function declarations(t: schema.Tree, parsed: int): int {
+  let lo = 0
+  let hi = t.signatures.size
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1
+    const root = t.roots[mid]
+    if (root < parsed && t.signatures.has(root)) { lo = mid + 1 } else { hi = mid }
+  }
+  return lo
+}
+
+function boundary(t: schema.Tree, unit: int, declared: int): int {
+  let lo = 0
+  let hi = declared
+  if (unit >= t.starts.length) { return hi }
+  const start = t.starts[unit]
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1
+    if ((t.nodes[t.roots[mid]].tok >> 3) < start) { lo = mid + 1 } else { hi = mid }
+  }
+  return lo
+}
+
+function enclosing(t: schema.Tree, declared: int, id: int): int {
+  let lo = 0
+  let hi = declared
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1
+    if (t.nodes[t.roots[mid]].tok <= t.nodes[id].tok) { lo = mid + 1 } else { hi = mid }
+  }
+  return lo - 1
+}
+
+function ranges(t: schema.Tree, count: int, parsed: int, limit: int, roots: bool): Range[] {
+  const declared = declarations(t, parsed)
+  if (roots) { limit = declared }
+  if (t.currentFiles.size == 0 || declared == 0) { return [{ start: 0, end: limit }] }
+  let selected: Range[] = []
+  let unit = 0
+  while (unit < count) {
+    if (t.currentFiles.has(unit)) {
+      unit += 1
+      continue
+    }
+    const first = boundary(t, unit, declared)
+    while (unit < count && !t.currentFiles.has(unit)) { unit += 1 }
+    const after = boundary(t, unit, declared)
+    if (first >= after) { continue }
+    const start = roots ? first : first == 0 ? 0 : t.roots[first - 1] + 1
+    const end = roots ? after : after == declared ? limit : t.roots[after]
+    if (selected.length > 0 && selected[selected.length - 1].end >= start) {
+      selected[selected.length - 1].end = end
+    } else {
+      selected.push({ start: start, end: end })
+    }
+  }
+  const tail = roots ? declared : t.roots[declared - 1] + 1
+  if (tail < limit && (selected.length == 0 || selected[selected.length - 1].end < limit)) {
+    selected.push({ start: tail, end: limit })
+  }
+  return selected
+}
+
+function firstBody(spans: int[], unit: int): int {
+  let lo = 0
+  let hi = spans.length / 3
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1
+    if (spans[mid * 3] < unit) { lo = mid + 1 } else { hi = mid }
+  }
+  return lo * 3
+}
+
+function resizedBodies(t: schema.Tree, fresh: int[]): int[] {
+  const old = t.priorBodies
+  let merged: int[] = []
+  let at = 0
+  let prior = 0
+  while (prior < old.length || at < fresh.length) {
+    if (prior == old.length || at < fresh.length && fresh[at] < old[prior]) {
+      merged.push(fresh[at])
+      merged.push(fresh[at + 1])
+      merged.push(fresh[at + 2])
+      at += 3
+    } else {
+      if (t.currentFiles.has(old[prior])) {
+        merged.push(old[prior])
+        merged.push(old[prior + 1])
+        merged.push(old[prior + 2])
+      }
+      prior += 3
+    }
+  }
+  return merged
+}
+
+function mergeBodies(t: schema.Tree, count: int, fresh: int[]): int[] {
+  let result = t.priorBodies
+  let at = 0
+  for (let unit = 0; unit < count; unit += 1) {
+    if (t.currentFiles.has(unit)) { continue }
+    let prior = firstBody(result, unit)
+    const end = firstBody(result, unit + 1)
+    const first = at
+    while (at < fresh.length && fresh[at] == unit) { at += 3 }
+    if (at - first != end - prior) { return resizedBodies(t, fresh) }
+    for (let k = first; k < at; k += 3) {
+      if (result[prior + 1] != fresh[k + 1]) { result[prior + 1] = fresh[k + 1] }
+      if (result[prior + 2] != fresh[k + 2]) { result[prior + 2] = fresh[k + 2] }
+      prior += 3
+    }
+  }
+  return result
+}

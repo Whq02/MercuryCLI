@@ -1,8 +1,57 @@
 type Unit = { at: int, end: int }
 
 const PARSER = "tsRuntime"
+const CARRY = "carried(\""
+
+type Translation = { input: string, file: schema.Source, tables: string }
+
+type Generated = { runtime: string, target: schema.Target, bundled: Translation[], wanted: string[], parsers: Translation[], marked: Map<string, bool>, witness: Map<string, string> }
+
+function empty(runtime: string, target: schema.Target): Generated {
+  return { runtime: runtime, target: target, bundled: [], wanted: [], parsers: [], marked: new Map(), witness: new Map() }
+}
+
+function matching(prior: Generated | null, runtime: string, target: schema.Target): Generated | null {
+  if (prior == null || prior.runtime != runtime) {
+    return null
+  }
+  const old = prior.target
+  if (old.name != target.name || old.system != target.system || old.chip != target.chip || old.format != target.format || old.start != target.start || old.iat != target.iat || old.slots != target.slots || old.debug != target.debug || old.limit != target.limit || old.own != target.own || old.proved != target.proved || old.alone != target.alone || old.unmerged != target.unmerged || old.born != target.born) {
+    return null
+  }
+  return prior
+}
+
+function saved(next: Generated): Generated | null {
+  if (next.bundled.length == 0 && next.parsers.length == 0) {
+    return null
+  }
+  let bytes = next.runtime.length
+  for (const space of next.witness.keys()) {
+    bytes += next.witness[space].length + 128
+  }
+  for (const name of next.marked.keys()) {
+    bytes += name.length + 128
+  }
+  for (const name of next.wanted) {
+    bytes += name.length + 64
+  }
+  for (const group of [next.bundled, next.parsers]) {
+    for (const item of group) {
+      bytes += item.input.length + item.tables.length + item.file.path.length + item.file.name.length + 256
+    }
+  }
+  return bytes <= 8 * 1024 * 1024 ? next : null
+}
 
 function collect(mut t: schema.Tree, paths: string[], given: Map<string, string>, target: schema.Target, data: string, from: int, to: int, door: string, pack: int) uses files fails NotFound | Denied {
+  let next = empty(data, target)
+  gather(t, paths, given, from, to, door, pack, null, [], next)
+}
+
+function gather(mut t: schema.Tree, paths: string[], given: Map<string, string>, from: int, to: int, door: string, pack: int, prior: Generated | null, before: schema.Source[], mut next: Generated) uses files fails NotFound | Denied {
+  const target = next.target
+  const data = next.runtime
   let spaces: Map<string, string> = new Map()
   for (const each of targets.all()) {
     for (const rest of ["", "path"]) {
@@ -113,6 +162,7 @@ function collect(mut t: schema.Tree, paths: string[], given: Map<string, string>
   if (t.error != "") {
     return
   }
+  order(t)
   let faced: string[] = []
   for (const file of t.files) {
     if (!file.supplied && !file.name.startsWith("rt_") && !kept.has(file.name) && t.index.faces.has(file.name)) {
@@ -136,14 +186,13 @@ function collect(mut t: schema.Tree, paths: string[], given: Map<string, string>
       texts.push(data.slice(unit.at, unit.end))
     }
   }
-  translate(t, given)
-  parsers(t, given)
+  translate(t, given, prior, next)
+  parsers(t, given, prior, before, next)
   if (t.error != "") {
     return
   }
   for (let i = 0; i < t.files.length; i += 1) {
     const file = t.files[i]
-    t.spaces.set(file.name, i)
     const unit = units.get(file.name)
     if (unit != null && !file.supplied && !file.name.startsWith("rt_")) {
       const known = kept.get(file.name)
@@ -156,7 +205,9 @@ function collect(mut t: schema.Tree, paths: string[], given: Map<string, string>
         t.files[i].text = data.slice(unit.at, unit.end)
       }
     }
-    carry(t, t.files[i].text, held)
+    if (!file.supplied || next.marked.has(file.name)) {
+      carry(t, t.files[i].text, held)
+    }
   }
 }
 
@@ -165,7 +216,7 @@ function listing(data: string, packed: Unit[], at: int): string[] {
 }
 
 function carry(mut t: schema.Tree, text: string, given: Map<string, string>) uses files fails NotFound | Denied {
-  const call = "carried(\""
+  const call = CARRY
   let rest = text
   let at = rest.indexOf(call)
   while (at >= 0) {
@@ -259,32 +310,101 @@ function carried(data: string, pack: int): Unit[] {
   return found
 }
 
-function translate(mut t: schema.Tree, given: Map<string, string>) uses files fails NotFound | Denied {
-  for (const b of wasmsource.bundled()) {
-    const mark = b.space + "."
-    let named = false
-    for (const file of t.files) {
-      named = named || file.supplied && file.name != b.space && file.text.indexOf(mark) >= 0
+function translated(prior: Generated | null, b: wasmsource.Binding, data: string): Translation | null {
+  if (prior != null) {
+    for (const old of prior.bundled) {
+      if (old.file.path == b.path && old.file.name == b.space && old.input == data) {
+        return old
+      }
     }
-    if (named && supplied(t, b.space) < 0) {
+  }
+  return null
+}
+
+function witness(t: schema.Tree, space: string, prior: Generated | null): string {
+  const mark = space + "."
+  if (prior != null) {
+    const name = prior.witness.get(space)
+    if (name != null) {
+      const at = supplied(t, name)
+      if (at >= 0 && t.files[at].text.indexOf(mark) >= 0) {
+        return name
+      }
+    }
+  }
+  for (const file of t.files) {
+    if (file.supplied && file.name != space && file.text.indexOf(mark) >= 0) {
+      return file.name
+    }
+  }
+  return ""
+}
+
+function translate(mut t: schema.Tree, given: Map<string, string>, prior: Generated | null, mut next: Generated) uses files fails NotFound | Denied {
+  for (const b of wasmsource.bundled()) {
+    const name = witness(t, b.space, prior)
+    if (name != "" && supplied(t, b.space) < 0) {
+      next.witness.set(b.space, name)
       const held = given.get(b.path)
       const data = held != null ? held : files.read(b.path)
+      const old = translated(prior, b, data)
+      if (old != null) {
+        t.carried.set(b.path, data)
+        next.bundled.push(old)
+        install(t, old.file)
+        continue
+      }
       const made = wasmsource.source(data, b, null, [])
       if (made.error != "") {
         t.error = `${b.path}: ${made.error}`
         return
       }
       t.carried.set(b.path, data)
-      add(t, { name: b.space, path: b.path, text: made.text, supplied: true })
+      const file: schema.Source = { name: b.space, path: b.path, text: made.text, supplied: true }
+      next.bundled.push({ input: data, file: file, tables: "" })
+      install(t, file)
     }
   }
 }
 
-function parsers(mut t: schema.Tree, given: Map<string, string>) uses files fails NotFound | Denied {
+function sameParsers(prior: Generated, wanted: string[], paths: string[], data: string[]): bool {
+  if (prior.wanted.length != wanted.length || prior.parsers.length != paths.length) {
+    return false
+  }
+  for (let i = 0; i < wanted.length; i += 1) {
+    if (prior.wanted[i] != wanted[i]) {
+      return false
+    }
+  }
+  for (let i = 0; i < paths.length; i += 1) {
+    if (prior.parsers[i].file.path != paths[i] || prior.parsers[i].input != data[i]) {
+      return false
+    }
+  }
+  return true
+}
+
+function parsers(mut t: schema.Tree, given: Map<string, string>, prior: Generated | null, before: schema.Source[], mut next: Generated) uses files fails NotFound | Denied {
   const mark = PARSER + "."
   let wanted: string[] = []
+  let at = 0
   for (const file of t.files) {
-    if (file.supplied && file.text.indexOf(mark) >= 0) {
+    if (!file.supplied) {
+      continue
+    }
+    if (prior != null) {
+      while (at < before.length && before[at].name < file.name) {
+        at += 1
+      }
+      if (at < before.length && before[at].name == file.name && before[at].supplied && !prior.marked.has(file.name) && before[at].text == file.text) {
+        continue
+      }
+    }
+    const calls = file.text.indexOf(mark) >= 0
+    if (calls || file.text.indexOf(CARRY) >= 0) {
+      next.marked.set(file.name, true)
+    }
+    if (calls) {
       const pieces = file.text.split(mark)
       for (let k = 1; k < pieces.length; k += 1) {
         wanted.push(pieces[k].slice(0, pieces[k].indexOf("(")))
@@ -300,10 +420,24 @@ function parsers(mut t: schema.Tree, given: Map<string, string>) uses files fail
       paths.push(path)
     }
   }
+  let data: string[] = []
+  for (const path of paths) {
+    const held = given.get(path)
+    data.push(held != null ? held : files.read(path))
+  }
+  next.wanted = wanted
+  if (prior != null && sameParsers(prior, wanted, paths, data)) {
+    next.parsers = prior.parsers
+    for (const old of prior.parsers) {
+      next.marked.set(old.file.name, true)
+      t.carried.set(`${old.file.path}#tables`, old.tables)
+      install(t, old.file)
+    }
+    return
+  }
   let peers: wasmsource.Peer[] = []
   for (let k = 0; k < paths.length; k += 1) {
-    const held = given.get(paths[k])
-    peers.push({ space: k == 0 ? PARSER : wasmsource.space(paths[k]), path: paths[k], number: k, mod: wasmsource.parse(held != null ? held : files.read(paths[k])) })
+    peers.push({ space: k == 0 ? PARSER : wasmsource.space(paths[k]), path: paths[k], number: k, mod: wasmsource.parse(data[k]) })
   }
   const base = peers[0]
   for (const peer of peers) {
@@ -314,18 +448,17 @@ function parsers(mut t: schema.Tree, given: Map<string, string>) uses files fail
       t.error = `${peer.path}: ${made.error}`
       return
     }
+    next.marked.set(peer.space, true)
     t.carried.set(`${peer.path}#tables`, made.data)
-    add(t, { name: peer.space, path: peer.path, text: made.text, supplied: true })
+    const file: schema.Source = { name: peer.space, path: peer.path, text: made.text, supplied: true }
+    next.parsers.push({ input: peer.mod.data, file: file, tables: made.data })
+    install(t, file)
   }
 }
 
 function supplied(t: schema.Tree, name: string): int {
-  for (let i = 0; i < t.files.length; i += 1) {
-    if (t.files[i].supplied && t.files[i].name == name) {
-      return i
-    }
-  }
-  return -1
+  const i = t.spaces.get(name)
+  return i != null && t.files[i].supplied ? i : -1
 }
 
 function packed(runtime: bool): string uses files fails NotFound | Denied {
@@ -371,23 +504,62 @@ function carries(mut assets: string[], text: string) {
 }
 
 function add(mut t: schema.Tree, source: schema.Source) {
-  let at = t.files.length
-  while (at > 0 && t.files[at - 1].name > source.name) {
-    at -= 1
+  const at = t.spaces.get(source.name)
+  if (at == null) {
+    t.spaces.set(source.name, t.files.length)
+    t.files.push(source)
+  } else if (t.files[at].supplied) {
+    t.error = `${source.path}: namespace ${source.name} is also ${t.files[at].path}; rename one of them`
+  } else {
+    t.files[at] = source
   }
-  if (at > 0 && t.files[at - 1].name == source.name) {
-    if (t.files[at - 1].supplied) {
-      t.error = `${source.path}: namespace ${source.name} is also ${t.files[at - 1].path}; rename one of them`
-    } else {
-      t.files[at - 1] = source
+}
+
+function sink(mut t: schema.Tree, start: int, end: int, source: schema.Source) {
+  let at = start
+  while (at * 2 + 1 < end) {
+    let child = at * 2 + 1
+    if (child + 1 < end && t.files[child].name < t.files[child + 1].name) {
+      child += 1
     }
-    return
-  }
-  t.files.push(source)
-  for (let i = t.files.length - 1; i > at; i -= 1) {
-    t.files[i] = t.files[i - 1]
+    if (t.files[child].name <= source.name) {
+      break
+    }
+    t.files[at] = t.files[child]
+    at = child
   }
   t.files[at] = source
+}
+
+function order(mut t: schema.Tree) {
+  const size = t.files.length
+  for (let i = size / 2; i > 0; i -= 1) {
+    const source = t.files[i - 1]
+    sink(t, i - 1, size, source)
+  }
+  for (let i = size - 1; i > 0; i -= 1) {
+    const source = t.files[i]
+    t.files[i] = t.files[0]
+    sink(t, 0, i, source)
+  }
+  for (let i = 0; i < size; i += 1) {
+    t.spaces.set(t.files[i].name, i)
+  }
+}
+
+function install(mut t: schema.Tree, source: schema.Source) {
+  let at = t.files.length
+  add(t, source)
+  if (at == t.files.length) {
+    return
+  }
+  while (at > 0 && t.files[at - 1].name > source.name) {
+    t.files[at] = t.files[at - 1]
+    t.spaces.set(t.files[at].name, at)
+    at -= 1
+  }
+  t.files[at] = source
+  t.spaces.set(source.name, at)
 }
 
 function library(): string[] {
@@ -541,7 +713,7 @@ function lines(text: string): string[] {
 }
 
 function catalogue(): string[] {
-  return ["layout", "rt_args", "rt_bytes", "rt_clock", "rt_dns", "rt_door", "rt_epoch", "rt_fail", "rt_fileops", "rt_files", "rt_handles", "rt_hash", "rt_heap", "rt_job", "rt_journal", "rt_simulation", "rt_linux", "rt_linuxpath", "rt_list", "rt_lookup", "rt_macos", "rt_macospath", "rt_map", "rt_num", "rt_netfail", "rt_network", "rt_heldprocess", "rt_random", "rt_real", "rt_resolv", "rt_record", "rt_safeopen", "rt_screen", "rt_search", "rt_sequence", "rt_share", "rt_stream", "rt_text", "rt_windows", "rt_windowspath", "rt_winstore", "rt_strings", "rt_utf8", "math", "json", "spelt", "rt_codec", "rt_shellfail", "shell", "rt_posixstore", "rt_processes", "rt_secrets", "faults", "rt_arena", "rt_atonce", "rt_constants", "rt_fault", "rt_own", "rt_native", "rt_segment", "rt_census"]
+  return ["layout", "rt_args", "rt_bytes", "rt_clock", "rt_dns", "rt_door", "rt_epoch", "rt_fail", "rt_fileops", "rt_files", "rt_flags", "rt_handles", "rt_hash", "rt_heap", "rt_inflate", "rt_pixels", "rt_job", "rt_journal", "rt_simulation", "rt_linux", "rt_linuxpath", "rt_list", "rt_lookup", "rt_macos", "rt_macospath", "rt_map", "rt_num", "rt_netfail", "rt_network", "rt_heldprocess", "rt_random", "rt_ranks", "rt_real", "rt_resolv", "rt_record", "rt_rows", "rt_safeopen", "rt_screen", "rt_search", "rt_sequence", "rt_share", "rt_stream", "rt_text", "rt_windows", "rt_windowspath", "rt_winstore", "rt_strings", "rt_utf8", "math", "json", "spelt", "rt_codec", "rt_shellfail", "shell", "rt_posixstore", "rt_processes", "rt_secrets", "faults", "rt_arena", "rt_allcores", "rt_atonce", "rt_constants", "rt_fault", "rt_own", "rt_native", "rt_segment", "rt_census", "rt_jsonread", "rt_jsonfile", "rt_jsonwrite"]
 }
 
 function stem(path: string): string {

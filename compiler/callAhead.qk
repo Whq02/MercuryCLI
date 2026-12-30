@@ -1,0 +1,408 @@
+type Head = { text: string, typed: bool, layout: Layout | null, doors: string[], memory: bool, held: bool, start: int, end: int }
+
+type Change = { unit: int, name: string, typed: bool, door: string, fields?: string[] }
+
+type Layout = { required: string, members: Map<string, string> }
+
+function layout(t: schema.Tree, id: int): Layout | null {
+  if (t.nodes[id].tag != tag.TYPE_DECL || t.nodes[id].target == typekey.ALIAS || ast.typeDeclNullable(t, id)) { return null }
+  const arms = ast.typeDeclArms(t, id)
+  if (arms.length != 1 || t.nodes[arms[0]].tag != tag.ARM || t.nodes[arms[0]].target != "") { return null }
+  let required: string[] = []
+  let members: Map<string, string> = new Map()
+  for (const field of t.nodes[arms[0]].kids) {
+    const name = t.nodes[field].text
+    const ty = t.nodes[t.nodes[field].kids[0]]
+    members.set(name, `${ty.tag}:${ty.text}`)
+    if (t.nodes[field].target != typekey.OMITTED) { required.push(name) }
+  }
+  return { required: required.join(";"), members: members }
+}
+
+function changedFields(old: Layout | null, fresh: Layout | null): string[] | null {
+  if (old == null || fresh == null || old.required != fresh.required) { return null }
+  let fields: string[] = []
+  for (const name of old.members.keys()) {
+    if (fresh.members.get(name) != old.members[name]) { fields.push(name) }
+  }
+  for (const name of fresh.members.keys()) {
+    if (!old.members.has(name)) { fields.push(name) }
+  }
+  return fields
+}
+
+function reads(text: string, fields: string[]): bool {
+  for (const field of fields) {
+    if (occurrence(text, field, text.indexOf(field)) >= 0) { return true }
+  }
+  return false
+}
+
+function occurrence(text: string, name: string, from: int): int {
+  if (from < 0) { return -1 }
+  const initial = name.charCodeAt(0)
+  for (let at = from; at <= text.length - name.length; at += 1) {
+    if (text.charCodeAt(at) != initial) { continue }
+    const end = at + name.length
+    if (at > 0 && lexer.word(text.charCodeAt(at - 1)) || end < text.length && lexer.word(text.charCodeAt(end))) { continue }
+    if (text.slice(at, end) == name) { return at }
+  }
+  return -1
+}
+
+function numeric(head: string): bool {
+  const word = "number"
+  let at = occurrence(head, word, head.indexOf(word))
+  while (at >= 0) {
+    let end = at + word.length
+    while (end < head.length && head.charCodeAt(end) <= 32) { end += 1 }
+    if (end == head.length || head.charCodeAt(end) != 58 && head.charCodeAt(end) != 40) { return true }
+    at = occurrence(head, word, end)
+  }
+  return false
+}
+
+function infers(prior: freshcheck.Receipt, unit: int): bool {
+  if (prior.files[unit].text.indexOf("number") < 0) { return false }
+  for (const name of prior.faces[unit].keys()) {
+    const head = prior.faces[unit][name]
+    if (numeric(head) && (freshcheck.mentioned(head, "function") || freshcheck.mentioned(head, "fn"))) { return true }
+  }
+  return false
+}
+
+function headers(file: schema.Source, base: schema.Tree): Map<string, Head> | null {
+  let t = base
+  t.files = [file]
+  t.skimming = true
+  lexer.begin(t, 0)
+  let found: Map<string, Head> = new Map()
+  while (t.error == "" && syntax.kind(t) != tokenkind.EOF) {
+    const first = t.cursor
+    const skipped = t.bodies.length
+    const root = declparse.declaration(t)
+    syntax.end(t)
+    if (t.error != "") { return null }
+    const name = t.nodes[root].text
+    let head = ""
+    if (t.bodies.length > skipped) {
+      const open = t.bodies[skipped + 2]
+      const start = t.tokens[first] >> 27
+      head = freshcheck.part(file.text, start, t.tokens[open] >> 27)
+      if (numeric(head)) { head = freshcheck.part(file.text, start, t.tokens[t.cursor] >> 27) }
+    } else {
+      freshcheck.signature(t, root, first)
+      head = t.signatures[root]
+    }
+    const previous = found.get(name)
+    const id = t.nodes[root].tag == tag.GENERIC ? t.nodes[root].kids[0] : root
+    const kind = t.nodes[id].tag
+    const text = (previous == null ? "" : previous.text) + `${head.length}:${head}`
+    const doors = kind == tag.FN ? needs.uses(t, id) : []
+    found.set(name, { text: text, layout: layout(t, root), typed: kind == tag.TYPE_DECL, doors: doors, memory: ast.isDoor(t, id), held: kind == tag.MEMORY, start: previous == null ? t.tokens[first] >> 27 : previous.start, end: t.tokens[t.cursor] >> 27 })
+  }
+  if (t.error != "") { return null }
+  return found
+}
+
+function changes(base: schema.Tree, prior: freshcheck.Receipt, unit: int): Change[] | null {
+  const before = prior.files[unit]
+  const now = base.files[unit]
+  let names: Change[] = []
+  const old = headers(before, base)
+  if (old == null) { return null }
+  const fresh = headers(now, base)
+  if (fresh == null || old.size < fresh.size || old.size > fresh.size + 1) { return null }
+  for (const name of old.keys()) {
+    const next = fresh.get(name)
+    const head = old[name]
+    if (next == null) {
+      if (old.size == fresh.size || head.typed) { return null }
+      names.push({ unit: unit, name: name, typed: false, door: "" })
+      continue
+    }
+    if (next.text != head.text) {
+      const fields = changedFields(head.layout, next.layout)
+      if (head.typed && fields == null) { return null }
+      names.push({ unit: unit, name: name, typed: head.typed, door: "", fields: fields })
+    }
+    for (const door of next.doors) {
+      if (head.doors.indexOf(door) < 0) { names.push({ unit: unit, name: name, typed: false, door: door }) }
+    }
+  }
+  return names
+}
+
+function altered(base: schema.Tree, prior: freshcheck.Receipt, unit: int): string[] | null {
+  const old = headers(prior.files[unit], base)
+  const fresh = headers(base.files[unit], base)
+  if (old == null || fresh == null) { return null }
+  let names: string[] = []
+  for (const name of old.keys()) {
+    const next = fresh.get(name)
+    if (next != null && next.text == old[name].text) { continue }
+    const fields = next == null ? null : changedFields(old[name].layout, next.layout)
+    if (fields == null) { names.push(name); continue }
+    for (const field of fields) { names.push(syntax.named(name, field)) }
+  }
+  return names
+}
+
+function loops(text: string): bool {
+  return freshcheck.mentioned(text, "for") && freshcheck.mentioned(text, "of")
+}
+
+function iterates(prior: freshcheck.Receipt, user: int, change: Change): bool {
+  if (change.name != "next" && change.name != "stop") { return false }
+  if (!loops(prior.files[user].text)) { return false }
+  if (prior.observed[user].indexOf(prior.files[change.unit].name + ".") >= 0) { return true }
+  for (const name of prior.faces[user].keys()) {
+    if (loops(prior.faces[user][name])) { return true }
+  }
+  return false
+}
+
+function follows(t: schema.Tree, text: string, change: Change, local: bool, iterator: bool): bool {
+  const name = change.name
+  if (iterator && loops(text)) { return true }
+  for (let at = occurrence(text, name, text.indexOf(name)); at >= 0; at = occurrence(text, name, at + name.length)) {
+    if (local) { return true }
+    let dot = at
+    while (dot > 0 && text.charCodeAt(dot - 1) <= 32) { dot -= 1 }
+    if (dot == 0 || text.charCodeAt(dot - 1) != 46) { continue }
+    let last = dot - 1
+    while (last > 0 && (text.charCodeAt(last - 1) <= 32 || text.charCodeAt(last - 1) == 41 || text.charCodeAt(last - 1) == 63)) { last -= 1 }
+    let first = last
+    while (first > 0 && lexer.word(text.charCodeAt(first - 1))) { first -= 1 }
+    if (bindings.unit(t, text.slice(first, last)) == change.unit) { return true }
+  }
+  return false
+}
+
+function recordUsers(prior: freshcheck.Receipt, unit: int, key: string, fields: string[], mut affected: Map<int, bool>, mut queue: Change[]) {
+  let reachable: bool[] = []
+  for (let user = 0; user < prior.links.length; user += 1) {
+    const seen = freshcheck.mentioned(prior.observed[user], key)
+    reachable.push(seen || user == unit)
+    if (!seen) { continue }
+    affected.set(user, true)
+    for (const exposed of prior.faces[user].keys()) {
+      const head = prior.faces[user][exposed]
+      if ((freshcheck.mentioned(head, "const") || freshcheck.mentioned(head, "let")) && reads(head, fields)) {
+        queue.push({ unit: user, name: exposed, typed: false, door: "" })
+      }
+    }
+  }
+  let more = true
+  while (more) {
+    more = false
+    for (let user = 0; user < prior.links.length; user += 1) {
+      if (reachable[user]) { continue }
+      const links = prior.links[user]
+      for (let k = 0; k < links.length; k += 2) {
+        if (reachable[links[k]]) {
+          reachable[user] = true
+          more = true
+          break
+        }
+      }
+    }
+  }
+  for (let user = 0; user < reachable.length; user += 1) {
+    if (!reachable[user]) { continue }
+    for (const exposed of prior.faces[user].keys()) {
+      const head = prior.faces[user][exposed]
+      if (head.indexOf("{") < 0 || head.indexOf("<") < 0 || !reads(head, fields)) { continue }
+      if (freshcheck.mentioned(head, "function") || freshcheck.mentioned(head, "fn")) {
+        affected.set(user, true)
+        queue.push({ unit: user, name: exposed, typed: false, door: "" })
+      }
+    }
+  }
+}
+
+function incoming(links: int[][]): int[][] {
+  let back: int[][] = []
+  for (let unit = 0; unit < links.length; unit += 1) { back.push([unit]) }
+  for (let user = 0; user < links.length; user += 1) {
+    const row = links[user]
+    for (let at = 0; at < row.length; at += 2) { back[row[at]].push(user) }
+  }
+  return back
+}
+
+type Coverage = { units: int[], seen: Map<string, bool>, readers: Map<int, int[]> }
+
+function visits(readers: Map<int, int[]>, unit: int, at: int): bool {
+  const spans = readers.get(unit)
+  if (spans == null) { return true }
+  for (let i = 0; i < spans.length; i += 2) {
+    if (at >= spans[i] && at < spans[i + 1]) { return true }
+  }
+  return false
+}
+
+function callersOf(from: freshcheck.Receipt, user: int, target: int): string[] {
+  let found: string[] = []
+  const sites = from.calls.sites[user]
+  let names: string[] = []
+  for (let i = 0; i < sites.length; i += 2) {
+    if (sites[i] != target) { continue }
+    if (names.length == 0) { names = from.faces[user].keys() }
+    const slot = probe.slot(sites[i + 1])
+    const name = slot < names.length ? names[slot] : ""
+    if (found.indexOf(name) < 0) { found.push(name) }
+  }
+  return found
+}
+
+function home(t: schema.Tree, key: string): int {
+  return bindings.unit(t, key.slice(0, key.indexOf(".")))
+}
+
+function keyed(t: schema.Tree, fn: int): string {
+  return syntax.named(bindings.moduleOf(t, fn), probe.plain(reachProof.label(t, fn)))
+}
+
+function usersOf(t: schema.Tree, unit: int, key: string): int[] {
+  let users: int[] = []
+  const calls = t.retainedCalls
+  const target = probe.target(calls, unit, key.slice(key.indexOf(".") + 1, key.length))
+  for (let user = 0; user < calls.sites.length && target >= 0; user += 1) {
+    if (!t.currentFiles.has(user)) { continue }
+    const sites = calls.sites[user]
+    for (let i = 0; i < sites.length; i += 2) {
+      if (sites[i] == target) { users.push(user); break }
+    }
+  }
+  return users
+}
+
+function users(t: schema.Tree, prior: freshcheck.Receipt, initial: Change[]): Coverage {
+  let queue = initial
+  let seen: Map<string, bool> = new Map()
+  let affected: Map<int, bool> = new Map()
+  let parsed: Map<int, Map<string, Head>> = new Map()
+  let readers: Map<int, int[]> = new Map()
+  let back: int[][] = []
+  for (let i = 0; i < queue.length; i += 1) {
+    const change = queue[i]
+    const unit = change.unit
+    const name = change.name
+    const key = syntax.named(prior.files[unit].name, name)
+    const event = key + ":" + change.door
+    if (seen.has(event) || name == "") { continue }
+    const fields = change.fields
+    if (fields != null) {
+      if (fields.length > 0) { recordUsers(prior, unit, key, fields, affected, queue) }
+      continue
+    }
+    seen.set(event, true)
+    const debt = change.door != "" && !change.typed
+    const target = probe.target(prior.calls, unit, name)
+    if (debt && back.length == 0) { back = incoming(prior.links) }
+    const count = debt ? back[unit].length : prior.links.length
+    for (let k = 0; k < count; k += 1) {
+      const user = debt ? back[unit][k] : k
+      const links = prior.links[user]
+      let linked = debt || unit == user
+      for (let at = 0; at < links.length && !linked; at += 2) { linked = links[at] == unit }
+      const iterator = linked && iterates(prior, user, change)
+      const names = debt ? callersOf(prior, user, target) : []
+      const direct = iterator || (debt ? names.length > 0 : linked && follows(t, prior.files[user].text, change, unit == user, false))
+      if (!direct && (!change.typed || !freshcheck.mentioned(prior.observed[user], key))) { continue }
+      if (!debt || !prior.files[user].supplied) { affected.set(user, true) }
+      if (!direct || !prior.files[user].supplied) { continue }
+      if (!change.typed && change.door == "" && !infers(prior, user)) {
+        for (const exposed of prior.faces[user].keys()) {
+          if (follows(t, prior.faces[user][exposed], change, unit == user, iterator)) {
+            queue.push({ unit: user, name: exposed, typed: false, door: "" })
+          }
+        }
+        continue
+      }
+      if (!parsed.has(user)) {
+        const heads = arena headers(prior.files[user], t)
+        if (heads == null) { affected.set(user, true); continue }
+        parsed.set(user, heads)
+      }
+      const faces = parsed[user]
+      for (const exposed of faces.keys()) {
+        const head = faces[exposed]
+        const text = change.door == "" ? head.text : prior.files[user].text.slice(head.start, head.end)
+        if (debt && !iterator ? names.indexOf(exposed) >= 0 : follows(t, text, change, unit == user, iterator)) {
+          const granted = change.door != "" && head.doors.indexOf(change.door) >= 0
+          if (granted && text.indexOf("=>") < 0) { continue }
+          affected.set(user, true)
+          if (debt) {
+            if (!readers.has(user)) { readers.set(user, []) }
+            readers[user].push(head.start)
+            readers[user].push(head.end)
+          }
+          if (granted) { continue }
+          queue.push({ unit: user, name: exposed, typed: head.typed, door: change.door })
+        }
+      }
+    }
+  }
+  for (const unit of readers.keys()) {
+    const faces = parsed[unit]
+    for (const name of faces.keys()) {
+      const head = faces[name]
+      if (head.memory && !visits(readers, unit, head.start)) {
+        readers[unit].push(head.start)
+        readers[unit].push(head.end)
+      }
+    }
+  }
+  return { units: affected.keys(), seen: seen, readers: readers }
+}
+
+function debts(t: schema.Tree, b: schema.Table, count: int): Change[] | null {
+  let found: Change[] = []
+  for (const fn of b.owed.keys()) {
+    if (fn >= 0 && (t.nodes[fn].tag == tag.ARROW || t.nodes[fn].tag == tag.FN && t.nodes[t.nodes[fn].kids[0]].ref >= 0)) { continue }
+    if (fn < 0 || t.nodes[fn].tag != tag.FN || !t.signatures.has(fn)) { return null }
+    const unit = syntax.unit(t, t.nodes[fn].tok)
+    if (unit < 0 || unit >= count || t.currentFiles.has(unit)) { return null }
+    for (const door of b.owed[fn].split(", ")) {
+      found.push({ unit: unit, name: t.nodes[fn].text, typed: false, door: door })
+    }
+  }
+  return found
+}
+
+function instances(t: schema.Tree, prior: freshcheck.Receipt, changed: Map<int, string[]>, mut dirty: Map<int, bool>) {
+  let targets: Map<int, bool> = new Map()
+  for (const unit of changed.keys()) {
+    for (const name of changed[unit]) {
+      const target = probe.target(prior.calls, unit, name)
+      if (target >= 0) { targets.set(target, true) }
+    }
+  }
+  if (targets.size == 0) { return }
+  let required: Change[] = []
+  for (const user of dirty.keys()) {
+    const sites = prior.calls.sites[user]
+    let names: string[] = []
+    for (let i = 0; i < sites.length; i += 2) {
+      if (!targets.has(sites[i])) { continue }
+      if (names.length == 0) { names = prior.faces[user].keys() }
+      const slot = probe.slot(sites[i + 1])
+      if (slot < names.length && freshcheck.template(prior.faces[user][names[slot]])) {
+        required.push({ unit: user, name: names[slot], typed: false, door: "" })
+      }
+    }
+  }
+  if (required.length == 0) { return }
+  const affected = arena users(t, prior, required)
+  for (const user of affected.units) { dirty.set(user, true) }
+}
+
+function include(t: schema.Tree, prior: freshcheck.Receipt, unit: int, mut dirty: Map<int, bool>) {
+  if (!t.files[unit].supplied) { return }
+  const changed = arena changes(t, prior, unit)
+  if (changed == null || changed.length == 0) { return }
+  const affected = arena users(t, prior, changed)
+  for (const other of affected.units) { dirty.set(other, true) }
+}

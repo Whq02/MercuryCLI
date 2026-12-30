@@ -11,6 +11,7 @@ type Face = {
   sel: int,
   cleared: bool,
   note: string,
+  failed: string[],
   rental: string,
   began: int,
   hover: int,
@@ -37,11 +38,12 @@ type Face = {
   loginsBack: bool,
   picker: DefaultPicker.DefaultPick | null,
   pickerZones: click.Zone[],
-  pickerAt: PopupGutter.PopupGeometry | null,
+  pickerAt: PopupOverlay.PopupGeometry | null,
   updateLine: string | null,
   updateAt: int,
   toolsLeft: int,
   listRead: int,
+  factsRead: int,
   warnSeq: int,
   warnInitial: bool,
   overChat: bool,
@@ -78,8 +80,37 @@ door function defaultListBegun(): int uses files, screen, shell, network, clock,
   return jobs.kept(spawn defaultList())
 }
 
-door function defaultListOver(token: int): bool {
+door function finished(token: int): bool {
   return jobs.ended(token)
+}
+
+door function beginFacts(cwd: string, host: string, now: int): int uses files, shell, clock {
+  return jobs.kept(spawn bootCardFacts.scanBootFaceFacts(cwd, host, now))
+}
+
+door function leaveFacts(token: int) {
+  if (token <= 0) return
+  jobs.cancel(token)
+  jobs.release(token)
+}
+
+door function completedFacts(token: int): bootCardFacts.BootCardFacts | null uses files, shell, clock {
+  const job: Job<bootCardFacts.BootCardFacts> | null = jobs.taken(token)
+  return job == null ? null : await job
+}
+
+function factsReady(mut f: Face): bool uses files, shell, clock {
+  if (f.factsRead <= 0 || !finished(f.factsRead)) return false
+  const read = completedFacts(f.factsRead)
+  f.factsRead = 0
+  if (read == null) return false
+  const had = continueTarget(f.facts) != null
+  const has = continueTarget(read) != null
+  if (!had && !has) return false
+  if (f.sel > 0 && had != has) f.sel += has ? 1 : -1
+  f.hover = -1
+  f.facts = read
+  return true
 }
 
 function chipsDue(mut f: Face) uses files, shell, screen, network, clock, random, secrets {
@@ -92,7 +123,7 @@ function chipsDue(mut f: Face) uses files, shell, screen, network, clock, random
 }
 
 function chipsRead(mut f: Face) uses files, shell, screen, clock, secrets {
-  if (f.listRead <= 0 || !defaultListOver(f.listRead)) {
+  if (f.listRead <= 0 || !finished(f.listRead)) {
     return
   }
   Chat.leavePreview(f.listRead, false)
@@ -138,7 +169,9 @@ function ansi16(rgb: int): int {
 }
 
 function composedRows(f: Face, columns: int, rows: int): rowActions.BootRow[] {
-  const base = rowActions.assembleCardRows(continueTarget(f.facts), true, f.chatBoot ? null : { ctx: rowActions.concourseRowCtx(true, f.plainWhy, f.liveCount), dim: false }, "", f.modelDefaultDoor)
+  const last = continueTarget(f.facts)
+  const target = last != null && f.failed.length > 0 ? { ...last, cross: true } : last
+  const base = rowActions.assembleCardRows(target, true, f.chatBoot ? null : { ctx: rowActions.concourseRowCtx(true, f.plainWhy, f.liveCount), dim: false }, "", f.modelDefaultDoor)
   return rowActions.withProfilesRow(base, (more: rowActions.BootRow[]): bool => composition(f, columns, rows, 0, null, more).boxed)
 }
 
@@ -177,24 +210,27 @@ function paint(mut f: Face, now: int) uses screen, files, shell, clock {
   if (columns < 1 || rows < 1) {
     return
   }
-  f.cardRows = composedRows(f, columns, rows)
+  let warnings: string[] = []
+  for (const message of f.failed) warnings.push(...wrap.lines(message, max(1, columns - 4)))
+  const height = rows - min(warnings.length, max(0, rows - 8))
+  f.cardRows = composedRows(f, columns, height)
   if (f.sel >= f.cardRows.length) {
     f.sel = f.cardRows.length - 1
   }
-  const compact = useLayoutTier.compactNow(columns, rows)
-  const built = composition(f, columns, rows, f.cleared ? -1 : f.sel, glowOf(f, columns, rows, now), f.cardRows)
+  const compact = useLayoutTier.compactNow(columns, height)
+  const built = composition(f, columns, height, f.cleared ? -1 : f.sel, glowOf(f, columns, height, now), f.cardRows)
   f.actionAt = built.actionAt
   let lines: string[] = []
   const born = f.note != "" ? f.note : birthReceipt(f)
   const current = born == "" && f.toolsLeft > 0 ? prompts.packsMissing(f.toolsLeft) : born
   const note = f.rental == "" ? current : current == "" ? f.rental : f.rental + itemGap.GAP + current
-  for (let i = 0; i < rows; i += 1) {
+  for (let i = 0; i < height; i += 1) {
     const placed = i < built.placed.length ? built.placed[i] : ""
-    if (i == rows - 1 && note != "") {
+    if (i == height - 1 && note != "") {
       lines.push(wrap.clip("  " + splashCore.faint(f.core) + note + splashCore.R, columns, "\u{2026}"))
       continue
     }
-    if (i == rows - 1 && built.lastRowFree && (f.stripHint != "" || f.updateLine != null)) {
+    if (i == height - 1 && built.lastRowFree && (f.stripHint != "" || f.updateLine != null)) {
       const bottom = face.bottomRowWithNotice(f.core, columns, f.stripHint, f.updateLine, false) ?? (f.stripHint != "" ? face.keyMapRow(f.core, f.stripHint) : "")
       lines.push(compact ? wrap.clip(bottom, columns, "\u{2026}") : bottom)
       continue
@@ -206,16 +242,20 @@ function paint(mut f: Face, now: int) uses screen, files, shell, clock {
     }
     lines.push(placed)
   }
+  for (let i = 0; i < rows - height; i += 1) {
+    const line = i == rows - height - 1 && warnings.length > rows - height ? "More chats could not start. Make the window taller to see them." : warnings[i]
+    lines.push("  " + color.paint(line, useMercuryTokens.tokens().warning))
+  }
   const picker = f.picker
   f.pickerAt = null
-  PopupGutter.within(columns, rows)
+  PopupOverlay.within(columns, rows)
   if (picker == null) {
-    PopupGutter.rest()
+    PopupOverlay.rest()
   } else {
     const sized = pickerGeometry()
     const drawn = DefaultPicker.drawn({ ...picker, slot: { rows: sized.rows, columns, width: sized.width } }, useMercuryTokens.tokens())
-    const popup = PopupGutter.shown(drawn.rows, pickerGeometry())
-    lines = PopupGutter.PopupGutter(lines, drawn.rows, popup)
+    const popup = PopupOverlay.shown(drawn.rows, pickerGeometry())
+    lines = PopupOverlay.PopupOverlay(lines, drawn.rows, popup)
     f.pickerAt = popup
   }
   if (f.exitUntil > now && rows > 0) {
@@ -322,7 +362,7 @@ function refuse(mut f: Face, refused: string) uses files, shell {
   f.note = `not opened \u{2014} ${refused}`
 }
 
-function pickerGeometry(): PopupGutter.PopupGeometry uses screen {
+function pickerGeometry(): PopupOverlay.PopupGeometry uses screen {
   return ModelPickerPopupSlot.modelPickerPopupGeometry({ left: 0, top: 0, columns: screen.columns(), rows: screen.rows() }, screen.rows(), true)
 }
 
@@ -333,11 +373,11 @@ function pickerSlot(): MercuryModelPicker.Slot uses screen {
 
 function pressPicker(mut f: Face, mut picker: DefaultPicker.DefaultPick, key: keys.Key, now: int) uses files, shell, network, screen, clock, random, secrets {
   const m = key.mouse
-  if (PopupGutter.dragged(key)) {
+  if (PopupOverlay.dragged(key)) {
     return
   }
-  if (PopupGutter.outside(key, f.pickerAt)) {
-    DefaultPicker.press(picker, PopupGutter.OUTSIDE_PRESS, true, useMercuryTokens.tokens(), now)
+  if (PopupOverlay.outside(key, f.pickerAt)) {
+    DefaultPicker.press(picker, PopupOverlay.OUTSIDE_PRESS, true, useMercuryTokens.tokens(), now)
   } else if (m == null) {
     DefaultPicker.press(picker, key, false, useMercuryTokens.tokens(), now)
   } else if (m.action == "press" && m.button == "left") {
@@ -459,7 +499,14 @@ function visitLogins(mut f: Face) uses files, shell, screen, network, clock, ran
   f.loginsBack = false
   f.previous = compositor.start()
   f.reader = keys.start(chat.PASTE)
-  f.facts = bootCardFacts.scanBootFaceFacts(filesCwd.getOriginalCwd(), processState.getSessionId(), clock.now())
+  const cwd = filesCwd.getOriginalCwd()
+  const host = processState.getSessionId()
+  leaveFacts(f.factsRead)
+  if (f.system == "windows") {
+    f.factsRead = beginFacts(cwd, host, clock.now())
+  } else {
+    f.facts = bootCardFacts.scanBootFaceFacts(cwd, host, clock.now())
+  }
   chipsDue(f)
   f.began = clock.now()
 }
@@ -515,12 +562,12 @@ type Home = {
   motion: bool
 }
 
-function readHome(cwd: string, host: string, now: int): Home uses files, shell, secrets, clock, random, screen {
+function readHome(cwd: string, host: string, now: int, later: bool = false): Home uses files, shell, secrets, clock, random, screen {
   computedDefault.defaultListUnkept()
   terminalProfile.fitTerminal()
   const motion = motionGovernor.readMotion()
   return {
-    facts: bootCardFacts.scanBootFaceFacts(cwd, host, now),
+    facts: later ? { cwdProject: null, recentLast: null } : bootCardFacts.scanBootFaceFacts(cwd, host, now),
     chips: chipsOf(cwd, false),
     liveCount: queries.countLiveConcourseWorkers(),
     modelDefaultDoor: sessionDefaultsKey.sessionDefaultsKeyOn(),
@@ -535,7 +582,9 @@ function start(now: int, overChat: bool, ready: Home | null = null): Face uses f
   const tokens = useMercuryTokens.tokens()
   const depth = colorize.paintDepth(colorize.depth())
   const cwd = filesCwd.getOriginalCwd()
-  const home = ready ?? readHome(cwd, processState.getSessionId(), now)
+  const host = processState.getSessionId()
+  const facts = ready == null && files.system() == "windows" ? beginFacts(cwd, host, now) : 0
+  const home = ready ?? readHome(cwd, host, now, facts > 0)
   const stripHint = surfaceRoute.stripKeyMapHintOf("boot-settings", surfaceRoute.presentStripStops(overChat), files.system())
   const accent: splashCore.Accent = { ...splashCore.crab(), main: tokens.accent, ramp: tokens.focalRamp }
   return {
@@ -546,6 +595,7 @@ function start(now: int, overChat: bool, ready: Home | null = null): Face uses f
     sel: 0,
     cleared: false,
     note: "",
+    failed: failedStart.pending().map(failedStart.words),
     rental: runningCarry.homeRental(),
     began: now,
     hover: -1,
@@ -575,6 +625,7 @@ function start(now: int, overChat: bool, ready: Home | null = null): Face uses f
     updateAt: now,
     toolsLeft: 0,
     listRead: 0,
+    factsRead: facts,
     warnSeq: seatReceipts.heldWarning()?.seq ?? 0,
     warnInitial: seatReceipts.recentWarningReceipt() != null || seatReceipts.queuedWarning(),
     pickerZones: [],
@@ -601,8 +652,9 @@ function BootSplashScreen(refused: string = ""): Landing uses files, shell, scre
     refuse(f, refused)
   }
   oasisBg.syncOasisBgToTheme(useMercuryTokens.themeName())
+  factsReady(f)
   startupProfiler.profileCheckpoint("home_facts_ready")
-  if (early.typed && refused == "" && !concourseAtBoot(f.liveCount)) {
+  if (early.typed && refused == "" && f.failed.length == 0 && !concourseAtBoot(f.liveCount)) {
     f.landing = { kind: "new", record: "", dir: "" }
   } else {
     paint(f, clock.now())
@@ -615,7 +667,7 @@ function BootSplashScreen(refused: string = ""): Landing uses files, shell, scre
   optionalAdapters.layOutCarriedBehind()
   f.root = await editor
   startupProfiler.profileCheckpoint("home_editor_ready")
-  f.concourse = f.concourse || (f.landing == null && concourseAtBoot(f.liveCount))
+  f.concourse = f.concourse || (f.landing == null && f.failed.length == 0 && concourseAtBoot(f.liveCount))
   const landing = faceLoop(f)
   if (landing.kind == "quit") {
     oasisBg.finishTerminal()
@@ -686,6 +738,7 @@ function faceLoop(mut f: Face): Landing uses files, shell, screen, network, cloc
       f.toolsLeft = left
       paint(f, now)
     }
+    if (factsReady(f)) paint(f, now)
     chipsRead(f)
     const root = f.root
     if (!f.overChat && root != null && Chat.rootBehind(root)) {
@@ -693,7 +746,7 @@ function faceLoop(mut f: Face): Landing uses files, shell, screen, network, cloc
     }
     const shimmering = f.motion && !splashCore.glowSettled(now - f.began)
     const ahead = keyCarry.take()
-    const wait = ahead.length > 0 ? 0 : f.reader.pending != "" ? keys.hold(f.reader) : f.listRead > 0 || DefaultPicker.reads(f.picker) ? HELD : shimmering ? motionGovernor.frameWait(now - f.began, greetingShimmer.SHIMMER_TICK_MS) : f.exitUntil > now ? min(IDLE, f.exitUntil - now + 1) : IDLE
+    const wait = ahead.length > 0 ? 0 : f.reader.pending != "" ? keys.hold(f.reader) : f.listRead > 0 || f.factsRead > 0 || DefaultPicker.reads(f.picker) ? HELD : shimmering ? motionGovernor.frameWait(now - f.began, greetingShimmer.SHIMMER_TICK_MS) : f.exitUntil > now ? min(IDLE, f.exitUntil - now + 1) : IDLE
     ownedDaemon.pokeChanges()
     const read = screen.keys(drawPace.listening(wait))
     const heard = drawPace.heard(read)
@@ -744,6 +797,7 @@ function faceLoop(mut f: Face): Landing uses files, shell, screen, network, cloc
   Chat.dismissOpening(opening)
   Chat.leavePreview(board, true)
   Chat.leavePreview(f.listRead, false)
+  leaveFacts(f.factsRead)
   let reader = f.reader
   keyCarry.finish(reader)
   f.reader = reader

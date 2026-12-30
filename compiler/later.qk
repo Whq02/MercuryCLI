@@ -1,0 +1,202 @@
+const COPIES = 8
+
+function question(g: graph.Graph, id: int): bool {
+  return g.op[id] == graph.COLD && (g.names[g.n[id]] == "rt_share.own" || g.names[g.n[id]] == "rt_share.unique")
+}
+
+function known(g: graph.Graph, loop: ranges.Region, same: int[], id: int): bool {
+  return id < 0 || g.op[id] == graph.CONST || ranges.outside(g, loop, id) || same.indexOf(id) >= 0
+}
+
+function given(g: graph.Graph, loop: ranges.Region, same: int[], id: int): bool {
+  for (let i = g.x[id]; i < g.x[id] + g.k[id]; i += 1) {
+    if (!known(g, loop, same, g.pool[i])) { return false }
+  }
+  return known(g, loop, same, g.a[id]) && known(g, loop, same, g.b[id])
+}
+
+function spoiled(g: graph.Graph, loop: ranges.Region, same: int[], id: int): bool {
+  for (const by of loop.writes) {
+    if (same.indexOf(by) < 0 && simplify.spoils(g, by, id)) { return true }
+  }
+  return false
+}
+
+function settles(g: graph.Graph, loop: ranges.Region, same: int[], id: int): bool {
+  const op = g.op[id]
+  if (op < graph.PHI) { return op != graph.NOP }
+  if (op == graph.PHI) { return g.home[id] == loop.head && same.indexOf(g.pool[g.x[id] + loop.back]) >= 0 && g.c[g.pool[g.x[id] + loop.back]] == id }
+  if (op >= graph.ADD && op <= graph.REAL && op != graph.DIV && op != graph.REM) { return g.c[id] < 0 && given(g, loop, same, id) }
+  if (!graph.above(g, g.home[id], loop.latch) || !given(g, loop, same, id)) { return false }
+  if (op == graph.LOAD) { return g.n[id] != layout.SHARED && !simplify.outside(g, id) && !spoiled(g, loop, same, id) }
+  if (simplify.kept(g, id)) { return known(g, loop, same, g.c[id]) && !spoiled(g, loop, same, id) }
+  return op == graph.DIV || op == graph.REM || simplify.trap(g, id)
+}
+
+function asks(g: graph.Graph, loop: ranges.Region, id: int): bool {
+  if (!graph.above(g, g.home[id], loop.latch)) { return false }
+  if (g.names[g.n[id]] == "rt_share.own") { return true }
+  const phi = g.c[id]
+  return g.op[phi] == graph.PHI && g.home[phi] == loop.head && g.pool[g.x[phi] + loop.back] == id
+}
+
+function shared(g: graph.Graph, list: int, gained: int[]): bool {
+  for (const id of gained) {
+    if (apart.one(g, list, id, apart.DEPTH)) { return true }
+  }
+  return false
+}
+
+function answered(g: graph.Graph, loop: ranges.Region, same: int[], id: int): bool {
+  return g.names[g.n[id]] == "rt_share.unique" || known(g, loop, same, g.c[id]) && known(g, loop, same, g.pool[g.x[id] + 1]) && !spoiled(g, loop, same, id)
+}
+
+function settled(g: graph.Graph, loop: ranges.Region): int[] {
+  let questions: int[] = []
+  let gained: int[] = []
+  for (const b of loop.blocks) {
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      if (question(g, id)) {
+        if (asks(g, loop, id)) { questions.push(id) }
+      } else if (g.op[id] == graph.GAIN) {
+        if (!owning.permanent(g, g.a[id])) { gained.push(g.a[id]) }
+      } else if (sole.shares(g, id)) {
+        return []
+      }
+    }
+  }
+  let asked: int[] = []
+  for (const id of questions) {
+    if (!shared(g, id, gained)) { asked.push(id) }
+  }
+  while (true) {
+    let same = asked.slice(0, asked.length)
+    for (const b of loop.blocks) {
+      for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+        if (!question(g, id) && settles(g, loop, same, id)) { same.push(id) }
+      }
+    }
+    let sure: int[] = []
+    for (const id of asked) {
+      if (answered(g, loop, same, id)) { sure.push(id) }
+    }
+    if (sure.length == asked.length) { return same }
+    asked = sure
+  }
+  return []
+}
+
+function worth(g: graph.Graph, loop: ranges.Region, same: int[]): bool {
+  let checks = false
+  let reads = false
+  for (const id of same) {
+    if (apart.answer(g, id) && g.op[g.pool[g.x[id] + 1]] != graph.PARAM) { return true }
+    if (simplify.trap(g, id)) { checks = true }
+    if (g.op[id] == graph.LOAD && !ranges.outside(g, loop, g.a[id])) { reads = true }
+  }
+  return checks && reads
+}
+
+function leaves(g: graph.Graph, loop: ranges.Region): bool {
+  for (const b of loop.blocks) {
+    if (g.s0[b] >= 0 && loop.blocks.indexOf(g.s0[b]) < 0 || g.s1[b] >= 0 && loop.blocks.indexOf(g.s1[b]) < 0) { return true }
+  }
+  return false
+}
+
+function divide(mut g: graph.Graph, loop: ranges.Region, same: int[], moves: ranges.Copy) {
+  const head = loop.head
+  const back = loop.back
+  let to: ranges.Copy = { old: loop.blocks, made: [] }
+  for (const b of loop.blocks) {
+    const copy = graph.block(g)
+    g.cold[copy] = g.cold[b]
+    to.made.push(copy)
+  }
+  const h = to.made[0]
+  const enter = graph.block(g)
+  g.preds[enter].push(loop.latch)
+  g.s0[enter] = h
+  g.preds[h] = [enter, ranges.copied(to, loop.latch)]
+  let c: ranges.Copy = { old: [], made: [] }
+  let kept: int[] = []
+  for (const id of moves.old) {
+    const phi = graph.put(g, h, graph.PHI, g.ty[id], -1, -1, 0, g.at[id])
+    kept.push(phi)
+    c.old.push(id)
+    c.made.push(phi)
+  }
+  let exits: int[] = []
+  for (let i = 0; i < loop.blocks.length; i += 1) {
+    const b = loop.blocks[i]
+    const copy = to.made[i]
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      if (moves.old.indexOf(id) >= 0) { continue }
+      if (same.indexOf(id) < 0) {
+        ranges.clone(g, c, id, copy, b != head || g.op[id] != graph.PHI)
+        continue
+      }
+      if (simplify.trap(g, id) || simplify.kept(g, id)) { continue }
+      if (g.op[id] != graph.PHI && !question(g, id)) {
+        ranges.clone(g, c, id, enter, true)
+        continue
+      }
+      c.old.push(id)
+      c.made.push(g.op[id] == graph.PHI ? g.pool[g.x[id] + back] : g.names[g.n[id]] == "rt_share.own" ? ranges.copied(c, g.c[id]) : id)
+    }
+    if (b != head) {
+      for (const p of g.preds[b]) { g.preds[copy].push(ranges.copied(to, p)) }
+    }
+    for (const way of [g.s0[b], g.s1[b]]) {
+      if (way < 0) { continue }
+      let next = ranges.copied(to, way)
+      if (next == way) {
+        next = ranges.gate(g, copy, head)
+        exits.push(next)
+      }
+      if (g.s0[copy] < 0) { g.s0[copy] = next } else { g.s1[copy] = next }
+    }
+  }
+  graph.put(g, enter, graph.JUMP, graph.VOID, -1, -1, 0, g.at[g.last[loop.latch]])
+  for (let i = 0; i < kept.length; i += 1) {
+    g.x[kept[i]] = g.pool.length
+    g.k[kept[i]] = 2
+    g.pool.push(moves.made[i])
+    g.pool.push(ranges.copied(c, moves.made[i]))
+  }
+  g.s0[loop.latch] = enter
+  g.preds[head][back] = exits[0]
+  for (let i = 1; i < exits.length; i += 1) { g.preds[head].push(exits[i]) }
+  for (let id = g.first[head]; g.op[id] == graph.PHI; id = g.next[id]) {
+    const start = g.x[id]
+    const next = g.pool[start + back]
+    const now = ranges.copied(c, id)
+    if (same.indexOf(id) < 0) {
+      g.x[now] = g.pool.length
+      g.k[now] = 2
+      g.pool.push(next)
+      g.pool.push(ranges.copied(c, next))
+    }
+    const first = g.pool[start + 1 - back]
+    g.x[id] = g.pool.length
+    g.k[id] = 1 + exits.length
+    g.pool.push(back == 0 ? now : first)
+    g.pool.push(back == 0 ? first : now)
+    for (let i = 1; i < exits.length; i += 1) { g.pool.push(now) }
+  }
+}
+
+function run(mut g: graph.Graph): bool {
+  let changed = 0
+  for (const head of g.order) {
+    if (g.head[head] != head || changed == COPIES) { continue }
+    const loop = ranges.ring(g, head)
+    if (loop.latch < 0 || !leaves(g, loop)) { continue }
+    const same = settled(g, loop)
+    if (!worth(g, loop, same)) { continue }
+    divide(g, loop, same, { old: [], made: [] })
+    graph.shape(g)
+    changed += 1
+  }
+  return changed > 0
+}

@@ -72,6 +72,10 @@ type PauseGateParams = { paused: bool, mover?: int, handsOver?: bool }
 
 type PauseGateResult = { paused: bool, parked: int, changed: bool }
 
+type CrewFollowsParams = { mover: int, now?: bool, lets?: bool }
+
+type CrewFollowsResult = { stands: bool, left: bool }
+
 type ScreenCompanionParams = { took: int[] }
 
 type SideQuestionParams = { question: string }
@@ -193,6 +197,7 @@ function paramsFit(name: string, params: json.Value): bool {
     case "session/rewind": return v is RewindParams
     case "session/file_restore": return v is FileRestoreParams
     case "session/pause_gate": return v is PauseGateParams
+    case "session/crew_follows": return v is CrewFollowsParams
     case "session/screen_companion": return v is ScreenCompanionParams
     case "session/board_post": return nonEmpty(v, "client_op_id", 160) && nonEmpty(v, "text", 1073741824) && v is BoardPostParams
     case "session/side_question": return nonEmpty(v, "question", 1048576) && v is SideQuestionParams
@@ -247,6 +252,7 @@ function resultFits(name: string, result: json.Value): bool {
     case "mcp/tools": return v is McpToolsResult
     case "session/set_kit": return v is SetKitResult
     case "session/pause_gate": return v is PauseGateResult
+    case "session/crew_follows": return v is CrewFollowsResult
     case "session/side_question": return v is SideQuestionResult
     case "session/quiesce": return v is QuiesceResult
     case "session/leave": return v is LeaveResult

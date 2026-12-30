@@ -25,7 +25,7 @@ function setupVendorTool(vendor: hostVendors.HostVendorId, ask: llmHost.LlmHostA
   const python = modalCli.python() catch (e) {
     return setupStopped(vendor, ask, e.message, "Nothing was installed.")
   }
-  const choice = ask({ step: vendor + "-setup", title: hostVendors.vendorLabel(vendor) + `${itemGap.GAP}its tool`, found: modalCli.wordsOf(python), willRun: "Nothing is installed until you choose Install.", rows: [{ value: "install", label: "Install" }, { value: "cancel", label: "Cancel" }] })
+  const choice = ask({ step: vendor + "-setup", title: hostVendors.vendorLabel(vendor) + `${itemGap.GAP}its tool`, found: modalCli.wordsOf(python), willRun: "Nothing is installed until you choose Install.", initial: "cancel", rows: [{ value: "install", label: "Install" }, { value: "cancel", label: "Cancel" }] })
   if (choice != "install") {
     return false
   }
@@ -173,7 +173,7 @@ function manageVendorKey(vendor: hostVendors.HostVendorId, ask: llmHost.LlmHostA
   const title = `${hostVendors.vendorLabel(vendor)} ${hostVendor.vendorInfo(vendor).keyWord}`
   const choice = ask({ step: "host-key-manage", title, found: "Manage the saved key. Removing it does not stop rented machines or their bills.", willRun: "", rows: [{ value: "replace", label: "Replace key" }, { value: "remove", label: "Remove key" }, { value: "cancel", label: "Cancel" }] })
   if (choice == "remove") {
-    const confirm = ask({ step: "host-key-remove", title: `Remove key \u{2014} ${hostVendors.vendorLabel(vendor)}`, found: "Rented machines and disks keep billing. You can connect again to manage them.", willRun: "Only the saved key is removed; nothing is stopped or deleted at the provider.", rows: [{ value: "remove", label: "Remove key" }, { value: "cancel", label: "Cancel" }] })
+    const confirm = ask({ step: "host-key-remove", title: `Remove key \u{2014} ${hostVendors.vendorLabel(vendor)}`, found: "Rented machines and disks keep billing. You can connect again to manage them.", willRun: "Only the saved key is removed; nothing is stopped or deleted at the provider.", initial: "cancel", rows: [{ value: "remove", label: "Remove key" }, { value: "cancel", label: "Cancel" }] })
     if (confirm != "remove") {
       return false
     }

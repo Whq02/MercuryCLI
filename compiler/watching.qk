@@ -1,0 +1,151 @@
+function needed(g: graph.Graph, mut slots: int[], id: int) {
+  if (id >= 0 && g.op[id] == graph.SLOT) { slots[g.n[id]] = 1 }
+}
+
+function shrink(mut g: graph.Graph): bool {
+  if (g.held.length == 0) { return false }
+  let slots = moduleEdges.filled(0, g.slots)
+  for (const b of g.order) {
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      if (simplify.kept(g, id)) {
+        const value = apart.current(g, g.c[id])
+        if (simplify.fixed(g, value) && g.n[value] == 0 || simplify.permanent(g, value)) { continue }
+      }
+      needed(g, slots, g.a[id])
+      needed(g, slots, g.b[id])
+      needed(g, slots, g.c[id])
+      for (let i = g.x[id]; i < g.x[id] + g.k[id]; i += 1) {
+        needed(g, slots, g.pool[i])
+      }
+    }
+  }
+  let remaining: int[] = []
+  for (const slot of g.held) {
+    if (slot < g.argc || slots[slot] != 0) { remaining.push(slot) }
+  }
+  if (remaining.length == g.held.length) { return false }
+  for (const b of g.order) {
+    let id = g.first[b]
+    while (id >= 0) {
+      const next = g.next[id]
+      if (simplify.kept(g, id)) {
+        const slot = g.n[g.a[id]]
+        if (slot >= g.argc && slots[slot] == 0) { graph.remove(g, id) }
+      } else if (remaining.length == 0 && g.op[id] == graph.CALL && (g.f[id] & graph.CALM) != 0) {
+        graph.remove(g, id)
+      }
+      id = next
+    }
+  }
+  g.held = remaining
+  return true
+}
+
+function run(mut g: graph.Graph, bodies: inline.Table): bool {
+  if (g.held.length == 0) { return false }
+  const changed = shrink(g)
+  if (g.held.length > 0 && !inline.watches(g, bodies) && !changed) { return false }
+  simplify.run(g)
+  g.framed = false
+  for (const b of g.order) {
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      if (g.op[id] == graph.SLOT) { g.framed = true }
+    }
+  }
+  return true
+}
+
+function agrees(g: graph.Graph, last: int[], begin: int, value: int): bool {
+  let asking = [begin]
+  let wanted = [value]
+  let seen: Map<int, int> = new Map()
+  for (let i = 0; i < asking.length; i += 1) {
+    const b = asking[i]
+    const id = wanted[i]
+    if (g.preds[b].length == 0) { return false }
+    const choice = g.op[id] == graph.PHI && g.home[id] == b
+    for (let j = 0; j < g.preds[b].length; j += 1) {
+      const p = g.preds[b][j]
+      const from = choice ? g.pool[g.x[id] + j] : id
+      if (from < 0 || g.rank[p] < 0) { return false }
+      if (last[p] != -1) {
+        if (last[p] != from) { return false }
+      } else {
+        const before = seen.get(p)
+        if (before == null) {
+          seen.set(p, from)
+          asking.push(p)
+          wanted.push(from)
+        } else if (before != from) { return false }
+      }
+    }
+  }
+  return true
+}
+
+function takes(g: graph.Graph, id: int, store: int): bool {
+  if (g.op[id] != graph.COLD || g.c[id] < 0 || g.names[g.n[id]] != "rt_share.unique" || g.home[id] != g.home[store]) { return false }
+  let next = g.next[id]
+  while (next >= 0 && next != store && g.op[next] <= graph.SLOT) { next = g.next[next] }
+  return next == store
+}
+
+function same(from: int): int {
+  return from >= 0 ? from : -2
+}
+
+function saved(g: graph.Graph, id: int): int {
+  return g.refills.length == 0 ? -1 : g.refills[id]
+}
+
+function moved(mut g: graph.Graph, slot: int, writes: int[]) {
+  let last = moduleEdges.filled(-1, g.first.length)
+  for (const id of writes) { last[g.home[id]] = same(g.c[id]) }
+  let block = -1
+  let old = -1
+  for (const id of writes) {
+    const b = g.home[id]
+    if (block != b) {
+      block = b
+      old = -1
+    }
+    const to = g.c[id]
+    if (to >= 0) {
+      const change = takes(g, to, id)
+      const from = change ? g.c[to] : to
+      if ((change || g.op[to] == graph.PHI) && (old == from || old == -1 && agrees(g, last, b, from))) {
+        if (!change || saved(g, to) < 0) {
+          if (change) {
+            if (g.refills.length == 0) { g.refills = moduleEdges.filled(-1, g.op.length) }
+            g.refills[to] = slot
+          }
+          graph.remove(g, id)
+        }
+      }
+    }
+    old = same(to)
+  }
+}
+
+function later(mut g: graph.Graph) {
+  if (g.held.length == 0) { return }
+  let exposed = moduleEdges.filled(0, g.slots)
+  let writes: Map<int, int[]> = new Map()
+  for (const b of g.order) {
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      if (simplify.kept(g, id) && g.op[g.a[id]] == graph.SLOT && g.b[id] < 0 && g.n[id] == 0) {
+        const slot = g.n[g.a[id]]
+        if (!writes.has(slot)) { writes.set(slot, []) }
+        writes[slot].push(id)
+      } else {
+        needed(g, exposed, g.a[id])
+      }
+      needed(g, exposed, g.b[id])
+      needed(g, exposed, g.c[id])
+      for (let i = g.x[id]; i < g.x[id] + g.k[id]; i += 1) { needed(g, exposed, g.pool[i]) }
+    }
+  }
+  for (const slot of writes.keys()) {
+    if (slot >= g.argc && exposed[slot] == 0) { moved(g, slot, writes[slot]) }
+  }
+}

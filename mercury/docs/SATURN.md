@@ -74,13 +74,13 @@ Type `/schedule`. Mercury shows the schedules of all your chats and the time unt
 
 To change a schedule, tell the agent in its chat, for example `move the morning brief to 08:00`. You can also delete it and make a new one.
 
-After `/clear`, the schedule continues in the old chat. At the next time, that chat starts again and uses tokens. `/exit` and `/restart` pause the schedules of the chat. To end a schedule, delete it.
+After `/clear`, the schedule continues in the old chat. At the next time, that chat starts again and uses tokens. After `/exit`, the schedules of the chat pause until you open the chat again. A schedule that you paused with `p` stays paused. To end a schedule, delete it.
 
 ## A schedule did not run
 
 | Why | What occurs |
 | --- | --- |
-| Mercury was closed, or the computer was off or in sleep mode. | It runs when you start Mercury again, if its last time was within the previous 6 hours. You get one run, not one for each time that passed. |
+| The chat was closed, or the computer was off or in sleep mode. | It runs when the chat is open again, if its last time was within the previous 6 hours. You get one run, not one for each time that passed. A schedule that starts a new chat for each run does not wait for a chat. It runs when Mercury runs again. |
 | Its last time was more than 6 hours before that. | Mercury skips it. A schedule that repeats continues at its next time. A schedule for one time is deleted. |
 | You were signed out, or your account was at its usage limit. | `/schedule` shows `1 held`. It runs when you sign in again or when the usage limit ends. |
 | The chat is in Default mode. | The run stops at its first permission card and waits for your answer. |
@@ -90,7 +90,7 @@ After `/clear`, the schedule continues in the old chat. At the next time, that c
 
 A schedule that [starts a new chat for each run](#start-a-new-chat-for-each-run) also runs when no window is open. After you close the last window, Mercury continues in the background for it. By default, it stops after the last run. `mercury daemon status` shows the time until the next run. To stop it immediately, run `mercury daemon stop`. No schedule runs until you start Mercury again.
 
-By default, schedules in a chat pause when you [close the last terminal](SESSIONS.md#what-stops-when-you-close-a-window) and no phone is connected. To let the chat and its schedules continue, set `Work with all windows closed` to `on` in `/config`.
+By default, schedules in a chat pause when you [close the last terminal](SESSIONS.md#what-stops-when-you-close-a-window) and no phone is connected. They continue when you open the chat again. To let the chat and its schedules continue without a window, set `Work with all windows closed` to `on` in `/config`.
 
 You can also run `mercury daemon run` in a terminal. Keep that terminal open. `ctrl+c` stops the command.
 

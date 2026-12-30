@@ -267,6 +267,35 @@ function scanBackwardActivitySync(filePath: string): int | null uses files, cloc
   return found
 }
 
+type LastTurn = { stamp: string, at: int }
+
+function lastTurnPath(record: string): string {
+  return `${record}.last-use`
+}
+
+function lastTurnOf(record: string, stamp: string): int | null uses files, shell {
+  const path = lastTurnPath(record)
+  const text = quietly.ifAvailable(path, () => quietly.read(path))
+  if (text == null) return null
+  const turn = json.parse<LastTurn>(text) catch { return null }
+  return turn.stamp == stamp ? turn.at : null
+}
+
+function rememberLastTurn(record: string, stamp: string, at: int) uses files, shell {
+  if (stamp == "" || processState.isSessionPersistenceDisabled()) return
+  const path = lastTurnPath(record)
+  const turn: LastTurn = { stamp, at }
+  const text = json.stringify(turn)
+  if (!quietly.stands(path)) {
+    files.writeNew(path, text, 0o600) catch { return }
+    return
+  }
+  quietly.ifAvailable(path, () => {
+    files.bufferedWrite(path, text) catch { return false }
+    return true
+  })
+}
+
 door function heldLastUsed(filePath: string): LastUsed | null {
   return lastUsedCache.get(filePath)
 }

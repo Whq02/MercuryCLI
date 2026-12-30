@@ -1,11 +1,11 @@
-type Last = { tok: int, stmt: int, list: int, loops: int[] }
+type Last = { tok: int, stmt: int, list: int, loops: int[], strict: bool }
 
 function check(mut t: schema.Tree, mut b: schema.Table, loop: int, decl: int) {
   if (b.error != "" || !place(t, t.nodes[loop].kids[0])) {
     return
   }
   const body = t.nodes[loop].kids[1]
-  let last: Last = { tok: -1, stmt: -1, list: -1, loops: [] }
+  let last: Last = { tok: -1, stmt: -1, list: -1, loops: [], strict: false }
   let up: int[] = []
   let loops: int[] = []
   written(t, body, decl, up, loops, last)
@@ -19,6 +19,76 @@ function check(mut t: schema.Tree, mut b: schema.Table, loop: int, decl: int) {
   }
   const name = t.nodes[decl].text
   diag.reject(t, b, last.stmt, "this changes " + name + ", the loop's own copy of the item, and nothing reads " + name + " afterwards: to change what the loop goes over, loop over its indexes and write through them, as in for (let i = 0; i < xs.length; i += 1) { xs[i].field = value }, or m.set(key, value) for a map")
+}
+
+function dropped(mut t: schema.Tree, mut b: schema.Table, block: int, decl: int) {
+  const value = b.error != "" || t.nodes[decl].kids.length < 2 ? -1 : t.nodes[decl].kids[1]
+  const from = value < 0 || t.caught.has(closures.origin(t, decl)) ? -1 : looked(t, value)
+  if (from < 0) { return }
+  let last: Last = { tok: -1, stmt: -1, list: -1, loops: [], strict: true }
+  let up: int[] = []
+  let loops: int[] = []
+  written(t, block, decl, up, loops, last)
+  if (last.tok < 0 || t.nodes[last.stmt].tag == tag.ASSIGN && t.nodes[t.nodes[last.stmt].kids[0]].tag == tag.NAME) { return }
+  up = []
+  loops = []
+  if (used(t, block, decl, up, loops, last, false)) { return }
+  const name = t.nodes[decl].text
+  const kids = t.nodes[from].kids
+  const list = t.nodes[from].tag == tag.INDEX ? kids[0] : emitbuiltin.receiver(t, from)
+  const finds = t.nodes[from].target == builtin.FIND || t.nodes[from].target == builtin.FIND_LAST
+  const at = finds ? `${name}At` : key(t, from, list)
+  const place = `${words(t, list)}[${at}]`
+  const first = finds ? `const ${at} = ${words(t, list)}.${t.nodes[from].target == builtin.FIND ? "findIndex" : "findLastIndex"}(…), and where it is not -1 ` : ""
+  diag.reject(t, b, last.stmt, `this changes ${name}, a copy of what ${words(t, list)} holds, and nothing reads ${name} afterwards: write ${first}${changed(t, last.stmt, decl, place)}`)
+}
+
+function looked(t: schema.Tree, id: int): int {
+  const node = t.nodes[id]
+  if (node.tag == tag.BINARY && node.text == "??") { return looked(t, node.kids[0]) }
+  if (node.tag == tag.UNARY && node.text == casts.AS && node.kids.length == 1) { return looked(t, node.kids[0]) }
+  if (node.tag == tag.INDEX) { return t.nodes[node.kids[0]].ty != typekey.STRING && place(t, node.kids[0]) ? id : -1 }
+  const gives = node.tag == tag.CALL && (node.target == builtin.GET || node.target == builtin.AT || node.target == builtin.FIND || node.target == builtin.FIND_LAST)
+  return gives && place(t, emitbuiltin.receiver(t, id)) ? id : -1
+}
+
+function key(t: schema.Tree, from: int, list: int): string {
+  const at = t.nodes[from].kids[1]
+  const text = words(t, at)
+  return t.nodes[from].target == builtin.AT && text.startsWith("-") ? `${words(t, list)}.length - ${text.slice(1, text.length)}` : text
+}
+
+function words(t: schema.Tree, id: int): string {
+  const node = t.nodes[id]
+  switch (node.tag) {
+    case tag.NAME:
+    case tag.INTEGER:
+      return node.text
+    case tag.STRING_LIT:
+      return `"${node.text}"`
+    case tag.MEMBER:
+      return `${words(t, node.kids[0])}.${node.text}`
+    case tag.INDEX:
+      return `${words(t, node.kids[0])}[${words(t, node.kids[1])}]`
+    case tag.UNARY:
+      return `${node.text}${words(t, node.kids[0])}`
+    case tag.BINARY:
+      return `${words(t, node.kids[0])} ${node.text} ${words(t, node.kids[1])}`
+  }
+  return "…"
+}
+
+function changed(t: schema.Tree, stmt: int, decl: int, place: string): string {
+  const kids = t.nodes[stmt].kids
+  return `${moved(t, kids[0], decl, place)}${t.nodes[stmt].tag == tag.ASSIGN ? ` ${t.nodes[stmt].text} …` : "(…)"}`
+}
+
+function moved(t: schema.Tree, id: int, decl: int, place: string): string {
+  const node = t.nodes[id]
+  if (node.tag == tag.NAME && node.ref == decl) { return place }
+  if (node.tag == tag.MEMBER) { return `${moved(t, node.kids[0], decl, place)}.${node.text}` }
+  if (node.tag == tag.INDEX) { return `${moved(t, node.kids[0], decl, place)}[${words(t, node.kids[1])}]` }
+  return node.tag == tag.UNARY && node.text == casts.AS ? moved(t, node.kids[0], decl, place) : words(t, id)
 }
 
 function place(t: schema.Tree, id: int): bool {
@@ -144,6 +214,23 @@ function spared(t: schema.Tree, path: int, last: Last): bool {
   return false
 }
 
+function gives(t: schema.Tree, up: int[], id: int): bool {
+  const parent = above(t, up, id)
+  return t.nodes[parent].tag == tag.CALL && (t.nodes[parent].ref >= 0 || t.nodes[up[up.indexOf(parent) - 1]].tag != tag.CALL_STMT)
+}
+
+function absence(t: schema.Tree, up: int[], id: int): bool {
+  let at = id
+  for (let k = up.length - 1; k >= 0; k -= 1) {
+    const node = t.nodes[up[k]]
+    if (node.tag == tag.BINARY && (node.text == "==" || node.text == "!=")) { return stmtparse.nothing(t, node.kids[0]) || stmtparse.nothing(t, node.kids[1]) }
+    if (node.tag == tag.IF_STMT || node.tag == tag.TERNARY) { return node.kids[0] == at }
+    if (node.tag != tag.UNARY && node.tag != tag.BINARY || node.text != "!" && node.text != "&&" && node.text != "||") { return false }
+    at = up[k]
+  }
+  return false
+}
+
 function shared(loops: int[], others: int[]): bool {
   for (const one of loops) {
     for (const other of others) {
@@ -161,13 +248,14 @@ function used(t: schema.Tree, id: int, decl: int, mut up: int[], mut loops: int[
   }
   if (t.nodes[id].tag == tag.NAME && t.nodes[id].ref == decl) {
     if (writes(t, up, id)) {
-      return false
+      return last.strict && gives(t, up, id)
     }
     const path = top(t, up, id)
+    if (path == id && absence(t, up, id)) { return false }
     if (path == id || !within && t.nodes[id].tok > last.tok) {
       return true
     }
-    return shared(loops, last.loops) && !spared(t, path, last)
+    return shared(loops, last.loops) && (last.strict || !spared(t, path, last))
   }
   up.push(id)
   if (looping(t, id)) {

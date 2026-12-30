@@ -43,6 +43,7 @@ function napped(h: block, ms: number): int {
 }
 
 function spent(h: block, operation: number, b: int, value: int): int {
+  if ((operation & layout.FRAME) != 0) { return value }
   if (b != 0 && (operation & (layout.PAIR | layout.TEXTS)) != 0) {
     rt_heap.free(h, b)
   } else if (b != 0 && (operation & layout.OPERATION) == 119) {
@@ -56,7 +57,10 @@ function spent(h: block, operation: number, b: int, value: int): int {
 }
 
 function pair(h: block, first: number, second: number): block {
-  const cell = rt_heap.alloc(h, 16)
+  return filled(rt_heap.spare(h, 16), first, second)
+}
+
+function filled(cell: block, first: number, second: number): block {
   store(cell, first)
   store(cell + 8, second)
   return cell
@@ -186,6 +190,12 @@ function done(h: block, operation: number, a: int, b: int): int {
   switch (operation & layout.OPERATION) {
     case 1:
       return rt_files.read(h, a)
+    case 43:
+      return rt_jsonfile.read(h, a, b)
+    case 62:
+      return rt_jsonwrite.print(h, a, b)
+    case 63:
+      return rt_fileops.stood(h, 2, a, rt_jsonwrite.save(h, a, b))
     case 2, 16, 26, 50, 108, 109, 118:
       return rt_fileops.stood(h, operation & layout.OPERATION, a, rt_files.give(h, operation & layout.OPERATION, a, b))
     case 4:
@@ -199,7 +209,7 @@ function done(h: block, operation: number, a: int, b: int): int {
     case 7:
       return rt_network.open(h, a, load(b), load(b + 8))
     case 8:
-      return rt_network.send(h, a, b)
+      return rt_network.send(h, a, b, (operation & layout.FRAME) != 0)
     case 9:
       return rt_network.receive(h, a, load(b), load(b + 8), false)
     case 107:

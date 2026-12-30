@@ -33,6 +33,7 @@ const SESSION_VERBS: SessionVerbRow[] = [
   { key: "rewind", daemon: { op: "sessionRewind", bornAt: 5, caller: "operator" }, runner: { name: "session/rewind", from: "host", kind: "request", scope: "session", deadlineMs: 30000 } },
   { key: "fileRestore", daemon: { op: "sessionFileRestore", bornAt: 17, caller: "operator" }, runner: { name: "session/file_restore", from: "host", kind: "request", scope: "session", deadlineMs: 30000 } },
   { key: "pauseGate", daemon: { op: "sessionControl", action: "pause-gate", bornAt: 12, caller: "operator" }, runner: { name: "session/pause_gate", from: "host", kind: "request", scope: "session", deadlineMs: 10000 } },
+  { key: "crewFollows", daemon: { op: "sessionControl", action: "crew-follows", bornAt: 28, caller: "operator" }, runner: { name: "session/crew_follows", from: "host", kind: "request", scope: "session", deadlineMs: 15000 } },
   { key: "screenCompanion", daemon: { op: "sessionControl", action: "screen-companion", caller: "operator" }, runner: { name: "session/screen_companion", from: "host", kind: "request", scope: "none", deadlineMs: 5000 } },
   { key: "postBoard", daemon: { op: "sessionControl", action: "board-post", bornAt: 19, caller: "operator" }, runner: { name: "session/board_post", from: "host", kind: "request", scope: "session", deadlineMs: 10000 } },
   { key: "sideQuestion", daemon: { op: "sessionControl", action: "side-question", bornAt: 26, caller: "operator" }, runner: { name: "session/side_question", from: "host", kind: "request", scope: "none", deadlineMs: 180000 } },

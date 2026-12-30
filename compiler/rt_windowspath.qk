@@ -54,6 +54,8 @@ const NOT_FOLDER = -20
 const LED = -40
 const TORN = -5
 const UNKNOWN = -4102
+const UNLESS_OPLOCKED = 0x100
+const OPLOCKED = 0x108
 
 function enroll(h: block, root: text): int {
   if (rt_bytes.strlen(root + layout.TEXT) != load(root + layout.LENGTH)) {
@@ -64,14 +66,18 @@ function enroll(h: block, root: text): int {
 }
 
 function record(h: block, path: text): int {
-  return opened(h, path, false)
+  return opened(h, path, false, 0)
+}
+
+function recordNow(h: block, path: text): int {
+  return opened(h, path, false, UNLESS_OPLOCKED)
 }
 
 function reader(h: block, path: text): int {
-  return opened(h, path, true)
+  return opened(h, path, true, 0)
 }
 
-function opened(h: block, path: text, reading: bool): int {
+function opened(h: block, path: text, reading: bool, flags: int): int {
   const block = rt_heap.scratch(h, BLOCK)
   const cut = base(path)
   const dir = parent(h, block, path, cut)
@@ -82,7 +88,7 @@ function opened(h: block, path: text, reading: bool): int {
   const name = path + layout.TEXT + cut
   const length = load(path + layout.LENGTH) - cut
   store(block + SEEN + 16, -1)
-  const found = look(block, dir, name, length)
+  const found = inspect(block, dir, name, length, flags)
   if (found != MISSING) {
     if (found < 0) return shut(dir, found)
     if (load(block + SEEN) != FILE || load(block + SEEN + 8) != 1) return shut(dir, REFUSED)
@@ -95,7 +101,7 @@ function opened(h: block, path: text, reading: bool): int {
   if (reading && load(block + SEEN + 16) == -1) {
     return shut(dir, MISSING)
   }
-  const fd = reading ? openAt(block, dir, name, length, READING, 0x60, 1) : journal(block, dir, name, length)
+  const fd = reading ? openAt(block, dir, name, length, READING, 0x60, 1) : journal(block, dir, name, length, flags)
   if (fd < 0) {
     return shut(dir, fd)
   }
@@ -149,17 +155,13 @@ function discard(h: block, dir: handle, name: block, length: number, volume: num
   rt_os.close(fd)
 }
 
-function journal(block: block, dir: handle, name: block, length: number): int {
+function journal(block: block, dir: handle, name: block, length: number, flags: int): int {
   const units = widen(block, name, length)
   if (units == 0) {
     return MISSING
   }
   aim(block, dir, units, 0x1040)
-  const status = syscall(CREATE, block, JOURNAL, block + ATTRIBUTES, block + STATUS, 0, 0x80, 1, load(block + SEEN + 16) == -1 ? 2 : 1, 0x60, 0, 0) & 0xffffffff
-  if (status >= 0x80000000) {
-    return word(status)
-  }
-  return load(block)
+  return created(block, JOURNAL, 0x80, 1, load(block + SEEN + 16) == -1 ? 2 : 1, 0x60 | flags)
 }
 
 function matches(block: block, fd: handle, made: bool): bool {
@@ -328,14 +330,15 @@ function added(h: block, block: block, folder: handle, name: block, length: numb
   return shut(fd, done == 0 ? time : done == -17 ? rt_files.CHANGED : done)
 }
 
-function atPlace(h: block, path: text): int {
+function atPlace(h: block, path: text, now: bool): int {
   const block = rt_heap.scratch(h, BLOCK)
   const cut = base(path)
   const folder = straight(h, block, path, cut, false)
   if (folder < 0) {
     return folder
   }
-  return shut(folder, !outside(h, block, folder) ? REFUSED : openAt(block, folder, path + layout.TEXT + cut, load(path + layout.LENGTH) - cut, READING, 0x4020, 1))
+  const options = now ? 0x4020 | UNLESS_OPLOCKED : 0x4020
+  return shut(folder, !outside(h, block, folder) ? REFUSED : openAt(block, folder, path + layout.TEXT + cut, load(path + layout.LENGTH) - cut, READING, options, 1))
 }
 
 function turnAt(h: block, path: text): int {
@@ -827,7 +830,11 @@ function same(block: block, fd: handle): bool {
 }
 
 function look(block: block, dir: handle, name: block, length: number): int {
-  const fd = beneath(block, dir, name, length, FOLDER, 0x200020)
+  return inspect(block, dir, name, length, 0)
+}
+
+function inspect(block: block, dir: handle, name: block, length: number, flags: int): int {
+  const fd = beneath(block, dir, name, length, FOLDER, 0x200020 | flags)
   if (fd < 0) {
     return fd
   }
@@ -880,18 +887,21 @@ function openShared(block: block, parent: handle, name: block, length: number, a
     return MISSING
   }
   aim(block, parent, units, 0x1040)
-  const status = syscall(CREATE, block, access, block + ATTRIBUTES, block + STATUS, 0, 0, share, disposition, options, 0, 0) & 0xffffffff
-  if (status >= 0x80000000) {
-    return word(status)
-  }
-  const fd = load(block)
-  if ((options & 0x200000) != 0) {
+  const fd = created(block, access, 0, share, disposition, options)
+  if (fd < 0 || (options & 0x200000) != 0) {
     return fd
   }
   if (!tagged(block, fd, block + INFO) || (load(block + INFO) & 0x400) != 0 && (load(block + INFO + 4) & 0x20000000) != 0) {
     return shut(fd, REFUSED)
   }
   return fd
+}
+
+function created(block: block, access: number, marks: number, share: number, disposition: int, options: int): int {
+  const status = syscall(CREATE, block, access, block + ATTRIBUTES, block + STATUS, 0, marks, share, disposition, options, 0, 0) & 0xffffffff
+  if (status >= 0x80000000) { return (options & UNLESS_OPLOCKED) == 0 ? word(status) : rt_files.AWAY }
+  const fd = load(block)
+  return status == OPLOCKED ? shut(fd, rt_files.AWAY) : fd
 }
 
 function replace(h: block, block: block, parent: handle, units: number, text: text, kept: int, exclusive: bool): int {
@@ -1050,10 +1060,26 @@ function reading(h: block, path: text, size: slot): int {
   return readUntil(h, path, size, 0)
 }
 
+function portion(h: block, path: text, part: slot, stop: block): int {
+  return readUntil(h, path, part, stop)
+}
+
 function readUntil(h: block, path: text, size: slot, stop: block): int {
   if (stop != 0 && stop != rt_files.NOW && load(stop) != 0) { return -4 }
-  const fd = rt_os.openRead(h, path + layout.TEXT)
+  const fd = stop == rt_files.NOW ? readNow(h, path) : rt_os.openRead(h, path + layout.TEXT)
   return fd < 0 || measured(h, fd, size) ? fd : shut(fd, REFUSED)
+}
+
+function readNow(h: block, path: text): int {
+  const full = rt_os.folderName(h, path + layout.TEXT)
+  if (full == 0 || rt_os.unit(full, 1) != 58 || rt_os.unit(full, 2) != 92) { return rt_files.AWAY }
+  const units = rt_os.wideLength(full)
+  if (units + 4 > 32767) { return rt_files.AWAY }
+  const block = rt_heap.scratch(h, WIDE + 8 + units * 2)
+  store(block + WIDE, 0x005c003f003f005c)
+  rt_bytes.copy(block + WIDE + 8, full, units * 2)
+  aim(block, 0, units + 4, 0x1040)
+  return created(block, READING, 0, 7, 1, 0x60 | UNLESS_OPLOCKED)
 }
 
 function shelf(h: block, at: block, cut: number): int {

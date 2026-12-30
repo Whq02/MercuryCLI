@@ -40,7 +40,7 @@ function test(re: Regex, text: string): bool {
 
 function tested(re: Regex, text: string): bool {
   let r = regexback.start(re.back)
-  const state = regexback.search(re.back, r, text, 0, patience(re, text))
+  const state = regexback.seek(re.back, r, text, 0, patience(re, text), true)
   if (state != regexback.SPENT) {
     return state == regexback.FOUND
   }
@@ -61,7 +61,7 @@ function find(re: Regex, text: string, from: int): Match | null {
 
 function found(re: Regex, text: string, from: int): Match | null {
   let r = regexback.start(re.back)
-  const state = regexback.search(re.back, r, text, from, patience(re, text))
+  const state = regexback.seek(re.back, r, text, from, patience(re, text), true)
   if (state != regexback.SPENT) {
     return state == regexback.FOUND ? regexback.taken(re.back, r) : null
   }
@@ -78,7 +78,7 @@ function all(re: Regex, text: string): Match[] {
 
 function every(re: Regex, text: string): Match[] {
   let r = regexback.start(re.back)
-  const matches = regexback.all(re.back, r, text, patience(re, text))
+  const matches = regexback.collect(re.back, r, text, patience(re, text), true)
   if (matches != null) {
     return matches
   }

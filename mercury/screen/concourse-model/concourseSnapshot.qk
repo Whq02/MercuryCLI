@@ -248,15 +248,8 @@ function readDraftFile(): DraftFile uses files, shell {
 }
 
 function hostedLastUsedAt(rec: concourseRecord.ConcourseWorkerRecordV1, nowMs: int): int | null uses files, shell, clock {
-  let latest = 0
-  const activity = rec.activity
-  for (const t of [rec.lastDeliveryAt, rec.lastTurnSettledAt, activity == null ? null : activity.lastTurnAt]) {
-    if (t == null || !(t > latest)) {
-      continue
-    }
-    latest = t
-  }
-  if (latest > 0) {
+  const latest = concourseRecord.lastUseAt(rec.lastDeliveryAt, rec.lastTurnSettledAt, rec.activity?.lastTurnAt)
+  if (latest != null) {
     return latest
   }
   const path = workerTranscript.workerTranscriptPath(rec.sessionId, rec.workspaceId)

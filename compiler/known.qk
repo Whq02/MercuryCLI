@@ -1,0 +1,247 @@
+const NONE = -1
+const PURE = ["rt_text.compare", "rt_text.alike", "rt_text.same", "rt_bytes.compare", "math.sqrt", "math.min<int>", "math.max<int>", "math.abs<int>", "math.sign<int>", "rt_num.widen", "rt_num.compare", "rt_num.unordered", "rt_num.digit", "rt_num.blank"]
+
+function number(mut g: graph.Graph, to: int, n: int, at: int): int {
+  return graph.put(g, to, graph.CONST, graph.INT, -1, -1, n, at)
+}
+
+function load(mut g: graph.Graph, to: int, base: int, index: int, offset: int, form: int, at: int): int {
+  const id = graph.put(g, to, graph.LOAD, graph.INT, base, index, offset, at)
+  g.f[id] = form
+  return id
+}
+
+function word(mut g: graph.Graph, to: int, base: int, offset: int, at: int): int {
+  return load(g, to, base, -1, offset, 3 | graph.HEAD << graph.CLASS, at)
+}
+
+function holders(mut g: graph.Graph, to: int, base: int, at: int): int {
+  return load(g, to, base, -1, layout.SHARED, 2 | graph.HEAD << graph.CLASS, at)
+}
+
+function cold(mut g: graph.Graph, to: int, test: int, left: int, right: int, kept: int, name: string, args: int[], at: int): int {
+  const id = graph.put(g, to, graph.COLD, kept < 0 ? graph.VOID : graph.INT, left, right, graph.name(g, name), at)
+  g.c[id] = kept
+  g.f[id] = test | (kept < 0 ? graph.TRAP : 0)
+  g.x[id] = g.pool.length
+  g.k[id] = args.length
+  for (const arg of args) { g.pool.push(arg) }
+  return id
+}
+
+function bound(mut g: graph.Graph, to: int, holder: int, index: int, at: int) {
+  const length = word(g, to, holder, layout.LENGTH, at)
+  cold(g, to, graph.UGE, index, length, -1, "rt_fail.bounds", [index, length], at)
+}
+
+function real(mut g: graph.Graph, to: int, bits: int, at: int): int {
+  return graph.put(g, to, graph.REAL, graph.REALS, bits, -1, 0, at)
+}
+
+function divided(mut g: graph.Graph, to: int, op: int, left: int, right: int, at: int): int {
+  if (g.op[right] != graph.CONST || g.n[right] == 0) {
+    cold(g, to, graph.EQ, right, number(g, to, 0, at), -1, "rt_fail.stop", [number(g, to, 3, at)], at)
+  }
+  return graph.put(g, to, op, graph.INT, left, right, 0, at)
+}
+
+function sized(size: int): int {
+  return (size == 1 ? 0 : size == 2 ? 1 : size == 4 ? 2 : 3) | graph.OUTSIDE << graph.CLASS
+}
+
+function outside(mut g: graph.Graph, to: int, ty: int, address: int, size: int, at: int): int {
+  const id = graph.put(g, to, graph.LOAD, ty, address, -1, 0, at)
+  g.f[id] = sized(size)
+  return id
+}
+
+function outward(mut g: graph.Graph, to: int, address: int, size: int, value: int, at: int): int {
+  const id = graph.put(g, to, graph.STORE, graph.VOID, address, -1, 0, at)
+  g.c[id] = value
+  g.f[id] = sized(size)
+  return number(g, to, 0, at)
+}
+
+function packed(g: graph.Graph, bytes: int): int {
+  return g.op[bytes] == graph.CONST ? [1, 2, 4, 8].indexOf(g.n[bytes]) : -1
+}
+
+function bytes(mut g: graph.Graph, to: int, list: int, at: int): int {
+  return graph.put(g, to, graph.SHL, graph.INT, word(g, to, list, layout.LENGTH, at), number(g, to, 3, at), 0, at)
+}
+
+function spanned(mut g: graph.Graph, to: int, length: int, index: int, size: int, name: string, args: int[], at: int) {
+  if (size == 0) {
+    cold(g, to, graph.UGE, index, length, -1, name, args, at)
+    return
+  }
+  const last = graph.put(g, to, graph.ADD, graph.INT, length, number(g, to, 0 - (1 << size), at), 0, at)
+  const left = graph.put(g, to, graph.SUB, graph.INT, last, index, 0, at)
+  cold(g, to, graph.LT, graph.put(g, to, graph.OR, graph.INT, left, index, 0, at), number(g, to, 0, at), -1, name, args, at)
+}
+
+function expand(mut g: graph.Graph, to: int, name: string, args: int[], at: int): int {
+  switch (name) {
+    case "rt_list.get":
+      bound(g, to, args[0], args[1], at)
+      return load(g, to, word(g, to, args[0], layout.DATA, at), args[1], 0, 3 | 3 << graph.SCALE | graph.ITEM << graph.CLASS, at)
+    case "rt_list.spot":
+      bound(g, to, args[0], args[1], at)
+      const data = word(g, to, args[0], layout.DATA, at)
+      const shift = graph.put(g, to, graph.SHL, graph.INT, args[1], number(g, to, 3, at), 0, at)
+      const spot = graph.put(g, to, graph.ADD, graph.INT, data, shift, 0, at)
+      g.f[spot] = graph.ITEM << graph.CLASS
+      return spot
+    case "rt_rows.spot":
+      bound(g, to, args[0], args[1], at)
+      return graph.put(g, to, graph.ADD, graph.INT, word(g, to, args[0], layout.DATA, at), graph.put(g, to, graph.MUL, graph.INT, args[1], args[2], 0, at), 0, at)
+    case "rt_rows.next":
+      const row = room(g, to, args[1], args[0], "rt_rows.wider", at)
+      return graph.put(g, to, graph.ADD, graph.INT, word(g, to, args[1], layout.DATA, at), graph.put(g, to, graph.MUL, graph.INT, row, args[2], 0, at), 0, at)
+    case allcores.LOOKS:
+      const told = graph.put(g, to, graph.ADD, graph.INT, word(g, to, args[0], layout.TURN_TEAM, at), number(g, to, layout.TURN_HALT, at), 0, at)
+      cold(g, to, graph.NE, outside(g, to, graph.INT, told, 8, at), number(g, to, 0, at), -1, allcores.HALT, [args[0]], at)
+      return number(g, to, 0, at)
+    case "rt_flags.add":
+      return pushed(g, to, args[0], args[1], 1, at)
+    case "rt_flags.push":
+      return pushed(g, to, args[1], args[2], 1, at)
+    case "rt_flags.get":
+      bound(g, to, args[0], args[1], at)
+      return load(g, to, word(g, to, args[0], layout.DATA, at), args[1], 0, graph.ITEM << graph.CLASS, at)
+    case "rt_flags.spot":
+      bound(g, to, args[0], args[1], at)
+      const flag = graph.put(g, to, graph.ADD, graph.INT, word(g, to, args[0], layout.DATA, at), args[1], 0, at)
+      g.f[flag] = graph.ITEM << graph.CLASS
+      return flag
+    case "wasm.read":
+      const read = packed(g, args[2])
+      if (read < 0) { return NONE }
+      spanned(g, to, bytes(g, to, args[0], at), args[1], read, name, args, at)
+      return load(g, to, word(g, to, args[0], layout.DATA, at), args[1], 0, read | graph.ITEM << graph.CLASS, at)
+    case "wasm.float8":
+      spanned(g, to, word(g, to, args[0], layout.LENGTH, at), args[1], 3, name, args, at)
+      return load(g, to, args[0], args[1], layout.TEXT, 3 | graph.BYTE << graph.CLASS, at)
+    case "wasm.poke":
+      const wrote = packed(g, args[2])
+      if (wrote < 0) { return NONE }
+      const list = load(g, to, args[0], -1, 0, 3 | graph.PLACE << graph.CLASS, at)
+      spanned(g, to, bytes(g, to, list, at), args[1], wrote, name, args, at)
+      const heap = graph.put(g, to, graph.HEAP, graph.INT, -1, -1, 0, at)
+      const sole = cold(g, to, graph.NE, holders(g, to, list, at), number(g, to, 0, at), list, "rt_share.own", [heap, args[0]], at)
+      const laid = graph.put(g, to, graph.STORE, graph.VOID, word(g, to, sole, layout.DATA, at), args[1], 0, at)
+      g.c[laid] = args[3]
+      g.f[laid] = wrote | graph.ITEM << graph.CLASS
+      return number(g, to, 0, at)
+    case "rt_search.code":
+      bound(g, to, args[0], args[1], at)
+      return load(g, to, args[0], args[1], layout.TEXT, graph.BYTE << graph.CLASS, at)
+    case "rt_share.gain":
+      graph.put(g, to, graph.GAIN, graph.VOID, args[0], -1, 0, at)
+      return args[0]
+    case "rt_share.mark":
+      graph.put(g, to, graph.MARK, graph.VOID, args[0], -1, 0, at)
+      return args[0]
+    case "rt_share.lose":
+      graph.put(g, to, graph.LOSE, graph.VOID, args[1], -1, 0, at)
+      return number(g, to, 0, at)
+    case "rt_share.unique":
+      const zero = number(g, to, 0, at)
+      return cold(g, to, graph.NE, holders(g, to, args[1], at), zero, args[1], name, args, at)
+    case "rt_share.own":
+      const nothing = number(g, to, 0, at)
+      const held = load(g, to, args[1], -1, 0, 3 | graph.PLACE << graph.CLASS, at)
+      return cold(g, to, graph.NE, holders(g, to, held, at), nothing, held, name, args, at)
+    case "rt_text.same":
+      if (g.op[args[1]] != graph.CONST || g.op[args[2]] != graph.CONST || g.n[args[1]] < 1 || g.n[args[1]] > 8) { return NONE }
+      const size = g.n[args[1]]
+      if (size == 1) {
+        const length = graph.put(g, to, graph.SHL, graph.INT, word(g, to, args[0], layout.LENGTH, at), number(g, to, 8, at), 0, at)
+        const byte = load(g, to, args[0], -1, layout.TEXT, graph.BYTE << graph.CLASS, at)
+        const packed = graph.put(g, to, graph.OR, graph.INT, length, byte, 0, at)
+        return graph.put(g, to, graph.EQ, graph.INT, packed, number(g, to, 256 + g.n[args[2]], at), 0, at)
+      }
+      const apart = graph.put(g, to, graph.XOR, graph.INT, word(g, to, args[0], layout.LENGTH, at), args[1], 0, at)
+      const chars = graph.put(g, to, graph.XOR, graph.INT, load(g, to, args[0], -1, layout.TEXT, 3 | graph.BYTE << graph.CLASS, at), args[2], 0, at)
+      const shown = size == 8 ? chars : graph.put(g, to, graph.SHL, graph.INT, chars, number(g, to, 64 - size * 8, at), 0, at)
+      const both = graph.put(g, to, graph.OR, graph.INT, apart, shown, 0, at)
+      return graph.put(g, to, graph.EQ, graph.INT, both, number(g, to, 0, at), 0, at)
+    case "rt_list.add":
+      return pushed(g, to, args[0], args[1], 0, at)
+    case "rt_list.push":
+      return pushed(g, to, args[1], args[2], 0, at)
+    case "math.sqrt":
+      const root = graph.put(g, to, graph.FSQRT, graph.REALS, real(g, to, args[0], at), -1, 0, at)
+      const bits = graph.put(g, to, graph.BITS, graph.INT, root, -1, 0, at)
+      return cold(g, to, graph.LT, args[0], number(g, to, 0, at), bits, name, args, at)
+    case "rt_num.widen":
+      const wide = graph.put(g, to, graph.FLOAT, graph.REALS, args[0], -1, 0, at)
+      return graph.put(g, to, graph.BITS, graph.INT, wide, -1, 0, at)
+    case "rt_num.compare":
+      if (g.op[args[2]] != graph.CONST) { return NONE }
+      return graph.put(g, to, graph.FCMP, graph.INT, real(g, to, args[0], at), real(g, to, args[1], at), g.n[args[2]], at)
+    case "rt_native.word":
+      if (g.op[args[2]] != graph.CONST) { return NONE }
+      return outside(g, to, graph.INT, args[1], g.n[args[2]], at)
+    case "rt_native.real":
+      if (g.op[args[2]] != graph.CONST || g.n[args[2]] == 2) { return NONE }
+      return graph.put(g, to, graph.BITS, graph.INT, outside(g, to, graph.REALS, args[1], g.n[args[2]] == 4 ? 4 : 8, at), -1, 0, at)
+    case "rt_native.setWord":
+      if (g.op[args[2]] != graph.CONST) { return NONE }
+      return outward(g, to, args[1], g.n[args[2]], args[3], at)
+    case "rt_native.setReal":
+      if (g.op[args[2]] != graph.CONST || g.n[args[2]] == 2) { return NONE }
+      const single = g.n[args[2]] == 4
+      return outward(g, to, args[1], single ? 4 : 8, single ? real(g, to, args[3], at) : args[3], at)
+    case "rt_num.divide":
+      return divided(g, to, graph.DIV, args[0], args[1], at)
+    case "rt_num.remain":
+      return divided(g, to, graph.REM, args[0], args[1], at)
+  }
+  return NONE
+}
+
+function room(mut g: graph.Graph, to: int, list: int, heap: int, name: string, at: int): int {
+  const length = word(g, to, list, layout.LENGTH, at)
+  cold(g, to, graph.EQ, length, word(g, to, list, layout.CAPACITY, at), number(g, to, 0, at), name, [heap, list], at)
+  const more = graph.put(g, to, graph.ADD, graph.INT, length, number(g, to, 1, at), 0, at)
+  graphBuild.stored(g, to, list, layout.LENGTH, more, 3 | graph.HEAD << graph.CLASS, at)
+  return length
+}
+
+function pushed(mut g: graph.Graph, to: int, list: int, value: int, byte: int, at: int): int {
+  graph.put(g, to, graph.PUSH, graph.INT, list, value, byte, at)
+  return number(g, to, 0, at)
+}
+
+function makes(name: string): bool {
+  return name == "rt_list.make" || name == "rt_flags.make" || name == "rt_rows.make"
+}
+
+function watches(name: string): bool {
+  return name == holds.WATCH || name == holds.FORGET
+}
+
+function pops(name: string): bool {
+  return name == "rt_list.pop" || name == "rt_flags.pop" || name == "rt_rows.pop"
+}
+
+function reserves(name: string): bool {
+  return name == "rt_list.ahead" || name == "rt_flags.ahead"
+}
+
+function widens(g: graph.Graph, id: int): bool {
+  return g.op[id] == graph.COLD && g.names[g.n[id]] == "rt_rows.wider"
+}
+
+function resizes(g: graph.Graph, id: int): bool {
+  return g.op[id] == graph.STORE && g.f[id] >> graph.CLASS == graph.HEAD && g.n[id] == layout.LENGTH && g.b[id] < 0
+}
+
+function inside(kind: int): bool {
+  return kind == graph.ITEM || kind >= graph.ROW
+}
+
+function pure(name: string): bool {
+  return PURE.indexOf(name) >= 0
+}

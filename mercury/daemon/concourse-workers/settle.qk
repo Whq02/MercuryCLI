@@ -94,16 +94,29 @@ function settleConcourseWorker(runnerId: string): bool uses files, shell, clock,
   }
   const home = sessionStoragePortable.getProjectDir(rec.workspaceId)
   if (rec.parkedAt == null && !concourseRecord.isNewbornRecord(rec) && home != null) {
-    try {
-      sessionReceipts.writeSessionCloseReceipts(home, rec.sessionId, "settle", rec.agentName)
-    } catch (e: files.NotFound | files.Denied) {
-      screen.error(`[daemon] ${runnerId}: the settle close receipts of session ${rec.sessionId} were not written: ${e.path} could not be written`)
-    }
+    sessionReceipts.closes(home, rec.sessionId, "settle", rec.agentName)
   }
   reapSettledWorktree(rec)
   seatProjections.retireSeatProjections(rec.sessionId)
   scratchpad.sweepScratchpadDir(filesystem.scratchpadDirFor(rec.worktreePath ?? rec.workspaceId, rec.sessionId), rec.pid ?? 0)
   return true
+}
+
+function restInItsFacts(rec: concourseRecord.ConcourseWorkerRecordV1) uses files, shell, clock, screen {
+  try {
+    seatProjections.restSeatProjections(rec.sessionId, clock.now())
+  } catch (e: files.NotFound | files.Denied) {
+    daemonLogStamp.say(`[daemon] ${rec.runnerId}: its facts still say that it works, because ${e.path} was not written`)
+  }
+}
+
+function stoppedWithTheOneBefore(rec: concourseRecord.ConcourseWorkerRecordV1): bool uses files, shell, clock {
+  const facts = rec.endedAt != null || rec.parkedAt == null ? null : seatProjections.readSessionFacts(rec.sessionId, null)
+  if (facts == null || facts.daemonPid == shell.self() || !facts.busy && !(facts.work ?? []).some(workCounts.workRowRuns) || workerIdentity.workerPidAlive(rec)) {
+    return false
+  }
+  const record = revive.concourseTranscriptPath(rec)
+  return record == null || movedChat.of(record) == null
 }
 
 function endWhatADeathCut(runnerId: string) uses files, shell, clock, random, screen, network, secrets {
@@ -122,11 +135,7 @@ function endWhatADeathCut(runnerId: string) uses files, shell, clock, random, sc
     boardSeam.wholeAfterADeath(record)
   }
   permissionAsks.withdrawAsksOfADeadProcess(rec.sessionId)
-  try {
-    seatProjections.restSeatProjections(rec.sessionId, clock.now())
-  } catch (e: files.NotFound | files.Denied) {
-    daemonLogStamp.say(`[daemon] ${runnerId}: its facts still say that it works, because ${e.path} was not written`)
-  }
+  restInItsFacts(rec)
   if (concourseRecord.turnInFlightOf(rec)) {
     concourseMarks.markConcourseWorkerTurnSettled(runnerId)
   }
@@ -219,6 +228,9 @@ function reconcileConcourseWorkers(rosterLiveShorts: string[], afterDeath: bool,
   })
   for (const runnerId of receipt.newbornsReleased) {
     settleConcourseWorker(runnerId)
+  }
+  for (const rec of concourseStore.readSessionWorkers().values().filter(stoppedWithTheOneBefore)) {
+    restInItsFacts(rec)
   }
   if (receipt.newbornsReleased.length > 0) {
     debugLog.logForDebugging(`[concourse] reconciled ${receipt.newbornsReleased.length} blank newborn(s) found dead as RELEASED (nothing to bring back): ${receipt.newbornsReleased.join(", ")}`, "debug")

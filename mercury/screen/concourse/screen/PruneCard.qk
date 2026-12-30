@@ -68,7 +68,7 @@ function footer(prune: Stage): string {
 }
 
 function PruneCard(prune: Stage, cols: int, now: int, reducedMotion: bool, t: mercuryTokens.Tokens): string[] {
-  const width = PopupGutter.popupWidth(WIDTH, cols)
+  const width = PopupOverlay.popupWidth(WIDTH, cols)
   let rows = body(prune, max(1, width - 2 - 2 * PAD), now, reducedMotion)
   rows.push("")
   rows.push(color.paint(footer(prune), t.textInstruction))

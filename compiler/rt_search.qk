@@ -1,12 +1,30 @@
-function at(h: block, text: text, index: number): text {
-  return character(h, code(text, index))
-}
-
 function code(text: text, index: number): int {
   if (index < 0 || index >= load(text + layout.LENGTH)) {
     return rt_fail.bounds(index, load(text + layout.LENGTH))
   }
   return load8(text + layout.TEXT + index)
+}
+
+function sliceByte(text: text, start: number, end: number, index: number, soft: int): int {
+  const size = load(text + layout.LENGTH)
+  const a = rt_text.clip(start, size)
+  const count = rt_text.clip(end, size) - a
+  if (soft == 3 && index < 0 && count > 0) { index += count }
+  if (index < 0 || index >= count) {
+    if (soft >= 2) return 0
+    return soft == 1 ? literal("") : rt_fail.bounds(index, count < 0 ? 0 : count)
+  }
+  const byte = load8(text + layout.TEXT + a + index)
+  return soft != 0 ? character(heap(), byte) : byte
+}
+
+function slicePoint(text: text, start: number, end: number, index: number): int {
+  const size = load(text + layout.LENGTH)
+  const a = rt_text.clip(start, size)
+  const count = rt_text.clip(end, size) - a
+  if (index < 0 || index >= count) return rt_fail.bounds(index, count < 0 ? 0 : count)
+  const point = rt_utf8.decode(text, a + index)
+  return point < 0 || (point & 7) > count - index ? 0xfffd : point >> 3
 }
 
 function matchEnd(text: text, left: int, right: int, start: number, end: number): int {
@@ -21,18 +39,20 @@ function matchEnd(text: text, left: int, right: int, start: number, end: number)
   return i
 }
 
-function character(h: block, value: int): text {
-  const byte = stackBytes(8)
-  store8(byte, value)
-  return rt_text.piece(h, byte, 1)
+function character(_h: block, value: int): text {
+  return literal("\0") + value * layout.CHARACTER
 }
 
 function starts(text: text, prefix: text): int {
   const size = load(prefix + layout.LENGTH)
-  if (size <= load(text + layout.LENGTH) && rt_bytes.compare(text + layout.TEXT, prefix + layout.TEXT, size) == 0) {
-    return 1
-  }
-  return 0
+  if (size > load(text + layout.LENGTH)) return 0
+  return matches(text + layout.TEXT, prefix, size)
+}
+
+function matches(at: block, part: text, size: number): int {
+  if (size == 0) return 1
+  if (size <= 8) return (load(at + size - 8) ^ load(part + layout.LENGTH + size)) >> ((8 - size) * 8) == 0 ? 1 : 0
+  return rt_bytes.compare(at, part + layout.TEXT, size) == 0 ? 1 : 0
 }
 
 function find(text: text, part: text): int {
@@ -42,10 +62,50 @@ function find(text: text, part: text): int {
 function startsAt(text: text, prefix: text, index: number): int {
   const size = load(prefix + layout.LENGTH)
   const start = index > 0 ? index : 0
-  if (size == 0 || size <= load(text + layout.LENGTH) - start && rt_bytes.compare(text + layout.TEXT + start, prefix + layout.TEXT, size) == 0) {
-    return 1
-  }
-  return 0
+  if (size > load(text + layout.LENGTH) - start) return size == 0 ? 1 : 0
+  return matches(text + layout.TEXT + start, prefix, size)
+}
+
+function edgeSlice(text: text, start: number, end: number, part: text, index: number, suffix: int): int {
+  const width = load(part + layout.LENGTH)
+  if (width == 0) return 1
+  const size = load(text + layout.LENGTH)
+  const a = rt_text.clip(start, size)
+  const last = rt_text.clip(end, size) - a - width
+  const offset = suffix != 0 ? last : index > 0 ? index : 0
+  if (offset < 0 || offset > last) return 0
+  return matches(text + layout.TEXT + a + offset, part, width)
+}
+
+function findSlice(text: text, start: number, end: number, part: text, index: number): int {
+  const size = load(text + layout.LENGTH)
+  const a = rt_text.clip(start, size)
+  const b = rt_text.clip(end, size)
+  return findIn(text + layout.TEXT + a, b > a ? b - a : 0, part, index)
+}
+
+function searchSpans(text: text, start: number, end: number, part: text, from: number, to: number, index: number, mode: int): int {
+  const size = load(text + layout.LENGTH)
+  const width = load(part + layout.LENGTH)
+  const a = rt_text.clip(start, size)
+  const b = rt_text.clip(end, size)
+  const i = rt_text.clip(from, width)
+  const j = rt_text.clip(to, width)
+  const length = b > a ? b - a : 0
+  const count = j > i ? j - i : 0
+  const base = text + layout.TEXT + a
+  const needle = part + layout.TEXT + i
+  if (mode == 0) return findBytes(base, length, needle, count, index)
+  if (mode == 1) return lastBytes(base, length, needle, count, index)
+  if (count == 0) return 1
+  const last = length - count
+  const offset = mode == 3 ? last : index > 0 ? index : 0
+  if (offset < 0 || offset > last) return 0
+  return rt_bytes.compare(base + offset, needle, count) == 0 ? 1 : 0
+}
+
+function findByte(text: text, byte: int, index: number): int {
+  return rt_bytes.find(text + layout.TEXT, load(text + layout.LENGTH), byte, index > 0 ? index : 0)
 }
 
 function findFrom(text: text, part: text, index: number): int {
@@ -53,55 +113,54 @@ function findFrom(text: text, part: text, index: number): int {
 }
 
 function findIn(base: block, length: number, part: text, index: number): int {
-  const size = load(part + layout.LENGTH)
+  return findBytes(base, length, part + layout.TEXT, load(part + layout.LENGTH), index)
+}
+
+function findBytes(base: block, length: number, needle: block, size: number, index: number): int {
   const last = length - size
   let i = index > 0 ? index : 0
   if (size == 0) {
     return i < length ? i : length
   }
-  const needle = part + layout.TEXT
+  if (i > last) return -1
   const tail = size - 1
   const ones = 0x0101010101010101
   const highs = ones << 7
   if (size == 1) {
-    const only = load8(needle)
-    const alike = only * ones
-    while (i + 16 <= length) {
-      const x = load(base + i) ^ alike
-      const y = load(base + i + 8) ^ alike
-      if (((((x - ones) & (x ^ -1)) | ((y - ones) & (y ^ -1))) & highs) != 0) {
+    return rt_bytes.find(base, length, load8(needle), i)
+  }
+  const pair = last - i < PROBED ? tail << 32 : probes(needle, size)
+  let front = pair & 0xffffffff
+  let back = pair >> 32
+  let first = load8(needle + front)
+  let final = load8(needle + back)
+  let heads = first * ones
+  let ends = final * ones
+  const begin = i
+  let spent = 0
+  let misses = 0
+  let since = i
+  while (i <= last) {
+    while (i + 15 <= last) {
+      const a = base + i + front
+      const b = base + i + back
+      const x = (load(a) ^ heads) | (load(b) ^ ends)
+      const y = (load(a + 8) ^ heads) | (load(b + 8) ^ ends)
+      const hits = (x - ones) & (x ^ -1)
+      if (((hits | ((y - ones) & (y ^ -1))) & highs) != 0) {
+        if ((hits & highs) == 0) i += 8
         break
       }
       i += 16
     }
-    while (i < length) {
-      if (load8(base + i) == only) {
-        return i
-      }
-      i += 1
-    }
-    return -1
-  }
-  const pair = last - i < PROBED ? tail << 32 : probes(needle, size)
-  const front = pair & 0xffffffff
-  const back = pair >> 32
-  const first = load8(needle + front)
-  const final = load8(needle + back)
-  const heads = first * ones
-  const ends = final * ones
-  const begin = i
-  let spent = 0
-  while (i <= last) {
-    while (i + tail + 8 <= length) {
+    if (i + 7 <= last && i + 15 > last) {
       const x = (load(base + i + front) ^ heads) | (load(base + i + back) ^ ends)
-      if (((x - ones) & (x ^ -1) & highs) != 0) {
-        break
-      }
-      i += 8
+      if (((x - ones) & (x ^ -1) & highs) == 0) i += 8
     }
     const stop = i + 8
     while (i < stop && i <= last) {
       if (load8(base + i + front) == first && load8(base + i + back) == final) {
+        if (size <= 2) return i
         const k = agree(base + i, needle, size)
         if (k == size) {
           return i
@@ -109,6 +168,19 @@ function findIn(base: block, length: number, part: text, index: number): int {
         spent += k
         if (spent > ((i - begin) << 3) + 65536) {
           return twoWay(base, length, needle, size, i + 1, 1)
+        }
+        misses += 1
+        if (misses == MISSES) {
+          if (i - since < MISSES * APART) {
+            back = front
+            final = first
+            ends = heads
+            front = k
+            first = load8(needle + k)
+            heads = first * ones
+          }
+          misses = 0
+          since = i
         }
       }
       i += 1
@@ -129,6 +201,8 @@ function agree(a: block, b: block, size: number): number {
 }
 
 const PROBED = 256
+const MISSES = 4
+const APART = 128
 
 function probes(needle: block, size: number): number {
   const ranks = literal("11111111146112111111111111111111919111133311755566666666667313111323232223112233213332111114541518577965682476886288964435241411") + layout.TEXT
@@ -156,8 +230,10 @@ function probes(needle: block, size: number): number {
 }
 
 function findLast(text: text, part: text, index: number): int {
-  const size = load(part + layout.LENGTH)
-  const length = load(text + layout.LENGTH)
+  return lastBytes(text + layout.TEXT, load(text + layout.LENGTH), part + layout.TEXT, load(part + layout.LENGTH), index)
+}
+
+function lastBytes(base: block, length: number, needle: block, size: number, index: number): int {
   let i = index > 0 ? index : 0
   if (i > length - size) {
     i = length - size
@@ -168,8 +244,6 @@ function findLast(text: text, part: text, index: number): int {
   if (size == 0) {
     return i
   }
-  const base = text + layout.TEXT
-  const needle = part + layout.TEXT
   const pair = i < PROBED ? (size - 1) << 32 : probes(needle, size)
   const front = pair & 0xffffffff
   const back = pair >> 32
@@ -182,16 +256,26 @@ function findLast(text: text, part: text, index: number): int {
   const begin = i
   let spent = 0
   while (i >= 0) {
-    while (i >= 7) {
-      const x = (load(base + i - 7 + front) ^ heads) | (load(base + i - 7 + back) ^ ends)
-      if (((x - ones) & (x ^ -1) & highs) != 0) {
+    while (i >= 15) {
+      const a = base + i - 7 + front
+      const b = base + i - 7 + back
+      const x = (load(a) ^ heads) | (load(b) ^ ends)
+      const y = (load(a - 8) ^ heads) | (load(b - 8) ^ ends)
+      const hits = (x - ones) & (x ^ -1)
+      if (((hits | ((y - ones) & (y ^ -1))) & highs) != 0) {
+        if ((hits & highs) == 0) i -= 8
         break
       }
-      i -= 8
+      i -= 16
+    }
+    if (i >= 7 && i < 15) {
+      const x = (load(base + i - 7 + front) ^ heads) | (load(base + i - 7 + back) ^ ends)
+      if (((x - ones) & (x ^ -1) & highs) == 0) i -= 8
     }
     const stop = i - 8
     while (i > stop && i >= 0) {
       if (load8(base + i + front) == first && load8(base + i + back) == final) {
+        if (size <= 2) return i
         const k = agree(base + i, needle, size)
         if (k == size) {
           return i

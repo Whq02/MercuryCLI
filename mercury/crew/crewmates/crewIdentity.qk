@@ -382,6 +382,9 @@ function refreshCrewSessionRegistration(sessionId: string, worktreeRef: string |
 }
 
 function endedAtExit(sessionId: string) uses files, shell, clock, random {
+  if (crewFollows.on()) {
+    return
+  }
   endAgentSession(sessionId) catch {
     return
   }

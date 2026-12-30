@@ -96,13 +96,15 @@ function body(mut out: int[], mut words: Map<string, int>, arms: Map<int, string
     const code = word & 127
     let n = code == opcode.BINARY ? 0 : ilist.value(p, word)
     let text = ilist.text(p, word)
-    if (code == opcode.SHAPE) {
-      const key = arms.get(n)
-      const arm = order.get(n)
+    if (code == opcode.SHAPE && n != assembly.FORMS) {
+      const tagged = n <= flat.TAGGED
+      const id = tagged ? flat.TAGGED - n : n
+      const key = arms.get(id)
+      const arm = order.get(id)
       if (key == null || arm == null) {
         return false
       }
-      text = key
+      text = tagged ? key + "[]" : key
       n = arm
     }
     const flags = (n == 0 ? 0 : 1) + (text == "" ? 0 : 2)
@@ -143,13 +145,18 @@ function unfold(mut t: schema.Tree, b: schema.Table, name: string, scheduled: bo
     const code = packed >> 2
     let n = (packed & 1) == 0 ? 0 : get(r)
     let text = (packed & 2) == 0 ? "" : t.index.words[get(r)]
-    if (code == opcode.SHAPE) {
-      const decl = b.symbols.get(text)
+    if (code == opcode.SHAPE && n != assembly.FORMS) {
+      const tagged = text.endsWith("[]")
+      const decl = b.symbols.get(tagged ? text.slice(0, text.length - 2) : text)
       if (decl == null || ast.typeDeclArms(t, decl).length <= n) {
         t.error = "unknown runtime shape " + text + " in " + name
         return null
       }
       n = ast.typeDeclArms(t, decl)[n]
+      n = tagged ? flat.tagged(n) : n
+      text = ""
+    } else if (code == opcode.CONST && text == "#born") {
+      n = t.target.born
       text = ""
     } else if (code == opcode.CONST && text != "") {
       const key = b.fields.get(text)
@@ -218,6 +225,7 @@ function section(mut bytes: int[], mut words: Map<string, int>, target: schema.T
   if (b.error != "") {
     return b.error
   }
+  flat.choose(t, b)
   let arms: Map<int, string> = new Map()
   let order: Map<int, int> = new Map()
   for (const root of t.roots) {
@@ -252,7 +260,7 @@ function section(mut bytes: int[], mut words: Map<string, int>, target: schema.T
       for (let j = start; j < ends[unit]; j += 1) {
         const root = t.roots[j]
         if (t.nodes[root].tag == tag.FN) {
-          let lowered = [lower.lowered(t, b, root)]
+          let lowered = [lower.lowered(t, b, root, "")]
           const held = holds.lower(lowered, false)
           if (held != "") {
             return held
@@ -269,7 +277,7 @@ function section(mut bytes: int[], mut words: Map<string, int>, target: schema.T
           for (const other of targets.all()) {
             if (other.name != target.name && (!system || other.system == target.system)) {
               t.target = other
-              let again = [lower.lowered(t, b, root)]
+              let again = [lower.lowered(t, b, root, "")]
               let rival: int[] = []
               const fits = holds.lower(again, false) == "" && body(rival, words, arms, order, again[0]) && same(bytes, mark + 4, rival)
               t.target = target
@@ -373,6 +381,10 @@ function list(mut t: schema.Tree, module: string) {
 }
 
 function open(mut t: schema.Tree, paths: string[], given: Map<string, string>, data: string, door: string) uses files, clock fails NotFound | Denied {
+  opening(t, paths, given, data, door, null, [])
+}
+
+function opening(mut t: schema.Tree, paths: string[], given: Map<string, string>, data: string, door: string, prior: inputs.Generated | null, before: schema.Source[]): inputs.Generated | null uses files, clock fails NotFound | Denied {
   let packed = data
   if (!packed.startsWith("QIR2") && !packed.startsWith("QRT2")) {
     if (packed == "") {
@@ -380,7 +392,7 @@ function open(mut t: schema.Tree, paths: string[], given: Map<string, string>, d
     }
     packed = create(t, packed)
     if (t.error != "") {
-      return
+      return null
     }
   }
   let r: Reader = { data: packed, at: 4 }
@@ -395,10 +407,12 @@ function open(mut t: schema.Tree, paths: string[], given: Map<string, string>, d
   }
   if (r.at > packed.length || !t.index.faces.has("rt_os")) {
     t.error = "invalid runtime archive"
-    return
+    return null
   }
-  inputs.collect(t, paths, given, t.target, packed, from, from + size, door, r.at)
+  let next = inputs.empty(packed, t.target)
+  inputs.gather(t, paths, given, from, from + size, door, r.at, inputs.matching(prior, packed, t.target), before, next)
   t.catalog = r.at == packed.length ? packed : packed.slice(0, r.at)
+  return t.error == "" ? inputs.saved(next) : null
 }
 
 function interface(text: string, target: schema.Target): string {

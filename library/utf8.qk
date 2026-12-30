@@ -13,19 +13,7 @@ function invalid(text: string, from: int): int {
   if (from >= text.length) {
     return -1
   }
-  let at = from > 0 ? unit(text, from) : 0
-  while (at < text.length) {
-    if (text.charCodeAt(at) < 0x80) {
-      at += 1
-    } else {
-      const found = decodeAt(text, at)
-      if (found < 0) {
-        return at
-      }
-      at += found & 7
-    }
-  }
-  return -1
+  return invalidFrom(text, from > 0 ? unit(text, from) : 0)
 }
 
 function decode(text: string): int[] fails BadUtf8 {

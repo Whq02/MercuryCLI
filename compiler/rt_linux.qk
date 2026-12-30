@@ -1,3 +1,4 @@
+const CLOCK_ENTRY = 96
 const TIME = 0x7100e4
 const WALL = 0
 const STEADY = 1
@@ -56,6 +57,18 @@ const ARM_DIGESTS = 0x40
 
 function reserve(size: number): int {
   const pages = syscall(MAP_PAGES, 0, size, READ_WRITE, ANONYMOUS, NO_FILE, 0)
+  return pages < 0 ? 0 : pages
+}
+
+const OVERHANG = false
+const PIECES = true
+
+function reserveMapped(size: number): int {
+  return reserve(size)
+}
+
+function growPages(base: block, old: number, size: number): int {
+  const pages = syscall(0xd80019, base, old, size, 1, 0, 0)
   return pages < 0 ? 0 : pages
 }
 
@@ -336,6 +349,14 @@ function armDigests(h: block): int {
   return armFacts(h, ARM_DIGESTS)
 }
 
+function halfVectors(h: block): int {
+  const saved = load(h + layout.VECTOR_LEVEL)
+  if (saved != 0) { return saved - 1 }
+  const available = armFacts(h, 0x400)
+  store(h + layout.VECTOR_LEVEL, available + 1)
+  return available
+}
+
 function armFacts(h: block, wanted: number): int {
   const text = pseudo(h, literal("/proc/self/auxv"))
   if (text == 0) {
@@ -413,6 +434,10 @@ function numbered(from: block, end: block, nth: int): int {
 }
 
 function begin(h: block): int {
+  const stack = load(h + layout.FLOOR)
+  const argc = load(stack)
+  const last = stack + 8 * argc
+  store(nativeEpochBase() + CLOCK_ENTRY, clockEntry(last + 16))
   const action = stackBytes(32)
   const soft = syscall(GET_LIMIT, 3, action, 0, 0, 0, 0) == 0 ? load(action) : 0
   const bound = soft > 0 && soft < layout.STACK_BYTES ? soft : layout.STACK_BYTES
@@ -422,9 +447,11 @@ function begin(h: block): int {
   store(action + 16, 0)
   store(action + 24, 0)
   syscall(ACTION, 13, action, 0, 8, 0, 0)
-  store(action + 8, 4)
-  if (syscall(GET_OPTION, 0, 1, 3, action, action + 8, 0) == 0 && keeps(h)) {
-    warden(h, 0)
+  if (argc > 1 && load8(load(last)) == 0x1e) {
+    store(action + 8, 4)
+    if (syscall(GET_OPTION, 0, 1, 3, action, action + 8, 0) == 0 && keeps(h)) {
+      warden(h, 0)
+    }
   }
   return h
 }
@@ -464,6 +491,7 @@ function faulty(h: block, entry: int): int {
 
 const SIGNAL_STACK = 0x840083
 const SIGNAL_ROOM = 0x40000
+const TURN_THREAD = SIGNAL_ROOM + layout.TURN_STACK
 
 function guarded(h: block): int {
   const room = reserve(SIGNAL_ROOM)
@@ -543,16 +571,16 @@ function alarm(_h: block, ms: number): int {
 }
 
 function answers(h: block, size: number): bool {
-  const make = symbol(h, 0, literal("malloc") + layout.TEXT)
+  const make = lookup(h, 0, literal("malloc") + layout.TEXT)
   const at = make == 0 ? 0 : rt_native.direct(h, make, size, 0, 0)
   if (at != 0) {
-    rt_native.direct(h, symbol(h, 0, literal("free") + layout.TEXT), at, 0, 0)
+    rt_native.direct(h, lookup(h, 0, literal("free") + layout.TEXT), at, 0, 0)
   }
   return at != 0
 }
 
 function said(h: block, number: number, _pc: block): block {
-  const cell = number == 6 ? symbol(h, 0, literal("__abort_msg") + layout.TEXT) : 0
+  const cell = number == 6 ? lookup(h, 0, literal("__abort_msg") + layout.TEXT) : 0
   const words = cell == 0 ? 0 : load(cell)
   if (words == 0) {
     return 0
@@ -1160,21 +1188,97 @@ function steady(h: block): int {
   return nanos(STEADY)
 }
 
+function labour(_h: block): int {
+  return nanos(3)
+}
+
 function running(h: block): int {
   return nanos(RUNNING)
 }
 
+function clockEntry(environment: block): block {
+  let at = environment
+  while (load(at) != 0) { at += 8 }
+  for (let aux = at + 8; load(aux) != 0; aux += 16) {
+    if (load(aux) == 33) {
+      const image = load(aux + 8)
+      return clockImage(image)
+    }
+  }
+  return 0
+}
+
+function clockImage(image: block): block {
+  if (image == 0 || (load(image) & 0xffffffffffff) != 0x102464c457f) { return 0 }
+  const count = load(image + 56) & 0xffff
+  const headers = image + load(image + 32)
+  let base = image
+  let dynamic = 0
+  for (let i = 0; i < count; i += 1) {
+    const header = headers + i * 56
+    const kind = load(header) & 0xffffffff
+    if (kind == 1 && load(header + 8) == 0) { base = image - load(header + 16) }
+    if (kind == 2) { dynamic = image + load(header + 8) }
+  }
+  return dynamic == 0 ? 0 : clockSymbol(base, dynamic)
+}
+
+function clockSymbol(base: block, dynamic: block): block {
+  let symbols = 0
+  let strings = 0
+  let count = 0
+  for (let at = dynamic; load(at) != 0; at += 16) {
+    const field = load(at)
+    const address = base + load(at + 8)
+    if (field == 4) { count = load(address) >> 32 & 0xffffffff }
+    if (field == 5) { strings = address }
+    if (field == 6) { symbols = address }
+  }
+  if (strings == 0 || symbols == 0) { return 0 }
+  const name = rt_native.sysv() != 0 ? literal("__vdso_clock_gettime") : literal("__kernel_clock_gettime")
+  for (let i = 1; i < count; i += 1) {
+    const entry = symbols + 24 * i
+    const info = load(entry)
+    const text = strings + (info & 0xffffffff)
+    if ((info >> 32 & 15) == 2 && info >> 48 != 0 && rt_bytes.strlen(text) == load(name + layout.LENGTH) && rt_bytes.compare(text, name + layout.TEXT, load(name + layout.LENGTH)) == 0) {
+      return base + load(entry + 8)
+    }
+  }
+  return 0
+}
+
+function readClock(fn: block, source: int, time: block): int {
+  const frame = stackBytes(224)
+  store(frame, source)
+  store(frame + 8, time)
+  rt_native.enter(fn, frame)
+  return load(frame + 152) & 0xffffffff
+}
+
 function nanos(source: int): int {
-  const time = stackBytes(16)
-  syscall(TIME, source, time, 0, 0, 0, 0)
+  const time = stackSpare(16)
+  const fn = load(nativeEpochBase() + CLOCK_ENTRY)
+  if (fn == 0 || source == 3 || readClock(fn, source, time) != 0) {
+    syscall(TIME, source, time, 0, 0, 0, 0)
+  }
   return load(time) * 1000000000 + load(time + 8)
 }
 
+function nap(h: block, ns: number) {
+  sleepFor(h, ns / 1000000000, ns % 1000000000)
+}
+
 function pause(h: block, ms: number): int {
-  if (ms > 0) { retireIdleKeeper(h) }
-  const time = span(stackBytes(16), ms, 1000000)
-  syscall(NAP, time, 0, 0, 0, 0, 0)
+  sleepFor(h, ms / 1000, ms % 1000 * 1000000)
   return steady(h) / 1000000
+}
+
+function sleepFor(h: block, seconds: number, nanos: number) {
+  if (seconds > 0 || nanos > 0) { retireIdleKeeper(h) }
+  const time = stackBytes(16)
+  store(time, seconds)
+  store(time + 8, nanos)
+  syscall(NAP, time, 0, 0, 0, 0, 0)
 }
 
 function span(time: block, ms: number, unit: number): int {
@@ -1189,6 +1293,7 @@ const IN_PROGRESS = -115
 const AGAIN = -11
 const NO_SIGNAL = 0x4000
 const DONT_WAIT = 0x40
+const RECEIVE_LIMIT = 20
 const SEND_LIMIT = 21
 const SOCKET_LEVEL = 1
 const DATAGRAM = 0x80002
@@ -1198,6 +1303,7 @@ const INET6 = 10
 const SOCKET_NAME = 0xcc0033
 const SET_OPTION = 0xd00036
 const SEND = 0xce002c
+const SEND_MESSAGE = 0xd3002e
 const CONNECT = 0xcb002a
 const SOCKET = 0xc60029
 const HALT = 0xd20030
@@ -1258,12 +1364,27 @@ function shaFinish(h: block, state: block, out: block): bool {
   return (status & 0xffffffff) == 1 && load(state + 8) == 32
 }
 
+function netBatch(_h: block, fd: handle, parts: block, count: number, _size: number): int {
+  const message = stackBytes(56)
+  store(message + 16, parts)
+  store(message + 24, count)
+  return timed(retrying(SEND_MESSAGE, fd, message, NO_SIGNAL, 0))
+}
+
 function netSend(fd: handle, ptr: block, size: number): int {
   return timed(retrying(SEND, fd, ptr, size, NO_SIGNAL))
 }
 
 function netWrite(h: block, fd: handle, ptr: block, size: number, limit: number): int {
-  const ready = waited(h, fd, WRITABLE, limit)
+  let left = limit
+  if (limit > 0 && load(h + rt_job.STATE) == 0) {
+    retireIdleKeeper(h)
+    const end = rt_clock.deadline(h, limit)
+    const first = syscall(SEND, fd, ptr, size, NO_SIGNAL | DONT_WAIT, 0, 0)
+    if (first != AGAIN && first != INTERRUPTED) { return first }
+    left = rt_clock.remaining(h, end)
+  }
+  const ready = waited(h, fd, WRITABLE, left)
   if (ready < 0) {
     return ready
   }
@@ -1271,8 +1392,20 @@ function netWrite(h: block, fd: handle, ptr: block, size: number, limit: number)
   return sent == AGAIN ? 0 : sent
 }
 
+function netFirst(h: block, fd: handle, ptr: block, size: number, limit: number, found: slot): int {
+  if (limit >= 2 * rt_network.PACE && rt_handles.brief(found)) {
+    const got = syscall(RECEIVE, fd, ptr, size, 0, 0, 0)
+    return got == INTERRUPTED ? EXPIRED : timed(got)
+  }
+  const got = netRead(h, fd, ptr, size, 0)
+  if (got == EXPIRED && limit >= 2 * rt_network.PACE && rt_handles.local(found) && limited(h, fd, RECEIVE_LIMIT, rt_network.PACE) == 0) {
+    rt_handles.bounded(found)
+  }
+  return got
+}
+
 function netRead(h: block, fd: handle, ptr: block, size: number, limit: number): int {
-  const ready = waited(h, fd, READABLE, limit)
+  const ready = limit == 0 ? 0 : waited(h, fd, READABLE, limit)
   return ready < 0 ? ready : timed(retrying(RECEIVE, fd, ptr, size, DONT_WAIT))
 }
 
@@ -1494,6 +1627,7 @@ const SETTLE = 0x310050
 const CLOSE_ALL = 0x1b401b4
 const LIMITS = 0x105012e
 const SIGNAL_MASK = 0x87000e
+const SET_PRIORITY = 0x8c008d
 const NO_SIGNALS = -0x14f9
 const SIGNAL_WAIT = 0x890080
 const WINDOW_SIZE = 0x5414
@@ -2467,7 +2601,12 @@ function library(h: block, name: block): int {
 }
 
 function symbol(h: block, library: int, name: block): int {
-  return rt_native.direct(h, load(nativeEpochBase() + 88), library, name, 0)
+  return lookup(h, library, name)
+}
+
+function lookup(h: block, library: int, name: block): int {
+  const find = load(nativeEpochBase() + 88)
+  return find == 0 ? 0 : rt_native.direct(h, find, library, name, 0)
 }
 
 function mapFile(h: block, fd: handle, size: number): int {
@@ -4013,6 +4152,10 @@ function watchClose(h: block, state: block): int {
 function startHand(h: block, hand: block, entry: int): bool {
   store(hand + rt_job.HAND_THREAD, !threadApi(h, hand) ? 0 : matrixStart(h, hand, entry, hand))
   return load(hand + rt_job.HAND_THREAD) != 0
+}
+
+function modest(_h: block) {
+  syscall(SET_PRIORITY, 0, 0, 5, 0, 0, 0)
 }
 
 function endHand(h: block, hand: block) {

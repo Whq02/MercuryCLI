@@ -1,4 +1,16 @@
 function copy(dst: block, src: block, size: number): int {
+  if (dst > src && dst - src < size) {
+    let remaining = size
+    while (remaining >= 8) {
+      remaining -= 8
+      store(dst + remaining, load(src + remaining))
+    }
+    while (remaining > 0) {
+      remaining -= 1
+      store8(dst + remaining, load8(src + remaining))
+    }
+    return dst
+  }
   if (size < 8) {
     for (let i = 0; i < size; i += 1) {
       store8(dst + i, load8(src + i))
@@ -47,4 +59,88 @@ function strlen(ptr: block): int {
     n += 1
   }
   return n
+}
+
+function find(base: block, length: number, only: int, start: number): int {
+  let i = start
+  const ones = 0x0101010101010101
+  const highs = ones << 7
+  const alike = only * ones
+  while (i <= length - 16) {
+    const x = load(base + i) ^ alike
+    const y = load(base + i + 8) ^ alike
+    if (((((x - ones) & (x ^ -1)) | ((y - ones) & (y ^ -1))) & highs) != 0) {
+      break
+    }
+    i += 16
+  }
+  while (i < length) {
+    if (load8(base + i) == only) {
+      return i
+    }
+    i += 1
+  }
+  return -1
+}
+
+function stopAt(text: text, start: number, end: number, table: text): int {
+  if (start < 0 || end > load(text + layout.LENGTH)) { return -1 }
+  let i = start
+  while (i < end && load8(table + layout.TEXT + load8(text + layout.TEXT + i)) == 0) { i += 1 }
+  return i
+}
+
+function firstOf(text: text, start: number, end: number, a: int, b: int, c: int): int {
+  if (start < 0 || end > load(text + layout.LENGTH) || ((a | b | c) & -256) != 0) { return -1 }
+  const ones = 0x0101010101010101
+  let i = start
+  while (i + 8 <= end) {
+    const word = load(text + layout.TEXT + i)
+    const x = word ^ a * ones
+    const y = word ^ b * ones
+    const z = word ^ c * ones
+    const mask = (((x - ones) & (x ^ -1)) | ((y - ones) & (y ^ -1)) | ((z - ones) & (z ^ -1))) & 0x8080808080808080
+    if (mask != 0) { return i + rt_num.firstByte(mask) }
+    i += 8
+  }
+  while (i < end) {
+    const byte = load8(text + layout.TEXT + i)
+    if (byte == a || byte == b || byte == c) { break }
+    i += 1
+  }
+  return i
+}
+
+function letters(dst: block, src: block, size: number, first: number): int {
+  for (let i = 0; i < size; i += 1) {
+    const byte = load8(src + i)
+    const change = byte >= first && byte < first + 26
+    if (dst != 0) {
+      store8(dst + i, change ? byte ^ 32 : byte)
+    } else if (change) {
+      return i
+    }
+  }
+  return size
+}
+
+function fields(text: text, only: int): int {
+  const size = load(text + layout.LENGTH)
+  const base = text + layout.TEXT
+  let count = 1
+  for (let i = 0; i < size; i += 1) {
+    if (load8(base + i) == only) { count += 1 }
+  }
+  return count > 0xffffffff ? 0xffffffff : count
+}
+
+function invalidFrom(text: text, start: int): int {
+  const size = load(text + layout.LENGTH)
+  let at = start < 0 ? 0 : start
+  while (at < size) {
+    const found = rt_utf8.decode(text, at)
+    if (found < 0) { return at }
+    at += found & 7
+  }
+  return -1
 }

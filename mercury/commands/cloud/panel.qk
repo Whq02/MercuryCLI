@@ -1,5 +1,5 @@
 function running() uses files, shell, network, clock, random, screen, secrets {
-  LlmHostDialog.finished(panelRoad.runCloudPanel(LlmHostDialog.ask, LlmHostDialog.emit))
+  LlmHostDialog.finished(panelRoad.runCloudPanel(panelRoad.fromFirstRow(LlmHostDialog.ask), LlmHostDialog.emit))
   chat.repaint(clock.now())
 }
 

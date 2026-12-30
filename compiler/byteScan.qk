@@ -1,0 +1,140 @@
+function skip(t: schema.Tree, b: schema.Table, mut p: schema.Piece, condition: int, body: int, done: int) {
+  const test = t.nodes[condition]
+  if (test.tag != tag.BINARY || test.text != "<" || !bulk.plain(t, test.kids[0])) { return }
+  const index = test.kids[0]
+  const cursor = t.nodes[index].ref
+  if (cursor < 0 || t.nodes[cursor].tag != tag.LET_DECL || t.nodes[cursor].ty != typekey.INT || closures.shared(t, cursor)) { return }
+  const block = t.nodes[body]
+  if (block.tag != tag.BLOCK || block.kids.length < 3) { return }
+  const reader = block.kids[0]
+  const init = t.nodes[reader]
+  if (init.tag != tag.CONST_DECL || init.ty != typekey.INT || closures.shared(t, reader)) { return }
+  const call = init.kids[1]
+  const at = bulk.argument(t.nodes[call], builtin.CODE)
+  if (at < 0 || (t.nodes[call].m & 15) != 0 || !bulk.named(t, at, cursor)) { return }
+  const text = emitbuiltin.receiver(t, call)
+  const ref = t.nodes[text].ref
+  if (!bulk.plain(t, text) || ref < 0 || t.nodes[ref].ty != typekey.STRING || closures.shared(t, ref)) { return }
+  const kind = t.nodes[ref].tag
+  if (kind != tag.PARAM && kind != tag.CONST_DECL && kind != tag.LET_DECL) { return }
+  const last = test.kids[1]
+  const end = t.nodes[last]
+  if (!bulk.scalar(t, last, cursor) && !(end.tag == tag.MEMBER && end.target == builtin.LENGTH && bulk.named(t, end.kids[0], ref))) { return }
+  const step = t.nodes[block.kids[block.kids.length - 1]]
+  if (step.tag != tag.ASSIGN || step.text != "+=" || !bulk.named(t, step.kids[0], cursor) || !bulk.integer(t, step.kids[1], "1")) { return }
+  let tests: int[] = []
+  for (let k = 1; k < block.kids.length - 1; k += 1) {
+    let id = block.kids[k]
+    while (id >= 0) {
+      if (t.nodes[id].tag != tag.IF_STMT) { return }
+      tests.push(t.nodes[id].kids[0])
+      id = t.nodes[id].kids[2]
+    }
+  }
+  let names: int[] = []
+  const dynamic = tests.length == 1 && alternatives(t, tests[0], reader, cursor, names) && names.length <= 3
+  const table = dynamic ? "" : stops(t, tests, reader)
+  if (!dynamic && table == "") { return }
+  emitop.test(t, b, p, condition, done, false)
+  emitwrite.current(t, p, text)
+  emitwrite.current(t, p, index)
+  emitexpr.value(t, b, p, last)
+  if (dynamic) {
+    while (names.length < 3) { names.push(names[0]) }
+    for (const name of names) { emitwrite.current(t, p, name) }
+    ilist.call(p, "rt_bytes.firstOf", 6)
+  } else {
+    ilist.data(p, table)
+    ilist.call(p, "rt_bytes.stopAt", 4)
+  }
+  const original = ilist.label(p)
+  const result = ilist.temp(p)
+  copies.keep(p, result)
+  ilist.number(p, 0)
+  ilist.binary(p, ">=")
+  ilist.zero(p, original)
+  ilist.load(p, result)
+  ilist.save(p, ast.home(t, cursor))
+  const yes = t.nodes[block.kids[1]].kids[1]
+  if (tests.length == 1 && exits(t, yes)) { ilist.jump(p, done) }
+  ilist.here(p, original)
+}
+
+function exits(t: schema.Tree, id: int): bool {
+  const yes = t.nodes[id]
+  const step = yes.tag == tag.BLOCK && yes.kids.length == 1 ? yes.kids[0] : id
+  return t.nodes[step].tag == tag.BREAK_STMT && t.nodes[step].text == ""
+}
+
+function alternatives(t: schema.Tree, id: int, reader: int, cursor: int, mut names: int[]): bool {
+  const op = t.nodes[id]
+  if (op.tag != tag.BINARY || (op.m & 15) != 0) { return false }
+  if (op.text == "||") {
+    return alternatives(t, op.kids[0], reader, cursor, names) && alternatives(t, op.kids[1], reader, cursor, names)
+  }
+  const right = op.kids[1]
+  if (op.text != "==" || !bulk.named(t, op.kids[0], reader) || !bulk.scalar(t, right, cursor) || t.nodes[right].ref == reader) { return false }
+  names.push(right)
+  return true
+}
+
+function stops(t: schema.Tree, tests: int[], reader: int): string {
+  let result = ""
+  let masks: int[] = []
+  for (let i = 0; i < 32; i += 1) { masks.push(0) }
+  for (let c = 0; c < 256; c += 1) {
+    let stop = 0
+    for (const id of tests) {
+      const bit = evaluated(t, id, reader, c, true)
+      if (bit < 0 || bit > 1) { return "" }
+      stop = stop | bit
+    }
+    result += String.fromCharCode(stop)
+    const slot = (c & 15) + ((c >> 7) << 4)
+    masks[slot] = masks[slot] | (stop << (c >> 4 & 7))
+  }
+  for (const mask of masks) { result += String.fromCharCode(mask) }
+  return result
+}
+
+function evaluated(t: schema.Tree, id: int, reader: int, c: int, calls: bool): int {
+  if (id < 0 || (t.nodes[id].m & 15) != 0) { return -1 }
+  const node = t.nodes[id]
+  if (node.tag == tag.NAME) { return bulk.named(t, id, reader) ? c : -1 }
+  if (node.tag == tag.INTEGER) {
+    const n = emitexpr.integer(node.text)
+    return n >= 0 && n <= 255 ? n : -1
+  }
+  if (node.tag == tag.CALL && calls && node.kids.length == 2 && bulk.named(t, node.kids[1], reader)) {
+    const fn = node.ref
+    if (fn < 0 || t.nodes[fn].tag != tag.FN || t.nodes[node.kids[0]].tag != tag.NAME || node.ty != typekey.BOOL) { return -1 }
+    const params = callers.paramsOf(t, fn)
+    if (params.length != 1 || t.nodes[params[0]].tag != tag.PARAM || t.nodes[params[0]].ty != typekey.INT) { return -1 }
+    const body = t.nodes[fn].kids[3]
+    if (body < 0 || t.nodes[body].kids.length != 1) { return -1 }
+    const back = t.nodes[body].kids[0]
+    return t.nodes[back].tag == tag.RETURN_STMT ? evaluated(t, t.nodes[back].kids[0], params[0], c, false) : -1
+  }
+  if (node.tag == tag.UNARY && node.text == "!") {
+    const n = evaluated(t, node.kids[0], reader, c, calls)
+    return n < 0 ? -1 : n == 0 ? 1 : 0
+  }
+  if (node.tag != tag.BINARY) { return -1 }
+  const a = evaluated(t, node.kids[0], reader, c, calls)
+  if (a < 0) { return -1 }
+  const b = evaluated(t, node.kids[1], reader, c, calls)
+  if (b < 0) { return -1 }
+  switch (node.text) {
+    case "|": return a | b
+    case "&": return a & b
+    case "==": return a == b ? 1 : 0
+    case "!=": return a != b ? 1 : 0
+    case "<": return a < b ? 1 : 0
+    case "<=": return a <= b ? 1 : 0
+    case ">": return a > b ? 1 : 0
+    case ">=": return a >= b ? 1 : 0
+    case "&&": return a != 0 && b != 0 ? 1 : 0
+    case "||": return a != 0 || b != 0 ? 1 : 0
+  }
+  return -1
+}

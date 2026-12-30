@@ -8,6 +8,10 @@ const CLASSIC_BASH_PATHS = ["C:\\Program Files\\Git\\bin\\bash.exe", "C:\\Progra
 
 const GIT_TOOLCHAIN_FOLDERS = ["mingw64", "mingw32", "ucrt64", "clang64", "clangarm64", "usr"]
 
+const NO_START = "Windows cannot start a program in this folder"
+
+const WORKING_FOLDER_MAX = 258
+
 const GIT_BASH_REMEDY = "Mercury found no bash for the Bash tool on this Windows machine. Download Git for Windows from https://git-scm.com/downloads/win, set MERCURY_GIT_BASH_PATH=<path to bash.exe> (for example C:\\Program Files\\Git\\bin\\bash.exe) if one is already installed, or reinstall Mercury to restore the bash it ships."
 
 let pinRead: GitBashPin | null = null
@@ -143,6 +147,14 @@ function locateGitBash(): GitBashLocation uses files, shell {
 function missingGitBashPin(): string | null uses files, shell {
   const missing = pin().missing
   return missing == null ? null : `Error: unable to find MERCURY_GIT_BASH_PATH at ${missing} \u{2014} the path does not exist.`
+}
+
+function noStartIn(folder: string): string | null uses files {
+  const length = utf8.count(folder)
+  if (files.system() != "windows" || length <= WORKING_FOLDER_MAX) {
+    return null
+  }
+  return `${NO_START}, because its path has ${length} characters and the maximum is ${WORKING_FOLDER_MAX}: ${folder}`
 }
 
 function stripExtendedLengthPrefix(path: string): string {

@@ -49,7 +49,7 @@ function arm(buf: block): int {
 }
 
 function land(buf: block, value: int): int {
-  return rt_os.leave(70 + buf - buf + value - value)
+  return rt_os.quit(70 + buf - buf + value - value)
 }
 
 function sp(): int {
@@ -121,7 +121,7 @@ function signalled(held: block, pc: block, signal: int, sp: block, address: bloc
     return struck(h, line, described(line, number | (kind & 0xff) << 32, address, pc), pc, sp)
   }
   const size = foreign(line, number, address, pc)
-  return from == 0 ? struck(h, line, size, pc == 0 ? 1 : pc, sp) : beyond(h, line, size, number, pc, load(from + 8) - 4, from)
+  return from == 0 ? struck(h, line, size, pc == 0 ? 1 : pc, sp) : beyond(h, line, size, number, pc, called(h, from), from)
 }
 
 function overdue(h: block, pc: block, sp: block, from: block): int {
@@ -137,7 +137,14 @@ function overdue(h: block, pc: block, sp: block, from: block): int {
     size = worded(line, load(told), literal(", and this call did not come back"))
     heard(root)
   }
-  return from == 0 ? struck(h, line, size, pc, sp) : beyond(h, line, size, rt_os.OVERDUE, pc, load(from + 8) - 4, from)
+  return from == 0 ? struck(h, line, size, pc, sp) : beyond(h, line, size, rt_os.OVERDUE, pc, called(h, from), from)
+}
+
+function called(h: block, from: block): block {
+  const address = load(from + 8)
+  const frame = rt_native.sysv() != 0 || rt_native.positional() != 0 ? 16 : 32
+  const at = caller(h, address, from + frame, stackBytes(24))
+  return (at == 0 ? address : at) - 4
 }
 
 function beyond(h: block, line: block, told: number, number: number, where: block, pc: block, sp: block): int {
@@ -197,7 +204,7 @@ function last(h: block): int {
     return ends(h, line, load(hurt + TOLD), literal(": after it the library gives no memory, so the program ends"))
   }
   const from = load(h + layout.NATIVE)
-  const size = placed(h, line, worded(line, load(hurt + TOLD), literal(": a later call of a library")), from == 0 ? 1 : load(from + 8) - 4, from == 0 ? sp() : from)
+  const size = placed(h, line, worded(line, load(hurt + TOLD), literal(": a later call of a library")), from == 0 ? 1 : called(h, from), from == 0 ? sp() : from)
   return ends(h, line, size, literal(" did not come back, so the program ends"))
 }
 
@@ -281,7 +288,7 @@ function astray(pc: block, number: int, address: block, posted: bool): int {
 
 function stood(root: block, told: block): int {
   rt_os.aside()
-  if (rt_arena.claim(root + rt_epoch.FELL, 1) == 0) {
+  if (rt_arena.claim(root + layout.FELL, 1) == 0) {
     rt_arena.place(root + rt_epoch.TOLD, told)
     let call = 0
     let within = 0
@@ -303,7 +310,7 @@ function stood(root: block, told: block): int {
 
 function heard(root: block) {
   store(root + rt_epoch.TOLD, 0)
-  rt_arena.claim(root + rt_epoch.FELL, 0 - load(root + rt_epoch.FELL))
+  rt_arena.claim(root + layout.FELL, 0 - load(root + layout.FELL))
 }
 
 function elsewhere(h: block): int {
@@ -478,6 +485,8 @@ function exhaust(h: block): int {
     rt_job.rescue(h, state, landing == 0 ? 0 : load(landing + LEVEL))
   } else if (load(h + rt_arena.TEAM) <= 0 && load(h + layout.WORKER) == 0) {
     return rt_fail.deplete(h)
+  } else if (rt_job.roams() && load(h + layout.CAP) != rt_heap.NONE) {
+    store(h + layout.CAP, load(h + layout.CAP) + rt_heap.REGION)
   }
   return throwing(h, literal("out of memory"), place(h, 0, 0))
 }
@@ -514,7 +523,7 @@ function opened(h: block, landing: block): block {
   store(landing + LIBRARY, load(h + layout.NATIVE))
   store(landing + LEVEL, load(h + layout.ARENA))
   store(landing + DEPTH, rt_job.opened(h))
-  store(landing + WHAT, 0)
+  store(landing + WHAT, load(h + rt_heap.FRAMES))
   store(h + layout.WITHIN, landing)
   return landing
 }
@@ -539,26 +548,23 @@ function closed(h: block, landing: block): int {
 }
 
 function watch(h: block, frame: block, table: text): int {
-  const landing = load(h + layout.WITHIN)
-  if (landing != 0 && load(landing + LEVEL) == load(h + layout.ARENA)) {
-    store(frame, load(landing + WHAT))
-    store(frame + 8, table)
-    store(landing + WHAT, frame)
-  }
+  store(frame, load(h + rt_heap.FRAMES))
+  store(frame + 8, table)
+  store(h + rt_heap.FRAMES, frame)
   return 0
 }
 
 function forget(h: block, frame: block): int {
-  const landing = load(h + layout.WITHIN)
-  if (landing != 0 && load(landing + WHAT) == frame) {
-    store(landing + WHAT, load(frame))
-  }
+  store(h + rt_heap.FRAMES, load(frame))
   return 0
 }
 
-function discarded(h: block, frame: block) {
-  let at = frame
-  while (at != 0) {
+function discarded(h: block, base: block) {
+  let at = load(h + rt_heap.FRAMES)
+  while (at != 0 && at != base) { at = load(at) }
+  if (at != base) { return }
+  at = load(h + rt_heap.FRAMES)
+  while (at != base) {
     const table = load(at + 8)
     const end = table + layout.TEXT + load(table + layout.LENGTH)
     for (let p = table + layout.TEXT; p < end; p += 4) {
@@ -566,6 +572,7 @@ function discarded(h: block, frame: block) {
     }
     at = load(at)
   }
+  store(h + rt_heap.FRAMES, base)
 }
 
 function contained(h: block, landing: block, what: text, at: text): int {
@@ -573,7 +580,7 @@ function contained(h: block, landing: block, what: text, at: text): int {
     skipped(h, what, at)
     store(h + layout.NATIVE, load(landing + LIBRARY))
   }
-  const frames = load(landing + WHAT)
+  const base = load(landing + WHAT)
   store(landing + WHAT, what)
   store(landing + PLACE, at)
   if (load(h + layout.ARENA) != load(landing + LEVEL)) {
@@ -585,7 +592,7 @@ function contained(h: block, landing: block, what: text, at: text): int {
   }
   const state = load(h + rt_job.STATE)
   const task = state == 0 ? 0 : load(state + rt_job.CURRENT)
-  discarded(h, frames)
+  discarded(h, base)
   if (task != 0) { rt_job.lowered(h, state, task, load(landing + DEPTH), load(landing + WHAT), load(landing + PLACE)) }
   closed(h, landing)
   return escape(h, landing + REGISTERS)
@@ -609,6 +616,7 @@ function dropped(h: block, state: block, what: text, at: text): int {
     skipped(h, what, at)
   }
   if (load(h + layout.ARENA) == 0) {
+    discarded(h, load(h + rt_heap.FRAMED))
     fell(h, state, what, at)
   } else {
     const token = rt_arena.pause(h)
@@ -616,6 +624,7 @@ function dropped(h: block, state: block, what: text, at: text): int {
     const line = rt_text.from(h, at + layout.TEXT, load(at + layout.LENGTH))
     rt_arena.resume(h, token)
     rt_arena.unwind(h, 0)
+    discarded(h, load(h + rt_heap.FRAMED))
     fell(h, state, kept, line)
   }
   return escape(h, buf)
@@ -681,15 +690,20 @@ function place(h: block, pc: block, sp: block): text {
 
 function sought(h: block, pc: block, sp: block, found: int): bool {
   if (pc == 0) {
-    return walked(h, found)
+    const cell = stackBytes(16)
+    here(cell)
+    return caller(h, load(cell), load(cell + 8), found) != 0
   }
-  if (spot(h, pc, found)) {
+  if (spot(pc, found)) {
     return true
   }
   const floor = load(h + layout.FLOOR)
   let at = sp
   while (sp != 0 && at < floor) {
-    if (spot(h, load(at) - 4, found)) {
+    if (spot(load(at) - 4, found)) {
+      return true
+    }
+    if (load(found + 16) != 0 && caller(h, load(at), at + 8, found) != 0) {
       return true
     }
     at += 8
@@ -697,25 +711,26 @@ function sought(h: block, pc: block, sp: block, found: int): bool {
   return false
 }
 
-function walked(h: block, found: slot): bool {
-  const cell = stackBytes(16)
-  here(cell)
+function caller(h: block, address: block, start: block, found: slot): block {
   const floor = load(h + layout.FLOOR)
-  let at = load(cell)
-  let base = load(cell + 8)
+  let at = address
+  let base = start
   while (base < floor) {
-    if (spot(h, at - 4, found)) {
-      return true
+    if (spot(at - 4, found)) {
+      return at
     }
     const step = load(found + 16)
     if (step == 0) {
-      return false
+      return 0
     }
     const back = base + ((step & 0xfffff) - 1) * 8
+    if (back >= floor) {
+      return 0
+    }
     at = load(back)
     base = back + ((step >> 20) + 1) * 8
   }
-  return false
+  return 0
 }
 
 function uleb(cell: slot): int {
@@ -733,7 +748,7 @@ function uleb(cell: slot): int {
   return value | (byte << shift)
 }
 
-function spot(h: block, pc: block, found: block): bool {
+function spot(pc: block, found: block): bool {
   const table = literal("@places")
   const size = load(table + layout.LENGTH)
   const text = table + layout.TEXT
@@ -742,28 +757,27 @@ function spot(h: block, pc: block, found: block): bool {
     return false
   }
   const target = pc - (text - load(text))
-  if (target < 0 || target > load(text)) {
+  let high = load(text + 8)
+  if (target < 0 || target > load(text) || high == 0) {
     return false
   }
-  const cell = h + layout.SCRATCH
-  store(cell, text + 8)
-  const files = uleb(cell)
-  const names = load(cell)
-  for (let i = 0; i < files; i += 1) {
-    const n = uleb(cell)
-    store(cell, load(cell) + n)
+  let low = 0
+  while (high - low > 1) {
+    const middle = (low + high) >> 1
+    if ((load(text + 16 + middle * 8) & 0xffffffff) > target) {
+      high = middle
+    } else {
+      low = middle
+    }
   }
+  const start = load(text + 16 + low * 8)
+  const cell = stackBytes(8)
+  store(cell, text + (start >> 32))
   const end = text + size
-  let offset = 0
+  let offset = start & 0xffffffff
   let file = 0
   let line = 0
-  let foundFile = 0
-  let foundLine = 0
-  while (load(cell) < end) {
-    offset += uleb(cell)
-    if (offset > target) {
-      break
-    }
+  while (offset <= target) {
     const code = uleb(cell)
     if ((code & 1) != 0) {
       file = uleb(cell)
@@ -772,23 +786,18 @@ function spot(h: block, pc: block, found: block): bool {
       const step = code >> 1
       line += (step & 1) != 0 ? 0 - ((step + 1) >> 1) : step >> 1
     }
-    foundFile = file
-    foundLine = line
+    if (load(cell) >= end) {
+      break
+    }
+    offset += uleb(cell)
   }
-  if (foundFile == 0) {
-    store(found + 16, foundLine)
+  store(found + 16, line)
+  if (file == 0) {
     return false
   }
-  store(cell, names)
-  let length = 0
-  for (let i = 0; i < foundFile; i += 1) {
-    length = uleb(cell)
-    if (i + 1 < foundFile) {
-      store(cell, load(cell) + length)
-    }
-  }
+  store(cell, text + file)
+  const length = uleb(cell)
   store(found, load(cell))
   store(found + 8, length)
-  store(found + 16, foundLine)
   return true
 }

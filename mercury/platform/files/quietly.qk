@@ -64,3 +64,45 @@ function remove(path: string) uses files {
 function removeFolder(path: string) uses files {
   folders.remove(path) catch {}
 }
+
+const FILE_COMPLETE_IF_OPLOCKED = 0x100
+const FILE_READ_DATA = 1
+const SYNCHRONIZE = 0x100000
+const SYNCHRONOUS_FILE = 0x60
+const SHARE_ALL = 7
+const CASE_INSENSITIVE = 0x40
+
+door function windowsRead<T, D>(path: string, look: () => T uses D): T | null uses shell, D fails system.Missing {
+  const toName = windowNative.symbol("ntdll.dll", "RtlDosPathNameToNtPathName_U_WithStatus")
+  const dropName = windowNative.symbol("ntdll.dll", "RtlFreeUnicodeString")
+  const open = windowNative.symbol("ntdll.dll", "NtOpenFile")
+  const close = windowNative.symbol("kernel32.dll", "CloseHandle")
+  const wide = windowNative.wide(path)
+  const attributes = system.memory(88)
+  const name = attributes + 48
+  const slot = name + 16
+  const status = system.call(toName, "pppp>i", [wide, name, 0, 0])
+  system.release(wide)
+  if (status != 0) {
+    system.release(attributes)
+    return null
+  }
+  system.setWord(attributes, 4, 48)
+  system.setWord(attributes + 16, 8, name)
+  system.setWord(attributes + 24, 4, CASE_INSENSITIVE)
+  const opened = system.call(open, "pppppp>i", [slot, FILE_READ_DATA | SYNCHRONIZE, attributes, slot + 8, SHARE_ALL, SYNCHRONOUS_FILE | FILE_COMPLETE_IF_OPLOCKED])
+  system.call(dropName, "p>v", [name])
+  const handle = system.word(slot, 8)
+  system.release(attributes)
+  if (opened < 0) return null
+  try {
+    return opened == 0 ? look() : null
+  } finally {
+    system.call(close, "p>i", [handle])
+  }
+}
+
+function ifAvailable<T, D>(path: string, look: () => T uses D): T | null uses files, shell, D {
+  if (files.system() != "windows") return look()
+  return windowsRead(path, look) catch { return null }
+}

@@ -27,6 +27,12 @@ function rewindReceiptLine(receipt: connectorTypes.RewindReceiptV1): string {
   return `rewound: ${parts.join(itemGap.GAP)}`
 }
 
+function refusedLine(receipt: connectorTypes.RewindReceiptV1): string {
+  const detail = receipt.detail ?? ""
+  const why = detail != "" ? detail : receipt.refusal ?? "the session refused the rewind"
+  return receipt.refusal == "no-answer" ? why : `Not restored \u{2014} ${why}`
+}
+
 function asked(req: connectorTypes.RewindRequestV1): connectorTypes.RewindReceiptV1 uses files, shell, network, clock, random, screen {
   const id = focusedConnector.focusedSessionId()
   if (id == "") {
@@ -71,7 +77,7 @@ function undo(chatting: chat.Chatting): processSlashCommand.Answer uses files, s
     chat.rewindDone(receipt.outcome == "applied" && receipt.conversation != null, turn)
   }
   chat.untoast("rewind-receipt", clock.now())
-  chat.toast({ key: "rewind-receipt", text: refused ? `Not restored \u{2014} ${receipt.detail ?? receipt.refusal ?? "the session refused the rewind"}` : rewindReceiptLine(receipt), priority: "high", timeoutMs: RECEIPT_TIMEOUT_MS }, clock.now())
+  chat.toast({ key: "rewind-receipt", text: refused ? refusedLine(receipt) : rewindReceiptLine(receipt), priority: "high", timeoutMs: RECEIPT_TIMEOUT_MS }, clock.now())
   return "done"
 }
 
@@ -167,9 +173,7 @@ function obey(order: string, chatting: chat.Chatting): processSlashCommand.Answe
   const undoing = undo != null && undo.kind == "bool" && undo.bool
   const receipt = asked({ userMessageId: wirecore.text(given, "userMessageId"), mode: wirecore.text(given, "mode"), filePath: filePath == "" ? null : filePath, undo: undoing ? true : null })
   if (receipt.outcome == "refused") {
-    const detail = receipt.detail ?? ""
-    const refusal = receipt.refusal ?? ""
-    chat.rewindFailed(`Not restored \u{2014} ${detail != "" ? detail : refusal != "" ? refusal : "the session refused the rewind"}`)
+    chat.rewindFailed(refusedLine(receipt))
     return "done"
   }
   chat.rewindDone(receipt.outcome == "applied" && receipt.conversation != null && !undoing)

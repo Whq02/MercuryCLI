@@ -14,7 +14,7 @@ function check(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
   }
   const ty = expressions.infer(t, b, s, call, 0)
   const fn = t.nodes[call].ref
-  if (fn < 0 || t.nodes[fn].tag != tag.FN) {
+  if (fn < 0 || t.nodes[fn].tag != tag.FN || doorProviders.active(b) && doorProviders.direct(t, call)) {
     diag.reject(t, b, call, SHAPE)
     return ty
   }
@@ -67,12 +67,7 @@ function looking(t: schema.Tree, uses: int[]): bool {
 }
 
 function plain(mut t: schema.Tree, mut b: schema.Table, call: int, fn: int) {
-  let seen: Map<int, bool> = new Map()
-  let held = memory.callable(t, b, t.nodes[fn].ty, seen)
-  for (const param of t.nodes[t.nodes[fn].kids[0]].kids) {
-    held = held || memory.callable(t, b, t.nodes[param].ty, seen)
-  }
-  if (held) {
+  if (carries(t, b, fn, typekey.FUNCTION)) {
     diag.reject(t, b, call, `call ${t.nodes[call].target} without arena: it takes or gives a function, and a function may share a local an arena would free`)
   }
 }
@@ -133,6 +128,24 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   ilist.call(p, ENTRY + t.nodes[call].target, kids.length - 1)
 }
 
+function closed(t: schema.Tree, call: int): bool {
+  const fn = t.nodes[call].ref
+  if (!typekey.scalar(t.nodes[call].ty) || t.nodes[t.nodes[fn].kids[2]].kids.length != 0) { return false }
+  for (const arg of t.nodes[t.nodes[fn].kids[0]].kids) {
+    if (!typekey.scalar(t.nodes[arg].ty)) { return false }
+  }
+  let seen: Map<int, bool> = new Map()
+  let queue = [fn]
+  seen.set(fn, true)
+  for (let i = 0; i < queue.length; i += 1) {
+    for (const to of constants.reads(t, queue[i])) {
+      if (to < 0 || t.nodes[to].tag == tag.GLOBAL) { return false }
+      enter(t, seen, queue, to)
+    }
+  }
+  return true
+}
+
 function entries(t: schema.Tree, mut functions: schema.Piece[]) {
   let seen: Map<string, bool> = new Map()
   for (const id of t.arenas) {
@@ -143,6 +156,8 @@ function entries(t: schema.Tree, mut functions: schema.Piece[]) {
     seen.set(name, true)
     const argc = t.nodes[call].kids.length - 1
     let p = lower.piece(ENTRY + name, argc, argc)
+    p.closed = closed(t, call)
+    dwarf.mark(t, p, t.nodes[t.nodes[call].ref].tok)
     ilist.heap(p)
     ilist.call(p, "rt_arena.open", 1)
     ilist.drop(p)
@@ -153,6 +168,21 @@ function entries(t: schema.Tree, mut functions: schema.Piece[]) {
     ilist.call(p, "rt_arena.close", 3)
     ilist.finish(p)
     functions.push(p)
+  }
+}
+
+function released(mut g: graph.Graph) {
+  if (g.framed || g.names.indexOf("rt_arena.close") < 0) { return }
+  for (const b of g.order) {
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      if (g.op[id] != graph.CALL || (g.f[id] & graph.CLOSED) == 0) { continue }
+      let before = g.prev[id]
+      while (before >= 0 && (select.cheap(g.op[before]) || g.op[before] == graph.LOSE)) {
+        const prior = g.prev[before]
+        if (g.op[before] == graph.LOSE) { graph.remove(g, before) }
+        before = prior
+      }
+    }
   }
 }
 
@@ -222,4 +252,221 @@ function apart(p: schema.Piece, index: Map<string, int>, reads: Map<int, bool>):
     }
   }
   return q
+}
+
+const ROVER = "@rover:"
+const GIVEN = 280
+const FAILED = 192
+const MOST = 32
+const PLAIN = -1
+const FREE = ["json", "math", "spelt", "faults", "rt_bytes", "rt_constants", "rt_fail", "rt_fault", "rt_flags", "rt_hash", "rt_heap", "rt_inflate", "rt_pixels", "rt_jsonread", "rt_list", "rt_lookup", "rt_map", "rt_num", "rt_own", "rt_ranks", "rt_real", "rt_record", "rt_rows", "rt_search", "rt_sequence", "rt_share", "rt_strings", "rt_text", "rt_utf8", "rt_vector"]
+const LONG = ["json", "rt_jsonread", "rt_search", "rt_sequence", "rt_strings"]
+
+type Reach = { place: Map<int, int>, queue: int[], calls: int[][], apart: bool[], brief: bool[] }
+
+function roaming(t: schema.Tree, b: schema.Table, functions: schema.Piece[], index: Map<string, int>, names: string[], mut inside: Map<int, bool>): Map<string, int> {
+  let wanted: Map<string, bool> = new Map()
+  for (const name of names) { wanted.set(name, true) }
+  let reach: Reach = { place: new Map(), queue: [], calls: [], apart: [], brief: [] }
+  let doors: Map<int, bool> = new Map()
+  let heads: int[] = []
+  for (const root of t.roots) {
+    if (t.nodes[root].tag != tag.FN) { continue }
+    const at = index.get(t.nodes[root].target)
+    if (at == null) { continue }
+    if (ast.isDoor(t, root)) {
+      doors.set(at, true)
+    } else if (wanted.has(t.nodes[root].target) && !carries(t, b, root, typekey.FUNCTION) && !carries(t, b, root, typekey.JOB) && t.nodes[t.nodes[root].kids[0]].kids.length <= MOST) {
+      met(reach, at)
+      heads.push(root)
+    }
+  }
+  const roots = heads.length
+  for (let k = 0; k < reach.queue.length; k += 1) {
+    const calls = touched(functions[reach.queue[k]], index, doors)
+    const apart = calls.length == 0 || calls[0] != -1
+    const brief = apart && (calls.length == 0 || calls[0] != -2)
+    let known: int[] = []
+    for (const to of calls) {
+      if (apart && to >= 0) {
+        known.push(to)
+        met(reach, to)
+      }
+    }
+    reach.calls.push(known)
+    reach.apart.push(apart)
+    reach.brief.push(brief)
+  }
+  const locally = reach.brief
+  reach.brief = []
+  while (reach.brief.length < locally.length) { reach.brief.push(false) }
+  let moved = true
+  while (moved) {
+    moved = false
+    for (let k = reach.queue.length - 1; k >= 0; k -= 1) {
+      const apart = reach.apart[k] && all(reach, reach.apart, k)
+      const brief = locally[k] && all(reach, reach.brief, k)
+      moved = moved || apart != reach.apart[k] || brief != reach.brief[k]
+      reach.apart[k] = apart
+      reach.brief[k] = brief
+    }
+  }
+  let free: Map<string, int> = new Map()
+  let queue: int[] = []
+  for (let k = 0; k < roots; k += 1) {
+    if (reach.apart[k] && !reach.brief[k]) {
+      free.set(functions[reach.queue[k]].name, asked(t, b, heads[k]))
+      queue.push(k)
+    }
+  }
+  for (let i = 0; i < queue.length; i += 1) {
+    const at = reach.queue[queue[i]]
+    if (inside.has(at)) { continue }
+    inside.set(at, true)
+    const name = functions[at].name
+    if (wanted.has(name) && !free.has(name)) { free.set(name, PLAIN) }
+    for (const to of reach.calls[queue[i]]) {
+      const next = reach.place.get(to)
+      if (next == null) { continue }
+      queue.push(next)
+    }
+  }
+  return free
+}
+
+function roams(free: Map<string, int>, name: string): bool {
+  const found = free.get(name)
+  return found != null && found != PLAIN
+}
+
+function met(mut reach: Reach, at: int) {
+  if (!reach.place.has(at)) {
+    reach.place.set(at, reach.queue.length)
+    reach.queue.push(at)
+  }
+}
+
+function all(reach: Reach, held: bool[], k: int): bool {
+  for (const to of reach.calls[k]) {
+    const at = reach.place.get(to)
+    if (at == null || !held[at]) { return false }
+  }
+  return true
+}
+
+function carries(t: schema.Tree, b: schema.Table, fn: int, form: int): bool {
+  let seen: Map<int, bool> = new Map()
+  let held = memory.holds(t, b, t.nodes[fn].ty, form, seen)
+  for (const param of t.nodes[t.nodes[fn].kids[0]].kids) {
+    held = held || memory.holds(t, b, t.nodes[param].ty, form, seen)
+  }
+  return held
+}
+
+function asked(t: schema.Tree, b: schema.Table, fn: int): int {
+  const params = t.nodes[t.nodes[fn].kids[0]].kids
+  let mask = params.length
+  for (let i = 0; i < params.length; i += 1) {
+    let seen: Map<int, bool> = new Map()
+    if (memory.holds(t, b, t.nodes[params[i]].ty, typekey.MAP, seen)) { mask = mask | 1 << 8 + i }
+  }
+  return mask
+}
+
+function touched(p: schema.Piece, index: Map<string, int>, doors: Map<int, bool>): int[] {
+  let calls: int[] = []
+  let passed: Map<int, bool> = new Map()
+  let long = false
+  for (const word of p.ops) {
+    const code = word & 127
+    const n = word >> 32
+    if (code == opcode.SPAWN || code == opcode.NAMED || code == opcode.AWAIT) { return [-1] }
+    if (code == opcode.LABEL) {
+      passed.set(n, true)
+    } else if (code == opcode.JUMP || code == opcode.ZERO) {
+      long = long || passed.has(n)
+    } else if (code == opcode.INTR) {
+      if (ilist.text(p, word) == "syscall") { return [-1] }
+    } else if (code == opcode.CALL || code == opcode.FUNC || code == opcode.SHAPE) {
+      const name = code == opcode.SHAPE ? closures.ARROW + String(n) : ilist.text(p, word)
+      const to = index.get(name)
+      if (to != null) {
+        if (doors.has(to)) { return [-1] }
+        calls.push(to)
+      } else if (code != opcode.SHAPE && !name.startsWith("@")) {
+        const module = name.slice(0, name.indexOf("."))
+        if (name != "rt_arena.open" && name != "rt_arena.close" && FREE.indexOf(module) < 0) { return [-1] }
+        long = long || !(LONG.indexOf(module) < 0)
+      }
+    }
+  }
+  return long ? joined([-2], calls) : calls
+}
+
+function joined(first: int[], rest: int[]): int[] {
+  let out = first
+  for (const item of rest) { out.push(item) }
+  return out
+}
+
+function settled(p: schema.Piece): schema.Piece {
+  if (p.texts.indexOf("rt_job.roams") < 0) { return p }
+  let q = p
+  let ops: int[] = []
+  for (let i = 0; i < p.ops.length; i += 1) {
+    if ((p.ops[i] & 127) == opcode.CALL && ilist.text(p, p.ops[i]) == "rt_job.roams") {
+      i += 1
+      ops.push(opcode.JUMP | p.ops[i] >> 32 << 32)
+    } else {
+      ops.push(p.ops[i])
+    }
+  }
+  q.ops = ops
+  return q
+}
+
+function placed(mut q: schema.Piece, p: schema.Piece) {
+  for (const word of p.ops) {
+    if ((word & 127) == opcode.LINE) {
+      ilist.copy(q, p, word)
+      return
+    }
+  }
+}
+
+function rover(p: schema.Piece): schema.Piece {
+  let q = lower.piece(ROVER + p.name, 1, 2)
+  q.library = p.library
+  placed(q, p)
+  const failed = ilist.label(q)
+  for (let i = 0; i < p.argc; i += 1) {
+    ilist.load(q, 0)
+    ilist.fetch(q, GIVEN + i * 8)
+  }
+  ilist.call(q, p.name, p.argc)
+  ilist.check(q, failed)
+  ilist.finish(q)
+  ilist.here(q, failed)
+  ilist.save(q, 1)
+  ilist.load(q, 0)
+  copies.apply(q, "+", FAILED)
+  ilist.load(q, 1)
+  ilist.put(q)
+  ilist.number(q, 0)
+  ilist.finish(q)
+  return q
+}
+
+function offer(mut q: schema.Piece, name: string, asked: int) {
+  const own = ilist.label(q)
+  ilist.heap(q)
+  ilist.load(q, 0)
+  ilist.func(q, ROVER + name)
+  ilist.func(q, parallel.START)
+  ilist.number(q, asked)
+  ilist.call(q, "rt_arena.offer", 5)
+  ilist.zero(q, own)
+  ilist.number(q, 0)
+  ilist.finish(q)
+  ilist.here(q, own)
 }

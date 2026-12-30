@@ -3,7 +3,7 @@ function slice(h: block, ptr: block, start: number, end: number): list {
   const low = rt_text.clip(start, size)
   const high = rt_text.clip(end, size)
   const count = high > low ? high - low : 0
-  const heap = load(load(ptr + layout.SHAPE)) == layout.REFS_TAG ? 1 : 0
+  const heap = load32(ptr + layout.SHAPE) == layout.REFS_SHAPE ? 1 : 0
   const out = rt_list.make(h, heap, count)
   const data = load(out + layout.DATA)
   rt_bytes.copy(data, load(ptr + layout.DATA) + low * 8, count * 8)
@@ -23,75 +23,309 @@ function join(h: block, ptr: block, sep: text): int {
   if (count == 1) { return rt_share.gain(load(items)) }
   const gap = load(sep + layout.LENGTH)
   let size = 0
+  let widths = 0
   let i = 0
   while (i < count) {
-    size += load(load(items + i * 8) + layout.LENGTH)
+    const width = load(load(items + i * 8) + layout.LENGTH)
+    size += width
+    widths = widths | width
     i += 1
   }
-  const out = rt_text.make(h, size + gap * (count - 1))
+  const total = size + gap * (count - 1)
+  if (total == 0) return literal("")
+  const out = rt_text.fresh(h, total)
   let at = out + layout.TEXT
-  i = 0
+  if (gap == 0 && widths == 1 && size == count) {
+    for (let j = 0; j < count; j += 1) {
+      store8(at + j, load8(load(items + j * 8) + layout.TEXT))
+    }
+    return out
+  }
+  const last = at + total - 8
+  const byte = load8(sep + layout.TEXT)
+  at = rt_strings.write(at, load(items))
+  i = 1
   while (i < count) {
-    if (i > 0) {
-      rt_bytes.copy(at, sep + layout.TEXT, gap)
+    if (gap != 0) {
+      if (gap == 1) {
+        store8(at, byte)
+      } else if (gap <= 8 && at <= last) {
+        store(at, load(sep + layout.TEXT))
+      } else {
+        rt_bytes.copy(at, sep + layout.TEXT, gap)
+      }
       at += gap
     }
     const item = load(items + i * 8)
     const n = load(item + layout.LENGTH)
-    rt_bytes.copy(at, item + layout.TEXT, n)
+    if (n <= 8 && at <= last) {
+      store(at, load(item + layout.TEXT))
+    } else {
+      rt_bytes.copy(at, item + layout.TEXT, n)
+    }
     at += n
     i += 1
   }
   return out
 }
 
+const RUN = 16
+
 function sort(h: block, ptr: block, f: int, owned: int): int {
   const size = load(ptr + layout.LENGTH)
-  const skip = load(load(ptr + layout.SHAPE)) == layout.REFS_TAG ? 0 : -1
+  const skip = load32(ptr + layout.SHAPE) == layout.REFS_SHAPE ? 0 : -1
   const data = load(ptr + layout.DATA)
   let i = 1
-  while (i < size && !after(f, skip, load(data + i * 8 - 8), load(data + i * 8))) {
-    i += 1
-  }
-  if (i >= size) {
-    return owned == 1 ? ptr : rt_share.gain(ptr)
-  }
+  while (i < size && !after(f, skip, load(data + i * 8 - 8), load(data + i * 8))) { i += 1 }
+  if (i >= size) { return owned == 1 ? ptr : rt_share.gain(ptr) }
   const out = owned == 1 ? ptr : slice(h, ptr, 0, size)
   order(h, load(out + layout.DATA), size, f, skip)
   return out
 }
 
+function snapshot(ptr: list): list {
+  return rt_share.part(heap(), ptr, 0, load(ptr + layout.LENGTH))
+}
+
+function storage(ptr: list, width: number): list {
+  const words = width < 0 ? 2 + (layout.FIELDS + rt_rows.width(ptr)) / 8 : width > 1 ? 1 + width / 8 : 2
+  return rt_list.make(heap(), 0, words * load(ptr + layout.LENGTH))
+}
+
+function guarded(h: block, f: int, ptr: list, storage: list, owned: int, width: number): int {
+  const size = load(ptr + layout.LENGTH)
+  if (size < 2) { return owned == 1 ? ptr : rt_share.gain(ptr) }
+  const data = load(ptr + layout.DATA)
+  const items = load(storage + layout.DATA)
+  let work = items + size * 8
+  if (width < 0) {
+    rt_rows.lend(ptr, items)
+    work += size * (layout.FIELDS + rt_rows.width(ptr))
+  } else if (width == 0) {
+    rt_bytes.copy(items, data, size * 8)
+  } else if (width == 1) {
+    rt_flags.widen(items, data, size)
+  } else {
+    for (let i = 0; i < size; i += 1) { store(items + i * 8, data + i * width) }
+  }
+  let i = 1
+  while (i < size && !after(f, 0, load(items + i * 8 - 8), load(items + i * 8))) { i += 1 }
+  if (i == size) { return owned == 1 ? ptr : rt_share.gain(ptr) }
+  runs(f, 0, items, work, size)
+  const out = owned == 1 ? ptr : rt_share.part(h, ptr, 0, size)
+  const to = load(out + layout.DATA)
+  if (width == 0) {
+    rt_bytes.copy(to, items, size * 8)
+  } else if (width == 1) {
+    rt_flags.narrow(to, items, size)
+  } else {
+    const stride = width < 0 ? rt_rows.width(ptr) : width
+    const rows = width < 0 ? to : work
+    for (let k = 0; k < size; k += 1) { rt_rows.moved(rows + k * stride, load(items + k * 8) + (width < 0 ? layout.FIELDS : 0), stride / 8) }
+    if (rows != to) { rt_bytes.copy(to, rows, size * stride) }
+  }
+  return out
+}
+
 function order(h: block, items: int, count: number, f: int, skip: number) {
-  const work = rt_heap.spare(h, count * 8)
+  const work = count > RUN ? rt_heap.spare(h, count * 8) : 0
+  runs(f, skip, items, work, count)
+  if (work != 0) { rt_heap.free(h, work) }
+}
+
+function runs(f: int, skip: number, items: block, work: block, count: number) {
+  for (let low = 0; low < count; low += RUN) {
+    insert(f, skip, items + low * 8, items + (low + RUN < count ? low + RUN : count) * 8)
+  }
   let from = items
   let into = work
-  for (let width = 1; width < count; width = width * 2) {
+  for (let width = RUN; width < count; width = width * 2) {
     for (let low = 0; low < count; low += width * 2) {
       const middle = low + width < count ? low + width : count
       const high = low + width * 2 < count ? low + width * 2 : count
-      merge(f, skip, from, into, low, middle, high)
+      merge(f, skip, from + low * 8, from + middle * 8, from + high * 8, into + low * 8)
     }
     const was = from
     from = into
     into = was
   }
-  if (from != items) {
-    rt_bytes.copy(items, from, count * 8)
-  }
-  rt_heap.free(h, work)
+  if (from != items) { rt_bytes.copy(items, from, count * 8) }
 }
 
-function merge(f: int, skip: number, from: block, into: block, low: int, middle: int, high: int) {
-  let left = low
-  let right = middle
-  for (let k = low; k < high; k += 1) {
-    if (right == high || (left < middle && !after(f, skip, load(from + left * 8), load(from + right * 8)))) {
-      store(into + k * 8, load(from + left * 8))
-      left += 1
-    } else {
-      store(into + k * 8, load(from + right * 8))
-      right += 1
+function insert(f: int, skip: number, start: block, end: block) {
+  for (let next = start + 8; next < end; next += 8) {
+    const item = load(next)
+    let at = next
+    while (at > start && after(f, skip, load(at - 8), item)) {
+      store(at, load(at - 8))
+      at -= 8
     }
+    store(at, item)
+  }
+}
+
+function merge(f: int, skip: number, start: block, middle: block, end: block, out: block) {
+  if (middle == end || !after(f, skip, load(middle - 8), load(middle))) {
+    rt_bytes.copy(out, start, end - start)
+    return
+  }
+  let left = start
+  let right = middle
+  let to = out
+  while (left < middle && right < end) {
+    const a = load(left)
+    const b = load(right)
+    const later = after(f, skip, a, b)
+    store(to, later ? b : a)
+    left += later ? 0 : 8
+    right += later ? 8 : 0
+    to += 8
+  }
+  rt_bytes.copy(to, left, middle - left)
+  rt_bytes.copy(to, right, end - right)
+}
+
+const RECEIVER = 16
+const ORIGINAL = 24
+const WORK = 32
+const LEFT = 40
+const RIGHT = 48
+const START = 56
+const TABLE = 64
+
+function sorted(h: block, ptr: block): bool {
+  const held = load32(ptr + layout.SHARED)
+  if (held <= 0 || load(h + rt_arena.TEAM) > 0 && rt_arena.borrowed(h, ptr)) return false
+  let spare = 0 - held
+  for (let frame = load(h + rt_heap.FRAMES); frame != 0; frame = load(frame)) {
+    if (load(frame + 8) != frame + TABLE) continue
+    const list = load(frame + RECEIVER)
+    if (list == ptr) {
+      spare += 1
+    } else if (rt_share.kind(list) == layout.REFS_TAG) {
+      const given = times(load(frame + ORIGINAL), ptr)
+      spare += given + times(load(frame + WORK), ptr) + (load(frame + LEFT) == ptr ? 1 : 0) + (load(frame + RIGHT) == ptr ? 1 : 0)
+      if (!again(load(frame), list)) {
+        const now = times(list, ptr)
+        spare += now - (given > 0 ? given : now > 0 ? 1 : 0)
+      }
+    }
+  }
+  return spare >= 0
+}
+
+function times(list: list, ptr: block): int {
+  if (list == 0) return 0
+  const data = load(list + layout.DATA)
+  let found = 0
+  for (let i = 0; i < load(list + layout.LENGTH); i += 1) { if (load(data + i * 8) == ptr) found += 1 }
+  return found
+}
+
+function again(from: block, list: list): bool {
+  for (let frame = from; frame != 0; frame = load(frame)) {
+    if (load(frame + 8) == frame + TABLE && load(frame + RECEIVER) == list) return true
+  }
+  return false
+}
+
+function observed(h: block, ptr: list, f: int, owned: int): list {
+  const size = load(ptr + layout.LENGTH)
+  rt_share.gain(ptr)
+  if (size < 2) return ptr
+  const frame = stackBytes(104)
+  const table = frame + TABLE
+  store(frame + RECEIVER, ptr)
+  store(frame + START, load(ptr + layout.DATA))
+  store(table + layout.LENGTH, 20)
+  for (let k = 0; k < 5; k += 1) { store32(table + layout.TEXT + k * 4, 0x40 | (2 + k) << 24) }
+  rt_fault.watch(h, frame, table)
+  const kind = rt_share.kind(ptr)
+  const step = rt_share.step(ptr)
+  const original = rt_share.part(h, ptr, 0, size)
+  store(frame + ORIGINAL, original)
+  let i = 1
+  while (i < size && !compared(frame, ptr, f, kind, step, i - 1, i)) { i += 1 }
+  let out = ptr
+  if (i < size) {
+    if (owned == 0) {
+      out = rt_share.part(h, ptr, 0, size)
+      store(frame + RECEIVER, out)
+      rt_share.lose(h, ptr)
+    }
+    store(frame + START, load(out + layout.DATA))
+    const work = rt_share.part(h, original, 0, size)
+    store(frame + WORK, work)
+    let from = out
+    let into = work
+    for (let width = 1; width < size; width = width * 2) {
+      for (let low = 0; low < size; low += width * 2) {
+        const middle = low + width < size ? low + width : size
+        const high = low + width * 2 < size ? low + width * 2 : size
+        let left = low
+        let right = middle
+        for (let k = low; k < high; k += 1) {
+          if (right == high || left < middle && !compared(frame, from, f, kind, step, left, right)) {
+            transfer(frame, from, into, kind, step, left, k)
+            left += 1
+          } else {
+            transfer(frame, from, into, kind, step, right, k)
+            right += 1
+          }
+        }
+      }
+      const prior = from
+      from = into
+      into = prior
+    }
+    if (from != out) {
+      for (let k = 0; k < size; k += 1) { transfer(frame, from, out, kind, step, k, k) }
+    }
+    rt_share.clear(h, frame + WORK)
+  }
+  rt_share.clear(h, frame + ORIGINAL)
+  rt_fault.forget(h, frame)
+  return out
+}
+
+function address(frame: block, ptr: list, step: number, index: number): block {
+  const data = load(ptr + layout.DATA)
+  if (ptr == load(frame + RECEIVER) && (index >= load(ptr + layout.LENGTH) || data != load(frame + START))) {
+    return load(load(frame + ORIGINAL) + layout.DATA) + index * step
+  }
+  return data + index * step
+}
+
+function argument(frame: block, at: block, kind: number, slot: number): int {
+  if (kind == layout.BYTES_TAG) return load8(at)
+  if (kind != layout.REFS_TAG) return load(at)
+  const value = rt_share.gain(load(at))
+  store(frame + slot, value)
+  return value
+}
+
+function compared(frame: block, from: list, f: int, kind: number, step: number, left: number, right: number): bool {
+  const a = argument(frame, address(frame, from, step, left), kind, LEFT)
+  const b = argument(frame, address(frame, from, step, right), kind, RIGHT)
+  const later = invoke(load(f + layout.FIELDS), f, a, b) > 0
+  if (kind == layout.REFS_TAG) {
+    rt_share.clear(heap(), frame + RIGHT)
+    rt_share.clear(heap(), frame + LEFT)
+  }
+  return later
+}
+
+function transfer(frame: block, from: list, into: list, kind: number, step: number, source: number, target: number) {
+  const a = address(frame, from, step, source)
+  const b = address(frame, into, step, target)
+  if (kind == layout.BYTES_TAG) {
+    store8(b, load8(a))
+  } else if (kind == layout.REFS_TAG) {
+    const old = load(b)
+    store(b, rt_share.gain(load(a)))
+    rt_share.lose(heap(), old)
+  } else {
+    store(b, load(a))
   }
 }
 
@@ -111,12 +345,12 @@ function position(key: text): int {
 }
 
 function after(f: int, skip: number, a: text, b: text): bool {
-  if (f != 0) {
-    return invoke(load(f + layout.FIELDS), f, a, b) > 0
-  }
-  if (skip < 0) {
-    return skip == INDEX_KEYS ? position(a) > position(b) : a > b
-  }
+  if (f != 0) { return invoke(load(f + layout.FIELDS), f, b, a) < 0 }
+  if (skip < 0) { return skip == INDEX_KEYS ? position(a) > position(b) : a > b }
+  return later(f, skip, a, b)
+}
+
+function later(_f: int, skip: number, a: text, b: text): bool {
   const m = load(a + layout.LENGTH)
   const n = load(b + layout.LENGTH)
   const first = rt_bytes.compare(a + layout.TEXT + skip, b + layout.TEXT + skip, (m < n ? m : n) - skip)

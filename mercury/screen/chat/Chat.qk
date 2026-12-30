@@ -163,7 +163,7 @@ function shown(mut chatting: chat.Chatting, first: string): int uses files, shel
     chat.toast(switchedOff, clock.now())
   }
   useAuthWallHold.opened(clock.now())
-  useChatBoot.useChatBootNotices(clock.now())
+  useChatBoot.useChatBootNotices(clock.now(), landing && first != "")
   useChatBoot.useChatBootStart()
   useChatBoot.useChatBootLines()
   const question = startModel.takeQuestion(focusedConnector.focusedSessionId())

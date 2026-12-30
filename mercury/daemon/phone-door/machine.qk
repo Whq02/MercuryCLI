@@ -364,9 +364,11 @@ function directed(id: int) uses files, shell {
 }
 
 function firstDirectory() uses files, shell {
-  if (!directoryReady()) {
-    return
-  }
+  if (directoryReady()) pendingDirectories()
+}
+
+function pendingDirectories() uses files, shell {
+  if (!directoryIsOut()) return
   for (const socket of all()) {
     if (socket.greeted == null || socket.directed) {
       continue
@@ -488,9 +490,9 @@ function greeted(id: int, device: string, life: string, holds: int, reads: Reads
   }
   holding(id, holds)
   hides(id, false)
-  directory.attended(lookers())
+  directory.attended(lookers(), !socket.directed)
   welcome(id, false)
-  if (directoryIsOut()) {
+  if (socket.directed && directoryIsOut()) {
     directed(id)
   }
   if (was == null) door.refreshVoice()

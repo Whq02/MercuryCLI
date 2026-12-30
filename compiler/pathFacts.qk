@@ -1,0 +1,175 @@
+type Facts = { placed: Map<string, string>, formed: Map<string, string>, feeds: Map<int, string[]> }
+
+const RECORDS = [typekey.NAMED, typekey.OPTIONAL, typekey.JOB]
+
+function unseen(): Facts {
+  return { placed: new Map(), formed: new Map(), feeds: new Map() }
+}
+
+function title(t: schema.Tree, id: int): string {
+  return syntax.named(bindings.moduleOf(t, id), readings.escaped(reachProof.label(t, id), false))
+}
+
+function lasting(t: schema.Tree, key: string): string {
+  return named(t, named(t, key, "\x02"), "\x03")
+}
+
+function named(t: schema.Tree, key: string, mark: string): string {
+  const parts = key.split(mark)
+  let out = parts[0]
+  for (let i = 1; i < parts.length; i += 1) {
+    const end = parts[i].indexOf(";")
+    const id = parts[i].charCodeAt(0) > 57 ? null : parseInt(parts[i].slice(0, end))
+    const kind = id == null ? 0 : t.nodes[id].tag
+    out += mark + (id == null || kind != tag.FN && kind != tag.GLOBAL && kind != tag.MEMORY ? parts[i] : title(t, id) + "\x04" + parts[i].slice(end + 1, parts[i].length))
+  }
+  return out
+}
+
+function present(t: schema.Tree, b: schema.Table, key: string): string {
+  return numbered(t, b, numbered(t, b, key, "\x02"), "\x03")
+}
+
+function numbered(t: schema.Tree, b: schema.Table, key: string, mark: string): string {
+  const parts = key.split(mark)
+  let out = parts[0]
+  for (let i = 1; i < parts.length; i += 1) {
+    const end = parts[i].indexOf("\x04")
+    const id = end < 0 || parts[i].charCodeAt(0) <= 57 ? -1 : declared(t, b, parts[i].slice(0, end))
+    out += mark + (id < 0 ? parts[i] : `${id};${parts[i].slice(end + 1, parts[i].length)}`)
+  }
+  return out
+}
+
+function declared(t: schema.Tree, b: schema.Table, name: string): int {
+  const lifted = t.lifted.get(name)
+  const id = lifted == null ? b.symbols.get(name) : lifted
+  return id == null || t.nodes[id].tag == tag.GENERIC ? -1 : id
+}
+
+function restore(mut t: schema.Tree, b: schema.Table) {
+  for (const fn of b.functions) {
+    const text = t.nodes[fn].text
+    if (text.indexOf("<") >= 0 || text.indexOf("[") >= 0 || reachProof.label(t, fn) != text) { t.lifted.set(title(t, fn), fn) }
+  }
+  const facts = t.witness.paths
+  for (const name of facts.placed.keys()) {
+    const id = t.currentFiles.has(callAhead.home(t, name)) ? declared(t, b, name) : -1
+    if (id >= 0) { t.placed.set(id, present(t, b, facts.placed[name])) }
+  }
+  for (const name of facts.formed.keys()) {
+    const id = t.currentFiles.has(callAhead.home(t, name)) ? declared(t, b, name) : -1
+    if (id >= 0) { t.formed.set(id, facts.formed[name]) }
+  }
+}
+
+function given(t: schema.Tree, fn: int, field: string): int {
+  const known = t.formed.get(fn)
+  for (const part of (known == null ? form(t, fn) : known).split(",")) {
+    if (!part.startsWith(field + ":")) { continue }
+    const place = parseInt(part.slice(field.length + 1, part.length))
+    if (place == null) { continue }
+    return place
+  }
+  return -1
+}
+
+function form(t: schema.Tree, fn: int): string {
+  const id = callers.formOf(t, t.nodes[fn].kids[3])
+  if (id < 0) { return "" }
+  let parts: string[] = []
+  for (const entry of t.nodes[id].kids) {
+    const value = t.nodes[entry].tag == tag.ENTRY && t.nodes[entry].kids.length > 0 ? t.nodes[entry].kids[0] : -1
+    const place = value < 0 || t.nodes[value].tag != tag.NAME ? -1 : callers.paramsOf(t, fn).indexOf(t.nodes[value].ref)
+    if (place >= 0) { parts.push(`${t.nodes[entry].text}:${place}`) }
+  }
+  return parts.join(",")
+}
+
+function feed(t: schema.Tree, id: int, mut seen: Map<int, bool>, mut names: Map<string, bool>) {
+  if (id < 0 || t.nodes[id].tag == tag.ARROW) { return }
+  const kind = t.nodes[id].tag
+  const ref = t.nodes[id].ref
+  if (kind == tag.NAME && ref >= 0 && !seen.has(ref) && (t.nodes[ref].tag == tag.CONST_DECL || t.nodes[ref].tag == tag.LET_DECL)) {
+    seen.set(ref, true)
+    feed(t, t.nodes[ref].kids[1], seen, names)
+  }
+  if (kind == tag.CALL && ref >= 0 && t.nodes[ref].tag == tag.FN) { names.set(title(t, ref), true) }
+  for (const kid of t.nodes[id].kids) { feed(t, kid, seen, names) }
+}
+
+function open(t: schema.Tree, fn: int): bool {
+  const unit = syntax.unit(t, t.nodes[fn].tok)
+  return t.files[unit].supplied && !t.currentFiles.has(unit)
+}
+
+function record(t: schema.Tree, mut b: schema.Table, calls: callers.Calls) {
+  let facts = unseen()
+  let feeds: Map<int, Map<string, bool>> = new Map()
+  for (const fn of b.functions) {
+    if (t.nodes[fn].kids[3] < 0 || !open(t, fn)) { continue }
+    const placed = t.placed.get(fn)
+    if (placed != null) { facts.placed.set(title(t, fn), lasting(t, placed)) }
+    if (typekey.base(t, t.nodes[fn].ty) == typekey.STRING) { fed(t, feeds, fn, [readings.only(t, fn)]) }
+    if (RECORDS.indexOf(t.forms[t.nodes[fn].ty]) >= 0) {
+      const made = form(t, fn)
+      if (made != "") { facts.formed.set(title(t, fn), made) }
+    }
+  }
+  for (let i = 0; i < calls.doors.length; i += 2) { fed(t, feeds, calls.doors[i], ast.tail(t, calls.doors[i + 1], 1)) }
+  let touching: Map<int, bool> = new Map()
+  passing(calls.reads, touching)
+  passing(calls.writes, touching)
+  for (const fn of touching.keys()) {
+    for (let at = callers.first(calls, fn); at >= 0; at = calls.links[at + 2]) { fed(t, feeds, calls.links[at + 1], ast.tail(t, calls.links[at], 1)) }
+  }
+  for (const unit of feeds.keys()) { facts.feeds.set(unit, feeds[unit].keys()) }
+  if (t.currentFiles.size > 0) { settle(t, b, facts) }
+  b.guarded.paths = facts
+}
+
+function passing(rows: Map<int, Map<string, int>>, mut touching: Map<int, bool>) {
+  for (const fn of rows.keys()) {
+    for (const key of rows[fn].keys()) {
+      if (key.indexOf("\x03") < 0) { touching.set(fn, true) }
+    }
+  }
+}
+
+function fed(t: schema.Tree, mut feeds: Map<int, Map<string, bool>>, fn: int, values: int[]) {
+  if (!open(t, fn)) { return }
+  const unit = syntax.unit(t, t.nodes[fn].tok)
+  const known = feeds.get(unit)
+  let names: Map<string, bool> = known == null ? new Map() : known
+  let seen: Map<int, bool> = new Map()
+  for (const value of values) { feed(t, value, seen, names) }
+  feeds.set(unit, names)
+}
+
+function settle(t: schema.Tree, mut b: schema.Table, mut facts: Facts) {
+  const old = t.witness.paths
+  let changed: Map<string, bool> = new Map()
+  facts.placed = joined(t, old.placed, facts.placed, changed)
+  facts.formed = joined(t, old.formed, facts.formed, changed)
+  for (const unit of old.feeds.keys()) {
+    const known = facts.feeds.get(unit)
+    let names: string[] = known == null ? [] : known
+    for (const name of old.feeds[unit]) {
+      if (changed.has(name)) { receiptRows.reopen(t, b, unit) }
+      if (names.indexOf(name) < 0) { names.push(name) }
+    }
+    facts.feeds.set(unit, names)
+  }
+}
+
+function joined(t: schema.Tree, old: Map<string, string>, fresh: Map<string, string>, mut changed: Map<string, bool>): Map<string, string> {
+  let all = fresh
+  for (const name of fresh.keys()) {
+    if (old.get(name) != fresh[name]) { changed.set(name, true) }
+  }
+  for (const name of old.keys()) {
+    if (all.has(name)) { continue }
+    if (t.currentFiles.has(callAhead.home(t, name)) || name.indexOf("<") >= 0 && !t.lifted.has(name)) { all.set(name, old[name]) } else { changed.set(name, true) }
+  }
+  return all
+}

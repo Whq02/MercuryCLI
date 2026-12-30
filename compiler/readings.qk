@@ -2,8 +2,6 @@ type Facts = { texts: string[], states: string[], writes: string[], changes: boo
 
 type Look = { params: int[], body: int, parents: Map<int, int>, read: Map<string, int>, known: Map<string, bool>, live: bool, texts: string[], states: string[], writes: string[], changes: bool, late: int[] }
 
-type Calls = { heads: Map<int, int>, links: int[] }
-
 const MOST = 12
 
 const DEPTH = 12
@@ -11,6 +9,8 @@ const DEPTH = 12
 const ROUNDS = 12
 
 const LONGEST = 300
+
+const REFERENCE = 9
 
 const KEYS = 24
 
@@ -28,14 +28,13 @@ const VERSION = ["size", "modified", "changed"]
 
 const KEEPERS = ["push", "set", "add", "unshift"]
 
-function check(t: schema.Tree, mut b: schema.Table) {
-  let calls: Calls = { heads: new Map(), links: [] }
+function check(t: schema.Tree, mut b: schema.Table, graph: callers.Calls) {
   let queue: int[] = []
-  for (const fn of b.functions) {
-    const body = t.nodes[fn].kids[3]
-    if (body >= 0 && !bindings.moduleOf(t, fn).startsWith("rt_") && gather(t, calls, fn, body)) {
-      queue.push(fn)
-    }
+  for (let i = 0; i < graph.doors.length; i += 2) {
+    const fn = graph.doors[i]
+    if (queue.length > 0 && queue[queue.length - 1] == fn) { continue }
+    const name = operation(t, graph.doors[i + 1])
+    if (member(TEXTS, name) || member(STATES, name) || member(WRITES, name)) { queue.push(fn) }
   }
   let facts: Map<int, Facts> = new Map()
   let visits: Map<int, int> = new Map()
@@ -54,15 +53,14 @@ function check(t: schema.Tree, mut b: schema.Table) {
       continue
     }
     facts.set(fn, { texts: look.texts, states: look.states, writes: look.writes, changes: look.changes })
-    const first = calls.heads.get(fn)
-    let at = first == null ? -1 : first
+    let at = callers.first(graph, fn)
     while (at >= 0) {
-      const caller = calls.links[at]
+      const caller = graph.links[at + 1]
       if (!listed.has(caller)) {
         listed.set(caller, true)
         queue.push(caller)
       }
-      at = calls.links[at + 1]
+      at = graph.links[at + 2]
     }
   }
   let found: string[] = []
@@ -88,30 +86,6 @@ function member(list: string[], word: string): bool {
   return false
 }
 
-function gather(t: schema.Tree, mut calls: Calls, fn: int, id: int): bool {
-  if (id < 0) {
-    return false
-  }
-  let touches = false
-  if (t.nodes[id].tag == tag.CALL) {
-    const ref = t.nodes[id].ref
-    if (ref >= 0 && t.nodes[ref].tag == tag.FN) {
-      const last = calls.heads.get(ref)
-      calls.heads.set(ref, calls.links.length)
-      calls.links.push(fn)
-      calls.links.push(last == null ? -1 : last)
-    } else if (ref < 0 && t.nodes[id].target.startsWith("#files.")) {
-      const name = operation(t, id)
-      touches = member(TEXTS, name) || member(STATES, name) || member(WRITES, name)
-    }
-  }
-  for (const kid of t.nodes[id].kids) {
-    const inner = gather(t, calls, fn, kid)
-    touches = touches || inner
-  }
-  return touches
-}
-
 function operation(t: schema.Tree, id: int): string {
   return doortable.called(t.doors, t.nodes[id].target).name
 }
@@ -128,6 +102,18 @@ function study(t: schema.Tree, facts: Map<int, Facts>, fn: int): Look {
   let look: Look = { params: t.nodes[t.nodes[fn].kids[0]].kids, body: t.nodes[fn].kids[3], parents: new Map(), read: new Map(), known: new Map(), live: true, texts: [], states: [], writes: [], changes: false, late: [] }
   step(t, facts, look, look.body)
   return look
+}
+
+function escaped(text: string, literal: bool): string {
+  let start = 0
+  let out = ""
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text.charCodeAt(i)
+    if (c > 7 && (!literal || c != 40 && c != 41 && c != 44 && c != 46)) { continue }
+    out += text.slice(start, i) + "\x07" + String.fromCharCode(65 + c)
+    start = i + 1
+  }
+  return start == 0 ? text : out + text.slice(start, text.length)
 }
 
 function spot(t: schema.Tree, params: int[], id: int, depth: int): string {
@@ -149,7 +135,7 @@ function spot(t: schema.Tree, params: int[], id: int, depth: int): string {
     return inner != "" ? inner : fixed ? `\x02${ref};` : `\x03${ref};`
   }
   if (kind == tag.STRING_LIT || kind == tag.INTEGER || kind == tag.BOOL_LIT) {
-    return t.nodes[id].text.split("\\").join("/")
+    return escaped(t.nodes[id].text.split("\\").join("/"), true)
   }
   if (kind == tag.MEMBER) {
     const inner = spot(t, params, kids[0], depth + 1)
@@ -196,6 +182,7 @@ function made(t: schema.Tree, params: int[], id: int, fn: int, depth: int): stri
 }
 
 function place(mut t: schema.Tree, b: schema.Table) {
+  if (t.currentFiles.size > 0) { pathFacts.restore(t, b) }
   let givers: int[] = []
   for (const fn of b.functions) {
     if (only(t, fn) >= 0 && typekey.base(t, t.nodes[fn].ty) == typekey.STRING) {
@@ -208,12 +195,31 @@ function place(mut t: schema.Tree, b: schema.Table) {
     for (const fn of givers) {
       const key = spot(t, t.nodes[t.nodes[fn].kids[0]].kids, only(t, fn), 0)
       const before = t.placed.get(fn)
-      if (key != "" && key.length <= LONGEST && (before == null || before != key)) {
+      if (key != "" && fits(key) && (before == null || before != key)) {
         t.placed.set(fn, key)
         moved = true
       }
     }
   }
+}
+
+function fits(key: string): bool {
+  if (key.length * 3 <= LONGEST) {
+    return true
+  }
+  let size = 0
+  let at = 0
+  while (at < key.length) {
+    const code = key.charCodeAt(at)
+    if (code == 7) { size += 1; at += 2; continue }
+    const refers = code == 2 || code == 3
+    size += refers ? REFERENCE : 1
+    at += 1
+    const end = refers && at < key.length ? key.charCodeAt(at) > 57 ? 4 : 59 : -1
+    while (end >= 0 && at < key.length && key.charCodeAt(at) != end) { at += 1 }
+    if (refers) { at += 1 }
+  }
+  return size <= LONGEST
 }
 
 function only(t: schema.Tree, fn: int): int {
@@ -240,7 +246,7 @@ function filled(key: string, args: string[]): string {
 }
 
 function added(list: string[], key: string): string[] {
-  if (key == "" || key.indexOf("\x01") < 0 || key.indexOf("\x03") >= 0 || key.length > LONGEST || list.length >= KEYS || member(list, key)) {
+  if (key == "" || key.indexOf("\x01") < 0 || key.indexOf("\x03") >= 0 || !fits(key) || list.length >= KEYS || member(list, key)) {
     return list
   }
   let out = list

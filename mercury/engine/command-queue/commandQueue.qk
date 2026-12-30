@@ -287,6 +287,12 @@ door function takeNext(now: int): queueRow.Kept[] {
   return things
 }
 
+door function back(things: queueRow.Kept[]) {
+  const places: Place[] = things.map(kept => ({ kept, ride: kept.thing.ride, waitsForTurnEnd: false }))
+  queue = places.concat(queue)
+  runnerRows.factsMoved()
+}
+
 door function seatTurnWaits(seat: string): bool {
   return queue.some(each => seatOf(each.kept) == seat && each.ride == "turn")
 }

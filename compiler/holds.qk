@@ -9,34 +9,40 @@ const FIRST = 8
 const UNSEEN = 9
 const REPEAT = 10
 const DONE = 11
-const TURN = 12
+const LEFT = 12
+const SPENT = 13
+const TURN = 14
 const GAIN = "rt_share.gain"
+const HOLD = "rt_rows.hold"
 const LOSE = "rt_share.lose"
 const PURE = -1
 const SIMPLE = -2
 const INLINE = -3
+const GROUP = 1 << 60
 
-type Temp = { at: int, kept: bool, late: bool, crossed: bool, checked: bool, ends: int[], slot: int }
+type Temp = { at: int, kept: bool, late: bool, crossed: bool, checked: bool, end: int, slot: int }
 
-type State = { own: int[][], der: int[][], pending: int[] }
+type Flight = { id: int, at: int, part: bool, slot: int, into: int }
+
+type State = { stack: int[], pending: int[] }
 
 type Walk = {
   name: string,
   temps: Temp[],
-  own: int[][],
-  der: int[][],
+  stack: int[],
+  pool: int[],
   pending: int[],
   later: int[],
+  fled: Flight[],
   saved: Map<int, State>,
   handlers: Map<int, bool>,
-  slotOwn: Map<int, int[]>,
-  slotDer: Map<int, int[]>,
+  savedSlots: Map<int, int>,
   holding: int[],
   preset: int[],
   made: Map<int, int>,
   kept: Map<int, int[]>,
-  before: Map<int, int[]>,
-  after: Map<int, int[]>,
+  releases: int[],
+  left: Map<int, int[]>,
   caught: Map<int, int[]>,
   leaving: Map<int, int[]>,
   deep: Map<int, bool>,
@@ -65,12 +71,20 @@ function keep(t: schema.Tree, mut p: schema.Piece, id: int) {
   if (fresh.owned(t, id)) {
     taken(p)
   } else if (typekey.heap(t.nodes[id].ty) || fresh.boxed(t, id)) {
-    ilist.call(p, GAIN, 1)
+    gain(t, p, t.nodes[id].ty)
+  }
+}
+
+function gain(t: schema.Tree, mut p: schema.Piece, ty: int) {
+  ilist.call(p, flat.lends(t, ty) ? HOLD : GAIN, 1)
+  if (t.target.own && t.forms[typekey.base(t, ty)] == typekey.FUNCTION) {
+    made(p)
+    taken(p)
   }
 }
 
 function hold(t: schema.Tree, mut p: schema.Piece, id: int) {
-  if (!fresh.owned(t, id) && (typekey.heap(t.nodes[id].ty) || fresh.boxed(t, id))) { held(p) }
+  if (!fresh.owned(t, id) && (typekey.heap(t.nodes[id].ty) || fresh.boxed(t, id))) { held(t, p, t.nodes[id].ty) }
 }
 
 function save(t: schema.Tree, mut p: schema.Piece, items: int[], slot: int) {
@@ -80,15 +94,19 @@ function save(t: schema.Tree, mut p: schema.Piece, items: int[], slot: int) {
   }
 }
 
-function lent(mut p: schema.Piece, ty: int) {
+function lent(t: schema.Tree, mut p: schema.Piece, ty: int) {
   if (typekey.heap(ty)) {
-    ilist.call(p, GAIN, 1)
+    gain(t, p, ty)
   }
 }
 
-function held(mut p: schema.Piece) {
-  ilist.call(p, GAIN, 1)
+function held(t: schema.Tree, mut p: schema.Piece, ty: int) {
+  gain(t, p, ty)
   made(p)
+}
+
+function gaining(name: string): bool {
+  return name == GAIN || name == HOLD || name == owns.KEEP
 }
 
 function store(mut p: schema.Piece, slot: int) {
@@ -119,6 +137,18 @@ function close(t: schema.Tree, mut p: schema.Piece) {
   }
 }
 
+function left(mut p: schema.Piece, slot: int) {
+  ilist.load(p, slot)
+  p.ops.push(tag(LEFT))
+  ilist.drop(p)
+}
+
+function spent(mut p: schema.Piece, slot: int) {
+  ilist.load(p, slot)
+  p.ops.push(tag(SPENT))
+  ilist.drop(p)
+}
+
 function put(mut p: schema.Piece) {
   p.ops.push(tag(PUT))
   ilist.put(p)
@@ -145,23 +175,28 @@ function lower(mut functions: schema.Piece[], own: bool): string {
 }
 
 function level(p: schema.Piece): string {
-  let known: Map<int, int> = new Map()
-  let passed: Map<int, bool> = new Map()
+  const shifts = jobs.SHIFTS
+  let known: int[] = []
+  for (let i = 0; i < p.labels; i += 1) { known.push(-1) }
   let depth = 0
   let live = true
   for (const word of p.ops) {
     const code = word & 127
+    if (code < opcode.LABEL) {
+      if (live) {
+        depth += shifts[code]
+        if (depth < 0) { return `holds: ${p.name}: the stack runs out` }
+      }
+      continue
+    }
     if (code == opcode.HOLD || code == opcode.LINE) {
       continue
     }
-    const n = ilist.value(p, word)
+    const n = word >> 32
     if (code == opcode.LABEL) {
-      passed.set(n, true)
-      const joined = known.get(n)
-      if (joined == null) {
-        if (live) {
-          known.set(n, depth)
-        }
+      const joined = known[n]
+      if (joined < 0) {
+        known[n] = live ? depth : -2
       } else if (live && joined != depth) {
         return `holds: ${p.name}: the stack is ${depth} deep where it falls into a label and ${joined} where it jumps there`
       } else {
@@ -173,16 +208,16 @@ function level(p: schema.Piece): string {
     if (!live) {
       continue
     }
-    depth += jobs.shift(word)
+    depth += shifts[code] - (((jobs.ARITY >> code) & 1) * n)
     if (depth < 0) {
       return `holds: ${p.name}: the stack runs out`
     }
     if (code == opcode.JUMP || code == opcode.ZERO || code == opcode.CHECK && n >= 0) {
       const there = code == opcode.CHECK ? 1 : depth
-      const joined = known.get(n)
-      if (joined == null) {
-        known.set(n, there)
-        if (passed.has(n)) {
+      const joined = known[n]
+      if (joined < 0) {
+        known[n] = there
+        if (joined == -2) {
           return `holds: ${p.name}: a label is reached only by a jump back to it`
         }
       } else if (joined != there) {
@@ -257,6 +292,7 @@ function finished(p: schema.Piece, q: schema.Piece): schema.Piece {
 }
 
 function join(a: int[], b: int[]): int[] {
+  if (a.length == 0) { return b }
   if (b.length == 0) {
     return a
   }
@@ -293,31 +329,73 @@ function at(table: Map<int, int[]>, key: int): int[] {
   return had == null ? [] : had
 }
 
-function push(mut w: Walk, own: int[], der: int[]) {
-  w.own.push(own)
-  w.der.push(der)
+function group(mut w: Walk, own: int[], der: int[]): int {
+  if (own.length + der.length == 0) { return 0 }
+  if (own.length + der.length == 1) { return own.length == 1 ? own[0] + 1 : -1 - der[0] }
+  const at = w.pool.length
+  w.pool.push(own.length)
+  w.pool.push(der.length)
+  for (const id of own) { w.pool.push(id) }
+  for (const id of der) { w.pool.push(id) }
+  return GROUP + at
+}
+
+function members(w: Walk, code: int, own: bool): int[] {
+  if (code < GROUP) {
+    if (own && code > 0) { return [code - 1] }
+    if (!own && code < 0) { return [-1 - code] }
+    return []
+  }
+  const at = code - GROUP
+  const middle = at + 2 + w.pool[at]
+  return own ? w.pool.slice(at + 2, middle) : w.pool.slice(middle, middle + w.pool[at + 1])
+}
+
+function merge(mut w: Walk, one: int, two: int): int {
+  if (one == 0) { return two }
+  if (two == 0 || one == two) { return one }
+  const own = join(members(w, one, true), members(w, two, true))
+  const der = join(members(w, one, false), members(w, two, false))
+  return group(w, own, der)
+}
+
+function single(code: int): int {
+  return code == 0 || code >= GROUP ? -1 : code > 0 ? code - 1 : -1 - code
+}
+
+function derived(mut w: Walk, code: int): int {
+  if (code < GROUP) { return code > 0 ? -code : code }
+  const parts = join(members(w, code, true), members(w, code, false))
+  return group(w, [], parts)
 }
 
 function pop(mut w: Walk, mut gone: int[]) {
-  const top = w.own.length - 1
+  const top = w.stack.length - 1
   if (top < 0) {
     w.error = `holds: ${w.name}: the stack ran out`
     return
   }
-  for (const id of w.own[top]) {
-    gone.push(id)
+  const code = w.stack[top]
+  w.stack.pop()
+  if (code == 0) { return }
+  if (code < GROUP) {
+    gone.push(code > 0 ? code - 1 : -1 - code)
+    return
   }
-  for (const id of w.der[top]) {
-    gone.push(id)
-  }
-  w.own.pop()
-  w.der.pop()
+  const at = code - GROUP
+  const end = at + 2 + w.pool[at] + w.pool[at + 1]
+  for (let i = at + 2; i < end; i += 1) { gone.push(w.pool[i]) }
 }
 
 function carried(w: Walk, id: int): bool {
-  for (let i = 0; i < w.own.length; i += 1) {
-    if (listed(w.own[i], id) || listed(w.der[i], id)) {
-      return true
+  for (const code of w.stack) {
+    if (code == id + 1 || code == -1 - id) { return true }
+    if (code >= GROUP) {
+      const at = code - GROUP
+      const end = at + 2 + w.pool[at] + w.pool[at + 1]
+      for (let i = at + 2; i < end; i += 1) {
+        if (w.pool[i] == id) { return true }
+      }
     }
   }
   return false
@@ -333,19 +411,20 @@ function live(w: Walk, ids: int[]): bool {
 }
 
 function landing(mut w: Walk, what: string, part: bool) {
-  const top = w.own.length - 1
-  if (top < 0) {
+  const top = w.stack.length - 1
+  if (top < 0 || w.stack[top] == 0) {
     return
   }
-  if (live(w, w.own[top])) {
+  if (w.stack[top] > 0 && live(w, members(w, w.stack[top], true))) {
     w.error = `holds: ${w.name}: a made value is ${what} without keep`
-  } else if (part && live(w, w.der[top])) {
+  } else if (part && live(w, members(w, w.stack[top], false))) {
     w.error = `holds: ${w.name}: a part of a made value is ${what} without a gain`
   }
 }
 
-function escape(mut w: Walk, ids: int[]) {
+function escape(mut w: Walk, ids: int[], at: int, part: bool, slot: int, into: int) {
   for (const id of ids) {
+    w.fled.push({ id: id, at: at, part: part, slot: slot, into: into })
     if (!w.temps[id].kept) {
       w.temps[id].late = true
       w.pending = without(w.pending, id)
@@ -362,20 +441,19 @@ function crossing(mut w: Walk, checked: bool) {
   }
 }
 
-function land(mut w: Walk, label: int, own: int[][], der: int[][], pending: int[]) {
+function land(mut w: Walk, label: int, stack: int[], pending: int[]) {
   const had = w.saved.get(label)
   if (had == null) {
-    w.saved.set(label, { own: own, der: der, pending: pending })
+    w.saved.set(label, { stack: stack, pending: pending })
     return
   }
-  if (had.own.length != own.length) {
-    w.error = `holds: ${w.name}: the stack is ${own.length} deep on one way to a label and ${had.own.length} on another`
+  if (had.stack.length != stack.length) {
+    w.error = `holds: ${w.name}: the stack is ${stack.length} deep on one way to a label and ${had.stack.length} on another`
     return
   }
-  let both: State = { own: [], der: [], pending: join(had.pending, pending) }
-  for (let i = 0; i < own.length; i += 1) {
-    both.own.push(join(had.own[i], own[i]))
-    both.der.push(join(had.der[i], der[i]))
+  let both: State = { stack: [], pending: join(had.pending, pending) }
+  for (let i = 0; i < stack.length; i += 1) {
+    both.stack.push(merge(w, had.stack[i], stack[i]))
   }
   w.saved.set(label, both)
 }
@@ -388,12 +466,10 @@ function settle(mut w: Walk, p: schema.Piece, gone: int[], i: int, early: bool) 
   const place = wait ? i + 1 : i
   for (const id of gone) {
     if (!w.temps[id].kept && !w.temps[id].late && listed(w.pending, id) && !listed(w.later, id) && !carried(w, id)) {
-      w.temps[id].ends.push(place * 2 + (early ? 0 : 1))
-      if (early) {
-        w.before.set(place, join(at(w.before, place), [id]))
-      } else {
-        w.after.set(place, join(at(w.after, place), [id]))
-      }
+      const end = place * 2 + (early ? 0 : 1)
+      w.temps[id].end = w.temps[id].end == -1 ? end : -2
+      w.releases.push(end)
+      w.releases.push(id)
       if (wait) {
         w.later.push(id)
       } else {
@@ -415,36 +491,41 @@ function mark(mut w: Walk, i: int, kind: int, call: int): int {
     w.error = `holds: ${w.name}: a name changes here, and place.root did not mark it as changed`
     return 0
   }
-  const top = w.own.length - 1
+  const top = w.stack.length - 1
   if (top < 0) {
     w.error = `holds: ${w.name}: a tag stands on nothing`
     return 0
   }
+  if (kind == LEFT || kind == SPENT) {
+    const own = members(w, w.stack[top], true)
+    w.left.set(i, kind == SPENT ? own : join(own, members(w, w.stack[top], false)))
+    w.stack[top] = 0
+    return 0
+  }
   if (kind == MADE) {
-    if (live(w, w.own[top])) {
+    if (w.stack[top] > 0 && live(w, members(w, w.stack[top], true))) {
       w.error = `holds: ${w.name}: a made value is made again`
       return 0
     }
     const id = w.temps.length
-    const parts = w.der[top]
-    w.temps.push({ at: i, kept: false, late: false, crossed: false, checked: false, ends: [], slot: PURE })
+    const parts = members(w, w.stack[top], false)
+    w.temps.push({ at: i, kept: false, late: false, crossed: false, checked: false, end: -1, slot: PURE })
     w.made.set(i, id)
-    w.own[top] = [id]
-    w.der[top] = []
+    w.stack[top] = id + 1
     w.pending.push(id)
     for (const part of parts) {
       if (!carried(w, part)) {
-        escape(w, [part])
+        escape(w, [part], i, true, -1, id)
       }
     }
     return 0
   }
   if (kind == KEPT) {
-    if (live(w, w.der[top])) {
+    if (live(w, members(w, w.stack[top], false))) {
       w.error = `holds: ${w.name}: a part of a made value is kept without a gain`
       return 0
     }
-    const mine = w.own[top]
+    const mine = members(w, w.stack[top], true)
     for (const id of mine) {
       w.temps[id].kept = true
       if (w.temps[id].at < call) { w.temps[id].checked = true }
@@ -453,22 +534,22 @@ function mark(mut w: Walk, i: int, kind: int, call: int): int {
     if (mine.length > 0) {
       w.kept.set(i, mine)
     }
-    w.own[top] = []
-    w.der[top] = []
+    w.stack[top] = 0
     return 0
   }
   return kind == REPEAT ? FIRST : kind
 }
 
 function walk(p: schema.Piece): Walk {
-  let w: Walk = { name: p.name, temps: [], own: [], der: [], pending: [], later: [], saved: new Map(), handlers: new Map(), slotOwn: new Map(), slotDer: new Map(), holding: [], preset: [], made: new Map(), kept: new Map(), before: new Map(), after: new Map(), caught: new Map(), leaving: new Map(), deep: new Map(), passes: false, entered: false, error: "" }
+  let w: Walk = { name: p.name, temps: [], stack: [], pool: [], pending: [], later: [], fled: [], saved: new Map(), handlers: new Map(), savedSlots: new Map(), holding: [], preset: [], made: new Map(), kept: new Map(), releases: [], left: new Map(), caught: new Map(), leaving: new Map(), deep: new Map(), passes: false, entered: false, error: "" }
   let tagged = 0
   let call = -1
   let open = true
+  let gone: int[] = []
   for (let i = 0; i < p.ops.length && w.error == ""; i += 1) {
     const word = p.ops[i]
     const code = word & 127
-    const n = ilist.value(p, word)
+    const n = word >> 32
     if (!open && code != opcode.LABEL) {
       tagged = 0
       continue
@@ -477,8 +558,7 @@ function walk(p: schema.Piece): Walk {
       tagged = mark(w, i, n, call)
       continue
     }
-    let gone: int[] = []
-    const top = w.own.length - 1
+    const top = w.stack.length - 1
     switch (code) {
       case opcode.CONST:
       case opcode.HEAP:
@@ -487,9 +567,10 @@ function walk(p: schema.Piece): Walk {
       case opcode.FUNC:
       case opcode.STACK:
       case opcode.ADDR:
-        push(w, [], [])
+        w.stack.push(0)
       case opcode.LOAD:
-        push(w, at(w.slotOwn, n), at(w.slotDer, n))
+        const saved = w.savedSlots.size == 0 ? null : w.savedSlots.get(n)
+        w.stack.push(saved == null ? 0 : saved)
       case opcode.SAVE:
         if (top >= 0) {
           if (tagged == STORE || tagged == FIRST) {
@@ -498,10 +579,14 @@ function walk(p: schema.Piece): Walk {
               w.holding.push(n)
             }
           } else {
-            escape(w, w.own[top])
-            escape(w, w.der[top])
-            w.slotOwn.set(n, w.own[top])
-            w.slotDer.set(n, w.der[top])
+            const value = w.stack[top]
+            if (value != 0) {
+              escape(w, members(w, value, true), i, false, n, -1)
+              escape(w, members(w, value, false), i, true, n, -1)
+              w.savedSlots.set(n, value)
+            } else if (w.savedSlots.size > 0) {
+              w.savedSlots.delete(n)
+            }
             if (!w.entered && !listed(w.preset, n)) {
               w.preset.push(n)
             }
@@ -510,67 +595,72 @@ function walk(p: schema.Piece): Walk {
         pop(w, gone)
       case opcode.READ:
         if (top >= 0) {
-          const from = join(w.own[top], w.der[top])
-          pop(w, gone)
-          push(w, [], from)
+          const value = w.stack[top]
+          if (value > 0) { w.stack[top] = derived(w, value) }
         }
       case opcode.PUT:
         if (top >= 0) {
           if (tagged == PUT) {
             landing(w, "put", true)
-          } else if (live(w, w.own[top])) {
+          } else if (w.stack[top] > 0 && live(w, members(w, w.stack[top], true))) {
             w.error = `holds: ${w.name}: a made value is put without keep`
           } else {
-            escape(w, w.der[top])
+            escape(w, members(w, w.stack[top], false), i, true, -1, top > 0 ? single(w.stack[top - 1]) : -1)
           }
         }
         pop(w, gone)
         pop(w, gone)
       case opcode.DUP:
         if (top >= 0) {
-          push(w, w.own[top], w.der[top])
+          const value = w.stack[top]
+          w.stack.push(value)
         }
       case opcode.DROP:
       case opcode.FLAG:
         pop(w, gone)
       case opcode.SWAP:
         if (top >= 1) {
-          const own = w.own[top]
-          const der = w.der[top]
-          w.own[top] = w.own[top - 1]
-          w.der[top] = w.der[top - 1]
-          w.own[top - 1] = own
-          w.der[top - 1] = der
+          const value = w.stack[top]
+          w.stack[top] = w.stack[top - 1]
+          w.stack[top - 1] = value
         }
       case opcode.UNARY:
         pop(w, gone)
-        push(w, [], [])
+        w.stack.push(0)
       case opcode.AWAIT:
         call = i
         if (top >= 0) {
-          const from = join(w.own[top], w.der[top])
-          pop(w, gone)
-          push(w, [], from)
+          const value = w.stack[top]
+          if (value > 0) { w.stack[top] = derived(w, value) }
         }
       case opcode.BINARY:
-        if (top >= 1) {
+        if (top >= 1 && w.stack[top] == 0 && w.stack[top - 1] == 0) {
+          w.stack.pop()
+        } else if (top >= 1) {
           const operator = ilist.text(p, word)
           const sum = operator == "+" || operator == "-"
-          const from = sum ? join(join(join(w.own[top], w.der[top]), w.own[top - 1]), w.der[top - 1]) : []
-          pop(w, gone)
-          pop(w, gone)
-          push(w, [], from)
+          if (sum) {
+            const left = w.stack[top - 1]
+            const right = w.stack[top]
+            w.stack.pop()
+            const first = derived(w, right)
+            const second = derived(w, left)
+            w.stack[top - 1] = merge(w, first, second)
+          } else {
+            pop(w, gone)
+            pop(w, gone)
+            w.stack.push(0)
+          }
         }
       case opcode.LABEL:
         if (open) {
-          land(w, n, w.own, w.der, w.pending)
+          land(w, n, w.stack, w.pending)
         }
         const joined = w.saved.get(n)
         if (joined == null) {
           continue
         }
-        w.own = joined.own
-        w.der = joined.der
+        w.stack = joined.stack
         w.pending = joined.pending
         open = true
         crossing(w, false)
@@ -580,7 +670,7 @@ function walk(p: schema.Piece): Walk {
         }
       case opcode.JUMP:
         crossing(w, false)
-        land(w, n, w.own, w.der, w.pending)
+        land(w, n, w.stack, w.pending)
         open = false
         w.pending = []
       case opcode.ZERO:
@@ -588,32 +678,37 @@ function walk(p: schema.Piece): Walk {
         settle(w, p, gone, i, true)
         gone = []
         crossing(w, false)
-        land(w, n, w.own, w.der, w.pending)
+        land(w, n, w.stack, w.pending)
       case opcode.CALL:
       case opcode.INTR:
         const name = ilist.text(p, word)
-        if (name != GAIN && name != owns.KEEP) { call = i }
-        const lent = code == opcode.INTR ? name != "invoke" : name.startsWith("rt_") && name != GAIN && name != owns.KEEP
-        let from: int[] = []
-        for (let k = 0; k < n && w.own.length > 0; k += 1) {
-          const last = w.own.length - 1
+        if (!gaining(name)) { call = i }
+        const lent = code == opcode.INTR ? name != "invoke" : name.startsWith("rt_") && !gaining(name)
+        let from = 0
+        for (let k = 0; k < n && w.stack.length > 0; k += 1) {
           if (lent) {
-            from = join(join(from, w.own[last]), w.der[last])
+            const value = w.stack[w.stack.length - 1]
+            w.stack.pop()
+            if (value != 0) {
+              const next = derived(w, value)
+              from = merge(w, from, next)
+            }
+          } else {
+            pop(w, gone)
           }
-          pop(w, gone)
         }
-        push(w, [], from)
+        w.stack.push(from)
       case opcode.SPAWN:
       case opcode.NAMED:
         call = i
         for (let k = code == opcode.NAMED ? -2 : 0; k < n; k += 1) {
           pop(w, gone)
         }
-        push(w, [], [])
+        w.stack.push(0)
       case opcode.RETURN:
       case opcode.RAISE:
         landing(w, code == opcode.RETURN ? "returned" : "raised", false)
-        if (w.own.length != 1) {
+        if (w.stack.length != 1) {
           w.deep.set(i, true)
         }
         w.leaving.set(i, w.pending)
@@ -627,14 +722,17 @@ function walk(p: schema.Piece): Walk {
           w.passes = true
         } else {
           w.handlers.set(n, true)
-          land(w, n, [[]], [[]], w.pending)
+          land(w, n, [0], w.pending)
         }
         for (const id of w.later) {
           w.pending = without(w.pending, id)
         }
         w.later = []
     }
-    settle(w, p, gone, i, false)
+    if (gone.length > 0) {
+      settle(w, p, gone, i, false)
+      gone = []
+    }
     tagged = 0
   }
   return w
@@ -656,7 +754,7 @@ function begin(mut q: schema.Piece, w: Walk, argc: int, kept: int[], late: int[]
   for (const slot of w.holding) {
     if (w.entered ? listed(w.preset, slot) : slot < argc) {
       ilist.load(q, slot)
-      ilist.call(q, own ? owns.KEEP : GAIN, 1)
+      ilist.call(q, own ? owns.KEEP : HOLD, 1)
       ilist.save(q, slot)
     } else {
       clear(q, slot)
@@ -670,15 +768,72 @@ function begin(mut q: schema.Piece, w: Walk, argc: int, kept: int[], late: int[]
   }
 }
 
-function renewed(p: schema.Piece, holding: int[]): Map<int, int[]> {
-  let found: Map<int, int[]> = new Map()
-  if (p.ops.indexOf(tag(REPEAT)) < 0) { return found }
-  if (p.ops.indexOf(tag(OPEN)) >= 0) {
-    const levels = jobs.depths(p)
-    for (let i = 0; i < p.ops.length; i += 1) {
-      if (jobs.returns(p, levels, i)) { return found }
+function resumed(p: schema.Piece): bool {
+  if (p.ops.indexOf(tag(OPEN)) < 0) { return false }
+  const levels = jobs.depths(p)
+  for (let i = 0; i < p.ops.length; i += 1) {
+    if (jobs.returns(p, levels, i)) { return true }
+  }
+  return false
+}
+
+function hidden(p: schema.Piece, w: Walk): Map<int, int> {
+  let found: Map<int, int> = new Map()
+  if (w.fled.length == 0) { return found }
+  let scopes: int[] = []
+  let entries: Map<int, int> = new Map()
+  let ends: Map<int, int> = new Map()
+  let written: Map<int, int> = new Map()
+  let used: Map<int, int> = new Map()
+  for (let i = 0; i < p.ops.length; i += 1) {
+    const word = p.ops[i]
+    const code = word & 127
+    const n = word >> 32
+    if (code == opcode.HOLD && n >= TURN) {
+      const entry = entries.get(word)
+      if (entry == null) { entries.set(word, i) }
+      scopes.push(entry == null ? i : entry)
+    } else if (word == tag(DONE)) {
+      ends.set(scopes[scopes.length - 1], i)
+      scopes.pop()
+    } else if (word == tag(MADE) && scopes.length > 0) {
+      const id = w.made.get(i)
+      if (id != null) { found.set(id, scopes[scopes.length - 1]) }
+    } else if (code == opcode.SAVE || code == opcode.ADDR || code == opcode.LOAD) {
+      if (!written.has(n)) { written.set(n, code == opcode.SAVE ? i : -1) }
+      used.set(n, i)
     }
   }
+  if (found.size == 0 || resumed(p)) { return new Map() }
+  let seen: Map<int, bool> = new Map()
+  for (const flight of w.fled) {
+    const start = found.get(flight.id)
+    const end = start == null ? null : ends.get(start)
+    if (start == null || end == null) { continue }
+    seen.set(flight.id, true)
+    if (flight.into >= 0 || flight.at > end) { continue }
+    const first = written.get(flight.slot)
+    const last = used.get(flight.slot)
+    const inside = first != null && last != null && first > start && last < end
+    if (!inside && (!flight.part || flight.slot < 0 || listed(p.lends, flight.slot))) { found.delete(flight.id) }
+  }
+  for (const id of found.keys()) {
+    if (!seen.has(id)) { found.delete(id) }
+  }
+  for (let i = w.fled.length - 1; i >= 0; i -= 1) {
+    const flight = w.fled[i]
+    const start = found.get(flight.id)
+    const end = start == null ? null : ends.get(start)
+    if (flight.into < 0 || start == null || end == null || flight.at > end) { continue }
+    const other = found.get(flight.into)
+    if (other == null || other != start || !w.temps[flight.into].late) { found.delete(flight.id) }
+  }
+  return found
+}
+
+function renewed(p: schema.Piece, holding: int[]): Map<int, int[]> {
+  let found: Map<int, int[]> = new Map()
+  if (p.ops.indexOf(tag(REPEAT)) < 0 || resumed(p)) { return found }
   let scopes: int[] = []
   let entries: Map<int, int> = new Map()
   let starts: Map<int, int> = new Map()
@@ -715,6 +870,17 @@ function renewed(p: schema.Piece, holding: int[]): Map<int, int[]> {
   return found
 }
 
+function uninterrupted(releases: int[], i: int): bool {
+  let lo = 0
+  let hi = releases.length / 2
+  while (lo < hi) {
+    const mid = (lo + hi) / 2
+    if (releases[mid * 2] < i * 2 - 3) { lo = mid + 1 }
+    else { hi = mid }
+  }
+  return lo * 2 == releases.length || releases[lo * 2] > i * 2
+}
+
 function act(p: schema.Piece, found: Walk, own: bool): schema.Piece {
   let w = found
   let q = lower.piece(p.name, p.argc, p.slots)
@@ -730,13 +896,13 @@ function act(p: schema.Piece, found: Walk, own: bool): schema.Piece {
         w.temps[id].slot = ilist.temp(q)
         kept.push(w.temps[id].slot)
       }
-    } else if (temp.late || temp.ends.length == 0) {
+    } else if (temp.late || temp.end == -1) {
       w.temps[id].late = true
       w.temps[id].slot = ilist.temp(q)
       late.push(w.temps[id].slot)
-    } else if (!temp.crossed && temp.ends.length == 1) {
+    } else if (!temp.crossed && temp.end >= 0) {
       const next = temp.at + 1
-      w.temps[id].slot = (p.ops[next] & 127) == opcode.DROP && temp.ends[0] == next * 2 + 1 ? INLINE : SIMPLE
+      w.temps[id].slot = (p.ops[next] & 127) == opcode.DROP && temp.end == next * 2 + 1 ? INLINE : SIMPLE
     } else {
       w.temps[id].slot = ilist.temp(q)
       kept.push(w.temps[id].slot)
@@ -744,15 +910,14 @@ function act(p: schema.Piece, found: Walk, own: bool): schema.Piece {
   }
   const all = join(join(w.holding, kept), late)
   const cleanup = all.length > 0
+  const restart = (cleanup || w.temps.length > 0) && resumed(p)
   const pad = cleanup ? ilist.label(q) : -1
   let moved: Map<int, int> = new Map()
-  let skipped: Map<int, bool> = new Map()
   for (const i of w.leaving.keys()) {
     if (i >= 2 && (p.ops[i] & 127) == opcode.RETURN && gains(p, i - 1) && (p.ops[i - 2] & 127) == opcode.LOAD) {
       const slot = ilist.value(p, p.ops[i - 2])
-      if (listed(w.holding, slot) && (slot >= p.argc || w.entered) && !w.before.has(i) && !w.before.has(i - 1) && !w.after.has(i - 1) && !w.after.has(i - 2)) {
+      if (listed(w.holding, slot) && (slot >= p.argc || w.entered) && uninterrupted(w.releases, i)) {
         moved.set(i, slot)
-        skipped.set(i - 1, true)
       }
     }
   }
@@ -761,23 +926,40 @@ function act(p: schema.Piece, found: Walk, own: bool): schema.Piece {
   }
   let free: int[] = []
   let blocks: int[][] = []
-  const turns = renewed(p, w.holding)
+  let turns = renewed(p, w.holding)
+  const hiding = hidden(p, w)
+  for (const id of hiding.keys()) {
+    const start = hiding.get(id)
+    if (start == null || !w.temps[id].late) { continue }
+    turns.set(start, join(at(turns, start), [w.temps[id].slot]))
+  }
   let spare = -1
   let tagged = 0
   let raised = false
   let normal = -1
+  let cursor = 0
+  let next = w.releases.length == 0 ? -1 : w.releases[0]
   for (let i = 0; i < p.ops.length; i += 1) {
     const word = p.ops[i]
     const code = word & 127
-    const n = ilist.value(p, word)
-    for (const id of at(w.before, i)) {
+    const n = word >> 32
+    while (next == i * 2) {
+      const id = w.releases[cursor + 1]
       release(q, w, free, id)
+      cursor += 2
+      next = cursor == w.releases.length ? -1 : w.releases[cursor]
     }
     if (code == opcode.HOLD) {
       if (n >= TURN) {
         for (const slot of at(turns, i)) {
           lose(q, slot)
           clear(q, slot)
+        }
+      } else if (n == LEFT || n == SPENT) {
+        for (const id of at(w.left, i)) {
+          if (!w.temps[id].late) { continue }
+          lose(q, w.temps[id].slot)
+          clear(q, w.temps[id].slot)
         }
       } else if (n == OPEN) {
         blocks.push([])
@@ -846,7 +1028,7 @@ function act(p: schema.Piece, found: Walk, own: bool): schema.Piece {
       ilist.read(q)
       ilist.swap(q)
       ilist.load(q, spare)
-      ilist.put(q)
+      ilist.copy(q, p, word)
       ilist.heap(q)
       ilist.swap(q)
       ilist.call(q, LOSE, 2)
@@ -874,12 +1056,11 @@ function act(p: schema.Piece, found: Walk, own: bool): schema.Piece {
       ilist.jump(q, pad)
       raised = true
     } else if (code == opcode.RAISE && cleanup) {
-      everything(q, all)
-      ilist.copy(q, p, word)
+      failing(q, all, kept, restart)
     } else if (code == opcode.CHECK && n < 0 && cleanup) {
       ilist.check(q, pad)
       raised = true
-    } else if (!skipped.has(i)) {
+    } else if (code != opcode.CALL || moved.size == 0 || !moved.has(i + 1)) {
       ilist.copy(q, p, word)
     }
     if (armed && kept.length > 0 && code == opcode.CALL && ilist.text(p, word) == "rt_fault.landed") {
@@ -905,8 +1086,11 @@ function act(p: schema.Piece, found: Walk, own: bool): schema.Piece {
       }
     }
     tagged = 0
-    for (const id of at(w.after, i)) {
+    while (next == i * 2 + 1) {
+      const id = w.releases[cursor + 1]
       release(q, w, free, id)
+      cursor += 2
+      next = cursor == w.releases.length ? -1 : w.releases[cursor]
     }
   }
   if (normal >= 0) {
@@ -917,12 +1101,12 @@ function act(p: schema.Piece, found: Walk, own: bool): schema.Piece {
   }
   if (raised) {
     ilist.here(q, pad)
-    everything(q, all)
-    ilist.raise(q)
+    failing(q, all, kept, restart)
   }
   let out = finished(p, q)
   out.holding = all
   out.temporary = q.temporary
+  if (restart) { out.interrupted = join(kept, q.temporary) }
   return out
 }
 
@@ -934,7 +1118,24 @@ function belong(mut blocks: int[][], slot: int) {
 
 function gains(p: schema.Piece, i: int): bool {
   const word = p.ops[i]
-  return (word & 127) == opcode.CALL && ilist.value(p, word) == 1 && (ilist.text(p, word) == GAIN || ilist.text(p, word) == owns.KEEP)
+  return (word & 127) == opcode.CALL && ilist.value(p, word) == 1 && gaining(ilist.text(p, word))
+}
+
+function failing(mut q: schema.Piece, slots: int[], pending: int[], restart: bool) {
+  if (restart) {
+    const leave = ilist.label(q)
+    ilist.dup(q)
+    ilist.call(q, "rt_job.rejoins", 1)
+    ilist.zero(q, leave)
+    for (const slot of pending) {
+      lose(q, slot)
+      clear(q, slot)
+    }
+    ilist.raise(q)
+    ilist.here(q, leave)
+  }
+  everything(q, slots)
+  ilist.raise(q)
 }
 
 function everything(mut q: schema.Piece, slots: int[]) {
@@ -949,7 +1150,7 @@ function release(mut q: schema.Piece, w: Walk, mut free: int[], id: int) {
     return
   }
   lose(q, slot)
-  if (w.temps[id].crossed || w.temps[id].ends.length != 1) {
+  if (w.temps[id].crossed || w.temps[id].end < 0) {
     clear(q, slot)
   } else {
     free.push(slot)
@@ -988,9 +1189,57 @@ function protect(t: schema.Tree, mut functions: schema.Piece[]) {
 }
 
 const WATCH = "rt_fault.watch"
+const FORGET = "rt_fault.forget"
 
 function watched(p: schema.Piece): int[] {
-  return p.holding.length > 0 && p.texts.indexOf(WATCH) >= 0 ? p.holding : []
+  if (p.holding.length == 0 || p.texts.indexOf(WATCH) < 0) { return [] }
+  for (const word of p.ops) {
+    if ((word & 127) == opcode.CALL && ilist.text(p, word) == WATCH) { return p.holding }
+  }
+  return []
+}
+
+function spots(p: schema.Piece): int[] {
+  let spot: int[] = []
+  for (let k = 0; k < p.labels; k += 1) { spot.push(-1) }
+  for (let i = 0; i < p.ops.length; i += 1) {
+    if ((p.ops[i] & 127) == opcode.LABEL) { spot[ilist.value(p, p.ops[i])] = i }
+  }
+  return spot
+}
+
+function leaves(p: schema.Piece, slots: int[], at: int): bool {
+  let i = at + 1
+  while (i + 3 < p.ops.length && p.ops[i] == opcode.HEAP && (p.ops[i + 1] & 127) == opcode.LOAD && empty(p, slots, i + 1) && (p.ops[i + 2] & 127) == opcode.CALL && ilist.text(p, p.ops[i + 2]) == LOSE && p.ops[i + 3] == opcode.DROP) { i += 4 }
+  return i < p.ops.length && p.ops[i] == opcode.RETURN
+}
+
+function first(p: schema.Piece, slots: int[], spot: int[]): int {
+  let from = -1
+  for (let i = 0; i < p.ops.length && from < 0; i += 1) {
+    const code = p.ops[i] & 127
+    if (code != opcode.SAVE && code != opcode.ADDR || !listed(slots, ilist.value(p, p.ops[i]))) { continue }
+    if (code != opcode.SAVE || i == 0 || p.ops[i - 1] != opcode.CONST) { from = i }
+  }
+  if (from <= 0) { return 0 }
+  for (let i = 0; i < p.ops.length; i += 1) {
+    const code = p.ops[i] & 127
+    const to = ilist.value(p, p.ops[i])
+    if (code != opcode.JUMP && code != opcode.ZERO && code != opcode.CHECK || to < 0) { continue }
+    if (spot[to] < 0) { return 0 }
+    if ((i < from) == (spot[to] < from)) { continue }
+    if (i > from || code != opcode.JUMP || !leaves(p, slots, spot[to])) { return 0 }
+  }
+  return from
+}
+
+function empty(p: schema.Piece, slots: int[], i: int): bool {
+  const code = p.ops[i] & 127
+  if (code == opcode.LOAD || code == opcode.SAVE) {
+    const slot = ilist.value(p, p.ops[i])
+    return slot >= p.argc && listed(slots, slot)
+  }
+  return p.ops[i] == opcode.CONST && i + 1 < p.ops.length && (p.ops[i + 1] & 127) == opcode.SAVE && empty(p, slots, i + 1)
 }
 
 function protected(t: schema.Tree, p: schema.Piece): schema.Piece {
@@ -1005,23 +1254,37 @@ function protected(t: schema.Tree, p: schema.Piece): schema.Piece {
     const offset = arm ? (p.argc > 8 && slot < p.argc ? p.argc - slot : slot - frame) * 2 : frame - slot + (slot < p.argc ? t.target.debug ? 2 : 1 : 0)
     table += jobs.digits(offset + 0x8000000, 4)
   }
-  for (const slot of p.temporary) { clear(q, slot) }
-  ilist.heap(q)
-  ilist.address(q, frame)
-  ilist.data(q, table)
-  ilist.call(q, WATCH, 3)
-  ilist.drop(q)
+  const spot = spots(p)
+  const from = first(p, slots, spot)
   for (let i = 0; i < p.ops.length; i += 1) {
     const word = p.ops[i]
     const code = word & 127
-    if (code == opcode.RETURN || code == opcode.RAISE) {
+    if (i < from && empty(p, slots, i)) {
+      if (code == opcode.LOAD) { ilist.number(q, 0) }
+      continue
+    }
+    if (i < from && code == opcode.JUMP && spot[ilist.value(p, word)] > from) {
+      ilist.finish(q)
+      continue
+    }
+    if (i == from) {
+      for (const slot of from == 0 ? p.temporary : slots) {
+        if (from == 0 || slot >= p.argc) { clear(q, slot) }
+      }
       ilist.heap(q)
       ilist.address(q, frame)
-      ilist.call(q, "rt_fault.forget", 2)
+      ilist.data(q, table)
+      ilist.call(q, WATCH, 3)
+      ilist.drop(q)
+    }
+    if (i >= from && (code == opcode.RETURN || code == opcode.RAISE)) {
+      ilist.heap(q)
+      ilist.address(q, frame)
+      ilist.call(q, FORGET, 2)
       ilist.drop(q)
     }
     ilist.copy(q, p, word)
-    if (code == opcode.DROP && i >= 2 && (p.ops[i - 1] & 127) == opcode.CALL && ilist.text(p, p.ops[i - 1]) == LOSE && (p.ops[i - 2] & 127) == opcode.LOAD) {
+    if (code == opcode.DROP && i >= from + 2 && (p.ops[i - 1] & 127) == opcode.CALL && ilist.text(p, p.ops[i - 1]) == LOSE && (p.ops[i - 2] & 127) == opcode.LOAD) {
       const slot = ilist.value(p, p.ops[i - 2])
       if (listed(p.temporary, slot)) { clear(q, slot) }
     }

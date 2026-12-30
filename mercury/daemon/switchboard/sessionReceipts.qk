@@ -430,3 +430,39 @@ function writeSessionCloseReceipts(home: string, sessionId: string, closedBy: Se
   appendSessionReceipt(home, sessionId, { at, by: agentName ?? "session", kind: "agent-close", summary: final.text, details: { kind: "map", map: closing } })
   return 2
 }
+
+let closing = 0
+
+door function closes(home: string, sessionId: string, closedBy: SessionCloseSeam, agentName: string | null) uses files, clock, screen {
+  closing += 1
+  jobs.kept(spawn closed(home, sessionId, closedBy, agentName))
+}
+
+door function closedOne() {
+  closing -= 1
+}
+
+door function closingNow(): int {
+  return closing
+}
+
+function closed(home: string, sessionId: string, closedBy: SessionCloseSeam, agentName: string | null): int uses files, clock, screen {
+  try {
+    return oneAtATime.inOrder(receiptsPathOf(home, sessionId), () => closeSaid(home, sessionId, closedBy, agentName))
+  } finally {
+    closedOne()
+  }
+}
+
+function closeSaid(home: string, sessionId: string, closedBy: SessionCloseSeam, agentName: string | null): int uses files, clock, screen {
+  return writeSessionCloseReceipts(home, sessionId, closedBy, agentName) catch (e: files.NotFound | files.Denied) {
+    screen.error(`[daemon] the ${closedBy} close receipts of session ${sessionId} were not written: ${e.path} could not be written`)
+    return 0
+  }
+}
+
+function awaitCloses() uses clock {
+  while (closingNow() > 0) {
+    pace.beat(50, "the last receipts of the chats are written before the daemon ends")
+  }
+}

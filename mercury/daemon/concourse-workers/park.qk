@@ -300,6 +300,33 @@ function parkConcourseSession(sessionId: string, by: string, reason: string | nu
   return out
 }
 
+function leftItsCrew(runnerId: string, by: string) uses files, shell, screen, clock fails storeLock.LockBusy | concourseStore.RecordsUnread {
+  const now = clock.now()
+  concourseStore.updateConcourseWorkers(held => {
+    let workers = held
+    const rec = workers.get(runnerId)
+    if (rec != null && rec.endedAt == null) {
+      const next = `${concourseAdmission.CONCOURSE_SHORT_PREFIX}${rec.pid ?? 0}`
+      workers.set(next, { ...concourseRecord.stampParked(rec, by, turnCut.MERCURY_MOVED.stopped, now), runnerId: next, pid: null, procStart: null, procBirth: null })
+      workers.set(runnerId, { ...rec, endedAt: now, parkReason: turnCut.MERCURY_MOVED.stopped, spawnedAt: rec.spawnedAt - 1, focusedAt: null, focusedBy: null, focusedAlso: null })
+    }
+    return workers
+  })
+}
+
+function leftProcessEnded(runnerId: string) uses files, shell, screen, clock fails storeLock.LockBusy | concourseStore.RecordsUnread {
+  const left = recordOf(runnerId)
+  if (left == null || !concourseRecord.leftItsCrew(left)) {
+    return
+  }
+  concourseStore.updateConcourseWorkers(held => {
+    let workers = held
+    const rec = workers.get(runnerId)
+    if (rec != null && concourseRecord.leftItsCrew(rec)) workers.delete(runnerId)
+    return workers
+  })
+}
+
 function holderLeftWordsOf(sessionId: string, pid: int): string | null uses files, shell {
   const rec = concourseStore.readSessionWorkers().values().find(r => r.sessionId == sessionId && r.pid == pid)
   return turnCut.holderStoppedAs(rec?.parkReason ?? rec?.parkIntent?.reason ?? rec?.parkRequestedReason)?.words

@@ -58,7 +58,7 @@ function describeMcpConnectFailure(message: string, transport: string, command: 
         return `command not executable: ${named} (${code}) — check its permissions, then retry from /mcp`
       }
     }
-    if (message.includes(windowsBatchLine.NOT_CARRIED)) {
+    if (message.includes(windowsBatchLine.NOT_CARRIED) || message.includes(windowsPaths.NO_START)) {
       return message
     }
     const tail = stderrTail.trim()

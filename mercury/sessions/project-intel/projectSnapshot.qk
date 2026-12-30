@@ -1,19 +1,17 @@
 const CHANGED_CAP = 200
-const NO_DIGEST_TTL_MS = 30000
-const SNAPSHOTS_KEPT = 8
+const MAPS_KEPT = 8
 const FOREVER = 0x3fffffffffffffff
 
 type GitFactsRead = { facts: projectIntelContracts.GitFacts, headSha: string | null, branch: string | null }
 
-type Held = { snapshot: projectIntelContracts.ProjectIntelSnapshot, seen: clock.Mark }
+type Held = { map: projectIntelContracts.ProjectMap, seen: clock.Mark }
 
 const BUILD_GLANCE_MS = 5
 
 let cache: Map<string, Held> = new Map()
 cache(8) let builds: Map<string, int> = new Map()
-cache(8) let measures: Map<string, int> = new Map()
 
-door function build(owner: string, workspace: string) uses files, shell, clock, random, screen {
+door function build(owner: string, workspace: string) uses files, shell {
   const token = builds.get(owner)
   if (token == null || jobs.ended(token)) {
     builds.set(owner, jobs.kept(spawn built(owner, workspace)))
@@ -25,44 +23,16 @@ door function building(owner: string): bool {
   return token != null && !jobs.ended(token)
 }
 
-door function startMeasure(owner: string, workspace: string) uses files, shell, clock, random, screen {
-  measures.set(owner, jobs.kept(spawn measure(owner, workspace)))
-}
-
-door function measuring(owner: string): bool {
-  const token = measures.get(owner)
-  return token != null && !jobs.ended(token)
-}
-
 door function held(owner: string): Held | null {
   return cache.get(owner)
 }
 
-door function validatedAt(owner: string, digest: string, at: int): projectIntelContracts.ProjectIntelSnapshot | null {
-  let snapshot = cache.get(owner)?.snapshot
-  if (snapshot == null || snapshot.generation.treeDigest != digest) {
-    return null
-  }
-  snapshot.generation.validatedAtMs = at
-  cache.set(owner, { snapshot, seen: clock.mark() })
-  return snapshot
-}
-
-door function measured(owner: string, digest: string | null) {
-  let had = cache.get(owner)
-  if (had == null || had.snapshot.generation.treeDigest != null) {
-    return
-  }
-  had.snapshot.generation.treeDigest = digest
-  cache.set(owner, had)
-}
-
-door function keep(owner: string, snapshot: projectIntelContracts.ProjectIntelSnapshot) {
+door function keep(owner: string, map: projectIntelContracts.ProjectMap) {
   cache.delete(owner)
-  if (cache.size >= SNAPSHOTS_KEPT) {
+  if (cache.size >= MAPS_KEPT) {
     cache.delete(cache.keys()[0])
   }
-  cache.set(owner, { snapshot, seen: clock.mark() })
+  cache.set(owner, { map, seen: clock.mark() })
 }
 
 function gitFacts(workspace: string): GitFactsRead uses files, shell {
@@ -88,86 +58,58 @@ function instructionFacts(workspace: string): projectIntelContracts.InstructionF
   }
 }
 
-function built(owner: string, workspace: string): int uses files, shell, clock, random, screen {
-  keep(owner, buildSnapshot(owner, workspace))
+function mapOf(workspace: string): projectIntelContracts.ProjectMap uses files, shell {
+  return {
+    surface: repoSurfaceMap.scanRepoSurface(workspace),
+    instructions: instructionFacts(workspace),
+    knowledge: { wikiIndex: folders.exists(hostPaths.joinedAll(workspace, ["docs", "wiki", "INDEX.md"])) },
+  }
+}
+
+function built(owner: string, workspace: string): int uses files, shell {
+  keep(owner, mapOf(workspace))
   return 0
 }
 
-function measure(owner: string, workspace: string): int uses files, shell, clock, random, screen {
-  measured(owner, verificationState.computeWorkingTreeDigest(workspace, false))
-  return 0
+function projectMap(workspace: string, maxStaleMs: int): projectIntelContracts.ProjectMap uses files, shell, clock {
+  const owner = executionOwner.projectOwner(workspace)
+  while (building(owner)) {
+    clock.sleep(BUILD_GLANCE_MS)
+  }
+  const kept = held(owner)
+  if (kept != null && clock.mark() - kept.seen < maxStaleMs) {
+    return kept.map
+  }
+  build(owner, workspace)
+  while (building(owner)) {
+    clock.sleep(BUILD_GLANCE_MS)
+  }
+  return held(owner)?.map ?? mapOf(workspace)
 }
 
-function buildSnapshot(owner: string, workspace: string): projectIntelContracts.ProjectIntelSnapshot uses files, shell, clock, random, screen {
+function projectNow(workspace: string): projectIntelContracts.ProjectIntelSnapshot uses files, shell, clock {
   const t0 = clock.awake()
   const asked = spawn gitFacts(workspace)
-  startMeasure(owner, workspace)
-  const surface = repoSurfaceMap.scanRepoSurface(workspace)
+  const map = mapOf(workspace)
   const git = await asked catch (e: Fault) {
     gitFacts(workspace)
   }
-  const ready = !measuring(owner)
-  const treeDigest = ready ? verificationState.cachedDigest(workspace)?.digest ?? null : null
+  const truncated = map.surface != null && map.surface.truncated
   let omissions: string[] = []
-  if (surface != null && surface.truncated) {
+  if (truncated) {
     omissions.push("surface scan capped (large tree \u{2014} map partial)")
   }
   if (git.facts.changedTruncated) {
     omissions.push(`changed paths capped at ${CHANGED_CAP}`)
   }
-  if (ready && treeDigest == null) {
-    omissions.push("no tree digest (not a git repo or git unavailable)")
-  }
   return {
     schema: 1,
     workspace,
-    generation: { treeDigest, headSha: git.headSha, branch: git.branch, scannedAtMs: clock.now(), validatedAtMs: null, buildMs: clock.awake() - t0 },
-    surface,
+    generation: { headSha: git.headSha, branch: git.branch, scannedAtMs: clock.now(), buildMs: clock.awake() - t0 },
+    surface: map.surface,
     git: git.facts,
-    instructions: instructionFacts(workspace),
-    knowledge: { wikiIndex: folders.exists(hostPaths.joinedAll(workspace, ["docs", "wiki", "INDEX.md"])) },
-    caps: { surfaceTruncated: surface != null && surface.truncated, changedCap: CHANGED_CAP, omissions },
+    instructions: map.instructions,
+    knowledge: map.knowledge,
+    caps: { surfaceTruncated: truncated, changedCap: CHANGED_CAP, omissions },
   }
-}
-
-function getProjectSnapshot(workspace: string, maxStaleMs: int | null): projectIntelContracts.SnapshotRead | null uses files, shell, clock, random, screen {
-  if (!projectIntelContracts.projectIntelEnabled()) {
-    return null
-  }
-  const owner = executionOwner.projectOwner(workspace)
-  while (maxStaleMs != null && building(owner)) {
-    clock.sleep(BUILD_GLANCE_MS)
-  }
-  const kept = held(owner)
-  if (kept != null) {
-    const digest = kept.snapshot.generation.treeDigest
-    const age = clock.mark() - kept.seen
-    if (maxStaleMs != null && age < maxStaleMs) {
-      return { snapshot: kept.snapshot, from: "cache-ttl" }
-    }
-    if (digest != null) {
-      const current = verificationState.computeWorkingTreeDigest(workspace, false)
-      if (current != null && current == digest) {
-        const validated = validatedAt(owner, current, clock.now())
-        if (validated != null) {
-          return { snapshot: validated, from: "cache-validated" }
-        }
-      }
-    } else if (age < NO_DIGEST_TTL_MS) {
-      return { snapshot: kept.snapshot, from: "cache-ttl" }
-    }
-  }
-  if (maxStaleMs != null) {
-    build(owner, workspace)
-    while (building(owner)) {
-      clock.sleep(BUILD_GLANCE_MS)
-    }
-    const shared = held(owner)
-    if (shared != null) {
-      return { snapshot: shared.snapshot, from: "fresh" }
-    }
-  }
-  const snapshot = buildSnapshot(owner, workspace)
-  keep(owner, snapshot)
-  return { snapshot, from: "fresh" }
 }

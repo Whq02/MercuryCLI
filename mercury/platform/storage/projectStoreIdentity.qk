@@ -45,7 +45,7 @@ function cardDir(store: string): string | null uses files {
 
 type Address = { spelling: string, file: string, stamp: string, folder: string }
 
-function newestTranscript(store: string, folder: string): Address | null uses files {
+function newestTranscript(store: string, folder: string): Address | null uses files, shell {
   const names = files.list(store) catch {
     return null
   }
@@ -73,7 +73,8 @@ function newestTranscript(store: string, folder: string): Address | null uses fi
   if (newest == "") {
     return null
   }
-  const spelling = transcriptCwd(paths.join(filesPath.style(), store, newest))
+  const path = paths.join(filesPath.style(), store, newest)
+  const spelling = quietly.ifAvailable(path, () => transcriptCwd(path))
   return spelling == null ? null : { spelling, file: newest, stamp: marked, folder: single && chats == 1 ? folder : "" }
 }
 
@@ -97,7 +98,7 @@ function transcriptCwd(newest: string): string | null uses files {
   return (quoted != null && quoted.kind == "string") ? quoted : null
 }
 
-function addressAt(store: string): Address | null uses files {
+function addressAt(store: string): Address | null uses files, shell {
   const card = fileStamp.at(`${store}/${CARD_FILE}`)
   const spelling = cardDir(store)
   return spelling == null ? newestTranscript(store, fileStamp.at(store)) : { spelling, file: CARD_FILE, stamp: card, folder: "" }
@@ -171,7 +172,7 @@ function ownsAddress(address: Address | null, name: string, identity: StoreDirec
   return address != null && sameIdentity(address.spelling, identity, rules) && keyedBySpelling(name, address.spelling, rules)
 }
 
-function olderSpellingStore(projects: string, identity: StoreDirectoryIdentity, candidate: string, rules: StoreSpellingRules): string | null uses files {
+function olderSpellingStore(projects: string, identity: StoreDirectoryIdentity, candidate: string, rules: StoreSpellingRules): string | null uses files, shell {
   let publishing = true
   let chosen = ""
   let chosenAt = 0
@@ -220,7 +221,7 @@ function folderOf(store: string): string | null uses files {
   return dir == "" ? cardDir(store) : dir
 }
 
-function foldersWithChats(projects: string): string[] uses files {
+function foldersWithChats(projects: string): string[] uses files, shell {
   let found: string[] = []
   const stores = files.list(projects) catch {
     return found
@@ -251,7 +252,7 @@ function storeIsOf(store: string, identity: StoreDirectoryIdentity, claims: bool
   return directoryIdentity.directoryIdentity(recorded).key == directoryIdentity.directoryIdentity(identity.canonical).key
 }
 
-function resolveProjectStore(projects: string, identity: StoreDirectoryIdentity, candidate: string, rules: StoreSpellingRules): string uses files {
+function resolveProjectStore(projects: string, identity: StoreDirectoryIdentity, candidate: string, rules: StoreSpellingRules): string uses files, shell {
   const own = paths.join(filesPath.style(), projects, candidate)
   if (!identity.exists || gitRoot.kindOf(projects, candidate) == "folder") {
     return own

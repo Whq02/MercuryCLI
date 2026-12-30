@@ -1,0 +1,24 @@
+type Held = { ids: int[], nodes: schema.Node[], needed: int, narrow: Map<int, int>, error: string, misfit: int, wanted: int }
+
+function hold(t: schema.Tree, b: schema.Table, s: schema.Scope, id: int): Held {
+  let held: Held = { ids: [], nodes: [], needed: b.needed.length, narrow: s.narrow, error: b.error, misfit: b.misfit, wanted: b.wanted }
+  gather(t, held, id)
+  return held
+}
+
+function gather(t: schema.Tree, mut held: Held, id: int) {
+  held.ids.push(id)
+  held.nodes.push(t.nodes[id])
+  for (const kid of t.nodes[id].kids) {
+    if (kid >= 0) { gather(t, held, kid) }
+  }
+}
+
+function back(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, held: Held) {
+  for (let i = 0; i < held.ids.length; i += 1) { t.nodes[held.ids[i]] = held.nodes[i] }
+  while (b.needed.length > held.needed) { b.needed.pop() }
+  s.narrow = held.narrow
+  b.error = held.error
+  b.misfit = held.misfit
+  b.wanted = held.wanted
+}

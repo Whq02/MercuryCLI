@@ -1,0 +1,306 @@
+const SITE = "#provided:"
+const FILES = "#provide_files"
+const CLOCK = "#provide_clock"
+const OPERATIONS = ["files.read", "files.write", "files.rename", "files.list", "files.append", "files.remove", "files.mkdir", "clock.now", "clock.sleep"]
+const METADATA = ["system", "target", "catalog", "build"]
+
+function active(b: schema.Table): bool {
+  return b.symbols.has(FILES) || b.symbols.has(CLOCK)
+}
+
+function recheck(t: schema.Tree, prior: freshcheck.Receipt, dirty: Map<int, bool>): bool {
+  if (prior.provided == true) { return true }
+  for (const unit of dirty.keys()) {
+    const file = t.files[unit]
+    if (file.supplied && (file.text.indexOf("PROVIDE_FILES") >= 0 || file.text.indexOf("PROVIDE_CLOCK") >= 0)) { return true }
+  }
+  return false
+}
+
+function key(name: string): string {
+  return name == "PROVIDE_FILES" ? FILES : name == "PROVIDE_CLOCK" ? CLOCK : ""
+}
+
+function register(mut t: schema.Tree, mut b: schema.Table, root: int) {
+  const name = t.nodes[root].text
+  const marker = key(name)
+  if (marker == "") { return }
+  const value = t.nodes[root].kids[1]
+  if (t.nodes[value].tag != tag.BOOL_LIT || t.nodes[value].text != "true") { return }
+  const other = bindings.found(b, marker)
+  if (other >= 0) {
+    diag.reject(t, b, root, `keep only one ${name}: ${bindings.moduleOf(t, other)} already provides this door`)
+    return
+  }
+  b.symbols.set(marker, root)
+}
+
+function registered(t: schema.Tree, b: schema.Table, root: int): bool {
+  const marker = key(t.nodes[root].text)
+  return marker != "" && bindings.found(b, marker) == root
+}
+
+function selected(t: schema.Tree, b: schema.Table, id: int, word: string): int {
+  const marker = bindings.found(b, word == "clock" ? CLOCK : FILES)
+  if (marker < 0) { return -1 }
+  const unit = syntax.unit(t, t.nodes[id].tok)
+  if (!t.files[unit].supplied || unit == syntax.unit(t, t.nodes[marker].tok)) { return -1 }
+  return marker
+}
+
+function bypasses(mut t: schema.Tree, mut b: schema.Table, id: int, file: int, name: string): bool {
+  if (!active(b)) { return false }
+  const target = syntax.named(t.files[file].name, name)
+  const decl = bindings.found(b, target)
+  if (decl < 0) { return false }
+  const fn = t.nodes[decl].tag == tag.GENERIC ? t.nodes[decl].kids[0] : decl
+  if (t.nodes[fn].tag != tag.FN) { return false }
+  const doors = needs.uses(t, fn)
+  const files = doors.indexOf("files") >= 0 || t.types[t.nodes[fn].ty] == typekey.LINES
+  if (files && selected(t, b, id, "files") >= 0 || doors.indexOf("clock") >= 0 && selected(t, b, id, "clock") >= 0) {
+    diag.reject(t, b, id, `call the supplied door directly: ${target} would bypass its provider`)
+    return true
+  }
+  return false
+}
+
+function matches(mut t: schema.Tree, mut b: schema.Table, decl: int, word: string, row: layout.Door): bool {
+  if (decl < 0 || t.nodes[decl].tag != tag.FN) { return false }
+  const params = t.nodes[t.nodes[decl].kids[0]].kids
+  if (params.length != row.takes.length + 1 || t.nodes[decl].ty != typekey.id(t, b, row.gives)) { return false }
+  for (let i = 0; i < params.length; i += 1) {
+    const want = i == 0 ? typekey.STRING : typekey.id(t, b, row.takes[i - 1])
+    if (t.nodes[params[i]].tag != tag.PARAM || t.nodes[params[i]].ty != want) { return false }
+  }
+  const doors = needs.uses(t, decl)
+  if (doors.length != 1 || doors[0] != word) { return false }
+  const failures = needs.failures(t, decl)
+  if (row.raiser == "") { return failures.length == 0 }
+  const known = t.index.throws.get(row.raiser)
+  const raiser = bindings.found(b, row.raiser)
+  if (known == null && raiser < 0) { return false }
+  const required = known == null ? needs.failures(t, raiser) : known
+  return sameFailures(failures, required)
+}
+
+function failures(t: schema.Tree, b: schema.Table, fn: int, variable: string): string[] {
+  const module = bindings.moduleOf(t, fn)
+  let names: string[] = []
+  for (const id of ast.tail(t, fn, 4)) {
+    const name = t.nodes[id].text
+    names.push(name == variable ? "" : typekey.qualifiedName(t, b, module, name))
+  }
+  return names
+}
+
+function change(mut t: schema.Tree, mut b: schema.Table, param: int, variable: string): int {
+  const site = t.nodes[param].kids[0]
+  const spelling = t.nodes[site].text
+  if (syntax.form(spelling) != syntax.FUNCTION) { return 0 }
+  let sig = syntax.signature(spelling)
+  if (sig.failures.length != 1 || sig.failures[0] != variable) { return 0 }
+  sig.failures = []
+  return typekey.qualify(t, b, site, bindings.moduleOf(t, param), syntax.callable(sig))
+}
+
+function updateModel(t: schema.Tree, b: schema.Table): int {
+  const decl = bindings.found(b, "spelt.update")
+  if (decl < 0 || t.nodes[decl].tag != tag.GENERIC) { return -1 }
+  const fn = t.nodes[decl].kids[0]
+  return t.nodes[fn].tag == tag.FN && !t.files[syntax.unit(t, t.nodes[fn].tok)].supplied ? decl : -1
+}
+
+function updates(mut t: schema.Tree, mut b: schema.Table, decl: int): bool {
+  const original = updateModel(t, b)
+  if (decl < 0 || original < 0 || t.nodes[decl].tag != tag.GENERIC) { return false }
+  const fn = t.nodes[decl].kids[0]
+  const model = t.nodes[original].kids[0]
+  const module = bindings.moduleOf(t, fn)
+  if (t.nodes[fn].tag != tag.FN || ast.fnGuard(t, fn) >= 0 || t.nodes[fn].kids[1] < 0 || typekey.resolve(t, b, t.nodes[fn].kids[1], module) != typekey.BOOL) { return false }
+  const names = specialize.params(t, decl)
+  const wanted = specialize.params(t, original)
+  const params = t.nodes[t.nodes[fn].kids[0]].kids
+  const formal = t.nodes[t.nodes[model].kids[0]].kids
+  if (names.length != 1 || wanted.length != 1 || params.length != 3 || formal.length != 3 || needs.uses(t, fn).join(",") != "files") { return false }
+  for (let i = 0; i < params.length; i += 1) {
+    const param = params[i]
+    if (t.nodes[param].tag != tag.PARAM || t.nodes[param].kids.length != 1) { return false }
+    if (i < 2 && typekey.resolve(t, b, t.nodes[param].kids[0], module) != typekey.STRING) { return false }
+  }
+  const callback = change(t, b, params[2], names[0])
+  if (callback == 0 || callback != change(t, b, formal[1], wanted[0])) { return false }
+  return sameFailures(failures(t, b, fn, names[0]), failures(t, b, model, wanted[0]))
+}
+
+function sameFailures(given: string[], required: string[]): bool {
+  if (given.length != required.length) { return false }
+  for (const failure of required) {
+    if (given.indexOf(failure) < 0) { return false }
+  }
+  return true
+}
+
+function location(mut t: schema.Tree, tok: int): string {
+  const file = syntax.unit(t, tok)
+  if (t.reviewing) {
+    while (t.lines.length <= file) { t.lines.push([]) }
+    if (t.lines[file].length == 0) {
+      const text = t.files[file].text
+      let starts = [0]
+      for (let i = 0; i < text.length; i += 1) {
+        if (text.charCodeAt(i) == 10) { starts.push(i + 1) }
+      }
+      t.lines[file] = starts
+    }
+  }
+  const line = dwarf.lined(t, tok)
+  return line > 0 ? `${t.files[file].path}:${line}` : diag.where(t, tok)
+}
+
+function call(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, marker: int, word: string, name: string): int {
+  const op = word + "." + name
+  const row = doortable.find(t.doors, op)
+  const target = syntax.named(bindings.moduleOf(t, marker), name)
+  const provider = bindings.found(b, target)
+  const update = op == "files.update"
+  const prior = t.nodes[id].ref
+  const supplied = provider >= 0 && prior >= 0 && (update ? t.nodes[prior].ref == provider : prior == provider)
+  const count = update ? 2 : row.takes.length
+  const supported = update || OPERATIONS.indexOf(op) >= 0
+  if (!supported || t.nodes[id].kids.length != count + (supplied ? 2 : 1) || t.nodes[id].text != "") {
+    if (!supplied && t.nodes[id].text == "") {
+      if (update) {
+        const model = updateModel(t, b)
+        if (model >= 0) { specialize.call(t, b, s, id, model, typekey.BOOL) }
+        diag.reject(t, b, id, "call files.update(path, change) here: the selected provider does not support a file mode")
+      } else if (supported) {
+        methods.door(t, b, s, id, op, 0)
+      } else if (row.name == "" && bindings.found(b, op) < 0 && (word != "files" || methods.SPELT.indexOf(name) < 0)) {
+        diag.reject(t, b, id, methods.operations(t, word, name))
+      }
+    }
+    diag.reject(t, b, id, `use a supported operation in place of ${op}: the selected provider cannot handle this call`)
+    return typekey.VOID
+  }
+  if (update && !updates(t, b, provider)) {
+    diag.reject(t, b, id, `declare ${target}<F>(site: string, path: string, change: (text: string | null) => string | null fails F): bool uses files fails files.NotFound | files.Denied | F`)
+    return typekey.VOID
+  }
+  if (!update && !matches(t, b, provider, word, row)) {
+    diag.reject(t, b, id, `declare ${target} with a leading site: string and the arguments, result, uses and failures of ${op}`)
+    return typekey.VOID
+  }
+  if (bindings.permitted(t, b, id, provider) < 0) { return typekey.VOID }
+  if (!supplied) {
+    const tok = t.nodes[id].tok
+    const where = location(t, tok)
+    const site = ast.add(t, tag.STRING_LIT, where, tok, t.emptyKids)
+    t.nodes[site].target = SITE + op
+    const args = t.nodes[id].kids
+    let kids = [args[0], site]
+    for (let i = 1; i < args.length; i += 1) { kids.push(args[i]) }
+    t.nodes[id].kids = kids
+  }
+  const decl = update ? specialize.call(t, b, s, id, provider, typekey.BOOL) : provider
+  if (decl < 0 || b.error != "") { return typekey.VOID }
+  t.nodes[id].ref = decl
+  calls.lend(t, b, s, id, t.nodes[t.nodes[decl].kids[0]].kids, 0)
+  t.nodes[id].target = t.nodes[decl].target
+  return t.nodes[decl].ty
+}
+
+function operation(t: schema.Tree, id: int): string {
+  if (t.nodes[id].kids.length < 2) { return "" }
+  const site = t.nodes[id].kids[1]
+  if (site < 0 || t.nodes[site].tag != tag.STRING_LIT) { return "" }
+  const target = t.nodes[site].target
+  return target.startsWith(SITE) ? target.slice(SITE.length, target.length) : ""
+}
+
+function direct(t: schema.Tree, id: int): bool {
+  const op = operation(t, id)
+  return op != "" && op != "files.update"
+}
+
+type Source = { tree: schema.Tree, files: bool, reads: bool, clock: bool, changes: int[] }
+
+type Gates = { tree: schema.Tree, graph: callers.Calls }
+
+function original(t: schema.Tree, update: int): Source {
+  let view = t
+  let files = false
+  let reads = false
+  let clock = false
+  let changes: int[] = []
+  for (let id = 0; id < t.nodes.length; id += 1) {
+    if (t.nodes[id].tag != tag.CALL || t.nodes[id].ref < 0) { continue }
+    const op = operation(t, id)
+    if (op == "") { continue }
+    if (op == "files.update" && update < 0) {
+      if (t.arenas.length > 0) { changes.push(id) }
+      continue
+    }
+    files = files || op.startsWith("files.")
+    reads = reads || op == "files.read"
+    clock = clock || op.startsWith("clock.")
+    let args = ast.tail(t, id, 1)
+    args[0] = t.nodes[id].kids[0]
+    view.nodes[id].kids = args
+    view.nodes[id].ref = op == "files.update" ? update : -1
+    view.nodes[id].target = op == "files.update" ? t.nodes[update].target : "#" + op
+  }
+  return { tree: view, files: files, reads: reads, clock: clock, changes: changes }
+}
+
+function gates(t: schema.Tree, b: schema.Table): Gates | null {
+  if (!active(b)) { return null }
+  const update = updateModel(t, b)
+  const source = original(t, update < 0 ? -1 : t.nodes[update].kids[0])
+  if (!source.files && !source.clock) { return null }
+  return { tree: source.tree, graph: callers.gathered(source.tree, b) }
+}
+
+function arenaUpdates(mut t: schema.Tree, mut b: schema.Table, changes: int[]) {
+  const generic = updateModel(t, b)
+  const start = b.functions.length
+  for (const id of changes) {
+    const fn = t.nodes[id].ref
+    const key = specialize.instance(t, b, id, generic, specialize.split(t.nodes[fn].text), fn)
+    if (b.error != "") { return }
+    t.nodes[id].ref = bindings.found(b, key)
+    t.nodes[id].target = key
+  }
+  typekey.settle(t, b)
+  for (let i = start; i < b.functions.length && b.error == ""; i += 1) {
+    statements.judge(t, b, b.functions[i])
+  }
+}
+
+function check(t: schema.Tree, b: schema.Table): string {
+  const source = original(t, -1)
+  let view = source.tree
+  let table = b
+  if (source.files) {
+    view.placed = new Map()
+    readings.place(view, table)
+  }
+  if (source.files || source.clock) {
+    const graph = callers.gathered(view, table)
+    if (source.files) { readings.check(view, table, graph) }
+    if (source.clock && table.error == "") { measures.check(view, table, graph) }
+    if (source.clock && table.error == "") { spans.check(view, table, graph) }
+    if (table.error != "") { return table.error }
+    if (source.files) {
+      if (view.recordPaths.size > 0) { recordpaths.check(view, table, graph) }
+      if (table.error == "") { ledgers.check(view, table, graph) }
+      if (table.error == "") { losses.check(view, table, graph) }
+      if (table.error == "") { overtakes.check(view, table, graph) }
+      if (source.reads && table.error == "") { lineends.check(view, table, graph) }
+    }
+  }
+  if (view.arenas.length > 0 && table.error == "") {
+    if (source.changes.length > 0) { arenaUpdates(view, table, source.changes) }
+    if ((source.files || source.changes.length > 0) && table.error == "") { arenas.verify(view, table) }
+  }
+  return table.error
+}

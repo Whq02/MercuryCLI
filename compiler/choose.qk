@@ -1,0 +1,319 @@
+
+function light(op: int): bool {
+  return select.cheap(op) || op >= graph.ADD && op <= graph.NOT || op == graph.PICK || op == graph.LEA || op >= graph.EQ && op <= graph.FMUL || op == graph.FNEG || op >= graph.FCMP && op <= graph.FLOAT || op == graph.BITS || op == graph.REAL
+}
+
+function side(g: graph.Graph, b: int, arm: bool): int {
+  if (g.cold[b] || g.s1[b] >= 0 || g.preds[b].length != 1 || g.op[g.last[b]] != graph.JUMP) { return -1 }
+  let cost = 0
+  for (let id = g.first[b]; id != g.last[b]; id = g.next[id]) {
+    if (!light(g.op[id])) { return -1 }
+    if (!select.cheap(g.op[id])) { cost += 1 }
+  }
+  return cost > (arm ? 2 : 1) ? -1 : g.s0[b]
+}
+
+function agreed(g: graph.Graph, x: int, y: int, to: int, reals: bool): bool {
+  const one = g.preds[to].indexOf(x)
+  const two = g.preds[to].indexOf(y)
+  for (let id = g.first[to]; id >= 0 && g.op[id] == graph.PHI; id = g.next[id]) {
+    if (g.ty[id] == graph.REALS && !reals && g.pool[g.x[id] + one] != g.pool[g.x[id] + two]) { return false }
+  }
+  return true
+}
+
+function lift(mut g: graph.Graph, from: int, to: int) {
+  const end = g.last[from]
+  let id = g.first[from]
+  while (id != end) {
+    const next = g.next[id]
+    graph.remove(g, id)
+    graph.before(g, g.last[to], id)
+    id = next
+  }
+}
+
+function flag(g: graph.Graph, id: int, n: int): bool { return g.op[id] == graph.CONST && g.n[id] == n }
+
+function picked(mut g: graph.Graph, last: int, ty: int, yes: int, no: int, late: bool): int {
+  if (late && (flag(g, yes, 1) && flag(g, no, 0) || flag(g, yes, 0) && flag(g, no, 1))) {
+    const code = g.f[last] & 255
+    const test = graph.node(g, g.n[yes] == 1 ? code : simplify.opposite(code), graph.INT, g.a[last], g.b[last], 0, g.at[last])
+    g.f[test] = g.f[last] ^ code
+    g.m[test] = g.m[last]
+    graph.before(g, last, test)
+    return test
+  }
+  const pick = graph.node(g, graph.PICK, ty, g.a[last], late ? g.b[last] : yes, 0, g.at[last])
+  if (late) {
+    g.f[pick] = g.f[last]
+    g.m[pick] = g.m[last]
+    g.x[pick] = g.pool.length
+    g.k[pick] = 1
+    g.pool.push(no)
+  }
+  g.c[pick] = late ? yes : no
+  graph.before(g, last, pick)
+  return pick
+}
+
+function merge(mut g: graph.Graph, b: int, x: int, y: int, to: int, late: bool) {
+  const last = g.last[b]
+  lift(g, x, b)
+  lift(g, y, b)
+  const one = g.preds[to].indexOf(x)
+  const two = g.preds[to].indexOf(y)
+  let id = g.first[to]
+  while (id >= 0 && g.op[id] == graph.PHI) {
+    const next = g.next[id]
+    const yes = g.pool[g.x[id] + one]
+    const no = g.pool[g.x[id] + two]
+    if (yes != no) {
+      const pick = picked(g, last, g.ty[id], yes, no, late)
+      g.pool[g.x[id] + one] = pick
+    }
+    id = next
+  }
+  g.op[last] = graph.JUMP
+  g.a[last] = -1
+  g.b[last] = -1
+  g.s0[b] = to
+  g.s1[b] = -1
+  graph.cut(g, y, to)
+  g.preds[to][g.preds[to].indexOf(x)] = b
+  for (const gone of [x, y]) {
+    g.s0[gone] = -1
+    g.preds[gone] = []
+  }
+}
+
+function only(g: graph.Graph, b: int): bool {
+  return !g.cold[b] && g.preds[b].length == 1 && g.s1[b] < 0 && g.first[b] == g.last[b] && g.op[g.last[b]] == graph.JUMP
+}
+
+function equal(g: graph.Graph, x: int, y: int): bool {
+  const to = g.s0[x]
+  if (g.s0[y] != to || x == y) { return false }
+  const one = g.preds[to].indexOf(x)
+  const two = g.preds[to].indexOf(y)
+  for (let id = g.first[to]; id >= 0 && g.op[id] == graph.PHI; id = g.next[id]) {
+    if (g.pool[g.x[id] + one] != g.pool[g.x[id] + two]) { return false }
+  }
+  return true
+}
+
+function asked(mut g: graph.Graph, spot: int, test: int, holds: bool): int {
+  const op = g.op[test]
+  let id = -1
+  if (!holds && (op == graph.OR || op == graph.AND) && simplify.truth(g, g.a[test]) && simplify.truth(g, g.b[test])) {
+    id = graph.node(g, op == graph.OR ? graph.AND : graph.OR, graph.INT, asked(g, spot, g.a[test], false), asked(g, spot, g.b[test], false), 0, g.at[test])
+  } else if (simplify.comparing(op)) {
+    id = graph.node(g, holds ? op : simplify.opposite(op), graph.INT, g.a[test], g.b[test], 0, g.at[test])
+  } else {
+    id = graph.node(g, holds ? graph.NE : graph.EQ, graph.INT, test, simplify.constant(g, spot, 0), 0, g.at[test])
+  }
+  graph.before(g, spot, id)
+  return id
+}
+
+function paired(mut g: graph.Graph, b: int): bool {
+  const last = g.last[b]
+  const low = g.a[last]
+  const lt = g.op[low] == graph.LT
+  if (!lt && g.op[low] != graph.GE || !flag(g, g.b[low], 0)) { return false }
+  const out = lt ? g.s0[b] : g.s1[b]
+  if (!only(g, out)) { return false }
+  const next = lt ? g.s1[b] : g.s0[b]
+  let at = next
+  while (g.rank[at] > g.rank[b] && g.op[g.last[at]] == graph.BRANCH && !g.cold[at] && g.preds[at].length == 1) {
+    const end = g.last[at]
+    for (let id = g.first[at]; id != end; id = g.next[id]) {
+      if (!select.cheap(g.op[id]) && !simplify.comparing(g.op[id])) { return false }
+    }
+    const test = g.a[end]
+    if (!simplify.comparing(g.op[test])) { return false }
+    const yes = only(g, g.s0[at]) && equal(g, out, g.s0[at])
+    if (!yes && !(only(g, g.s1[at]) && equal(g, out, g.s1[at]))) { return false }
+    if (g.a[test] == g.a[low] && g.op[test] == (yes ? graph.GE : graph.LT) && ranges.length(g, g.b[test])) {
+      g.a[end] = simplify.fresh(g, end, yes ? graph.UGE : graph.ULT, g.a[test], g.b[test])
+      graph.cut(g, out, g.s0[out])
+      g.preds[out] = []
+      g.s0[out] = -1
+      g.s0[b] = next
+      g.s1[b] = -1
+      g.op[last] = graph.JUMP
+      g.a[last] = -1
+      return true
+    }
+    at = yes ? g.s1[at] : g.s0[at]
+  }
+  return false
+}
+
+function fused(mut g: graph.Graph, b: int, arm: bool): bool {
+  const last = g.last[b]
+  for (const way of [g.s0[b], g.s1[b]]) {
+    const over = way == g.s0[b] ? g.s1[b] : g.s0[b]
+    if (!only(g, over) || g.cold[way] || g.preds[way].length != 1 || g.op[g.last[way]] != graph.BRANCH) { continue }
+    const end = g.last[way]
+    let cost = 0
+    let plain = true
+    for (let id = g.first[way]; id != end; id = g.next[id]) {
+      if (!light(g.op[id])) { plain = false }
+      if (!select.cheap(g.op[id]) && id != g.a[end]) { cost += 1 }
+    }
+    if (!plain || cost > 1 || g.op[g.a[last]] == graph.FCMP || g.op[g.a[end]] == graph.FCMP) { continue }
+    const same = only(g, g.s0[way]) && equal(g, over, g.s0[way]) ? g.s0[way] : only(g, g.s1[way]) && equal(g, over, g.s1[way]) ? g.s1[way] : -1
+    if (same < 0) { continue }
+    const rest = same == g.s0[way] ? g.s1[way] : g.s0[way]
+    lift(g, way, b)
+    const x = asked(g, last, g.a[last], over == g.s0[b])
+    const y = asked(g, last, g.a[end], same == g.s0[way])
+    let test = simplify.spanned(g, last, x, y)
+    if (test < 0 && !arm) {
+      graph.remove(g, x)
+      graph.remove(g, y)
+      return false
+    }
+    if (test < 0) {
+      test = graph.node(g, graph.OR, graph.INT, x, y, 0, g.at[last])
+      graph.before(g, last, test)
+    }
+    g.a[last] = test
+    g.s0[b] = over
+    g.s1[b] = rest
+    g.preds[rest][g.preds[rest].indexOf(way)] = b
+    graph.cut(g, same, g.s0[same])
+    for (const gone of [way, same]) {
+      g.s0[gone] = -1
+      g.s1[gone] = -1
+      g.preds[gone] = []
+    }
+    return true
+  }
+  return false
+}
+
+function matched(g: graph.Graph, b: int, x: int): bool {
+  const last = g.last[b]
+  if (g.op[last] != graph.BRANCH) { return false }
+  const test = g.a[last]
+  return (g.op[test] == graph.EQ || g.op[test] == graph.NE) && g.home[test] == b && simplify.fixed(g, g.b[test]) && (x < 0 || g.a[test] == x)
+}
+
+function hit(g: graph.Graph, b: int): int {
+  return g.op[g.a[g.last[b]]] == graph.EQ ? g.s0[b] : g.s1[b]
+}
+
+function missed(g: graph.Graph, b: int): int {
+  return g.op[g.a[g.last[b]]] == graph.EQ ? g.s1[b] : g.s0[b]
+}
+
+function lonely(g: graph.Graph, b: int): bool {
+  if (g.preds[b].length != 1 || g.cold[b]) { return false }
+  const last = g.last[b]
+  for (let id = g.first[b]; id != last; id = g.next[id]) {
+    if (id != g.a[last] && !select.cheap(g.op[id])) { return false }
+  }
+  return true
+}
+
+function listed(mut g: graph.Graph, b: int): bool {
+  if (g.s0[b] < 0 || !matched(g, b, -1) || !only(g, hit(g, b))) { return false }
+  const x = g.a[g.a[g.last[b]]]
+  const to = hit(g, b)
+  let line: int[] = [b]
+  let low = g.n[g.b[g.a[g.last[b]]]]
+  let high = low
+  let at = missed(g, b)
+  while (matched(g, at, x) && lonely(g, at) && only(g, hit(g, at)) && equal(g, to, hit(g, at))) {
+    const n = g.n[g.b[g.a[g.last[at]]]]
+    low = n < low ? n : low
+    high = n > high ? n : high
+    line.push(at)
+    at = missed(g, at)
+  }
+  if (line.length < 3 || low < 0 || high - low > 63) { return false }
+  let mask = 0
+  for (const from of line) { mask = mask | 1 << g.n[g.b[g.a[g.last[from]]]] - low }
+  const last = g.last[b]
+  const down = low == 0 ? x : simplify.fresh(g, last, graph.SUB, x, simplify.constant(g, last, low))
+  const bits = simplify.fresh(g, last, graph.USHR, simplify.constant(g, last, mask), down)
+  const one = simplify.fresh(g, last, graph.AND, bits, simplify.constant(g, last, 1))
+  const inside = simplify.fresh(g, last, graph.ULE, down, simplify.constant(g, last, high - low))
+  g.a[last] = simplify.fresh(g, last, graph.AND, simplify.fresh(g, last, graph.NE, one, simplify.constant(g, last, 0)), inside)
+  g.s0[b] = to
+  g.s1[b] = at
+  simplify.follow(g, at, line[line.length - 1], b)
+  for (let i = 1; i < line.length; i += 1) {
+    const from = line[i]
+    const over = hit(g, from)
+    lift(g, from, b)
+    graph.cut(g, over, g.s0[over])
+    for (const gone of [from, over]) {
+      g.s0[gone] = -1
+      g.s1[gone] = -1
+      g.preds[gone] = []
+    }
+  }
+  return true
+}
+
+function settled(mut g: graph.Graph) {
+  graph.walk(g)
+  simplify.join(g)
+  graph.shape(g)
+  for (const b of g.order) {
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) { graph.resolve(g, id) }
+  }
+}
+
+function open(mut g: graph.Graph, b: int, arm: bool): bool {
+  const x = g.s0[b]
+  const y = g.s1[b]
+  const to = side(g, x, arm)
+  if (to < 0 || to == x || to == b || side(g, y, arm) != to || !agreed(g, x, y, to, arm)) { return false }
+  merge(g, b, x, y, to, !arm)
+  return true
+}
+
+function run(mut g: graph.Graph, arm: bool): bool {
+  let changed = false
+  for (const b of g.order) {
+    if (g.op[g.last[b]] == graph.BRANCH && paired(g, b)) { changed = true }
+  }
+  if (changed) { settled(g) }
+  if (arm) {
+    simplify.sweep(g)
+    for (let i = 0; i < g.order.length; i += 1) {
+      if (listed(g, g.order[i])) { changed = true }
+    }
+    if (changed) { settled(g) }
+  }
+  let more = true
+  while (more) {
+    more = false
+    for (let i = g.order.length - 1; i >= 0; i -= 1) {
+      const b = g.order[i]
+      if (g.op[g.last[b]] == graph.BRANCH && (fused(g, b, arm) || arm && open(g, b, arm))) { more = true }
+    }
+    if (more) {
+      changed = true
+      settled(g)
+    }
+  }
+  return changed
+}
+
+function late(mut g: graph.Graph) {
+  let more = true
+  while (more) {
+    more = false
+    for (let i = g.order.length - 1; i >= 0; i -= 1) {
+      const b = g.order[i]
+      if (g.op[g.last[b]] != graph.BRANCH || (g.f[g.last[b]] & 255) == graph.FCMP) { continue }
+      if (open(g, b, false)) { more = true }
+    }
+    if (more) { settled(g) }
+  }
+}

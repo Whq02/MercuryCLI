@@ -17,10 +17,10 @@ type View = { kind: int, name: string, code: int, size: int, refer: int, members
 
 type Local = { name: string, slot: int, param: bool, forwarded: bool, shape: int, view: int, title: string, second: int, named: string }
 
-type Table = { views: View[], known: Map<int, int>, letter: int, whole: int }
+type Table = { views: View[], known: Map<int, int>, rows: Map<int, int>, letter: int, whole: int }
 
 function table(): Table {
-  return { views: [], known: new Map(), letter: -1, whole: -1 }
+  return { views: [], known: new Map(), rows: new Map(), letter: -1, whole: -1 }
 }
 
 function collect(t: schema.Tree, fn: int, slots: int): Local[] {
@@ -47,7 +47,7 @@ function walk(t: schema.Tree, id: int, slots: int, mut found: Local[]) {
     return
   }
   const kind = t.nodes[id].tag
-  if (kind == tag.ARROW || kind == tag.FN) {
+  if (kind == tag.FN || kind == tag.ARROW && closures.lifted(t, id)) {
     return
   }
   if (kind == tag.LET_DECL || kind == tag.CONST_DECL || kind == tag.FOR_OF || kind == tag.CATCH) {
@@ -92,7 +92,7 @@ function local(mut t: schema.Tree, b: schema.Table, mut v: Table, given: Local):
   } else if (t.forms[plain] == typekey.LIST) {
     v.whole = word(t, b, v, typekey.INT)
     made.shape = ITEMS
-    made.view = word(t, b, v, t.inner[plain])
+    made.view = item(t, b, v, plain)
     made.title = v.views[made.view].name
   } else if (t.forms[plain] == typekey.MAP) {
     v.whole = word(t, b, v, typekey.INT)
@@ -171,8 +171,7 @@ function shaped(t: schema.Tree, b: schema.Table, mut v: Table, ty: int): int {
   }
   if (form == typekey.LIST) {
     const whole = word(t, b, v, typekey.INT)
-    const item = word(t, b, v, t.inner[ty])
-    const items = add(v, POINTER, "", 0, 8, item)
+    const items = add(v, POINTER, "", 0, 8, item(t, b, v, ty))
     const object = add(v, STRUCT, t.types[ty], 0, 40, -1)
     member(v, object, "length", 16, whole)
     member(v, object, "items", 32, items)
@@ -207,13 +206,31 @@ function shaped(t: schema.Tree, b: schema.Table, mut v: Table, ty: int): int {
     }
     fields = fields.slice(0, same)
   }
+  return record(t, b, v, ty, fields, layout.FIELDS)
+}
+
+function item(t: schema.Tree, b: schema.Table, mut v: Table, list: int): int {
+  const arm = flat.arm(t, list)
+  if (arm < 0) {
+    return word(t, b, v, t.inner[list])
+  }
+  const known = v.rows.get(arm)
+  if (known != null) {
+    return known
+  }
+  const row = record(t, b, v, t.inner[list], kept(t, b, arm), 0)
+  v.rows.set(arm, row)
+  return row
+}
+
+function record(t: schema.Tree, b: schema.Table, mut v: Table, ty: int, fields: int[], start: int): int {
   let views: int[] = []
   for (const field of fields) {
     views.push(word(t, b, v, t.nodes[field].ty))
   }
-  const object = add(v, STRUCT, t.types[ty], 0, 16 + 8 * fields.length, -1)
+  const object = add(v, STRUCT, t.types[ty], 0, start + 8 * fields.length, -1)
   for (let i = 0; i < fields.length; i += 1) {
-    member(v, object, t.nodes[fields[i]].text, 16 + 8 * i, views[i])
+    member(v, object, t.nodes[fields[i]].text, start + 8 * i, views[i])
   }
   return object
 }

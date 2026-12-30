@@ -108,9 +108,12 @@ function toldWait(s: seatLive.SeatStatusV1, nowMs: int): streamIdleBudget.Reques
 }
 
 function runnerStatusWords(runner: seatProjections.RunnerStateFactV1, nowMs: int): string {
-  const since = statusDuration(max(0, nowMs - runner.sinceMs))
+  const elapsed = max(0, nowMs - runner.sinceMs)
+  const since = statusDuration(elapsed)
   switch (runner.state) {
     case "starting":
+      const deadline = wireMethods.deadlineOf("initialize")
+      if (deadline != null && elapsed >= deadline) return `Slow start. Mercury keeps trying.${itemGap.GAP}${since}`
       return runner.respawns == 0 ? `runner starting${itemGap.GAP}${since}` : `runner restarting (${runner.respawns}/${runner.maxRespawns})${itemGap.GAP}${since}`
     case "crashed":
       const reason = runner.reason

@@ -1,0 +1,178 @@
+type Term = { known: bool, root: int, times: int, at: int, step: int }
+
+type Cell = { known: bool, base: int, list: bool, root: int, times: int, at: int, step: int, size: int }
+
+const COPIES = 8
+const DEPTH = 5
+const MOST = 4
+const NOTHING: Term = { known: false, root: -1, times: 0, at: 0, step: 0 }
+const NOWHERE: Cell = { known: false, base: -1, list: false, root: -1, times: 0, at: 0, step: 0, size: 0 }
+
+function outside(g: graph.Graph, loop: ranges.Region, id: int): bool {
+  return g.op[id] < graph.PHI || ranges.outside(g, loop, id)
+}
+
+function more(g: graph.Graph, id: int): int {
+  if (g.op[id] != graph.ADD) { return 0 }
+  if (g.b[id] < 0) { return g.m[id] }
+  return simplify.value(g, g.b[id])
+}
+
+function pace(g: graph.Graph, loop: ranges.Region, phi: int): int {
+  let at = g.pool[g.x[phi] + loop.back]
+  let sum = 0
+  for (let i = 0; i < DEPTH && at != phi; i += 1) {
+    if (g.op[at] == graph.PUSH && g.c[at] >= 0) {
+      sum += 1
+      at = g.c[at]
+    } else if (more(g, at) != 0) {
+      sum += more(g, at)
+      at = g.a[at]
+    } else {
+      return 0
+    }
+  }
+  return at == phi ? sum : 0
+}
+
+function term(g: graph.Graph, loop: ranges.Region, id: int, depth: int): Term {
+  const op = g.op[id]
+  if (op == graph.CONST) { return { known: true, root: -1, times: 0, at: g.n[id], step: 0 } }
+  if (depth == 0) { return NOTHING }
+  if (more(g, id) != 0) {
+    const t = term(g, loop, g.a[id], depth - 1)
+    return { known: t.known, root: t.root, times: t.times, at: t.at + more(g, id), step: t.step }
+  }
+  if (op == graph.PHI && g.home[id] == loop.head) {
+    const by = pace(g, loop, id)
+    const t = by == 0 ? NOTHING : term(g, loop, g.pool[g.x[id] + 1 - loop.back], depth - 1)
+    return { known: t.known, root: t.root, times: t.times, at: t.at, step: t.step + by }
+  }
+  const factor = op != graph.SHL && op != graph.MUL ? 0 : g.b[id] < 0 ? g.m[id] : simplify.value(g, g.b[id])
+  if (factor <= 0 || factor > 4096 || op == graph.SHL && factor > 12) { return outside(g, loop, id) ? { known: true, root: id, times: 1, at: 0, step: 0 } : NOTHING }
+  const by = op == graph.SHL ? 1 << factor : factor
+  const t = term(g, loop, g.a[id], depth - 1)
+  return { known: t.known, root: t.root, times: t.times * by, at: t.at * by, step: t.step * by }
+}
+
+function cell(g: graph.Graph, loop: ranges.Region, id: int): Cell {
+  if (g.op[id] == graph.PUSH) {
+    const t = g.c[id] < 0 || !outside(g, loop, g.a[id]) ? NOTHING : term(g, loop, g.c[id], DEPTH)
+    const wide = g.n[id] == 0 ? 8 : 1
+    return !t.known ? NOWHERE : { known: true, base: g.a[id], list: true, root: t.root, times: t.times * wide, at: t.at * wide, step: t.step * wide, size: wide }
+  }
+  let base = g.a[id]
+  let at = g.n[id]
+  let index = g.b[id]
+  let scale = g.f[id] >> graph.SCALE & 15
+  while (more(g, base) != 0) {
+    at += more(g, base)
+    base = g.a[base]
+  }
+  if (index < 0 && g.op[base] == graph.ADD && g.b[base] >= 0) {
+    index = g.b[base]
+    base = g.a[base]
+    scale = 0
+  }
+  const list = g.op[base] == graph.LOAD && g.n[base] == layout.DATA && g.b[base] < 0 && (g.f[base] >> graph.CLASS & 255) == graph.HEAD
+  if (list) { base = g.a[base] }
+  if (!outside(g, loop, base)) { return NOWHERE }
+  const t = index < 0 ? NOTHING : term(g, loop, index, DEPTH)
+  if (index >= 0 && !t.known) { return NOWHERE }
+  const by = 1 << scale
+  return { known: true, base: base, list: list, root: index < 0 ? -1 : t.root, times: index < 0 ? 0 : t.times * by, at: at + (index < 0 ? 0 : t.at * by), step: index < 0 ? 0 : t.step * by, size: 1 << (g.f[id] & 15) }
+}
+
+function along(x: Cell, y: Cell): bool {
+  return x.known && y.known && x.base == y.base && x.list == y.list && x.root == y.root && x.times == y.times && x.step == y.step
+}
+
+function beyond(g: graph.Graph, x: int, y: int, gap: int, mut seen: int[], mut gaps: int[]): bool {
+  if (x == y) { return gap <= 0 }
+  if (x < 0) { return false }
+  if (more(g, x) != 0) { return beyond(g, g.a[x], y, gap - more(g, x), seen, gaps) }
+  if (g.op[x] != graph.PHI || seen.length > DEPTH) { return false }
+  const had = seen.indexOf(x)
+  if (had >= 0) { return gap <= gaps[had] }
+  seen.push(x)
+  gaps.push(gap)
+  for (let i = g.x[x]; i < g.x[x] + g.k[x]; i += 1) {
+    if (!beyond(g, g.pool[i], y, gap, seen, gaps)) { return false }
+  }
+  return true
+}
+
+function clear(g: graph.Graph, by: Cell, to: Cell): bool {
+  if (!by.known || !to.known || by.base != to.base || by.list != to.list || by.times != to.times || to.step != 0) { return false }
+  if (by.root == to.root) { return by.step > 0 && by.at >= to.at + to.size || by.step < 0 && by.at + by.size <= to.at }
+  if (by.step <= 0 || by.times <= 0) { return false }
+  const short = to.at + to.size - by.at
+  let seen: int[] = []
+  let gaps: int[] = []
+  return beyond(g, by.root, to.root, short <= 0 ? 0 - (0 - short) / by.times : (short + by.times - 1) / by.times, seen, gaps)
+}
+
+type Reach = { ids: int[], cells: Cell[] }
+
+function reached(g: graph.Graph, loop: ranges.Region): Reach {
+  let r: Reach = { ids: [], cells: [] }
+  for (const b of loop.blocks) {
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      if (g.op[id] != graph.LOAD && !(simplify.writes(g.op[id]) && !simplify.trap(g, id))) { continue }
+      r.ids.push(id)
+      r.cells.push((g.op[id] == graph.LOAD || g.op[id] == graph.STORE || g.op[id] == graph.PUSH) && !simplify.outside(g, id) && !simplify.kept(g, id) ? cell(g, loop, id) : NOWHERE)
+    }
+  }
+  return r
+}
+
+function source(g: graph.Graph, loop: ranges.Region, r: Reach, k: int): int {
+  const to = r.cells[k]
+  if (g.op[r.ids[k]] != graph.LOAD || !to.known) { return -1 }
+  let from = -1
+  for (let i = 0; i < r.ids.length; i += 1) {
+    if (along(r.cells[i], to) && r.cells[i].size == to.size && r.cells[i].at - to.at == to.step) { from = i }
+  }
+  if (from < 0) { return -1 }
+  const id = r.ids[from]
+  if (g.op[id] == graph.LOAD || to.size != 8 || !graph.above(g, g.home[id], loop.latch)) { return -1 }
+  const value = g.op[id] == graph.PUSH ? g.b[id] : g.c[id]
+  if (value < 0 || g.ty[value] != g.ty[r.ids[k]]) { return -1 }
+  for (let i = 0; i < r.ids.length; i += 1) {
+    const by = r.ids[i]
+    if (g.op[by] == graph.LOAD || i == from) { continue }
+    if (!along(r.cells[i], to)) {
+      if (!clear(g, r.cells[i], to) && simplify.spoils(g, by, r.ids[k])) { return -1 }
+      continue
+    }
+    const gap = r.cells[i].at - to.at
+    if (gap < to.size && 0 - gap < r.cells[i].size && i < k) { return -1 }
+    if (gap - to.step < to.size && to.step - gap < r.cells[i].size && i > from) { return -1 }
+  }
+  return value
+}
+
+function run(mut g: graph.Graph): bool {
+  let changed = 0
+  for (const head of g.order) {
+    if (g.head[head] != head || g.cold[head] || changed == COPIES) { continue }
+    const loop = ranges.ring(g, head)
+    if (loop.latch < 0 || !later.leaves(g, loop)) { continue }
+    const outer = g.preds[head][1 - loop.back]
+    if (g.s1[outer] >= 0 || g.prev[g.last[outer]] >= 0 && g.op[g.prev[g.last[outer]]] == graph.LANES) { continue }
+    const r = reached(g, loop)
+    let moves: ranges.Copy = { old: [], made: [] }
+    for (let k = 0; k < r.ids.length && moves.old.length < MOST; k += 1) {
+      const from = source(g, loop, r, k)
+      if (from < 0) { continue }
+      moves.old.push(r.ids[k])
+      moves.made.push(from)
+    }
+    if (moves.old.length == 0) { continue }
+    later.divide(g, loop, later.settled(g, loop), moves)
+    graph.shape(g)
+    changed += 1
+  }
+  if (changed > 0) { simplify.sweep(g) }
+  return changed > 0
+}

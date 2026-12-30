@@ -113,6 +113,10 @@ function former(record: string, end: int): bool uses files, clock {
 }
 
 function opened(record: string): bool uses files, shell, screen, clock, random {
+  if (!transcriptsWriter.caughtUp(record)) {
+    chat.say("cannot open the record")
+    return false
+  }
   let found: Standing = "notes"
   try {
     found = standing(record)
@@ -313,7 +317,7 @@ function joinedStatus(record: string): int | null uses files, shell, screen, clo
 }
 
 function read(record: string): Read | null uses files, shell, screen, clock, random {
-  const cursor = cursorOf(record)
+  const cursor = transcriptsWriter.caughtUp(record) ? cursorOf(record) : null
   if (cursor != null) {
     const size = recordLines.size(record) catch {
       return null

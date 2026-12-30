@@ -1,0 +1,125 @@
+type Family = { boss: int[], bad: bool[], full: bool[] }
+
+function boxed(g: graph.Graph, id: int): bool {
+  return g.op[id] == graph.CALL && g.names[g.n[id]] == "rt_heap.box"
+}
+
+function member(g: graph.Graph, id: int): bool {
+  return g.op[id] == graph.PHI && g.ty[id] == graph.INT || boxed(g, id)
+}
+
+function boss(mut f: Family, id: int): int {
+  let at = id
+  while (f.boss[at] != at) {
+    f.boss[at] = f.boss[f.boss[at]]
+    at = f.boss[at]
+  }
+  return at
+}
+
+function join(mut f: Family, x: int, y: int) {
+  const one = boss(f, x)
+  const two = boss(f, y)
+  if (one == two) { return }
+  f.boss[one] = two
+  f.bad[two] = f.bad[two] || f.bad[one]
+  f.full[two] = f.full[two] || f.full[one]
+}
+
+function spoil(g: graph.Graph, mut f: Family, id: int) {
+  if (id >= 0 && member(g, id)) { f.bad[boss(f, id)] = true }
+}
+
+function read(g: graph.Graph, id: int): bool {
+  return g.op[id] == graph.LOAD && g.b[id] < 0 && g.n[id] == layout.FIELDS && (g.f[id] & 255) == 3
+}
+
+function tested(g: graph.Graph, id: int): bool {
+  return (g.op[id] == graph.EQ || g.op[id] == graph.NE) && simplify.fixed(g, g.b[id]) && g.n[g.b[id]] == 0
+}
+
+function families(g: graph.Graph): Family {
+  let f: Family = { boss: [], bad: [], full: [] }
+  for (let id = 0; id < g.op.length; id += 1) {
+    f.boss.push(id)
+    f.bad.push(false)
+    f.full.push(boxed(g, id))
+  }
+  for (const b of g.order) {
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      const op = g.op[id]
+      if (op == graph.PHI) {
+        if (g.ty[id] != graph.INT) { continue }
+        for (let i = g.x[id]; i < g.x[id] + g.k[id]; i += 1) {
+          const from = g.pool[i]
+          if (member(g, from)) { join(f, id, from) } else if (!simplify.fixed(g, from) || g.n[from] != 0) { spoil(g, f, id) }
+        }
+        continue
+      }
+      if (op != graph.GAIN && op != graph.LOSE && op != graph.BRANCH && !read(g, id) && !tested(g, id)) { spoil(g, f, g.a[id]) }
+      spoil(g, f, g.b[id])
+      if (!simplify.kept(g, id)) { spoil(g, f, g.c[id]) }
+      for (let i = g.x[id]; i < g.x[id] + g.k[id]; i += 1) { spoil(g, f, g.pool[i]) }
+    }
+  }
+  return f
+}
+
+function twin(mut g: graph.Graph, id: int): int {
+  const to = graph.node(g, graph.PHI, graph.INT, -1, -1, 0, g.at[id])
+  g.x[to] = g.pool.length
+  g.k[to] = g.k[id]
+  for (let i = 0; i < g.k[id]; i += 1) { g.pool.push(g.pool[g.x[id] + i]) }
+  graph.before(g, id, to)
+  return to
+}
+
+function run(mut g: graph.Graph) {
+  if (g.names.indexOf("rt_heap.box") < 0) { return }
+  let f = families(g)
+  let held: Map<int, int> = new Map()
+  let value: Map<int, int> = new Map()
+  let members: int[] = []
+  for (const b of g.order) {
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      if (!member(g, id)) { continue }
+      const top = boss(f, id)
+      if (!f.full[top] || f.bad[top]) { continue }
+      members.push(id)
+      held.set(id, boxed(g, id) ? simplify.constant(g, id, 1) : twin(g, id))
+      value.set(id, boxed(g, id) ? g.pool[g.x[id] + 1] : twin(g, id))
+    }
+  }
+  if (members.length == 0) { return }
+  for (const id of members) {
+    if (boxed(g, id)) { continue }
+    fill(g, unroll.mapped(held, id), held)
+    fill(g, unroll.mapped(value, id), value)
+  }
+  for (const b of g.order) {
+    let id = g.first[b]
+    while (id >= 0) {
+      const next = g.next[id]
+      const a = g.a[id]
+      if (simplify.kept(g, id) && held.has(g.c[id])) {
+        graph.remove(g, id)
+      } else if (a >= 0 && held.has(a)) {
+        const op = g.op[id]
+        if (op == graph.LOAD) {
+          graph.replace(g, id, unroll.mapped(value, a))
+        } else if (op == graph.GAIN || op == graph.LOSE) {
+          graph.remove(g, id)
+        } else {
+          g.a[id] = unroll.mapped(held, a)
+        }
+      }
+      id = next
+    }
+  }
+  for (const id of members) { graph.remove(g, id) }
+  simplify.run(g)
+}
+
+function fill(mut g: graph.Graph, id: int, map: Map<int, int>) {
+  for (let i = g.x[id]; i < g.x[id] + g.k[id]; i += 1) { g.pool[i] = unroll.mapped(map, g.pool[i]) }
+}

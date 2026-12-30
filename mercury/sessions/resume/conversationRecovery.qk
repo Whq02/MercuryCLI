@@ -27,6 +27,12 @@ function open(record: string, setting: string): transcriptsWriter.Kept | null us
     }
     return journaled(record, setting, known)
   }
+  const opened = openedFirst(record, setting)
+  if (opened == null) opensAgain(record)
+  return opened
+}
+
+function openedFirst(record: string, setting: string): transcriptsWriter.Kept | null uses files, shell, screen, network, clock, random, secrets {
   let first = transcriptReader.readWhole(record)
   if (first == null) {
     return null

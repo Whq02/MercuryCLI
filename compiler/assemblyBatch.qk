@@ -1,14 +1,77 @@
-type Input = { program: schema.Program, target: schema.Target, checked: Map<string, bool>, counts: bool, workers: bool, trace: bool, stamp: int }
+type Input = { bodies: inline.Table, program: schema.Program, target: schema.Target, checked: Map<string, bool>, counts: bool, workers: bool, trace: bool, stamp: int, spoils: Map<string, int> }
 type Span = { first: int, end: int }
 type Part = { code: schema.Code, specs: string[], stubs: int[] }
 
-function one(mut a: schema.Code, input: Input, fn: schema.Piece, mut specs: string[], mut stubs: int[]) {
+function optimized(program: schema.Program, target: schema.Target): bool {
+  return !target.debug && program.counting != true && program.fromSeed != true
+}
+
+function one(mut a: schema.Code, mut buffers: graph.Buffers, input: Input, fn: schema.Piece, mut specs: string[], mut stubs: int[]) {
   const arm = input.target.chip == "arm64"
-  if (!input.target.debug && input.program.counting != true) {
+  if (!input.target.debug && input.program.counting != true && optimize.handmade(fn.name)) {
     const zero = fn.name == "rt_heap.clear" && fn.argc == 2
     if (zero || fn.name == "rt_bytes.copy" && fn.argc == 3) {
       assembly.enter(a, fn.name, 0)
       if (arm) { arm64.buffer(a, zero) } else { x64.buffer(a, zero) }
+      bytebuf.flush(a)
+      return
+    }
+    if (fn.name == "rt_text.compare" && fn.argc == 2) {
+      assembly.enter(a, fn.name, 0)
+      if (arm) { bytesArm.order(a) } else { bytesIntel.order(a) }
+      bytebuf.flush(a)
+      return
+    }
+    if (fn.name == "rt_bytes.compare" && fn.argc == 3) {
+      assembly.enter(a, fn.name, 0)
+      if (arm) { bytesArm.compare(a) } else { bytesIntel.compare(a) }
+      bytebuf.flush(a)
+      return
+    }
+    if (fn.name == "rt_bytes.find" && fn.argc == 4) {
+      assembly.enter(a, fn.name, 0)
+      if (arm) { bytesArm.find(a) } else { bytesIntel.find(a) }
+      bytebuf.flush(a)
+      return
+    }
+    if (fn.name == "rt_text.alike" && fn.argc == 2) {
+      assembly.enter(a, fn.name, 0)
+      if (arm) { bytesArm.alike(a) } else { bytesIntel.alike(a) }
+      bytebuf.flush(a)
+      return
+    }
+    if (!arm && (fn.name == "rt_real.packed" && fn.argc == 3 || fn.name == "rt_bytes.stopAt" && fn.argc == 4 || fn.name == "rt_bytes.firstOf" && fn.argc == 6)) {
+      assembly.enter(a, intelCall.entry(fn.name), 0)
+      if (fn.name == "rt_real.packed") {
+        decimalKernel.intel(a)
+      } else {
+        x64.move(a, 0x18b, x64.R11, 7, layout.LENGTH)
+        x64.move(a, 0x18d, 7, 7, layout.TEXT)
+        if (fn.name == "rt_bytes.stopAt") {
+          x64.move(a, 0x18d, 9, 9, layout.TEXT)
+          byteKernel.stopAt(a)
+        } else {
+          byteKernel.firstOf(a)
+        }
+      }
+      bytebuf.flush(a)
+      return
+    }
+    if (fn.name == "rt_bytes.letters" && fn.argc == 4) {
+      assembly.enter(a, fn.name, 0)
+      if (arm) { bytesArm.letters(a) } else { bytesIntel.letters(a) }
+      bytebuf.flush(a)
+      return
+    }
+    if (fn.name == "rt_bytes.fields" && fn.argc == 2) {
+      assembly.enter(a, fn.name, 0)
+      if (arm) { bytesArm.fields(a) } else { bytesIntel.fields(a) }
+      bytebuf.flush(a)
+      return
+    }
+    if (fn.name == "rt_bytes.invalidFrom" && fn.argc == 2) {
+      assembly.enter(a, fn.name, 0)
+      if (arm) { bytesArm.invalidFrom(a) } else { bytesIntel.invalidFrom(a) }
       bytebuf.flush(a)
       return
     }
@@ -21,10 +84,10 @@ function one(mut a: schema.Code, input: Input, fn: schema.Piece, mut specs: stri
     }
   }
   if (arm) {
-    arm64.piece(a, fn, input.target, stubs, input.program.own)
+    if (!optimized(input.program, input.target) || !optimize.arm(a, buffers, fn, input.target, input.bodies, stubs)) { arm64.piece(a, fn, input.target, stubs, input.program.own) }
   } else if (input.target.system == "linux" && fn.name == "rt_os.matrixRelay") {
     x64avx.relay(a, input.program)
-  } else {
+  } else if (!optimized(input.program, input.target) || !optimize.intel(a, buffers, fn, input.target, input.bodies, input.spoils, stubs)) {
     x64.piece(a, fn, input.target, specs)
   }
 }
@@ -38,10 +101,12 @@ function part(input: Input, span: Span): Part {
   if (input.workers) { assembly.named(a, parallel.START) }
   let specs: string[] = []
   let stubs: int[] = []
+  let buffers: graph.Buffers = { zeros: [], missing: [] }
   for (let i = span.first; i < span.end; i += 1) {
-    one(a, input, input.program.functions[i], specs, stubs)
+    one(a, buffers, input, input.program.functions[i], specs, stubs)
   }
   bytebuf.flush(a)
+  assembly.gather(a)
   a.checked = new Map()
   return { code: a, specs: specs, stubs: stubs }
 }
@@ -123,20 +188,24 @@ function join(mut a: schema.Code, block: schema.Code) {
 }
 
 function emit(mut a: schema.Code, program: schema.Program, target: schema.Target, mut specs: string[], mut stubs: int[]) {
-  const input: Input = { program: program, target: target, checked: a.checked, counts: a.counts, workers: a.names.has(parallel.START), trace: a.trace.active, stamp: a.trace.stamp }
+  const fast = optimized(program, target)
+  const merging = fast && !target.unmerged
+  let bodies = inline.table(allcores.without(program), merging)
+  allcores.agree(bodies, program)
+  const input: Input = { bodies: bodies, program: program, target: target, checked: a.checked, counts: a.counts, workers: a.names.has(parallel.START), trace: a.trace.active, stamp: a.trace.stamp, spoils: fast && target.chip != "arm64" ? optimize.spoils(program, bodies, a.checked) : new Map() }
   let spans: Span[] = []
   let first = 0
   let weight = 0
   for (let i = 0; i < program.functions.length && !a.debug; i += 1) {
     const fn = program.functions[i]
-    if (fn.name == "rt_native.image" && target.system == "macos") {
+    if (fn.name == "rt_fault.shared" || fn.name == "rt_native.image" && target.system == "macos") {
       if (first < i) { spans.push({ first: first, end: i }) }
       spans.push({ first: i, end: i })
       first = i + 1
       weight = 0
     } else {
       weight += fn.ops.length
-      if (weight >= 32768) {
+      if (merging || weight >= 32768) {
         spans.push({ first: first, end: i + 1 })
         first = i + 1
         weight = 0
@@ -144,8 +213,10 @@ function emit(mut a: schema.Code, program: schema.Program, target: schema.Target
     }
   }
   if (first < program.functions.length) { spans.push({ first: first, end: program.functions.length }) }
+  let buffers: graph.Buffers = { zeros: [], missing: [] }
   if (spans.length <= 1) {
-    for (const fn of program.functions) { one(a, input, fn, specs, stubs) }
+    for (const fn of program.functions) { one(a, buffers, input, fn, specs, stubs) }
+    assembly.gather(a)
     return
   }
   let parts: Part[] = []
@@ -154,7 +225,8 @@ function emit(mut a: schema.Code, program: schema.Program, target: schema.Target
   }
   for (let i = 0; i < spans.length; i += 1) {
     if (spans[i].first == spans[i].end) {
-      one(a, input, program.functions[spans[i].first], specs, stubs)
+      one(a, buffers, input, program.functions[spans[i].first], specs, stubs)
+      assembly.gather(a)
     } else {
       join(a, parts[i].code)
       for (const spec of parts[i].specs) { specs.push(spec) }

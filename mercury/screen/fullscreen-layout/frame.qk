@@ -1,4 +1,4 @@
-type Shown = { frame: compositor.Frame, zones: click.Zone[], pane: pane.Pane, popup: PopupGutter.PopupGeometry | null, unfit: bool, slot: PopupGutter.PopupGeometry | null, helm: helmFocus.Published, rail: HelmLanesRail.Moves, glows: bool }
+type Shown = { frame: compositor.Frame, zones: click.Zone[], pane: pane.Pane, popup: PopupOverlay.PopupGeometry | null, unfit: bool, slot: PopupOverlay.PopupGeometry | null, helm: helmFocus.Published, rail: HelmLanesRail.Moves, glows: bool }
 
 type Centre = { rows: string[], pane: pane.Pane, working: string[] }
 
@@ -149,10 +149,10 @@ function fullscreenFrame(a: Args): Page uses files, shell, clock {
   const open = a.state.composer.picker
   const request = a.state.composer.popup
   const inset = a.cockpit ? 1 : 0
-  const host: PopupGutter.PopupBounds = { left: lanesW + inset, top: inset, columns: max(0, centreW - 2 * inset), rows: max(0, height - 2 * inset) }
-  PopupGutter.within(a.columns, height)
-  let raised: PopupGutter.PopupGeometry | null = null
-  let sizing: PopupGutter.PopupGeometry | null = null
+  const host: PopupOverlay.PopupBounds = { left: lanesW + inset, top: inset, columns: max(0, centreW - 2 * inset), rows: max(0, height - 2 * inset) }
+  PopupOverlay.within(a.columns, height)
+  let raised: PopupOverlay.PopupGeometry | null = null
+  let sizing: PopupOverlay.PopupGeometry | null = null
   let caret: settingsPopup.Spot | null = null
   const doorModal = a.state.composer.modal
   const door = doorModal != null && doorModal.kind == "workbench" && !a.isCompact ? doorModal.workbench : null
@@ -162,8 +162,8 @@ function fullscreenFrame(a: Args): Page uses files, shell, clock {
     const notice = composer.exitNotice(a.state.composer, a.state.now)
     const slot = CrewViewSlot.crewPopupGeometry(host, a.rows, McpPopup.WIDTH)
     const view = panes.ModalPaneBody(box, facts, slot.width, slot.rows, slot.rows, notice)
-    raised = PopupGutter.shown(view.rows, slot)
-    rows = PopupGutter.PopupGutter(rows, view.rows, raised)
+    raised = PopupOverlay.shown(view.rows, slot)
+    rows = PopupOverlay.PopupOverlay(rows, view.rows, raised)
     if (view.row >= 0 && view.row < raised.rows) {
       caret = { row: raised.top + view.row, column: raised.left + view.column }
     }
@@ -171,8 +171,8 @@ function fullscreenFrame(a: Args): Page uses files, shell, clock {
     const f = useComposerState.facts(a.state)
     const slot = CrewViewSlot.crewPopupGeometry(host, a.rows, CrewViewSlot.CREW_POPUP_WIDE)
     const drawn = PromptsPanel.PromptsPanel(door, slot.width, slot.rows, false, { level: f.motion, reducedMotion: f.motionState.reducedMotionSetting, typing: false, now: f.now })
-    raised = PopupGutter.shown(drawn, slot)
-    rows = PopupGutter.PopupGutter(rows, drawn, raised)
+    raised = PopupOverlay.shown(drawn, slot)
+    rows = PopupOverlay.PopupOverlay(rows, drawn, raised)
   } else if (crewView.isCrewViewOpen(a.state)) {
     const slot = CrewViewSlot.CrewViewSlot(rows, a.state, host, a.rows)
     rows = slot.rows
@@ -192,8 +192,8 @@ function fullscreenFrame(a: Args): Page uses files, shell, clock {
     }
   } else if (open != null) {
     const popup = picker.draw(open, host.columns, host.rows, a.isCompact)
-    const placed = PopupGutter.popupGeometry(host, popup.width, popup.rows.length, null, true)
-    rows = PopupGutter.PopupGutter(rows, popup.rows, placed)
+    const placed = PopupOverlay.popupGeometry(host, popup.width, popup.rows.length, null, true)
+    rows = PopupOverlay.PopupOverlay(rows, popup.rows, placed)
     raised = placed
   } else if (request != null && !request.atInput) {
     const slot = SettingsPopupSlot.SettingsPopupSlot(rows, request, a.state, host, a.rows, a.isCompact)
@@ -216,7 +216,7 @@ function fullscreenFrame(a: Args): Page uses files, shell, clock {
   const card = request != null && request.atInput ? popupBodies.body(request, a.state, settingsPopup.cardGeometry(a.columns, a.rows)).rows : null
   if (modal != null || card != null) {
     const view = modal != null ? panes.ModalPaneBody(modal, useComposerState.facts(a.state), a.columns, a.rows, max(0, a.rows - 1), composer.exitNotice(a.state.composer, a.state.now)) : { rows: card ?? [], row: -1, column: 0 }
-    const laid = PopupGutter.closed([color.paint(repeat("\u{2594}", max(1, a.columns)).join(""), tokens.info), ...view.rows], a.rows)
+    const laid = PopupOverlay.closed([color.paint(repeat("\u{2594}", max(1, a.columns)).join(""), tokens.info), ...view.rows], a.rows)
     const top = target == null ? (a.rows - laid.length + 1) / 2 : a.rows - laid.length
     if (view.row >= 0 && 1 + view.row < laid.length) {
       caret = { row: top + 1 + view.row, column: view.column }
@@ -237,7 +237,7 @@ function fullscreenFrame(a: Args): Page uses files, shell, clock {
     recessBackdrop.rest()
   }
   const sheet = surface != null || modal != null || card != null
-  const result: Shown = { frame, zones: drawn.zones, pane: pane.shifted(middle.pane, lanesW), popup: raised, unfit: !sheet && raised != null && !PopupGutter.fits(sizing ?? raised), slot: sizing, helm, rail, glows }
+  const result: Shown = { frame, zones: drawn.zones, pane: pane.shifted(middle.pane, lanesW), popup: raised, unfit: !sheet && raised != null && !PopupOverlay.fits(sizing ?? raised), slot: sizing, helm, rail, glows }
   const bare = !sheet && raised == null && a.state.composer.permission == null && !a.state.messages.expanded && a.state.pointer.hover == "" && (a.cockpit || !ended)
   const standing: Standing | null = !bare ? null : {
     editor: a.cockpit && below.overlay.length == 0 && acting.length == 0 && middle.working.length == 0 && focusedConnector.workRoster().machines == null && assets.wordmarkForm(a.columns, a.rows) == "banner",

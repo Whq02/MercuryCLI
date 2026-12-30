@@ -554,16 +554,15 @@ localPromptProfile localPromptProfileApplies onLocalPromptRoute
 projectConsent prepareOpeningRecords readPlaces
 defaultSystemPrompt languageSpec memorySection environmentSection contractSection scratchpadSpec languageSection
 systemPromptSections systemPromptSection keyedSystemPromptSection resolveSystemPromptSections resolvedSection
-contextCapsule prepareOpeningProject readOpeningProject
+contextCapsule prepareOpeningProject
 processState getSystemPromptSectionCacheEntry
 projectIntelContracts projectIntelEnabled
-projectSnapshot getProjectSnapshot held buildSnapshot
+projectSnapshot build mapOf
 lspActor request summon run reportsNoted initialized
 mercuryLsp mercuryLspServersEnv
 executionOwner projectOwner
 ownerKey makeOwnerKey
 percent component
-verificationState computeWorkingTreeDigest cachedDigest scanRecord knownRecord
 rpcMail post alive enlist take
 subprocessEnv subprocessEnv
 lspServerManager world initialize
@@ -594,7 +593,6 @@ hostSpawn envVarKey isPlatformAskpassVar headlessGitDefaults
 subprocessEnv ALWAYS_STRIP_TOKEN_VARS headlessChildDefaultsOwed HEADLESS_CHILD_DEFAULTS windowsHeadlessGitDefaultsOwed scrub deleteNames
 knownAgentClis AGENT_CLI_SESSION_ENV_VARS CLAUDE_CODE_SESSION_ENV_VARS CODEX_SESSION_ENV_VARS
 lspActor step
-verificationState SHAPE_PROBE gitText scanTimeoutMs keepRecord keepDigest
 shellQuote quoteOne special blank quote
 localWarm switched
 gitExe gitExe
@@ -640,8 +638,6 @@ repoSurfaceMap readmeHeadline HEADING_MARK packageFacts DOC_FILES
 mnemePaths validateMemoryPathOverride mnemeProjectKey mnemeProjectKeyFor projectKeyIn
 git repositoryOr
 toolPolicy mcpToolAllowed effectiveToolRisk classifyMcpToolRisk isUntrustedMcpHardeningOn rank effectiveExposureCeiling getMaxExposedRiskForServer parseRiskPolicy stripStrayQuotes
-projectSnapshot gitFacts
-observe gitStatus statusArgs tryGit runGit gitEnv noteProbeFailure notARepo probeFailure
 projectBoundary projectScopePathspec launchFolderBoundsProject
 git execGit
 liveConfig watchLiveMcpConfig begin watch
@@ -736,7 +732,7 @@ jsonvalue isTrue
 sealPart isFoldBoundary
 storeHealth setStoreHealth
 runnerQuiescence invalidate
-turnDriver runTurn sessionRow
+turnDriver turned runTurn sessionRow
 memorySwitchTurn declareMemorySwitchMove switched
 tools selection all localeOrder builtins
 rules getDenyRules buildRuleTable
@@ -948,7 +944,7 @@ hostAskLiveness begin
 emptyUsage EMPTY_USAGE
 crew messagers attach
 modelCommand setting
-conversationRecovery open lastRowSession firstOpen restoreInvokedSkills
+conversationRecovery open openedFirst lastRowSession firstOpen restoreInvokedSkills
 transcriptReader read opened
 transcriptsFold recovery
 transcriptsWriter entries separator
@@ -1135,7 +1131,7 @@ loadSkillsDir getSkillToolCommands directoryPrint
 skillListing getSkillListingAttachments
 skillListingFormat formatCommandsWithinBudgetDetailed getCharBudget entryDescription clipDescription entryLine
 wrap width extent step measure
-verificationState markTreeSuspectAfterTurn
+verificationState markTreeSuspect
 contextCapsule getContextCapsuleAttachment taskTextOf CARRIER_PREFIXES quotedList sha12 visibleCapsule
 capsule assembleContextCapsule pathTokens PATHISH_RE SYMBOL collectCodeFiles SKIPPED_FOLDERS CODE_FILE definedIn SCRIPT_FILE headOf DECLARED existsFile NOT_WORD DOC_EXTENSION
 filesPath afterSlash
@@ -1601,7 +1597,7 @@ loginShell isHostPosixBash BASH_LOGIN_FILES
 shellRecord SNAPSHOT_PROFILE
 shellSnapshot zshOfTheUser runBounded exportedBy nulParts aliasesSaidBy carriedBy settleAgentOfTheLoginFiles keepBashExports loginExports
 loginShell carriesBashLoginExports
-shellRecord zshNamedBeforeBash noteLoginFiles
+shellRecord zshAt noteLoginFiles
 userinfo read passwd listed
 shellQuote escapedAll
 subprocessEnv loginExportsCarried

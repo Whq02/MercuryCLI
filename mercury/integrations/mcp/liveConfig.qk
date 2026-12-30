@@ -78,7 +78,8 @@ function refresh() uses files, network, shell, clock, random, secrets, screen {
       }
     }
   }
-  let merged = serverConfigs.getMercuryMcpConfigs().servers
+  const seen = serverConfigs.look()
+  let merged = serverConfigs.getMercuryMcpConfigs(seen).servers
   for (const [name, config] of mcpConfigs.dynamicMcpConfig()) {
     merged.set(name, config)
   }
@@ -113,7 +114,7 @@ function refresh() uses files, network, shell, clock, random, secrets, screen {
     }
     noteAdded(born, clock.now())
   }
-  reconcile(next, before, serverConfigs.offeredServers())
+  reconcile(next, before, serverConfigs.offeredServers(seen))
   keepPrevious(next)
 }
 

@@ -55,7 +55,7 @@ function signalled(taskId: string, reason: string): OperatorStopReceipt | null u
     return refused(notRunningWords(shown, statusOf(agent)))
   }
   if (reason == CREWMATE_INTERRUPT_BY_OPERATOR) {
-    crew.cut(name)
+    crew.cutNow(name)
   } else {
     crew.stopping(name, reason == CREWMATE_STOP_BY_OPERATOR ? crewFacts.CREW_STOPPED_FROM_VIEW_WORDS : reason)
     crew.stopRequested(name)

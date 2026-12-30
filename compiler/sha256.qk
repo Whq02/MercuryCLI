@@ -62,9 +62,9 @@ function blocks(mut state: int[], k: int[], src: int[], start: int, end: int) {
         y = w[r - 15]
         w[r] = (w[r - 16] + (((x * 0x100000001) >> 17) ^ ((x * 0x100000001) >> 19) ^ (x >> 10)) + w[r - 7] + (((y * 0x100000001) >> 7) ^ ((y * 0x100000001) >> 18) ^ (y >> 3))) & 0xffffffff
       }
-      x = e | (e << 32)
+      x = e | ((e & 0x7fffffff) << 32)
       y = h + ((x >> 6) ^ (x >> 11) ^ (x >> 25)) + (g ^ (e & (f ^ g))) + k[r] + w[r]
-      x = a | (a << 32)
+      x = a | ((a & 0x7fffffff) << 32)
       h = g
       g = f
       f = e

@@ -158,8 +158,8 @@ function seeded(host: schema.Target, mut found: string[]) uses files, shell fail
   }
   builder.folders(BENCH)
   const tools = mercurySources.compiler()
-  const stage = shell.run([builder.local(host, `.mercury/seed/compiler${end}`), "--one-system", `${BENCH}/seed${end}`].concat(tools), { env: shell.environ() })
-  const whole = shell.run([builder.local(host, `.mercury/seed/quick${end}`), "--fresh", "--one-system", `${BENCH}/full${end}`].concat(tools), { env: shell.environ() })
+  const stage = shell.run([builder.local(host, `.mercury/seed/compiler${end}`), "--one-system", "--from-seed", `${BENCH}/seed${end}`].concat(tools), { env: shell.environ() })
+  const whole = shell.run([builder.local(host, `.mercury/seed/quick${end}`), "--fresh", "--one-system", "--from-seed", `${BENCH}/full${end}`].concat(tools), { env: shell.environ() })
   if (stage.code != whole.code || stage.stdout != whole.stdout || stage.stderr != whole.stderr) {
     found.push(`compiler/: the compiler that the seed makes ends with code ${stage.code} and says ${json.stringify(last(stage.stderr))}, and the full compiler ends with code ${whole.code} and says ${json.stringify(last(whole.stderr))}`)
   } else if (stage.code == 0) {

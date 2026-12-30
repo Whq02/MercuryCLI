@@ -759,6 +759,10 @@ function dropSaturnSelfWakes(sessionId: string, by: string, why: SaturnSelfWakeD
   return out
 }
 
+function pausedByAStopWords(id: string): string {
+  return `schedule '${id}' paused — the session was stopped`
+}
+
 function pauseSaturnSchedules(sessionId: string, by: string): int uses files, shell, clock, screen fails storeLock.LockBusy | concourseStore.RecordsUnread {
   let paused = 0
   concourseStore.updateConcourseWorkers(workers => {
@@ -768,6 +772,9 @@ function pauseSaturnSchedules(sessionId: string, by: string): int uses files, sh
       return next
     }
     const rec = next[key]
+    if (rec.parkedAt == null && rec.parkIntent == null) {
+      return next
+    }
     const standing = rec.schedules ?? []
     const running = standing.filter(s => s.paused != true)
     if (running.length == 0) {
@@ -778,12 +785,42 @@ function pauseSaturnSchedules(sessionId: string, by: string): int uses files, sh
       let details: Map<string, json.Value> = new Map()
       details.set("op", jsonvalue.text("pause"))
       details.set("id", jsonvalue.text(s.id))
-      rowScheduleReceipt(rec, by, `schedule '${s.id}' paused — the session was stopped`, details)
+      rowScheduleReceipt(rec, by, pausedByAStopWords(s.id), details)
     }
     paused = running.length
     return next
   })
   return paused
+}
+
+function resumePausedByAStop(rec: concourseRecord.ConcourseWorkerRecordV1, by: string): concourseRecord.ConcourseWorkerRecordV1 uses files, shell, clock, screen {
+  const standing = rec.schedules ?? []
+  const home = standing.some(s => s.paused == true) ? sessionStoragePortable.getProjectDir(rec.workspaceId) : null
+  if (home == null) {
+    return rec
+  }
+  const receipts = sessionReceipts.readSessionReceipts(home, rec.sessionId) catch (e: Denied) {
+    screen.error(`[daemon] session ${rec.sessionId}: its paused schedules stay paused: ${e.path} could not be read`)
+    return rec
+  }
+  let lastPauses: Map<string, string> = new Map()
+  for (const row of receipts) {
+    const id = sessionReceipts.detailText(row, "id")
+    if (row.kind != "schedule-set" || id == null || sessionReceipts.detailText(row, "op") != "pause") {
+      continue
+    }
+    lastPauses.set(id, row.summary)
+  }
+  return withSchedules(rec, standing.map(s => {
+    if (s.paused != true || lastPauses.get(s.id) != pausedByAStopWords(s.id)) {
+      return s
+    }
+    let details: Map<string, json.Value> = new Map()
+    details.set("op", jsonvalue.text("resume"))
+    details.set("id", jsonvalue.text(s.id))
+    rowScheduleReceipt(rec, by, `schedule '${s.id}' resumed`, details)
+    return { ...s, paused: null }
+  }))
 }
 
 function saturnFactsOf(rec: concourseRecord.ConcourseWorkerRecordV1): SaturnFactsV1 uses files, shell {

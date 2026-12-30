@@ -1,0 +1,157 @@
+function folded(g: graph.Graph, id: int): bool {
+  return id >= 0 && g.op[id] == graph.LOAD && (g.f[id] & graph.FOLDED) != 0
+}
+
+function quiet(g: graph.Graph, by: int, load: int): bool {
+  const op = g.op[by]
+  if (!simplify.writes(op)) { return true }
+  if (op == graph.STORE || op == graph.GAIN) { return !simplify.spoils(g, by, load) }
+  return op == graph.COLD && (g.f[by] & graph.TRAP) != 0
+}
+
+function near(g: graph.Graph, load: int, user: int): bool {
+  let at = g.prev[user]
+  while (at >= 0 && at != load && quiet(g, at, load)) { at = g.prev[at] }
+  return at == load
+}
+
+function named(g: graph.Graph, id: int, by: int): int {
+  let count = (g.a[by] == id ? 1 : 0) + (g.b[by] == id ? 1 : 0) + (g.c[by] == id ? 1 : 0)
+  const end = g.x[by] + g.k[by]
+  for (let i = g.x[by]; i < end; i += 1) {
+    if (g.pool[i] == id) { count += 1 }
+  }
+  return count
+}
+
+function takes(g: graph.Graph, uses: int[], load: int, user: int, ty: int): bool {
+  return load >= 0 && g.op[load] == graph.LOAD && !simplify.outside(g, load) && g.ty[load] == ty && g.home[load] == g.home[user] && !folded(g, load) && uses[load] == named(g, load, user) && (g.op[user] != graph.PICK || uses[load] == 1) && near(g, load, user)
+}
+
+function whole(g: graph.Graph, load: int): bool {
+  return (g.f[load] & 15) == 3
+}
+
+function fold(mut g: graph.Graph, load: int) {
+  g.f[load] = g.f[load] | graph.FOLDED
+}
+
+function swap(mut g: graph.Graph, id: int) {
+  const kept = g.a[id]
+  g.a[id] = g.b[id]
+  g.b[id] = kept
+}
+
+function arithmetic(mut g: graph.Graph, uses: int[], id: int, ty: int, turns: bool) {
+  if ((g.f[id] & (graph.FIXED | graph.NARROW)) != 0 || g.a[id] == g.b[id]) { return }
+  if (takes(g, uses, g.b[id], id, ty) && whole(g, g.b[id])) {
+    fold(g, g.b[id])
+  } else if (turns && takes(g, uses, g.a[id], id, ty) && whole(g, g.a[id])) {
+    swap(g, id)
+    fold(g, g.b[id])
+  }
+}
+
+function compare(mut g: graph.Graph, uses: int[], id: int) {
+  if ((g.f[id] & graph.MASK) != 0 || (g.f[id] & 255) == graph.FCMP) { return }
+  const a = g.a[id]
+  const b = g.b[id]
+  if ((g.f[id] & graph.FIXED) != 0) {
+    if (takes(g, uses, a, id, graph.INT) && (whole(g, a) || (g.f[a] & 15) == 0 && g.m[id] >= 0 && g.m[id] < 256 || (g.f[a] & 15) == 2 && g.m[id] < 0x80000000 && g.m[id] >= ((g.f[a] & graph.FLIP) != 0 ? -0x80000000 : 0))) { fold(g, a) }
+    return
+  }
+  if (a == b) { return }
+  const bytes = select.octet(g, a) && select.octet(g, b)
+  if (!select.cheap(g.op[a]) && takes(g, uses, b, id, graph.INT) && (whole(g, b) || bytes)) {
+    fold(g, b)
+  } else if (!select.cheap(g.op[b]) && takes(g, uses, a, id, graph.INT) && (whole(g, a) || bytes)) {
+    fold(g, a)
+  }
+}
+
+function digit(op: int): int {
+  return op == graph.ADD ? 0 : op == graph.OR ? 1 : op == graph.AND ? 4 : op == graph.SUB ? 5 : op == graph.XOR ? 6 : -1
+}
+
+function change(mut g: graph.Graph, uses: int[], id: int) {
+  const by = g.c[id]
+  if ((g.f[id] & graph.FIXED) != 0 || by < 0 || simplify.outside(g, id) || !whole(g, id) || digit(g.op[by]) < 0 || uses[by] != 1 || g.home[by] != g.home[id]) { return }
+  if ((g.f[by] & (graph.NARROW | graph.HALF)) != 0) { return }
+  const fixed = (g.f[by] & graph.FIXED) != 0
+  let load = g.a[by]
+  let other = g.b[by]
+  if (!fixed && g.op[by] != graph.SUB && !same(g, load, id)) {
+    load = g.b[by]
+    other = g.a[by]
+  }
+  if (!same(g, load, id) || uses[load] != 1 || other == load || g.home[load] != g.home[id] || !near(g, load, id)) { return }
+  g.f[id] = g.f[id] | (digit(g.op[by]) + 1) << graph.KIND | (fixed ? graph.FIXED : 0)
+  g.m[id] = g.m[by]
+  g.c[id] = fixed ? -1 : other
+  graph.remove(g, by)
+  graph.remove(g, load)
+}
+
+function same(g: graph.Graph, load: int, store: int): bool {
+  return load >= 0 && g.op[load] == graph.LOAD && g.ty[load] == graph.INT && g.a[load] == g.a[store] && g.b[load] == g.b[store] && g.n[load] == g.n[store] && (g.f[load] & 255) == (g.f[store] & 255)
+}
+
+function indexed(g: graph.Graph, id: int): bool {
+  const by = g.b[id]
+  return (g.op[id] == graph.LOAD || g.op[id] == graph.STORE) && by >= 0 && (g.f[id] >> graph.SCALE & 15) == 0 && g.op[by] == graph.SHL && (g.f[by] & (graph.FIXED | graph.NARROW | graph.HALF)) == graph.FIXED && g.m[by] > 0 && g.m[by] <= 6 && g.a[id] != by && g.c[id] != by
+}
+
+function scales(mut g: graph.Graph, uses: int[]): bool {
+  let held = graph.zeros(g, g.op.length)
+  let some = false
+  for (const b of g.order) {
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      if (indexed(g, id)) {
+        held[g.b[id]] += 1
+        some = true
+      }
+    }
+  }
+  if (!some) { return false }
+  let gone: int[] = []
+  let less: int[] = []
+  for (const b of g.order) {
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      if (!indexed(g, id) || held[g.b[id]] != uses[g.b[id]]) { continue }
+      const by = g.b[id]
+      if (g.m[by] <= 3) {
+        g.f[id] = g.f[id] | g.m[by] << graph.SCALE
+        g.b[id] = g.a[by]
+        gone.push(by)
+      } else {
+        g.f[id] = g.f[id] | 3 << graph.SCALE
+        less.push(by)
+      }
+    }
+  }
+  for (const by of gone) { graph.remove(g, by) }
+  for (const by of less) {
+    if (g.m[by] > 3) { g.m[by] = g.m[by] - 3 }
+  }
+  return gone.length + less.length > 0
+}
+
+function run(mut g: graph.Graph) {
+  const first = simplify.live(g, false)
+  const uses = scales(g, first) ? simplify.live(g, false) : first
+  for (const b of g.order) {
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      if (g.op[id] == graph.STORE) { change(g, uses, id) }
+    }
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      const op = g.op[id]
+      if (op == graph.ADD || op == graph.MUL || op == graph.AND || op == graph.OR || op == graph.XOR || op == graph.SUB) {
+        arithmetic(g, uses, id, graph.INT, op != graph.SUB)
+      } else if (op >= graph.FADD && op <= graph.FDIV) {
+        arithmetic(g, uses, id, graph.REALS, op == graph.FADD || op == graph.FMUL)
+      } else if (simplify.comparing(op) || op == graph.BRANCH || op == graph.COLD || op == graph.PICK) {
+        compare(g, uses, id)
+      }
+    }
+  }
+}

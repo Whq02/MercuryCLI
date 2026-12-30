@@ -1,0 +1,558 @@
+const BASE = 0
+const BIT = 8
+const LIMIT = 16
+const STOP = 24
+const OUT = 32
+const FIRST = 40
+const ROOM = 48
+const WIDTH = 56
+const REACH = 64
+const PAST = 72
+const HISTORY = 80
+const WIDE = 88
+const PAD = 128
+const LENGTHS = 256
+const SMALL = 640
+const LITERAL_CODES = 1664
+const DISTANCE_CODES = 4224
+const LONGER = 4736
+const DISTANCES = 5504
+const NEAR_BITS = 10
+const ROOT_BITS = 11
+const LITERALS = DISTANCES + (8 << NEAR_BITS)
+const TOTALS = LITERALS + (8 << ROOT_BITS)
+const PREFIXES = TOTALS + (9 << ROOT_BITS)
+const NATIVE = PREFIXES + 289 * 8
+const WINDOW = 32768
+const SLACK = 384
+const AHEAD = 88
+const LITERAL = 1 << 63
+const ENDS = 1 << 14
+const DONE = 0
+const BAD = 2
+const GOING = 4
+const FULL = 0
+const ENDED = 1
+const SLOW = 2
+
+function rangeCode(base: int, extra: int): int {
+  return ((1 << extra) - 1) << 48 | base << 32 | extra
+}
+
+function lengthOf(at: int): int {
+  if (at < 8) return (at + 3) << 32
+  if (at == 28) return 258 << 32
+  const extra = (at >> 2) - 1
+  return rangeCode(3 + ((4 + (at & 3)) << extra), extra)
+}
+
+function distanceOf(at: int): int {
+  if (at < 4) return (at + 1) << 32
+  const extra = (at >> 1) - 1
+  return rangeCode(1 + ((2 + (at & 1)) << extra), extra)
+}
+
+function peek(s: block): int {
+  const bit = load(s + BIT)
+  if (bit > load(s + LIMIT) + 31) { tail(s) }
+  return bit > load(s + STOP) ? 0 : load(load(s + BASE) + (bit >> 3)) >> (bit & 7)
+}
+
+function tail(s: block) {
+  if (load(s + LIMIT) == load(s + STOP)) { return }
+  const size = load(s + STOP) >> 3
+  const skip = size > 32 ? size - 32 : 0
+  for (let i = 0; i < 96; i += 8) { store(s + PAD + i, 0) }
+  rt_bytes.copy(s + PAD, load(s + BASE) + skip, size - skip)
+  store(s + BASE, s + PAD - skip)
+  store(s + LIMIT, load(s + STOP))
+}
+
+function take(s: block, count: int): int {
+  const value = peek(s) & ((1 << count) - 1)
+  store(s + BIT, load(s + BIT) + count)
+  return value
+}
+
+function source(s: block, data: block, size: int, bit: int) {
+  store(s + BASE, data)
+  store(s + BIT, bit)
+  store(s + LIMIT, size * 8 - AHEAD)
+  store(s + STOP, size * 8)
+}
+
+function entry(s: block, symbol: int, size: int, kind: int): int {
+  if (kind == 0) {
+    return symbol < 256 ? LITERAL | symbol << 8 | size : symbol == 256 ? ENDS | size : symbol > 285 ? 0 : lengthOf(symbol - 257) + size * 257
+  }
+  if (kind == 2) { return symbol << 8 | size }
+  if (symbol > 29) { return 0 }
+  const plain = distanceOf(symbol)
+  return ((plain >> 32) & 0x7fff) + (plain >> 48) > load(s + REACH) ? 0 : plain + size * 257
+}
+
+function table(s: block, lengths: block, count: int, codes: block, out: block, width: int, kind: int): bool {
+  for (let i = 0; i < 128; i += 8) { store(codes + i, 0) }
+  for (let i = 0; i < count; i += 1) {
+    const at = codes + load8(lengths + i) * 8
+    store(at, load(at) + 1)
+  }
+  store(codes, 0)
+  const offsets = codes + 128
+  let left = 1
+  let sum = 0
+  for (let n = 8; n < 128; n += 8) {
+    left = left * 2 - load(codes + n)
+    if (left < 0) { return false }
+    store(offsets + n, sum)
+    sum += load(codes + n)
+  }
+  if (left > 0 && (kind == 2 || sum > 1 || sum == 1 && load(codes + 8) == 0)) { return false }
+  const symbols = codes + 256
+  for (let i = 0; i < count; i += 1) {
+    const n = load8(lengths + i)
+    if (n != 0) {
+      const at = offsets + n * 8
+      store(symbols + load(at) * 8, i)
+      store(at, load(at) + 1)
+    }
+  }
+  const wide = load(s + WIDE) != 0
+  let later = s + (wide ? PREFIXES : LONGER)
+  let next = symbols
+  let code = 0
+  store(out, 0)
+  for (let n = 1; n <= width; n += 1) {
+    const half = 4 << n
+    rt_bytes.copy(out + half, out, half)
+    const end = next + load(codes + n * 8) * 8
+    while (next < end) {
+      const symbol = load(next)
+      next += 8
+      store(out + code * 8, entry(s, symbol, n, kind))
+      if (kind == 0 && (wide || symbol > 256)) {
+        store(later, symbol << 32 | n << 16 | code)
+        later += 8
+      }
+      let bit = 1 << (n - 1)
+      while ((code & bit) != 0) {
+        code = code ^ bit
+        bit = bit >> 1
+      }
+      code = code | bit
+    }
+  }
+  if (kind == 0) { store(later, 0) }
+  return true
+}
+
+function fused(s: block) {
+  const width = load(s + WIDTH)
+  for (let at = s + LONGER; load(at) != 0; at += 8) {
+    const symbol = load(at) >> 32
+    const size = (load(at) >> 16) & 0xffff
+    if (symbol > 285) { continue }
+    const plain = lengthOf(symbol - 257)
+    const used = size + (plain & 63)
+    if (used >= width) { continue }
+    const extra = plain >> 48
+    for (let more = 0; more <= extra; more += 1) {
+      const add = (((plain >> 32) & 0x7fff) + more) << 16 | used * 257
+      const step = 8 << used
+      const near = s + DISTANCES
+      const end = s + LITERALS + (8 << width)
+      let from = 0
+      for (let to = s + LITERALS + ((load(at) & 0xffff) | more << size) * 8; to < end; to += step) {
+        const far = load(near + from)
+        from = (from + 8) & (8 << NEAR_BITS) - 1
+        if (far != 0 && ((far >> 8) & 63) + used <= width) { store(to, far + add) }
+      }
+    }
+  }
+}
+
+function tables(s: block, literals: int, distances: int): bool {
+  const lengths = s + LENGTHS
+  if (!table(s, lengths + literals, distances, s + DISTANCE_CODES, s + DISTANCES, NEAR_BITS, 1)) { return false }
+  if (!table(s, lengths, literals, s + LITERAL_CODES, s + LITERALS, load(s + WIDTH), 0)) { return false }
+  if (load(s + WIDE) == 0) fused(s)
+  return true
+}
+
+function plainTables(s: block): bool {
+  const lengths = s + LENGTHS
+  for (let i = 0; i < 288; i += 1) { store8(lengths + i, i < 144 ? 8 : i < 256 ? 9 : i < 280 ? 7 : 8) }
+  for (let i = 0; i < 32; i += 1) { store8(lengths + 288 + i, 5) }
+  return tables(s, 288, 32)
+}
+
+function packedTables(s: block): bool {
+  const literals = take(s, 5) + 257
+  const distances = take(s, 5) + 1
+  const count = take(s, 4) + 4
+  if (literals > 286 || distances > 30) { return false }
+  const lengths = s + LENGTHS
+  for (let i = 0; i < 24; i += 8) { store(lengths + i, 0) }
+  const order = literal("\x10\x11\x12\x00\x08\x07\x09\x06\x0a\x05\x0b\x04\x0c\x03\x0d\x02\x0e\x01\x0f") + layout.TEXT
+  for (let i = 0; i < count; i += 1) { store8(lengths + load8(order + i), take(s, 3)) }
+  if (!table(s, lengths, 19, s + DISTANCE_CODES, s + SMALL, 7, 2)) { return false }
+  const all = literals + distances
+  let at = 0
+  while (at < all) {
+    const bits = peek(s)
+    const small = load(s + SMALL + (bits & 127) * 8)
+    const size = small & 63
+    if (size == 0) { return false }
+    const symbol = small >> 8
+    if (symbol < 16) {
+      store8(lengths + at, symbol)
+      at += 1
+      store(s + BIT, load(s + BIT) + size)
+      continue
+    }
+    if (symbol == 16 && at == 0) { return false }
+    const extra = symbol == 16 ? 2 : symbol == 17 ? 3 : 7
+    let times = ((bits >> size) & ((1 << extra) - 1)) + (symbol == 18 ? 11 : 3)
+    store(s + BIT, load(s + BIT) + size + extra)
+    if (at + times > all) { return false }
+    const value = symbol == 16 ? load8(lengths + at - 1) : 0
+    while (times > 0) {
+      store8(lengths + at, value)
+      at += 1
+      times -= 1
+    }
+  }
+  return load(s + BIT) <= load(s + STOP) && load8(lengths + 256) != 0 && tables(s, literals, distances)
+}
+
+function decode(s: block, room: block): int {
+  const base = load(s + BASE)
+  const limit = load(s + LIMIT)
+  const first = load(s + FIRST)
+  const codes = s + LITERALS
+  const mask = (1 << load(s + WIDTH)) - 1
+  let bit = load(s + BIT)
+  let out = load(s + OUT)
+  let why = FULL
+  while (bit <= limit && out <= room) {
+    let word = load(base + (bit >> 3)) >> (bit & 7)
+    let step = load(codes + (word & mask) * 8)
+    let used = 0
+    if (step < 0) {
+      store8(out, step >> 8)
+      out += 1
+      word = word >> step
+      used = step
+      step = load(codes + (word & mask) * 8)
+      if (step < 0) {
+        store8(out, step >> 8)
+        out += 1
+        word = word >> step
+        used += step
+        step = load(codes + (word & mask) * 8)
+        if (step < 0) {
+          store8(out, step >> 8)
+          out += 1
+          bit += (used + step) & 63
+          continue
+        }
+      }
+    }
+    let run = (step >> 16) & 511
+    let far = ((step >> 32) & 0x7fff) + ((word >> (step >> 8)) & (step >> 48))
+    if (run == 0) {
+      bit += used & 63
+      if (far == 0) {
+        if ((step & ENDS) == 0) {
+          why = SLOW
+          break
+        }
+        bit += step & 63
+        why = ENDED
+        break
+      }
+      const again = load(base + (bit >> 3)) >> (bit & 7) >> step
+      const next = load(s + DISTANCES + (again & (1 << NEAR_BITS) - 1) * 8)
+      if (next == 0) {
+        why = SLOW
+        break
+      }
+      run = far
+      far = ((next >> 32) & 0x7fff) + ((again >> (next >> 8)) & (next >> 48))
+      if (out - far < first) {
+        why = SLOW
+        break
+      }
+      bit += (step & 63) + (next & 63)
+    } else {
+      if (out - far < first) {
+        bit += used & 63
+        why = SLOW
+        break
+      }
+      bit += (used + step) & 63
+    }
+    const from = out - far
+    if (far < 8) {
+      spread(out, far, run)
+    } else {
+      store(out, load(from))
+      for (let at = 8; at < run; at += 8) { store(out + at, load(from + at)) }
+    }
+    out += run
+  }
+  store(s + BIT, bit)
+  store(s + OUT, out)
+  return why
+}
+
+function spread(out: block, far: int, run: int) {
+  const from = out - far
+  const end = out + run
+  let to = out
+  let step = far
+  while (step < 8) {
+    store(to, load(from))
+    to += step
+    step += step
+  }
+  const back = to - from
+  while (to < end) {
+    store(to, load(to - back))
+    to += 8
+  }
+}
+
+function symbol(codes: block, word: int): int {
+  let code = 0
+  let first = 0
+  let index = 0
+  for (let size = 1; size < 16; size += 1) {
+    code = code | (word >> (size - 1)) & 1
+    const count = load(codes + size * 8)
+    if (code - count < first) { return load(codes + 256 + (index + code - first) * 8) << 8 | size }
+    index += count
+    first = (first + count) << 1
+    code = code << 1
+  }
+  return 0
+}
+
+function single(s: block): int {
+  const word = peek(s)
+  const one = symbol(s + LITERAL_CODES, word)
+  const size = one & 63
+  const value = one >> 8
+  const out = load(s + OUT)
+  if (size == 0 || value > 285) { return BAD }
+  if (value < 256) {
+    store8(out, value)
+    store(s + OUT, out + 1)
+    store(s + BIT, load(s + BIT) + size)
+    return GOING
+  }
+  if (value == 256) {
+    store(s + BIT, load(s + BIT) + size)
+    return DONE
+  }
+  const plain = lengthOf(value - 257)
+  const run = ((plain >> 32) & 0x7fff) + ((word >> size) & (plain >> 48))
+  const rest = word >> (size + (plain & 63))
+  const two = symbol(s + DISTANCE_CODES, rest)
+  if ((two & 63) == 0 || two >> 8 > 29) { return BAD }
+  const wide = distanceOf(two >> 8)
+  const far = ((wide >> 32) & 0x7fff) + ((rest >> (two & 63)) & (wide >> 48))
+  const made = out - load(s + FIRST)
+  if (far > load(s + REACH) || far > made + load(s + HISTORY)) { return BAD }
+  store(s + BIT, load(s + BIT) + size + (plain & 63) + (two & 63) + (wide & 63))
+  store(s + OUT, out + run)
+  let at = 0
+  while (at < run && made + at < far) {
+    store8(out + at, load8(load(s + PAST) - far + made + at))
+    at += 1
+  }
+  while (at < run) {
+    store8(out + at, load8(out + at - far))
+    at += 1
+  }
+  return GOING
+}
+
+function grown(h: block, s: block, out: text, before: int, size: int): text {
+  let wider: text = size + SLACK >= rt_heap.MAPS ? rt_heap.remap(h, out, layout.TEXT + size + SLACK + 1) : 0
+  if (wider == 0) {
+    wider = rt_text.fresh(h, size + SLACK)
+    rt_bytes.copy(wider + layout.TEXT, out + layout.TEXT, before)
+    rt_heap.free(h, out)
+  }
+  placed(s, wider, before, size)
+  return wider
+}
+
+function placed(s: block, out: text, made: int, size: int) {
+  store(s + FIRST, out + layout.TEXT)
+  store(s + OUT, out + layout.TEXT + made)
+  store(s + ROOM, out + layout.TEXT + size)
+}
+
+function least(x: int, y: int): int {
+  return y >= 0 && y < x ? y : x
+}
+
+function unpack(h: block, data: text, before: text, wrapped: bool, reach: int, ceiling: int, kernel: block): text {
+  return body(h, data + layout.TEXT, load(data + layout.LENGTH), before, wrapped, reach, ceiling, ready(h, kernel))
+}
+
+function ready(h: block, kernel: block): block {
+  return kernel != 0 && rt_native.direct(h, kernel, 0, 0, 0) != 0 ? kernel : 0
+}
+
+function body(h: block, base: block, size: int, before: text, wrapped: bool, reach: int, ceiling: int, kernel: block): text {
+  const start = wrapped ? 2 : 0
+  if (size < start + 2) return 0
+  const native = kernel != 0
+  const rest = size - start
+  const width = rest < 2048 ? 9 : rest < 16384 ? 10 : ROOT_BITS
+  const wide = native && width == ROOT_BITS
+  const s = rt_heap.spare(h, wide ? NATIVE : LITERALS + (8 << width))
+  store(s + WIDE, wide ? 1 : 0)
+  store(s + WIDTH, width)
+  store(s + REACH, reach)
+  store(s + PAST, before + layout.TEXT + load(before + layout.LENGTH))
+  store(s + HISTORY, load(before + layout.LENGTH))
+  source(s, base, size, start * 8)
+  let room = least(rest * 4 + 64, ceiling)
+  let out = rt_text.fresh(h, room + SLACK)
+  placed(s, out, 0, room)
+  let last = false
+  let coded = false
+  let prepared = false
+  let checked = 0
+  let check = 1
+  let status = GOING
+  while (status == GOING) {
+    const made = load(s + OUT) - load(s + FIRST)
+    if (load(s + BIT) > size * 8 || ceiling >= 0 && made > ceiling) {
+      status = BAD
+      break
+    }
+    if (native && wrapped && !coded && made - checked >= WINDOW) {
+      check = rt_native.direct(h, kernel, out + layout.TEXT + checked, made - checked, (check << 2) | 1)
+      checked = made
+    }
+    if (!coded && last) {
+      status = DONE
+      break
+    }
+    let need = made
+    let copy = 0
+    if (!coded) {
+      last = take(s, 1) != 0
+      const kind = take(s, 2)
+      if (kind == 0) {
+        store(s + BIT, (load(s + BIT) + 7) & -8)
+        const sizes = take(s, 32)
+        copy = sizes & 0xffff
+        need += copy
+        if ((copy ^ (sizes >> 16)) != 0xffff || (load(s + BIT) >> 3) + copy > size || ceiling >= 0 && need > ceiling) {
+          status = BAD
+          break
+        }
+      } else {
+        if (kind == 3 || !(kind == 1 ? plainTables(s) : packedTables(s))) {
+          status = BAD
+          break
+        }
+        coded = true
+        prepared = false
+      }
+    }
+    if (need > room) {
+      const used = (load(s + BIT) >> 3) - start + 1
+      const likely = rest < 0x1000000 ? made * rest / used : made / used * rest
+      const wider = likely + (likely >> 4) > room + (room >> 1) ? likely + (likely >> 4) : room + (room >> 1)
+      room = least(need > wider ? need : wider, ceiling)
+      out = grown(h, s, out, made, room)
+    }
+    if (copy > 0) {
+      rt_bytes.copy(load(s + OUT), base + (load(s + BIT) >> 3), copy)
+      store(s + OUT, load(s + OUT) + copy)
+      store(s + BIT, load(s + BIT) + copy * 8)
+    } else if (coded) {
+      const quick = wide && made >= WINDOW
+      if (quick && !prepared) {
+        rt_native.direct(h, kernel, s, 0, 2)
+        prepared = true
+      }
+      const why = quick ? rt_native.direct(h, kernel, s, 0, 0) : decode(s, wide && room >= WINDOW ? load(s + FIRST) + WINDOW - 1 : load(s + ROOM))
+      if (why == ENDED) {
+        coded = false
+      } else if (why == SLOW) {
+        const one = single(s)
+        if (one == DONE) { coded = false }
+        if (one == BAD) { status = BAD }
+      } else if (load(s + BIT) > load(s + LIMIT)) {
+        tail(s)
+      }
+    }
+  }
+  const made = load(s + OUT) - load(s + FIRST)
+  const end = (load(s + BIT) + 7) >> 3
+  rt_heap.free(h, s)
+  store(out + layout.LENGTH, made)
+  store8(out + layout.TEXT + made, 0)
+  if (status != DONE || wrapped && (end + 4 > size || checksum(base + end) != adler(h, out, kernel, checked, check))) {
+    rt_heap.free(h, out)
+    return 0
+  }
+  return out
+}
+
+function checksum(at: block): int {
+  return load8(at) << 24 | load8(at + 1) << 16 | load8(at + 2) << 8 | load8(at + 3)
+}
+
+function sum(h: block, data: text, kernel: block): int {
+  return adler(h, data, ready(h, kernel), 0, 1)
+}
+
+function adler(h: block, data: text, kernel: block, checked: int, check: int): int {
+  if (kernel != 0) {
+    const rest = load(data + layout.LENGTH) - checked
+    return rest == 0 ? check : rt_native.direct(h, kernel, data + layout.TEXT + checked, rest, (check << 2) | 1)
+  }
+  let at = data + layout.TEXT
+  const end = at + load(data + layout.LENGTH)
+  let a = 1
+  let b = 0
+  const mask = 0x00ff00ff00ff00ff
+  while (at + 128 <= end) {
+    let low = 0
+    let high = 0
+    let sums = 0
+    const stop = at + 128
+    while (at < stop) {
+      const word = load(at)
+      sums += low + high
+      low += word & mask
+      high += (word >> 8) & mask
+      at += 8
+    }
+    const total = low + high
+    const past = (sums & 65535) + ((sums >> 16) & 65535) + ((sums >> 32) & 65535) + ((sums >> 48) & 65535)
+    const odd = (high * 0x0001000100010001 >> 48) & 65535
+    const weighted = 8 * (total & 65535) + 6 * ((total >> 16) & 65535) + 4 * ((total >> 32) & 65535) + 2 * ((total >> 48) & 65535)
+    b += a * 128 + past * 8 + weighted - odd
+    a += (total * 0x0001000100010001 >> 48) & 65535
+    if (a >= 0x1000000) {
+      a = a % 65521
+      b = b % 65521
+    }
+  }
+  while (at < end) {
+    a += load8(at)
+    b += a
+    at += 1
+  }
+  return (b % 65521) << 16 | a % 65521
+}

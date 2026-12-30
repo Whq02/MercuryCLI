@@ -30,8 +30,11 @@ function decode(text: text, at: number): int {
 }
 
 function unit(h: block, text: text, at: number): int {
+  const ptr = text + layout.TEXT + at
+  const lead = load8(ptr)
+  if (lead < 0xc2 || lead > 0xf4) return rt_search.character(h, lead)
   const found = decode(text, at)
-  return rt_text.piece(h, text + layout.TEXT + at, found < 0 ? 0 - found : found & 7)
+  return rt_text.portion(h, ptr, found < 0 ? 0 - found : found & 7, true)
 }
 
 function point(text: text, at: number): int {
@@ -46,18 +49,24 @@ function encode(h: block, value: int): int {
   if (value < 0 || value > 0x10ffff) {
     return rt_fail.stop(10)
   }
+  if (value < 0x80) return rt_search.character(h, value)
   const scalar = value >= 0xd800 && value < 0xe000 ? 0xfffd : value
-  const size = scalar < 0x80 ? 1 : scalar < 0x800 ? 2 : scalar < 0x10000 ? 3 : 4
   const base = stackBytes(8)
-  let rest = scalar
-  let i = size - 1
-  while (i > 0) {
-    store8(base + i, 0x80 | (rest & 0x3f))
-    rest = rest >> 6
-    i -= 1
+  if (scalar < 0x800) {
+    store8(base, 0xc0 | scalar >> 6)
+    store8(base + 1, 0x80 | (scalar & 0x3f))
+    return rt_text.piece(h, base, 2)
   }
-  store8(base, size == 1 ? rest : ((0xff00 >> size) & 0xff) | rest)
-  return rt_text.piece(h, base, size)
+  const extra = scalar < 0x10000 ? 0 : 1
+  if (extra == 0) {
+    store8(base, 0xe0 | scalar >> 12)
+  } else {
+    store8(base, 0xf0 | scalar >> 18)
+    store8(base + 1, 0x80 | (scalar >> 12 & 0x3f))
+  }
+  store8(base + extra + 1, 0x80 | (scalar >> 6 & 0x3f))
+  store8(base + extra + 2, 0x80 | (scalar & 0x3f))
+  return rt_text.piece(h, base, 3 + extra)
 }
 
 function byte(h: block, value: int): int {

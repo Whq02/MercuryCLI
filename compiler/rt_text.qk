@@ -2,13 +2,22 @@ const MOST = 0x7fffffffffff
 
 function make(h: block, size: number): text {
   const out: text = rt_heap.alloc(h, layout.TEXT + size + 1)
-  store(out + layout.SHAPE, h + layout.STRING_SHAPE)
+  store32(out + layout.SHAPE, layout.STRING_SHAPE)
+  if (layout.BORN != 0) store32(out + layout.SHARED, layout.BORN)
   store(out + layout.LENGTH, size)
   return out
 }
 
+function fresh(h: block, size: number): text {
+  const out: text = rt_heap.spare(h, layout.TEXT + size + 1)
+  store(out, layout.STRING_SHAPE | layout.BORN << 32)
+  store(out + layout.LENGTH, size)
+  store8(out + layout.TEXT + size, 0)
+  return out
+}
+
 function from(h: block, ptr: block, size: number): text {
-  const out = make(h, size)
+  const out = fresh(h, size)
   rt_bytes.copy(out + layout.TEXT, ptr, size)
   return out
 }
@@ -22,7 +31,7 @@ function join(h: block, left: text, right: text): text {
   if (b == 0) {
     return rt_share.gain(left)
   }
-  const out = make(h, a + b)
+  const out = fresh(h, a + b)
   rt_bytes.copy(out + layout.TEXT, left + layout.TEXT, a)
   rt_bytes.copy(out + layout.TEXT + a, right + layout.TEXT, b)
   return out
@@ -33,10 +42,31 @@ function times(h: block, text: text, count: int): text {
   if (count == 1) {
     return rt_share.gain(text)
   }
-  const whole = count < 1 || size == 0 ? 0 : count < MOST / size ? count * size : MOST
-  const out = make(h, whole)
-  rt_bytes.copy(out + layout.TEXT, text + layout.TEXT, whole == 0 ? 0 : size)
+  if (count < 1 || size == 0) return literal("")
+  const whole = count < MOST / size ? count * size : MOST
+  const out = fresh(h, whole)
   let done = size
+  if (size <= 8 && (size & (size - 1)) == 0) {
+    const ptr = text + layout.TEXT
+    const word = size == 1 ? load8(ptr) * 0x0101010101010101 : size == 2 ? (load(ptr) & 65535) * 0x0001000100010001 : size == 4 ? (load(ptr) & 0xffffffff) * 0x0000000100000001 : load(ptr)
+    const dest = out + layout.TEXT
+    store(dest, word)
+    if (whole < 8) {
+      store8(dest + whole, 0)
+      return out
+    }
+    done = 8
+    while (done + 8 <= whole && done < 128) {
+      store(dest + done, word)
+      done += 8
+    }
+    if (whole - done < 8) {
+      store(dest + whole - 8, word)
+      return out
+    }
+  } else {
+    rt_bytes.copy(out + layout.TEXT, text + layout.TEXT, size)
+  }
   while (done < whole) {
     const more = done < whole - done ? done : whole - done
     rt_bytes.copy(out + layout.TEXT + done, out + layout.TEXT, more)
@@ -69,7 +99,28 @@ function extend(h: block, piece: text, now: text, before: text): text {
   return out
 }
 
+function longer(h: block, at: slot, piece: text): int {
+  store(at, append(h, load(at), piece))
+  return 0
+}
+
+function longerSince(h: block, at: slot, piece: text, before: text): int {
+  store(at, extend(h, piece, load(at), before))
+  return 0
+}
+
 function append(h: block, text: text, piece: text): text {
+  const size = load(text + layout.LENGTH)
+  if ((load(text) | load(h + rt_arena.TEAM)) == 0 && load(piece + layout.LENGTH) == 1 && (layout.TEXT + size & 63) != 63) {
+    store(text + layout.LENGTH, size + 1)
+    store8(text + layout.TEXT + size, load8(piece + layout.TEXT))
+    store8(text + layout.TEXT + 1 + size, 0)
+    return text
+  }
+  return lengthened(h, text, piece)
+}
+
+function lengthened(h: block, text: text, piece: text): text {
   const size = load(text + layout.LENGTH)
   const more = load(piece + layout.LENGTH)
   if (more == 0) {
@@ -78,15 +129,22 @@ function append(h: block, text: text, piece: text): text {
   const end = layout.TEXT + size
   const room = end | 63
   let out = text
-  if ((load(text + layout.SHAPE) | load(text + layout.SHARED)) != 0 || rt_arena.borrowed(h, text) || (room ^ (end + more | 63)) >= room) {
+  if ((load(text)) != 0 || rt_arena.borrowed(h, text) || (room ^ (end + more | 63)) >= room) {
     let block = 64
     while (block <= end + more) {
       block *= 2
     }
-    out = rt_heap.alloc(h, block)
+    out = rt_heap.spare(h, block)
+    store(out, layout.BORN << 32)
     rt_bytes.copy(out + layout.TEXT, text + layout.TEXT, size)
   }
-  rt_bytes.copy(out + end, piece + layout.TEXT, more)
+  if (more == 1) {
+    store8(out + end, load8(piece + layout.TEXT))
+  } else if (more <= 8 && (end & 63) <= 56) {
+    store(out + end, load(piece + layout.TEXT))
+  } else {
+    rt_bytes.copy(out + end, piece + layout.TEXT, more)
+  }
   store(out + layout.LENGTH, size + more)
   store8(out + end + more, 0)
   if (out != text) {
@@ -105,8 +163,36 @@ function compare(left: text, right: text): int {
   }
   const a = load(left + layout.LENGTH)
   const b = load(right + layout.LENGTH)
-  const order = rt_bytes.compare(left + layout.TEXT, right + layout.TEXT, a < b ? a : b)
+  const size = a < b ? a : b
+  if (size <= 1) return a - b
+  const order = rt_bytes.compare(left + layout.TEXT + 1, right + layout.TEXT + 1, size - 1)
   return order != 0 ? order : a - b
+}
+
+function first(a: text): number {
+  const size = load(a + layout.LENGTH)
+  let word = size < 8 ? load(a + layout.LENGTH + size) : load(a + layout.TEXT)
+  word = word >> 8 & 0xff00ff00ff00ff | (word & 0xff00ff00ff00ff) << 8
+  word = word >> 16 & 0xffff0000ffff | (word & 0xffff0000ffff) << 16
+  word = word >> 32 & 0xffffffff | word << 32
+  return ((size < 8 ? word << 64 - 8 * size : word) & -256 | (size < 8 ? size : 128)) ^ 1 << 63
+}
+
+function compareSpans(left: text, start: number, end: number, right: text, from: number, to: number, equality: int): int {
+  const a = load(left + layout.LENGTH)
+  const b = load(right + layout.LENGTH)
+  const i = clip(start, a)
+  const j = clip(from, b)
+  const n = clip(end, a) - i
+  const m = clip(to, b) - j
+  if (n <= 0) return m <= 0 ? 0 : -1
+  if (m <= 0) return 1
+  if (equality != 0) {
+    if (n != m) return 1
+    if (n <= 8) return (load(left + layout.LENGTH + i + n) ^ load(right + layout.LENGTH + j + n)) >> ((8 - n) * 8)
+  }
+  const order = rt_bytes.compare(left + layout.TEXT + i, right + layout.TEXT + j, n < m ? n : m)
+  return order != 0 ? order : n - m
 }
 
 function alike(left: text, right: text): int {
@@ -117,27 +203,33 @@ function alike(left: text, right: text): int {
   if (size != load(right + layout.LENGTH)) {
     return 0
   }
+  if (size <= 8) return load(left + layout.LENGTH + size) == load(right + layout.LENGTH + size) ? 1 : 0
   let i = layout.TEXT
-  const end = i + size
-  while (i + 8 <= end) {
+  const tail = layout.LENGTH + size
+  while (i < tail) {
     if (load(left + i) != load(right + i)) {
       return 0
     }
     i += 8
   }
-  return i == end || ((load(left + i) ^ load(right + i)) & ((1 << ((end - i) * 8)) - 1)) == 0 ? 1 : 0
+  return load(left + tail) == load(right + tail) ? 1 : 0
 }
 
 function same(text: text, length: number, word: number): int {
   if (load(text + layout.LENGTH) != length) {
     return 0
   }
-  const first = load(text + layout.TEXT)
-  return (length == 8 ? first : first & ((1 << (length * 8)) - 1)) == word ? 1 : 0
+  if (length == 1) return load8(text + layout.TEXT) == word ? 1 : 0
+  return load(text + layout.LENGTH + length) == word << ((8 - length) * 8) ? 1 : 0
 }
 
 function differ(left: text, right: text): int {
   return left == 0 || right == 0 ? left - right : compare(left, right)
+}
+
+function substringBound(a: number, b: number, upper: int): number {
+  const value = (a > b) == (upper != 0) ? a : b
+  return value < 0 ? 0 : value
 }
 
 function clip(index: number, size: number): number {
@@ -149,22 +241,54 @@ function clip(index: number, size: number): number {
 }
 
 function piece(h: block, start: block, size: number): text {
+  return portion(h, start, size, false)
+}
+
+function portion(h: block, start: block, size: number, inside: bool): text {
   if (size > layout.SHORT_TEXT) return from(h, start, size)
+  if (size == 0) return literal("")
+  const first = rt_search.character(h, load8(start))
+  if (size == 1) return first
+  const possible = (load(first + layout.TEXT) & (1 << (size + 32))) != 0
+  if (size < 8) {
+    let word = 0
+    if (inside) {
+      word = load(start + size - 8) >> ((8 - size) * 8)
+    } else {
+      if (!possible) return from(h, start, size)
+      for (let i = size - 1; i >= 0; i -= 1) { word = word << 8 | load8(start + i) }
+    }
+    if (possible) {
+      const match = pooled(size, word & ((1 << (size * 8)) - 1), 0)
+      if (match != 0) return match
+    }
+    const small: text = rt_heap.spare(h, layout.TEXT + 8)
+    store(small, layout.STRING_SHAPE | layout.BORN << 32)
+    store(small + layout.LENGTH, size)
+    store(small + layout.TEXT, word)
+    store8(small + layout.TEXT + size, 0)
+    return small
+  }
+  const head = load(start)
+  const tail = size > 8 ? load(start + size - 8) : 0
+  if (possible) {
+    const found = pooled(size, head, tail)
+    if (found != 0) return found
+  }
+  const out = fresh(h, size)
+  store(out + layout.TEXT, head)
+  if (size > 8) store(out + layout.LENGTH + size, tail)
+  return out
+}
+
+function pooled(size: number, head: int, tail: int): text {
   const empty = literal("")
-  if (size == 0) return empty
   const offset = (load(empty + layout.TEXT) >> 32) & 0xffffffff
-  if (offset == 0) return from(h, start, size)
   const table = empty + offset * 8
   const limits = load(table)
   const slots = limits & 0xffffffff
   const mask = (limits >> 32) & 0xffffffff
-  let head = 0
-  if (size >= 8) {
-    head = load(start)
-  } else {
-    for (let i = size - 1; i >= 0; i -= 1) { head = head << 8 | load8(start + i) }
-  }
-  const hash = layout.literalKey(size, head, size > 8 ? load(start + size - 8) : 0)
+  const hash = layout.literalKey(size, head, tail)
   let slot = hash & slots
   while (true) {
     const pair = load(table + 8 + (slot & -2) * 4)
@@ -172,38 +296,64 @@ function piece(h: block, start: block, size: number): text {
     if (word == 0) break
     if (((word ^ hash) & (0xffffffff - mask)) == 0) {
       const candidate: text = table - (word & mask) * 8
-      if (load(candidate + layout.LENGTH) == size && rt_bytes.compare(start, candidate + layout.TEXT, size) == 0) {
+      if (load(candidate + layout.LENGTH) == size && load(candidate + layout.TEXT) == head && (size <= 8 || load(candidate + layout.LENGTH + size) == tail)) {
         return candidate
       }
     }
     slot = (slot + 1) & slots
   }
-  return from(h, start, size)
+  return 0
+}
+
+function sliceLength(text: text, start: number, end: number): int {
+  const size = load(text + layout.LENGTH)
+  const a = clip(start, size)
+  const b = clip(end, size)
+  return b > a ? b - a : 0
 }
 
 function slice(h: block, text: text, start: number, end: number): text {
   const size = load(text + layout.LENGTH)
-  const a = clip(start, size)
-  const b = clip(end, size)
-  if (a == 0 && b == size) { return rt_share.gain(text) }
-  return b <= a ? literal("") : piece(h, text + layout.TEXT + a, b - a)
+  let a = start < 0 ? start + size : start
+  let b = end < 0 ? end + size : end
+  if (a < 0) a = 0
+  if (b > size) b = size
+  if (b <= a) return size == 0 ? rt_share.gain(text) : literal("")
+  if (b - a == 1) return rt_search.character(h, load8(text + layout.TEXT + a))
+  if (a == 0 && b == size) return rt_share.gain(text)
+  return portion(h, text + layout.TEXT + a, b - a, true)
 }
+
+const PIECE = 2048
 
 function codes(h: block, list: list, start: number, end: number): text {
   const size = load(list + layout.LENGTH)
   const a = clip(start, size)
   const b = clip(end, size)
-  const out = make(h, b > a ? b - a : 0)
   const data = load(list + layout.DATA) + a * 8
-  let i = 0
-  while (a + i < b) {
-    const value = load(data + i * 8)
-    if (value < 0 || value > 255) {
-      return rt_fail.stop(9)
-    }
-    store8(out + layout.TEXT + i, value)
-    i += 1
+  if (b - a == 1) return rt_utf8.byte(h, load(data))
+  if (b <= a) return literal("")
+  const count = b - a
+  const out = fresh(h, count)
+  for (let from = 0; from < count; from += PIECE) {
+    const left = count - from < PIECE ? count - from : PIECE
+    let seen = 0
+    for (let i = 0; i < left; i += 1) { seen = seen | load(data + (from + i) * 8) }
+    if ((seen & -256) != 0) return rt_fail.stop(9)
+    rt_native.swept(rt_native.WORDS_OUT + 2, out + layout.TEXT + from, data + from * 8, left)
   }
+  return out
+}
+
+function packed(h: block, words: list, from: number, size: number): text {
+  const length = load(words + layout.LENGTH)
+  if (size <= 0) return literal("")
+  if (from < 0) return rt_fail.bounds(from >> 3, length)
+  if (from + size > length * 8) return rt_fail.bounds(length, length)
+  const at = load(words + layout.DATA) + from
+  if (size == 1) return rt_utf8.byte(h, load8(at))
+  const out = fresh(h, size)
+  rt_bytes.copy(out + layout.TEXT, at, size)
   return out
 }
 
@@ -220,7 +370,7 @@ function bytes(h: block, text: text, start: number, end: number): list {
 
 function replaceCodes(list: list, text: text, count: number): int {
   if (count <= 0) { return 1 }
-  if (load(list + layout.SHARED) != 0 || count > load(list + layout.LENGTH) || count > load(text + layout.LENGTH)) {
+  if (load32(list + layout.SHARED) != 0 || count > load(list + layout.LENGTH) || count > load(text + layout.LENGTH)) {
     return 0
   }
   expand(load(list + layout.DATA), text + layout.TEXT, count)
@@ -249,79 +399,103 @@ function expand(data: block, from: block, count: number) {
   }
 }
 
+function caseSlice(h: block, text: text, start: number, end: number, first: number): text {
+  const length = load(text + layout.LENGTH)
+  const from = clip(start, length)
+  const size = clip(end, length) - from
+  if (size <= 0) { return literal("") }
+  if (size == length) { return cased(h, text, first) }
+  const source = text + layout.TEXT + from
+  if (size == 1) {
+    const c = load8(source)
+    return rt_search.character(h, c >= first && c < first + 26 ? c ^ 32 : c)
+  }
+  const out = fresh(h, size)
+  rt_bytes.letters(out + layout.TEXT, source, size, first)
+  return out
+}
+
 function cased(h: block, text: text, first: number): text {
   const size = load(text + layout.LENGTH)
   const from = text + layout.TEXT
-  const ones = 0x0101010101010101
-  const low = (128 - first) * ones
-  const high = (102 - first) * ones
-  let out = text
-  let i = 0
-  while (i < size) {
-    const whole = size - i >= 8
-    const v = whole ? load(from + i) : load8(from + i)
-    const seven = v & ones * 127
-    const turn = ((seven + low ^ seven + high) & (v ^ -1)) >> 2 & ones << 5
-    if (turn != 0) {
-      if (out == text) {
-        out = make(h, size)
-        rt_bytes.copy(out + layout.TEXT, from, size)
-      }
-      if (whole) {
-        store(out + layout.TEXT + i, v ^ turn)
-      } else {
-        store8(out + layout.TEXT + i, v ^ turn)
-      }
-    }
-    i += whole ? 8 : 1
+  if (size == 1) {
+    const byte = load8(from)
+    return rt_search.character(h, byte >= first && byte < first + 26 ? byte ^ 32 : byte)
   }
-  return out == text ? rt_share.gain(text) : out
+  const start = rt_bytes.letters(0, from, size, first)
+  if (start == size) { return rt_share.gain(text) }
+  const out = fresh(h, size)
+  const to = out + layout.TEXT
+  if (start > 0) { rt_bytes.copy(to, from, start) }
+  rt_bytes.letters(to + start, from + start, size - start, first)
+  return out
 }
 
 function trim(h: block, text: text, sides: int): text {
-  const base = text + layout.TEXT
   const size = load(text + layout.LENGTH)
-  let end = size
-  let step = (sides & 2) != 0 ? blankBefore(base, base + end) : 0
-  while (step > 0) {
-    end -= step
-    step = blankBefore(base, base + end)
-  }
-  let start = 0
-  step = (sides & 1) != 0 ? blankAt(base + start, base + end) : 0
-  while (step > 0) {
-    start += step
-    step = blankAt(base + start, base + end)
-  }
-  return end - start == size ? rt_share.gain(text) : piece(h, base + start, end - start)
+  const end = (sides & 2) != 0 ? lastKept(text) : size
+  const start = (sides & 1) != 0 ? firstKept(text, end) : 0
+  return end - start == size ? rt_share.gain(text) : portion(h, text + layout.TEXT + start, end - start, true)
 }
 
-function blankAt(at: block, end: block): int {
-  if (at >= end) {
-    return 0
+function lastKept(text: text): number {
+  const start = text + layout.TEXT
+  let end = start + load(text + layout.LENGTH)
+  const spaces = 0x2020202020202020
+  while (end - start >= 16 && load8(end - 1) <= 32) {
+    const a = load(end - 8)
+    const b = load(end - 16)
+    if ((a != spaces || b != spaces) && (!asciiBlanks(a) || !asciiBlanks(b))) break
+    end -= 16
   }
-  const c = load8(at)
-  if (c == 32 || c >= 9 && c <= 13) {
-    return 1
+  while (end > start) {
+    const c = load8(end - 1)
+    if (c == 32 || c >= 9 && c <= 13) {
+      end -= 1
+    } else if (c == 0xa0 && end - start >= 2 && load8(end - 2) == 0xc2) {
+      end -= 2
+    } else if (c >= 0x80 && c <= 0xbf && end - start >= 3 && blankThree(load8(end - 3), load8(end - 2), c)) {
+      end -= 3
+    } else {
+      break
+    }
   }
-  if (c == 0xc2) {
-    return at + 1 < end && load8(at + 1) == 0xa0 ? 2 : 0
-  }
-  return at + 2 < end && blankThree(c, load8(at + 1), load8(at + 2)) ? 3 : 0
+  return end - start
 }
 
-function blankBefore(start: block, at: block): int {
-  if (at <= start) {
-    return 0
+function firstKept(text: text, size: number): number {
+  const base = text + layout.TEXT
+  let start = base
+  const end = base + size
+  const spaces = 0x2020202020202020
+  while (end - start >= 16 && load8(start) <= 32) {
+    const a = load(start)
+    const b = load(start + 8)
+    if ((a != spaces || b != spaces) && (!asciiBlanks(a) || !asciiBlanks(b))) break
+    start += 16
   }
-  const c = load8(at - 1)
-  if (c == 32 || c >= 9 && c <= 13) {
-    return 1
+  while (start < end) {
+    const c = load8(start)
+    if (c == 32 || c >= 9 && c <= 13) {
+      start += 1
+    } else if (c == 0xc2 && end - start >= 2 && load8(start + 1) == 0xa0) {
+      start += 2
+    } else if (c >= 0xe1 && end - start >= 3 && blankThree(c, load8(start + 1), load8(start + 2))) {
+      start += 3
+    } else {
+      break
+    }
   }
-  if (c == 0xa0 && at - 2 >= start && load8(at - 2) == 0xc2) {
-    return 2
-  }
-  return at - 3 >= start && blankThree(load8(at - 3), load8(at - 2), c) ? 3 : 0
+  return start - base
+}
+
+function asciiBlanks(word: int): bool {
+  const ones = 0x0101010101010101
+  const highs = ones << 7
+  if ((word & highs) != 0) return false
+  const other = ((word ^ (ones * 32)) + ones * 127) & highs
+  const controls = (word + ones * 119) ^ (word + ones * 114)
+  return (other & (controls ^ -1)) == 0
 }
 
 function blankThree(a: int, b: int, c: int): bool {
@@ -376,42 +550,33 @@ function escape(c: int): int {
 }
 
 function jsonRun(word: number): bool {
-  const below = word - 0x2020202020202020
-  const quote = (word ^ 0x2222222222222222) - 0x0101010101010101
-  const slash = (word ^ 0x5c5c5c5c5c5c5c5c) - 0x0101010101010101
-  return ((word | below | quote | slash) & -0x7f7f7f7f7f7f7f80) == 0
+  return rt_jsonread.stops(word) == 0
 }
 
-function jsonEscape(c: int): int {
-  if (c == 34 || c == 92) {
-    return c
+function reserve(h: block, text: text, offset: number, more: number): text {
+  const room = offset | 63
+  if ((load(text)) == 0 && !rt_arena.borrowed(h, text) && (room ^ (offset + more | 63)) < room) {
+    return text
   }
-  return c == 10 ? 110 : c == 9 ? 116 : c == 13 ? 114 : c == 8 ? 98 : c == 12 ? 102 : 0
+  return grown(h, text, offset, more)
 }
 
-function jsonWidth(text: text, base: block, length: number): int {
-  let size = length + 2
-  let i = 0
-  while (i < length) {
-    if (i + 8 <= length && jsonRun(load(base + i))) {
-      i += 8
-      continue
-    }
-    const c = load8(base + i)
-    if (c >= 128) {
-      const rune = rt_utf8.decode(text, i)
-      if (rune < 0) {
-        size += 3 + rune
-      }
-      i += rune < 0 ? -rune : rune & 7
-    } else {
-      if (c < 32 || c == 34 || c == 92) {
-        size += jsonEscape(c) == 0 ? 5 : 1
-      }
-      i += 1
-    }
+function grown(h: block, text: text, offset: number, more: number): text {
+  let size = 64
+  while (size <= offset + more) {
+    size *= 2
   }
-  return size
+  if ((load(text)) == 0 && !rt_arena.borrowed(h, text) && rt_heap.fits(text, size)) {
+    return text
+  }
+  if (rt_os.OVERHANG && size > rt_heap.PARKABLE && load(text) == 0 && load(h + layout.COUNTED) == rt_heap.MANAGED && load(h + layout.ROOM) == 0 && load(h + rt_arena.TEAM) == 0) {
+    const extended: text = rt_heap.remap(h, text, size)
+    if (extended != 0) return extended
+  }
+  const out: text = rt_heap.alloc(h, size)
+  rt_bytes.copy(out + layout.TEXT, text + layout.TEXT, offset - layout.TEXT)
+  rt_share.lose(h, text)
+  return out
 }
 
 function jsonPlain(text: text, index: number): number {
@@ -432,12 +597,44 @@ function jsonPlain(text: text, index: number): number {
 }
 
 function jsonToken(h: block, text: text): text {
+  const out = make(h, load(text + layout.LENGTH) + 2)
+  return jsonWrite(h, out, layout.TEXT, text, 0)
+}
+
+function jsonAppend(h: block, text: text, value: text): text {
+  const offset = layout.TEXT + load(text + layout.LENGTH)
+  const out = reserve(h, text, offset, load(value + layout.LENGTH) + 2)
+  return jsonWrite(h, out, offset, value, 0)
+}
+
+function jsonBool(at: block, value: int): block {
+  store(at, value == 0 ? 0x65736c6166 : 0x65757274)
+  return at + (value == 0 ? 5 : 4)
+}
+
+function finished(out: text, at: block): text {
+  store8(at, 0)
+  store(out + layout.LENGTH, at - out - layout.TEXT)
+  return out
+}
+
+function jsonWidth(base: block, left: number, c: int): int {
+  if (c < 0xc2 || c > 0xf4 || left < 2) { return -1 }
+  const second = load8(base + 1)
+  if ((second & 0xc0) != 0x80) { return -1 }
+  if (c < 0xe0) { return 2 }
+  if (c == 0xe0 && second < 0xa0 || c == 0xed && second >= 0xa0 || c == 0xf0 && second < 0x90 || c == 0xf4 && second >= 0x90) { return -1 }
+  if (left < 3 || (load8(base + 2) & 0xc0) != 0x80) { return -2 }
+  if (c < 0xf0) { return 3 }
+  return left >= 4 && (load8(base + 3) & 0xc0) == 0x80 ? 4 : -3
+}
+
+function jsonWrite(h: block, buffer: text, offset: number, text: text, extra: number): text {
   const base = text + layout.TEXT
   const length = load(text + layout.LENGTH)
-  const out = make(h, jsonWidth(text, base, length))
-  const dest = out + layout.TEXT
-  store8(dest, 34)
-  let at = dest + 1
+  let out = buffer
+  store8(out + offset, 34)
+  let at = out + offset + 1
   let i = 0
   while (i < length) {
     if (i + 8 <= length) {
@@ -448,27 +645,61 @@ function jsonToken(h: block, text: text): text {
         i += 8
         continue
       }
+    } else {
+      const count = length - i
+      const mask = (1 << ((8 - count) * 8)) - 1
+      const word = load(base + length - 8) & (0 - mask - 1)
+      if (jsonRun(word | (mask & 0x3030303030303030))) {
+        const last = at + count - 8
+        store(last, (load(last) & mask) | word)
+        at += count
+        break
+      }
     }
-    const c = load8(base + i)
+    let c = load8(base + i)
+    while (c >= 32 && c < 128 && c != 34 && c != 92) {
+      store8(at, c)
+      at += 1
+      i += 1
+      c = load8(base + i)
+    }
+    let rune = 0
     if (c >= 128) {
-      const rune = rt_utf8.decode(text, i)
+      while (c >= 128) {
+        rune = jsonWidth(base + i, length - i, c)
+        if (rune < 0) { break }
+        if (i + 8 <= length) {
+          store(at, load(base + i))
+        } else {
+          store8(at, c)
+          store8(at + 1, load8(base + i + 1))
+          if (rune > 2) { store8(at + 2, load8(base + i + 2)) }
+          if (rune > 3) { store8(at + 3, load8(base + i + 3)) }
+        }
+        at += rune
+        i += rune
+        c = load8(base + i)
+      }
+      if (rune > 0) { continue }
+    }
+    while (true) {
+      const used = at - out
+      const more = length - i + 6 + extra
+      const room = used | 63
+      if (load32(out + layout.SHAPE) == 0 ? (room ^ (used + more | 63)) >= room : !rt_heap.fits(out, used + more + 1)) {
+        out = grown(h, out, used, more)
+        at = out + used
+      }
       if (rune < 0) {
         store8(at, 239)
         store8(at + 1, 191)
         store8(at + 2, 189)
         at += 3
         i -= rune
-      } else {
-        const bytes = rune & 7
-        rt_bytes.copy(at, base + i, bytes)
-        at += bytes
-        i += bytes
+        break
       }
-      continue
-    }
-    if (c < 32 || c == 34 || c == 92) {
       store8(at, 92)
-      const escaped = jsonEscape(c)
+      const escaped = c >= 32 ? c : c >= 8 && c <= 13 ? (0x7266006e7462 >> ((c - 8) * 8)) & 255 : 0
       if (escaped == 0) {
         store8(at + 1, 117)
         store8(at + 2, 48)
@@ -481,12 +712,12 @@ function jsonToken(h: block, text: text): text {
         store8(at + 1, escaped)
         at += 2
       }
-    } else {
-      store8(at, c)
-      at += 1
+      i += 1
+      if (i == length) { break }
+      c = load8(base + i)
+      if (c >= 32 && c != 34 && c != 92) { break }
     }
-    i += 1
   }
   store8(at, 34)
-  return out
+  return finished(out, at + 1)
 }

@@ -30,8 +30,9 @@ const CREW_CALLS = ["Crewmate", "ResumeCrewmate", "Skill"]
 const TAKE_NO_LONE_TURN_UP = ["2.0.0", "2.0.1"]
 const CAME_BACK = "the version before started it again for a request that reached it late"
 const TOOK_A_LINE = "it took a line of yours in that moment"
+const AT_A_STEP = "its turn began another step"
 
-type Stand = "waits" | "gate" | "left" | "there"
+type Stand = "waits" | "gate" | "left" | "there" | "failed"
 
 type Row = { session: string, title: string, stand: Stand, why: string }
 
@@ -39,7 +40,7 @@ type Bringing = { pid: int, began: int, to: string, rows: Row[] }
 
 type Chat = {
   row: Row, owner: int, seenAt: clock.Mark, gateAt: clock.Mark | null, opensUntil: clock.Mark | null, programsSince: clock.Mark | null,
-  steps: string, stepAt: clock.Mark, misses: int, queueTaken: bool, missed: string, gateActAt: int, closedBefore: bool, owes: Work | null, cameBack: int | null
+  steps: string, stepAt: clock.Mark, misses: int, queueTaken: bool, missed: string, gateActAt: int, closedBefore: bool, owes: Work | null, cameBack: int | null, crewFollows: bool | null
 }
 
 type Work = {
@@ -52,9 +53,11 @@ type Hosted = { session: string, owner: int }
 
 type Program = "Eval" | "browser" | "debugger"
 
-type Ready = { before: concourseRecord.ConcourseWorkerRecordV1, work: Work }
+type Ready = { before: concourseRecord.ConcourseWorkerRecordV1, work: Work, crewFollows?: bool }
 
-type Waits = { until: string, heard: string }
+type Ahead = { known: bool, stands: bool, left: bool }
+
+type Waits = { until: string, heard: string, refused?: string }
 
 function bringingPathIn(home: string): string {
   return `${home}/daemon/bringing.json`
@@ -385,8 +388,11 @@ function standsThere(session: string, left: int | null, tree: string | null): bo
 
 function goesOnThere(plane: Plane, one: Ready, from: int): Waits uses files, shell, network, clock, screen {
   const session = one.before.sessionId
-  if (concourseStore.liveRecordOf(session) == null) {
-    return { until: "", heard: "" }
+  const current = concourseStore.liveRecordOf(session)
+  if (current == null) return { until: "", heard: "" }
+  const problem = failedStart.problem(current)
+  if (problem != null && !workerIdentity.workerPidAlive(current)) {
+    return { until: "", heard: "", refused: problem }
   }
   const door = doorOf(THE_PLANE)
   const left = from == THE_PLANE ? "" : doorOf(from)
@@ -399,9 +405,9 @@ function goesOnThere(plane: Plane, one: Ready, from: int): Waits uses files, she
     heldForThePhone(session, plane.pid)
   }
   if (works || windows.length > 0) {
-    const resumed = act(door, "resume", session, own(), { itsWindows: windows.length })
+    const resumed = act(door, "resume", session, own(), { itsWindows: windows.length, reportsFailure: true })
     if ((!resumed.ok || jsonvalue.textAt(resumed.fields, "outcome") == "refused") && gone(session)) {
-      return resumed.ok ? { until: `the new version starts it: ${jsonvalue.textAt(resumed.fields, "detail")}`, heard: "" } : { until: "the new version starts it", heard: resumed.error }
+      return resumed.ok ? { until: "", heard: "", refused: jsonvalue.textAt(resumed.fields, "detail") } : { until: "the new version starts it", heard: resumed.error }
     }
     if ((one.work.turn || one.work.agents.length > 0) && !standsThere(session, one.before.pid, plane.buildTree)) {
       return { until: `its process starts on v${plane.version}`, heard: "" }
@@ -413,8 +419,20 @@ function goesOnThere(plane: Plane, one: Ready, from: int): Waits uses files, she
   return { until: "", heard: "" }
 }
 
+function failed(rec: concourseRecord.ConcourseWorkerRecordV1, mut chat: Chat, why: string) uses files, shell, clock, screen {
+  const notice = failedStart.noticeOf(rec, why)
+  failedStart.keep(notice)
+  chat.row.stand = "failed"
+  chat.row.why = failedStart.words(notice)
+}
+
 function arrived(plane: Plane, one: Ready, mut chat: Chat): bool uses files, shell, network, clock, screen {
   const waits = goesOnThere(plane, one, chat.owner)
+  const refused = waits.refused
+  if (refused != null) {
+    failed(one.before, chat, refused)
+    return true
+  }
   if (waits.until != "" && waits.until != chat.row.why) {
     daemonLogStamp.say(`[daemon] ${one.before.sessionId} left the version before and waits until ${waits.until}${waits.heard == "" ? "" : ` (${waits.heard})`}`)
   }
@@ -467,6 +485,59 @@ function heardSinceTheGate(chat: Chat, work: Work): bool {
   return work.at > chat.gateActAt + FACTS_LAG_MS
 }
 
+function knowTheCrew(door: string, session: string): bool uses files, shell, network, clock, screen {
+  return files.system() != "windows" && [door, doorOf(THE_PLANE)].every(each => act(each, "crewFollows", session, own(), new Map([["knows", jsonvalue.flag(true)]])).ok)
+}
+
+function ahead(door: string, session: string, now: bool, lets: bool): Ahead uses files, shell, network, clock {
+  const reply = act(door, "crewFollows", session, own(), new Map([["mover", jsonvalue.number(shell.self())], ["now", jsonvalue.flag(now)], ["lets", jsonvalue.flag(lets)]]))
+  if (!reply.ok || jsonvalue.textAt(reply.fields, "outcome") != "applied") {
+    return { known: jsonvalue.textAt(reply.fields, "detail") != seatVerbs.CANNOT_LEAVE_ITS_CREW, stands: false, left: false }
+  }
+  const said = wirecore.parse(jsonvalue.textAt(reply.fields, "detail"))
+  return { known: true, stands: jsonvalue.isTrue(wirecore.at(said, "stands")), left: jsonvalue.isTrue(wirecore.at(said, "left")) }
+}
+
+function goesAhead(door: string, mut chat: Chat, found: Ready): Ready | null uses files, shell, network, clock {
+  if (chat.row.why != "") {
+    if (chat.row.stand == "gate") {
+      ahead(door, chat.row.session, false, true)
+      chat.row.stand = "waits"
+    }
+    return null
+  }
+  if (rests(found.work)) {
+    return found
+  }
+  const lead = ahead(door, chat.row.session, false, false)
+  chat.crewFollows = lead.known
+  if (!lead.known) {
+    return null
+  }
+  chat.row.stand = "gate"
+  return lead.stands ? { ...found, crewFollows: true } : null
+}
+
+function leftItsCrew(door: string, one: Ready, tree: string | null): string | null uses files, shell, network, clock, random, screen {
+  const session = one.before.sessionId
+  const record = revive.concourseTranscriptPath(one.before)
+  const runner = one.before.pid
+  if (record == null || !movedChat.leave(record, one.work.turn, one.work.agents, one.work.seenAt, leasesOf(one.before), runner == null ? [] : endedWith(runner))) {
+    return "the folder of its record takes no new file"
+  }
+  lands(record)
+  const until = clock.mark() + LEAVES_WITHIN_MS
+  let lead = ahead(door, session, true, false)
+  while (lead.stands && !lead.left && clock.mark() < until) {
+    lead = ahead(door, session, true, false)
+  }
+  if (!lead.left) {
+    movedChat.forget(record)
+    return AT_A_STEP
+  }
+  return startedAgainThere(session, record, tree) ? CAME_BACK : null
+}
+
 function heldBack(mut chat: Chat, work: Work, runner: int, serves: string, to: string): string uses files, shell, clock {
   if (work.asks > 0) {
     return "you answer its question"
@@ -477,11 +548,11 @@ function heldBack(mut chat: Chat, work: Work, runner: int, serves: string, to: s
   if (chat.gateAt == null && work.paused && heardSinceTheGate(chat, work)) {
     return "you let its agents go on (p)"
   }
-  const started = work.background.concat(work.services.map(name => `the service ${name}`))
+  const started = chat.crewFollows == true ? [] : work.background.concat(work.services.map(name => `the service ${name}`))
   if (started.length > 0) {
     return `what it started has ended: ${started.join(", ")}`
   }
-  if (work.waitsForCrew) {
+  if (work.waitsForCrew && chat.crewFollows != true) {
     return "the crewmate that it waits for ends"
   }
   if (work.away != "") {
@@ -548,6 +619,7 @@ function oneStays(hosted: Hosted[], mut chats: Map<string, Chat>, serves: string
 
 function readied(door: string, mut chat: Chat, serves: string, to: string): Ready | null uses files, shell, network, clock, screen {
   const session = chat.row.session
+  chat.crewFollows = chat.crewFollows ?? knowTheCrew(door, session)
   const found = seen(door, chat, serves, to)
   if (found == null) {
     return null
@@ -563,6 +635,9 @@ function readied(door: string, mut chat: Chat, serves: string, to: string): Read
       }
     }
     return null
+  }
+  if (chat.crewFollows == true) {
+    return goesAhead(door, chat, found)
   }
   if (chat.row.why != "") {
     opened(door, chat, 0)
@@ -634,6 +709,9 @@ function withWorkOf(earlier: Work, now: Work): Work {
 }
 
 function staysBecause(door: string, one: Ready, beside: string | null, tree: string | null, to: string): string | null uses files, shell, network, clock, random, screen {
+  if (one.crewFollows == true) {
+    return leftItsCrew(door, one, tree)
+  }
   if (rests(one.work)) {
     const record = revive.concourseTranscriptPath(one.before)
     const runner = one.before.pid
@@ -659,7 +737,7 @@ function staysBecause(door: string, one: Ready, beside: string | null, tree: str
 function begun(session: string, owner: int): Chat uses files, shell, clock {
   const rec = concourseStore.liveRecordOf(session)
   const title = rec == null ? "" : directory.chatTitleOf(rec)
-  return { row: { session, title: title == "" ? session.slice(0, 8) : title, stand: "waits", why: "" }, owner, seenAt: clock.mark(), gateAt: null, opensUntil: null, programsSince: null, steps: "", stepAt: clock.mark(), misses: 0, queueTaken: false, missed: "", gateActAt: 0, closedBefore: false, owes: null, cameBack: null }
+  return { row: { session, title: title == "" ? session.slice(0, 8) : title, stand: "waits", why: "" }, owner, seenAt: clock.mark(), gateAt: null, opensUntil: null, programsSince: null, steps: "", stepAt: clock.mark(), misses: 0, queueTaken: false, missed: "", gateActAt: 0, closedBefore: false, owes: null, cameBack: null, crewFollows: null }
 }
 
 function published(home: string, began: int, to: string, chats: Map<string, Chat>, before: string): string uses files, shell {
@@ -671,18 +749,24 @@ function published(home: string, began: int, to: string, chats: Map<string, Chat
   return text
 }
 
-function leftByTheOneBefore(home: string, mut chats: Map<string, Chat>, mut left: Ready[]) uses files, shell, clock {
+function leftByTheOneBefore(home: string, mut chats: Map<string, Chat>, mut left: Ready[]) uses files, shell, clock, screen {
   const was = bringingIn(home)
   if (was == null || pidAlive.pidAlive(was.pid)) {
     return
   }
   for (const row of was.rows) {
+    if (row.stand != "left" && row.stand != "gate") continue
     const before = concourseStore.liveRecordOf(row.session)
-    const work = before == null ? null : workOf(before)
-    if (before == null || work == null || row.stand == "waits" || row.stand == "there") {
+    if (before == null) continue
+    let chat = begun(row.session, THE_PLANE)
+    const problem = failedStart.problem(before)
+    if (problem != null && gone(row.session)) {
+      failed(before, chat, problem)
+      chats.set(row.session, chat)
       continue
     }
-    let chat = begun(row.session, THE_PLANE)
+    const work = workOf(before)
+    if (work == null) continue
     chat.closedBefore = row.stand == "gate"
     const runs = !gone(row.session)
     if (row.stand == "left" || !runs) {
@@ -721,7 +805,7 @@ function leftLate(session: string, owed: Work | null): Ready | null uses files, 
 
 function folderOf(session: string): string uses files, shell {
   const folder = concourseStore.liveRecordOf(session)?.workspaceId ?? ""
-  return folders.exists(folder) ? folder : daemonHome.daemonDir()
+  return folder != "" && spawnedBy.assertSpawnCwd(folder).kind == "ok" ? folder : daemonHome.daemonDir()
 }
 
 function birthAfter(died: daemonHome.DaemonState): ensureDaemon.Birth uses files, shell {
@@ -733,7 +817,7 @@ function birthAfter(died: daemonHome.DaemonState): ensureDaemon.Birth uses files
   } else {
     env.set(ownerWatch.OWNER_PID_ENV, `${owner}`)
   }
-  return { by: "return", dir: folders.exists(died.dir) ? died.dir : daemonHome.daemonDir(), label: "daemon-return", env, without, script: handover.deployedRuntime()?.script ?? "" }
+  return { by: "return", dir: died.dir != "" && spawnedBy.assertSpawnCwd(died.dir).kind == "ok" ? died.dir : daemonHome.daemonDir(), label: "daemon-return", env, without, script: handover.deployedRuntime()?.script ?? "" }
 }
 
 function birthIn(dir: string): ensureDaemon.Birth uses files, shell {
@@ -794,7 +878,7 @@ function hostedBefore(plane: Plane | null, moved: bool): Hosted[] | null uses fi
 }
 
 function stillWaits(chat: Chat): bool uses files, shell, clock {
-  return chat.row.stand != "there" && (!gone(chat.row.session) || chat.cameBack != null && chat.owes != null || leftLate(chat.row.session, null) != null)
+  return chat.row.stand != "there" && chat.row.stand != "failed" && (!gone(chat.row.session) || chat.cameBack != null && chat.owes != null || leftLate(chat.row.session, null) != null)
 }
 
 function brings(home: string, mut chats: Map<string, Chat>): int uses files, shell, network, clock, random, screen, secrets {
@@ -874,7 +958,7 @@ function brings(home: string, mut chats: Map<string, Chat>): int uses files, she
     }
     looked = true
     for (const [session, chat] of chats) {
-      if (chat.row.stand != "there" && chat.row.stand != "left" && !hosted.some(one => one.session == session)) {
+      if ((chat.row.stand == "waits" || chat.row.stand == "gate") && !hosted.some(one => one.session == session)) {
         const late = leftLate(session, chat.cameBack != null ? chat.owes : null)
         if (late != null) {
           left.push(late)
@@ -924,7 +1008,7 @@ function brings(home: string, mut chats: Map<string, Chat>): int uses files, she
       const session = found.before.sessionId
       let chat = chats.get(session) ?? begun(session, THE_PLANE)
       const earlier = left.find(other => other.before.sessionId == session)?.work ?? chat.owes
-      const one: Ready = earlier == null ? found : { before: found.before, work: withWorkOf(earlier, found.work) }
+      const one: Ready = earlier == null ? found : { ...found, work: withWorkOf(earlier, found.work) }
       left = left.filter(other => other.before.sessionId != session)
       const beside = hosted.find(other => other.owner == chat.owner && other.session != session && !left.some(gone => gone.before.sessionId == other.session))?.session
       const stays = staysBecause(doorOf(chat.owner), one, beside, tree, to)
@@ -935,6 +1019,8 @@ function brings(home: string, mut chats: Map<string, Chat>): int uses files, she
         movedChat.leftTo(one.before, to)
         chat.gateAt = null
         chat.row.stand = "left"
+      } else if (stays == AT_A_STEP) {
+        chat.row.stand = "gate"
       } else if (stays == CAME_BACK || stays == TOOK_A_LINE) {
         chat.gateAt = null
         chat.row.stand = "waits"
@@ -959,7 +1045,7 @@ function brings(home: string, mut chats: Map<string, Chat>): int uses files, she
       }
     }
     told = published(home, beganAt, plane.version, chats, told)
-    pace.beat(chats.values().some(chat => chat.gateAt != null || chat.cameBack != null) || left.length > 0 ? GATE_BEAT_MS : CALM_BEAT_MS, "a chat ends its step")
+    pace.beat(chats.values().some(chat => chat.gateAt != null || chat.row.stand == "gate" || chat.cameBack != null) || left.length > 0 ? GATE_BEAT_MS : CALM_BEAT_MS, "a chat ends its step")
   }
   return 0
 }
@@ -1058,7 +1144,7 @@ function familyFollows(home: string) uses files, shell, screen, clock, secrets {
 
 function stoppedOnTheWay(home: string): bool uses files, shell {
   const was = bringingIn(home)
-  return was != null && !pidAlive.pidAlive(was.pid) && was.rows.some(row => row.stand != "there")
+  return was != null && !pidAlive.pidAlive(was.pid) && was.rows.some(row => row.stand != "there" && row.stand != "failed")
 }
 
 function startsAgain(home: string) uses files, shell, secrets {
@@ -1109,5 +1195,5 @@ function followed(homes: string[], quiet: bool, since: int) uses files, shell, s
 }
 
 function followsWords(rows: Row[]): string[] {
-  return rows.filter(row => row.stand != "there").map(row => `  ${row.title}: follows ${row.why == "" ? "after its current step" : `when ${row.why}`}`)
+  return rows.filter(row => row.stand != "there").map(row => row.stand == "failed" ? `  ${row.why}` : `  ${row.title}: follows ${row.why == "" ? "after its current step" : `when ${row.why}`}`)
 }

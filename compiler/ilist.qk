@@ -81,6 +81,12 @@ function shape(mut p: schema.Piece, arm: int) {
   p.ops.push(opcode.SHAPE | arm << 32)
 }
 
+function description(mut p: schema.Piece) {
+  intr(p, "load32", 1)
+  shape(p, assembly.FORMS)
+  binary(p, "+")
+}
+
 function load(mut p: schema.Piece, slot: int) {
   p.ops.push(opcode.LOAD | slot << 32)
 }
@@ -103,6 +109,31 @@ function fetch(mut p: schema.Piece, offset: int) {
 
 function put(mut p: schema.Piece) {
   p.ops.push(opcode.PUT)
+}
+
+const ROW = "row"
+const LAID = "laid"
+
+function pick(mut p: schema.Piece, field: int) {
+  p.ops.push(opcode.READ | p.texts.length << 8 | field * 8 << 32)
+  p.texts.push(ROW)
+}
+
+function draw(mut p: schema.Piece, field: int) {
+  p.ops.push(opcode.READ | p.texts.length << 8 | field * 8 << 32)
+  p.texts.push(LAID)
+}
+
+function lodge(mut p: schema.Piece) {
+  p.ops.push(opcode.PUT | -2 << 32)
+}
+
+function lay(mut p: schema.Piece, field: int) {
+  p.ops.push(opcode.PUT | (field + 1) << 32)
+}
+
+function head(mut p: schema.Piece) {
+  p.ops.push(opcode.PUT | -1 << 32)
 }
 
 function dup(mut p: schema.Piece) {

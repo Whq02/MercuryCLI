@@ -148,7 +148,7 @@ type Asked = { builtIn: string[], nowMs: int, titles: concourseStore.SessionTitl
 
 type Read = { found: bool, facts: sessionIndex.SessionLabelFacts | null, title: string | null, goal: string | null }
 
-type Ahead = { titles: concourseStore.SessionTitles, from: int, reads: Read[] }
+type Ahead = { asked: Asked, from: int, reads: Read[] }
 
 type Listing = { found: bool, log: transcriptEntries.SessionListing | null }
 
@@ -176,36 +176,63 @@ function enriched(log: transcriptEntries.SessionListing, read: Read, nowMs: int)
   const rawFirstPrompt = goal != null ? sessionIndex.promptLabel(goal) : facts.firstPrompt
   const customTitle = read.title ?? facts.customTitle
   const labelled = (customTitle ?? "") != "" || (facts.summary ?? "") != ""
-  const projectPath = (facts.projectPath ?? "") != "" ? facts.projectPath : log.projectPath
+  const original = facts.projectPath
+  const projectPath = original == null || original == "" ? log.projectPath : original == log.projectPath || folders.folder(original) ? original : log.projectPath ?? projectStoreIdentity.folderOf(paths.dirname(filesPath.style(), log.fullPath)) ?? original
   return { ...log, isLite: false, date: (facts.lastTimestamp ?? "") != "" ? facts.lastTimestamp ?? log.date : log.date, firstPrompt: rawFirstPrompt != "" ? rawFirstPrompt : labelled ? "" : "(session)", isSidechain: facts.isSidechain, gitBranch: facts.gitBranch, customTitle, summary: facts.summary, tag: facts.tag, agentSetting: facts.agentSetting, prNumber: facts.prNumber, prUrl: facts.prUrl, prRepository: facts.prRepository, endedOnError: facts.endedOnError, isAuthFailureHusk: facts.isAuthFailureHusk, lastUsedAt: sessionIndex.lastUsedOf(facts, log.fullPath, nowMs), projectPath }
 }
 
-function aheadOf(): Ahead uses files, shell {
-  return { titles: concourseStore.sessionTitles(), from: 0, reads: [] }
+function aheadOf(nowMs: int): Ahead uses files, shell {
+  return { asked: { builtIn: commands.builtInCommandNames(), nowMs, titles: concourseStore.sessionTitles() }, from: 0, reads: [] }
 }
 
-function listingAt(mut ahead: Ahead, allLogs: transcriptEntries.SessionListing[], index: int, most: int, nowMs: int): Listing uses shell, files, clock {
+function listingOf(log: transcriptEntries.SessionListing, read: Read, nowMs: int): Listing uses files, clock {
+  return { found: read.found, log: read.found ? enriched(log, read, nowMs) : null }
+}
+
+function windowsListing(asked: Asked, log: transcriptEntries.SessionListing): Listing uses files, shell, clock {
+  const stamp = transcriptsWriter.standing(log.fullPath)
+  if (stamp == "") return { found: false, log: null }
+  const saved = sessionIndex.lastTurnOf(log.fullPath, stamp)
+  const listing = quietly.ifAvailable(log.fullPath, () => listingOf(log, factsOf(asked, log), asked.nowMs))
+  if (listing != null) {
+    const at = listing.log?.lastUsedAt
+    if (at != null && at != saved && transcriptsWriter.standing(log.fullPath) == stamp) {
+      sessionIndex.rememberLastTurn(log.fullPath, stamp, at)
+    }
+    return listing
+  }
+  if (!quietly.isFile(log.fullPath)) return { found: false, log: null }
+  const projectPath = log.projectPath ?? projectStoreIdentity.folderOf(paths.dirname(filesPath.style(), log.fullPath))
+  const id = log.sessionId ?? ""
+  const customTitle = concourseStore.titleOf(asked.titles, id) ?? log.customTitle
+  const lastUsedAt = log.lastUsedAt ?? sessionIndex.clampAcceptedMs(saved ?? concourseStore.lastUseOf(asked.titles, id), asked.nowMs) ?? log.modified
+  const goal = missionCard.missionGoalBeside(log.fullPath)
+  return { found: true, log: { ...log, projectPath, customTitle, firstPrompt: goal == null ? log.firstPrompt : sessionIndex.promptLabel(goal), lastUsedAt } }
+}
+
+function listingAt(mut ahead: Ahead, allLogs: transcriptEntries.SessionListing[], index: int, most: int): Listing uses shell, files, clock {
+  const asked = ahead.asked
+  if (files.system() == "windows") {
+    if (index % READ_AHEAD == 0) clock.sleep(0)
+    return windowsListing(asked, allLogs[index])
+  }
   if (index < ahead.from || index >= ahead.from + ahead.reads.length) {
     clock.sleep(0)
-    const asked: Asked = { builtIn: commands.builtInCommandNames(), nowMs, titles: ahead.titles }
     const next = allLogs.slice(index, min(allLogs.length, index + min(READ_AHEAD, most)))
     let reads: Read[] = []
-    for (const log of next) {
-      reads.push(arena factsOf(asked, log))
-    }
-    ahead = { titles: ahead.titles, from: index, reads }
+    for (const log of next) { reads.push(arena factsOf(asked, log)) }
+    ahead = { asked, from: index, reads }
   }
-  const read = ahead.reads[index - ahead.from]
-  return { found: read.found, log: read.found ? enriched(allLogs[index], read, nowMs) : null }
+  return listingOf(allLogs[index], ahead.reads[index - ahead.from], asked.nowMs)
 }
 
 function enrichSessionListings(allLogs: transcriptEntries.SessionListing[], startIndex: int, count: int, nowMs: int): Enriched uses files, shell, clock {
   let logs: transcriptEntries.SessionListing[] = []
   let readFailures: SessionReadFailures | null = null
   let nextIndex = startIndex
-  let ahead = aheadOf()
+  let ahead = aheadOf(nowMs)
   while (nextIndex < allLogs.length && logs.length < count) {
-    const listing = listingAt(ahead, allLogs, nextIndex, count - logs.length, nowMs)
+    const listing = listingAt(ahead, allLogs, nextIndex, count - logs.length)
     if (!listing.found) {
       readFailures = failed(readFailures, allLogs[nextIndex].fullPath, "the file could not be read")
     }
@@ -233,14 +260,14 @@ function progressivePage(allStatLogs: transcriptEntries.SessionListing[], initia
   let nextIndex = first.nextIndex
   let readFailures = first.readFailures
   let newest = transcriptEntries.sortSessionListings(logs)
-  let ahead = aheadOf()
+  let ahead = aheadOf(nowMs)
   while (newest.length > 0 && nextIndex < allStatLogs.length) {
     const boundary = newest[newest.length - 1]
     const boundaryMs = boundary.isAuthFailureHusk ? null : boundary.lastUsedAt
     if (boundaryMs != null && allStatLogs[nextIndex].modified + sessionIndex.RECENCY_CLOCK_SLACK_MS < boundaryMs) {
       break
     }
-    const listing = listingAt(ahead, allStatLogs, nextIndex, READ_AHEAD, nowMs)
+    const listing = listingAt(ahead, allStatLogs, nextIndex, READ_AHEAD)
     if (!listing.found) {
       readFailures = failed(readFailures, allStatLogs[nextIndex].fullPath, "the file could not be read")
     }

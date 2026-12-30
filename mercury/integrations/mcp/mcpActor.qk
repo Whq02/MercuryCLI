@@ -156,6 +156,13 @@ function handle(mut world: Map<string, Live>, letter: rpcMail.Letter) uses files
       const env = childEnv(wirecore.at(body, "env"), withoutKeys)
       const secrets = subprocessEnv.serverSecrets(withoutKeys)
       const cwd = jsonvalue.textOf(wirecore.at(body, "cwd"))
+      const refused = windowsPaths.noStartIn(cwd ?? processState.getProjectRoot())
+      if (refused != null) {
+        let fields: Map<string, json.Value> = new Map()
+        fields.set("error", { kind: "string", string: refused })
+        reply(letter.serial, fields)
+        return
+      }
       const channel = argv.length > 0 ? rpcChild.startProgram(argv, cwd ?? processState.getProjectRoot(), "line", env, false, secrets) : rpcChild.start(wirecore.text(body, "line"), "line", env, false, secrets, cwd)
       world.set(server, { channel, pending: new Map(), max: wirecore.number(body, "max"), first: "", recent: [], partial: "", oversized: 0, leaving: null })
       revived(server)

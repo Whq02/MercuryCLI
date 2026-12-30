@@ -2,7 +2,6 @@ const LEAST = 40
 
 function mention(t: schema.Tree, mut calls: callers.Calls, id: int) {
   const fn = t.nodes[id].ref
-  if (fn < 0 || fn >= t.nodes.length || t.nodes[fn].tag != tag.FN) { return }
   const parent = callers.above(calls, id)
   if (parent < 0 || t.nodes[parent].tag != tag.CALL || t.nodes[parent].ref != fn || t.nodes[parent].kids[0] != id) {
     calls.exposed.set(fn, true)
@@ -154,7 +153,7 @@ function twin(t: schema.Tree, mut b: schema.Table, calls: callers.Calls, fn: int
 }
 
 function check(t: schema.Tree, mut b: schema.Table, calls: callers.Calls) {
-  if (b.mains.length == 0 || t.verified.size > 0) { return }
+  if (b.mains.length == 0) { return }
   const home = statements.home(t, b)
   let held: Map<int, bool> = new Map()
   for (const gate of t.gates) {

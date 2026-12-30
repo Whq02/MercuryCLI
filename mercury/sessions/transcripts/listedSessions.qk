@@ -21,7 +21,7 @@ function isSubstantiveSession(log: transcriptEntries.SessionListing): bool {
   if (fp != "" && !PLACEHOLDER_PROMPTS.includes(fp) && !isCommandOnlyPrompt(fp)) {
     return true
   }
-  return (log.fileSize ?? 0) >= SUBSTANTIVE_FILE_SIZE
+  return (log.fileSize ?? 0) >= (log.isLite ? 1 : SUBSTANTIVE_FILE_SIZE)
 }
 
 function filterResumableSessions(logs: transcriptEntries.SessionListing[], currentSessionId: string): transcriptEntries.SessionListing[] {
@@ -75,7 +75,7 @@ function readListedSessions(lite: transcriptEntries.SessionListing[], count: int
     listed = listed.concat(listedSessionsOf(batch.logs, ""))
   }
   listed.sort(compareListedSessions)
-  let ahead = sessionListings.aheadOf()
+  let ahead = sessionListings.aheadOf(nowMs)
   while (listed.length >= count && next < lite.length) {
     const boundary = listed[count - 1]
     const threshold = boundary.isAuthFailureHusk ? null : boundary.lastUsedAt
@@ -83,7 +83,7 @@ function readListedSessions(lite: transcriptEntries.SessionListing[], count: int
     if (threshold != null && candidateMtime + sessionIndex.RECENCY_CLOCK_SLACK_MS < threshold && candidateMtime != boundary.modified) {
       break
     }
-    const log = sessionListings.listingAt(ahead, lite, next, sessionListings.READ_AHEAD, nowMs).log
+    const log = sessionListings.listingAt(ahead, lite, next, sessionListings.READ_AHEAD).log
     next += 1
     if (log == null || listedSessionsOf([log], "").length == 0) {
       continue

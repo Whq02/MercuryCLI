@@ -3,7 +3,13 @@ type Flow = { root: int, path: string, field: string, site: int }
 type Write = { to: int, value: Flow }
 type Scope = { fn: int, locals: Map<int, Flow[]>, writes: Write[], bounded: Place[], once: int, reads: Map<int, int> }
 type Idle = { root: int, path: string, fn: int, site: int }
-type Effects = { known: Map<int, Write[]>, adds: Map<int, Flow[]>, cuts: Map<int, string[]>, calls: Map<int, int[]>, written: Map<int, int>, sites: Map<int, int>, idle: Idle[], late: bool, proof: initialvalues.Proof }
+type Evidence = { by: string[], cutters: string[] }
+type Lock = { flags: int, asks: int[] }
+type Witness = { grown: Map<string, Evidence>, locks: Map<string, Lock>, owes: Map<string, string[]>, reads: Map<string, string[]>, writes: Map<string, string[]>, paths: pathFacts.Facts, refined: bool, unsure: bool }
+const SEALED = 0 - (1 << 40)
+
+type Judgment = { error: string, guarded: Witness, closed: int[] }
+type Effects = { known: Map<int, Write[]>, adds: Map<int, Flow[]>, cuts: Map<int, Flow[]>, calls: Map<int, int[]>, users: Map<int, int>, written: Map<int, int>, sites: Map<int, int>, makers: Map<int, int>, stirred: Map<int, bool>, idle: Idle[], late: bool, closed: Map<int, int[]>, asked: int[], proof: initialvalues.Proof }
 
 function declare(mut t: schema.Tree): int {
   if (syntax.eat(t, lex.TYPE)) {
@@ -61,35 +67,115 @@ function declare(mut t: schema.Tree): int {
   return root
 }
 
-function check(t: schema.Tree, b: schema.Table): string {
-  const first: initialvalues.Proof = { skipped: new Map(), fixed: new Map() }
-  return assess(t, b, b.named, first, b.mains.length > 0 && t.verified.size == 0)
+function unseen(): Witness {
+  return { grown: new Map(), locks: new Map(), owes: new Map(), reads: new Map(), writes: new Map(), paths: pathFacts.unseen(), refined: false, unsure: false }
 }
 
-function assess(t: schema.Tree, b: schema.Table, live: Map<int, bool>, proof: initialvalues.Proof, refine: bool): string {
-  const whole = b.mains.length == 0
-  let effects: Effects = { known: new Map(), adds: new Map(), cuts: new Map(), calls: new Map(), written: new Map(), sites: new Map(), idle: [], late: false, proof: proof }
-  for (const fn of b.functions) {
-    if ((whole || live.has(fn)) && !effects.known.has(fn)) { learn(t, effects, fn) }
+function joined(old: Witness, fresh: Witness): Witness {
+  let all = old
+  for (const key of fresh.grown.keys()) { all.grown.set(key, fresh.grown[key]) }
+  all.locks = fresh.locks
+  all.owes = fresh.owes
+  all.reads = fresh.reads
+  all.writes = fresh.writes
+  all.paths = fresh.paths
+  return all
+}
+
+function review(t: schema.Tree, mut b: schema.Table) {
+  const result = arena check(t, b)
+  b.error = result.error
+  b.guarded = result.guarded
+  if (t.currentFiles.size == 0) { return }
+  for (const unit of b.error != "" && t.witness.refined ? t.currentFiles.keys() : result.closed) { receiptRows.reopen(t, b, unit) }
+  if (b.error == "") { return }
+  if (b.traceUnits.length == 0) { b.localErrors.set(b.error, true) }
+  b.asking = b.error
+}
+
+function check(t: schema.Tree, b: schema.Table): Judgment {
+  const first: initialvalues.Proof = { skipped: new Map(), fixed: new Map() }
+  let named = assess(t, b, b.named, first, b.mains.length > 0 && t.verified.size == 0, false)
+  if (!t.reviewing || t.verified.size == 0) { return named }
+  let found = assess(t, b, b.named, first, false, true)
+  if (!editedMemory(t)) {
+    for (const unit of found.closed) { named.closed.push(unit) }
+    return named
   }
+  found.guarded.unsure = named.error != "" && found.error == ""
+  return found
+}
+
+function editedMemory(t: schema.Tree): bool {
+  for (const module of t.memories.keys()) {
+    const root = t.memories[module][0]
+    if (!t.currentFiles.has(syntax.unit(t, t.nodes[root].tok))) { return true }
+  }
+  return false
+}
+
+function assess(t: schema.Tree, b: schema.Table, live: Map<int, bool>, proof: initialvalues.Proof, refine: bool, edited: bool): Judgment {
+  let guarded = unseen()
+  const whole = b.mains.length == 0
+  let effects: Effects = { known: new Map(), adds: new Map(), cuts: new Map(), calls: new Map(), users: new Map(), written: new Map(), sites: new Map(), makers: new Map(), stirred: new Map(), idle: [], late: false, closed: new Map(), asked: [], proof: proof }
+  for (const fn of b.functions) {
+    if (whole || live.has(fn) || edited && !t.currentFiles.has(syntax.unit(t, t.nodes[fn].tok)) && !freshcheck.retained(t, fn)) {
+      if (!effects.known.has(fn)) { learn(t, effects, fn) }
+    }
+  }
+  let kept: Map<int, string[]> = new Map()
   let owed: Flow[] = []
   for (const root of t.roots) {
     if (t.nodes[root].tag != tag.MEMORY) { continue }
     const adds = effects.adds.get(root)
     if (adds == null) { continue }
     const removed = effects.cuts.get(root)
-    const cuts: string[] = removed == null ? [] : removed
+    const cuts: Flow[] = removed == null ? [] : removed
     for (const add of adds) {
-      if (pruned(cuts, add.path) || registered(effects, add.site)) { continue }
+      const cut = pruning(cuts, add.path)
+      if (cut >= 0) {
+        if (t.reviewing) {
+          const key = callAhead.keyed(t, root) + add.path
+          protect(t, guarded, key, root)
+          protect(t, guarded, key, cut)
+          support(t, effects, guarded, key, effects.makers[add.site])
+          support(t, effects, guarded, key, effects.makers[cut])
+          guarded.grown[key].cutters.push(callAhead.keyed(t, effects.makers[cut]))
+          const known = kept.get(0 - cut)
+          let keys: string[] = known == null ? [] : known
+          keys.push(key)
+          kept.set(0 - cut, keys)
+        }
+        continue
+      }
+      if (registered(t, effects, add.site, guarded)) { continue }
       if (add.path == "" && retention.limit(t, root) > 0) { continue }
       const stated = t.growing.get(root)
       if (stated != null && stated.indexOf(t.nodes[root].text + add.path) >= 0) { continue }
       owed.push(add)
     }
   }
+  if (kept.size > 0) {
+    for (const fn of b.functions) {
+      const writes = effects.known.get(fn)
+      if (writes == null) { continue }
+      for (const write of writes) {
+        const keys = kept.get(write.value.site)
+        if (keys == null) { continue }
+        for (const key of keys) {
+          support(t, effects, guarded, key, fn)
+          guarded.grown[key].cutters.push(callAhead.keyed(t, fn))
+        }
+      }
+    }
+  }
   if (owed.length > 0 && refine) {
     const known = initialvalues.prove(t, b)
-    if (known.skipped.size > 0 || known.fixed.size > 0) { return assess(t, b, reachable(t, b, known.skipped), known, false) }
+    if (known.skipped.size > 0 || known.fixed.size > 0) {
+      let refined = assess(t, b, reachable(t, b, known.skipped), known, false, false)
+      refined.guarded.refined = true
+      return refined
+    }
   }
   if (owed.length > 0 && !whole) {
     effects.late = true
@@ -98,15 +184,41 @@ function assess(t: schema.Tree, b: schema.Table, live: Map<int, bool>, proof: in
     }
   }
   let errors: string[] = []
+  let units: int[] = []
+  for (const fn of effects.stirred.keys()) {
+    const key = callAhead.keyed(t, fn)
+    const evidence = t.witness.grown.get(key)
+    if (evidence == null) { continue }
+    for (const name of evidence.by) { units.push(callAhead.home(t, name)) }
+    for (const unit of callAhead.usersOf(t, syntax.unit(t, t.nodes[fn].tok), key)) { units.push(unit) }
+  }
+  const above: Map<int, int[]> = owed.length > 0 && t.currentFiles.size > 0 ? calling(t, b) : new Map()
   for (const add of owed) {
     const root = add.root
+    if (t.currentFiles.size > 0 && !alive(t, above, effects.makers[add.site])) {
+      for (const unit of t.currentFiles.keys()) { units.push(unit) }
+    }
+    const had = effects.closed.get(root)
+    if (had != null) {
+      for (const unit of had) { units.push(unit) }
+    }
+    units.push(syntax.unit(t, t.nodes[root].tok))
+    const evidence = t.witness.grown.get(callAhead.keyed(t, root) + add.path)
+    if (evidence != null) {
+      for (const name of evidence.by) { units.push(callAhead.home(t, name)) }
+    }
+    const adder = effects.sites.get(add.site)
+    if (adder != null && t.currentFiles.size > 0) {
+      for (const unit of callAhead.usersOf(t, syntax.unit(t, t.nodes[adder].tok), callAhead.keyed(t, adder))) { units.push(unit) }
+      for (const unit of effects.asked) { units.push(unit) }
+    }
     const name = t.nodes[root].text
     const full = name + add.path
     const allow = full == name ? `growing with messages let ${name}` : `growing(${full}) with messages let ${name}`
     const at = diag.where(t, t.nodes[add.site].tok)
     let unused: Idle[] = []
     for (const cut of effects.idle) {
-      if (cut.root != root || !inside(add.path, cut.path)) { continue }
+      if (cut.root != root || !inside(add.path, cut.path) || cut.site == 0 - SEALED) { continue }
       let named = false
       for (const each of unused) {
         if (each.fn == cut.fn) { named = true }
@@ -132,7 +244,7 @@ function assess(t: schema.Tree, b: schema.Table, live: Map<int, bool>, proof: in
     const fix = `session collection ${full} is cut only by ${cutters.join(" and by ")} (cut at ${places.join(", ")}; add at ${at}): call ${t.nodes[unused[0].fn].text} where an entry ends, ${keep}, or write ${allow} for intentional session growth`
     errors.push(diag.at(t, t.nodes[root].tok, fix))
   }
-  return errors.join("\n")
+  return { error: errors.join("\n"), guarded: guarded, closed: units }
 }
 
 function reached(t: schema.Tree, b: schema.Table): Map<int, bool> {
@@ -140,14 +252,53 @@ function reached(t: schema.Tree, b: schema.Table): Map<int, bool> {
 }
 
 function reachable(t: schema.Tree, b: schema.Table, skipped: Map<int, bool> | null): Map<int, bool> {
+  let parents: int[] = []
+  return discover(t, b, skipped, false, parents)
+}
+
+function mark(t: schema.Tree, mut b: schema.Table) {
+  let parents: int[] = []
+  b.named = discover(t, b, null, t.reviewing && reachProof.complete(t), parents)
+  b.parents = parents
+}
+
+function discover(t: schema.Tree, b: schema.Table, skipped: Map<int, bool> | null, save: bool, mut parents: int[]): Map<int, bool> {
   let live: Map<int, bool> = new Map()
   if (b.mains.length == 0) { return live }
   let queue: int[] = [b.mains[0]]
   live.set(b.mains[0], true)
-  for (let at = 0; at < queue.length; at += 1) {
-    references(t, b, queue[at], live, queue, skipped)
-  }
+  trace(t, b, live, queue, skipped, save, parents)
   return live
+}
+
+function cover(t: schema.Tree, mut b: schema.Table, mut live: Map<int, bool>, mut queue: int[]) {
+  if (queue.length == 0) { return }
+  let parents: int[] = []
+  trace(t, b, live, queue, null, t.reviewing, parents)
+  for (let i = 0; i < parents.length; i += 2) {
+    if (b.named.has(parents[i + 1])) { continue }
+    b.parents.push(parents[i])
+    b.parents.push(parents[i + 1])
+  }
+}
+
+function trace(t: schema.Tree, b: schema.Table, mut live: Map<int, bool>, mut queue: int[], skipped: Map<int, bool> | null, save: bool, mut parents: int[]) {
+  if (save) {
+    for (const id of queue) {
+      parents.push(-1)
+      parents.push(id)
+    }
+  }
+  for (let at = 0; at < queue.length; at += 1) {
+    const start = queue.length
+    references(t, b, queue[at], live, queue, skipped)
+    if (save) {
+      for (let k = start; k < queue.length; k += 1) {
+        parents.push(queue[at])
+        parents.push(queue[k])
+      }
+    }
+  }
 }
 
 function named(t: schema.Tree, b: schema.Table, id: int, mut live: Map<int, bool>, mut queue: int[]) {
@@ -156,33 +307,37 @@ function named(t: schema.Tree, b: schema.Table, id: int, mut live: Map<int, bool
 
 function references(t: schema.Tree, b: schema.Table, id: int, mut live: Map<int, bool>, mut queue: int[], skipped: Map<int, bool> | null) {
   const kids = t.nodes[id].kids
-  if (t.nodes[id].tag != tag.FN) {
-    if (kids.length > 1) { follow(t, b, kids[1], live, queue, skipped) }
-    return
+  if (t.nodes[id].tag == tag.FN) {
+    follow(t, b, kids, 3, kids.length, live, queue, skipped)
+  } else if (kids.length > 1) {
+    follow(t, b, kids, 1, 2, live, queue, skipped)
   }
-  for (let k = 3; k < kids.length; k += 1) { follow(t, b, kids[k], live, queue, skipped) }
 }
 
-function follow(t: schema.Tree, b: schema.Table, id: int, mut live: Map<int, bool>, mut queue: int[], skipped: Map<int, bool> | null) {
-  if (id < 0 || skipped != null && skipped.has(id)) { return }
-  const kind = t.nodes[id].tag
-  if (kind == tag.FN || kind == tag.GENERIC) { return }
-  const ref = t.nodes[id].ref
-  if (ref >= 0 && ref < t.nodes.length && kind != tag.PARAMS && !live.has(ref)) {
-    const to = t.nodes[ref].tag
-    if (to == tag.FN || to == tag.GLOBAL || to == tag.MEMORY) {
-      live.set(ref, true)
-      queue.push(ref)
+function follow(t: schema.Tree, b: schema.Table, kids: int[], start: int, end: int, mut live: Map<int, bool>, mut queue: int[], skipped: Map<int, bool> | null) {
+  for (let i = start; i < end; i += 1) {
+    const id = kids[i]
+    if (id < 0 || skipped != null && skipped.has(id)) { continue }
+    const kind = t.nodes[id].tag
+    if (kind == tag.FN || kind == tag.GENERIC) { continue }
+    const ref = t.nodes[id].ref
+    if (ref >= 0 && ref < t.nodes.length && kind != tag.PARAMS) {
+      const to = t.nodes[ref].tag
+      if ((to == tag.FN || to == tag.GLOBAL || to == tag.MEMORY) && !live.has(ref)) {
+        live.set(ref, true)
+        queue.push(ref)
+      }
     }
-  }
-  if (kind == tag.FOR_OF && t.nodes[id].target != "") {
-    const stop = bindings.found(b, t.nodes[id].target)
-    if (stop >= 0 && t.nodes[stop].tag == tag.FN && !live.has(stop)) {
-      live.set(stop, true)
-      queue.push(stop)
+    if (kind == tag.FOR_OF && t.nodes[id].target != "") {
+      const stop = bindings.found(b, t.nodes[id].target)
+      if (stop >= 0 && t.nodes[stop].tag == tag.FN && !live.has(stop)) {
+        live.set(stop, true)
+        queue.push(stop)
+      }
     }
+    const nested = t.nodes[id].kids
+    if (nested.length > 0) { follow(t, b, nested, 0, nested.length, live, queue, skipped) }
   }
-  for (const kid of t.nodes[id].kids) { follow(t, b, kid, live, queue, skipped) }
 }
 
 function calling(t: schema.Tree, b: schema.Table): Map<int, int[]> {
@@ -225,6 +380,20 @@ function calling(t: schema.Tree, b: schema.Table): Map<int, int[]> {
   return callers
 }
 
+function alive(t: schema.Tree, callers: Map<int, int[]>, fn: int): bool {
+  let seen: int[] = [fn]
+  for (let at = 0; at < seen.length; at += 1) {
+    const each = seen[at]
+    if (entry.isMain(t, each) || callAhead.usersOf(t, syntax.unit(t, t.nodes[each].tok), callAhead.keyed(t, each)).length > 0) { return true }
+    const users = callers.get(each)
+    if (users == null) { continue }
+    for (const user of users) {
+      if (seen.indexOf(user) < 0) { seen.push(user) }
+    }
+  }
+  return false
+}
+
 function uncalled(callers: Map<int, int[]>, fn: int): int {
   let seen: int[] = [fn]
   for (let at = 0; at < seen.length; at += 1) {
@@ -237,7 +406,26 @@ function uncalled(callers: Map<int, int[]>, fn: int): int {
   return -1
 }
 
-function registered(effects: Effects, site: int): bool {
+function protect(t: schema.Tree, mut guarded: Witness, key: string, id: int) {
+  const known = guarded.grown.get(key)
+  let evidence: Evidence = known == null ? { by: [], cutters: [] } : known
+  const root = receiptRows.enclosing(t, receiptRows.declarations(t, t.parsed), id)
+  const name = root < 0 ? "" : syntax.named(bindings.moduleOf(t, id), t.nodes[t.roots[root]].text)
+  if (t.files[syntax.unit(t, t.nodes[id].tok)].supplied && evidence.by.indexOf(name) < 0) { evidence.by.push(name) }
+  guarded.grown.set(key, evidence)
+}
+
+function support(t: schema.Tree, effects: Effects, mut guarded: Witness, key: string, fn: int) {
+  let chain: int[] = [fn]
+  for (let i = 0; i < chain.length; i += 1) {
+    protect(t, guarded, key, chain[i])
+    const user = t.nodes[chain[i]].text.indexOf("<") < 0 ? null : effects.users.get(chain[i])
+    if (user == null || chain.indexOf(user) >= 0) { continue }
+    chain.push(user)
+  }
+}
+
+function registered(t: schema.Tree, effects: Effects, site: int, mut guarded: Witness): bool {
   const fn = effects.sites.get(site)
   if (fn == null) { return false }
   const locks = effects.calls.get(fn)
@@ -245,13 +433,21 @@ function registered(effects: Effects, site: int): bool {
   for (const flag of locks) {
     if (flag < 0 || effects.written.get(flag) != 1) { return false }
   }
+  if (t.reviewing) {
+    const name = callAhead.keyed(t, fn)
+    protect(t, guarded, name, fn)
+    protect(t, guarded, name, effects.users[fn])
+    for (const flag of locks) { protect(t, guarded, name, flag) }
+  }
   return true
 }
 
-function once(t: schema.Tree, test: int): int {
+function once(t: schema.Tree, mut effects: Effects, test: int): int {
   if (t.nodes[test].tag != tag.CALL) { return -1 }
   const fn = t.nodes[test].ref
   if (fn < 0 || !ast.isDoor(t, fn) || t.nodes[fn].kids[3] < 0) { return -1 }
+  const unit = syntax.unit(t, t.nodes[fn].tok)
+  if (t.currentFiles.has(unit)) { effects.asked.push(unit) }
   const body = t.nodes[t.nodes[fn].kids[3]].kids
   if (body.length != 3 || t.nodes[body[0]].tag != tag.IF_STMT || t.nodes[body[1]].tag != tag.ASSIGN || t.nodes[body[2]].tag != tag.RETURN_STMT) { return -1 }
   const branch = t.nodes[body[0]].kids
@@ -269,11 +465,26 @@ function truth(t: schema.Tree, id: int, value: string): bool {
   return id >= 0 && t.nodes[id].tag == tag.BOOL_LIT && t.nodes[id].text == value
 }
 
-function pruned(cuts: string[], field: string): bool {
+function pruning(cuts: Flow[], field: string): int {
   for (const cut of cuts) {
-    if (inside(field, cut)) { return true }
+    if (inside(field, cut.path) && cut.site != SEALED) { return 0 - cut.site }
   }
-  return false
+  return -1
+}
+
+function sealed(t: schema.Tree, fn: int): int {
+  if (t.currentFiles.size == 0 || fn < 0 || t.nodes[fn].tag != tag.FN || t.nodes[fn].kids[3] < 0) { return -1 }
+  const unit = syntax.unit(t, t.nodes[fn].tok)
+  return t.currentFiles.has(unit) ? unit : -1
+}
+
+function handed(mut effects: Effects, root: int, units: int[]) {
+  const known = effects.closed.get(root)
+  let all: int[] = known == null ? [] : known
+  for (const unit of units) {
+    if (all.indexOf(unit) < 0) { all.push(unit) }
+  }
+  effects.closed.set(root, all)
 }
 
 function inside(field: string, path: string): bool {
@@ -335,17 +546,20 @@ function change(values: Flow[], site: int): Flow[] {
 
 function remember(mut effects: Effects, value: Flow, fn: int) {
   const root = value.root
+  const site = value.site < 0 ? 0 - value.site : value.site
+  if (!effects.makers.has(site)) { effects.makers.set(site, fn) }
   if (effects.late) {
     if (value.site < 0) { effects.idle.push({ root: root, path: value.path, fn: fn, site: 0 - value.site }) }
     return
   }
   if (value.site < 0) {
     const prev = effects.cuts.get(root)
-    let cuts: string[] = prev == null ? [] : prev
-    if (cuts.indexOf(value.path) < 0) {
-      cuts.push(value.path)
-      effects.cuts.set(root, cuts)
+    let cuts: Flow[] = prev == null ? [] : prev
+    for (const cut of cuts) {
+      if (cut.path == value.path && (cut.site != SEALED || value.site == SEALED)) { return }
     }
+    cuts.push(value)
+    effects.cuts.set(root, cuts)
   } else if (value.site > 0) {
     const prev = effects.adds.get(root)
     let adds: Flow[] = prev == null ? [] : prev
@@ -459,10 +673,12 @@ function snapshot(t: schema.Tree, mut effects: Effects, mut scope: Scope, fn: in
 function applied(t: schema.Tree, mut effects: Effects, mut scope: Scope, id: int, fn: int): Flow[] {
   const kids = t.nodes[id].kids
   const params = t.nodes[t.nodes[fn].kids[0]].kids
+  if (t.reviewing && !effects.users.has(fn)) { effects.users.set(fn, scope.fn) }
   if (params.length == 1 && t.forms[t.nodes[params[0]].ty] == typekey.FUNCTION) {
     const prior = effects.calls.get(fn)
     let claims: int[] = prior == null ? [] : prior
     claims.push(scope.once)
+    if (t.edited.has(syntax.unit(t, t.nodes[scope.fn].tok))) { effects.stirred.set(fn, true) }
     effects.calls.set(fn, claims)
   }
   const writes = learn(t, effects, fn)
@@ -470,11 +686,25 @@ function applied(t: schema.Tree, mut effects: Effects, mut scope: Scope, id: int
   let inputs: Flow[][] = [[]]
   for (let i = 1; i < kids.length; i += 1) { inputs.push(visit(t, effects, scope, kids[i])) }
   let result: Flow[] = []
+  const unit = sealed(t, fn)
+  if (unit >= 0) {
+    for (let i = 1; i < inputs.length; i += 1) {
+      const passed = change(inputs[i], SEALED)
+      for (const v of passed) { handed(effects, v.root, [unit]) }
+      if (i <= params.length && t.nodes[params[i - 1]].tag == tag.MUT_PARAM) { store(t, effects, scope, place(t, kids[i]), passed) }
+      if (t.nodes[id].ty > 0 && t.forms[typekey.base(t, t.nodes[id].ty)] < 0) { append(result, passed) }
+    }
+    return result
+  }
   for (const w of writes) {
     const v = w.value
     const index = argument(t, params, v.root)
     if (index >= inputs.length) { continue }
     const sources: Flow[] = index == 0 ? [v] : select(inputs[index], v.path)
+    const had = v.site == SEALED ? effects.closed.get(v.root) : null
+    if (had != null) {
+      for (const src of sources) { handed(effects, src.root, had) }
+    }
     let mapped: Flow[] = []
     for (const src of sources) {
       if (index == 0) { mapped.push(src) } else if (v.site == 0 || src.field == "") {
@@ -627,6 +857,9 @@ function resetValue(t: schema.Tree, mut effects: Effects, mut scope: Scope, targ
     if (source >= 0 && (t.nodes[source].tag == tag.LIST_LIT || t.nodes[source].tag == tag.MAP_LIT)) {
       resetValue(t, effects, scope, target, source, seen)
     }
+  } else if (kind == tag.CALL && sealed(t, t.nodes[id].ref) >= 0) {
+    handed(effects, target.root, [sealed(t, t.nodes[id].ref)])
+    mutation(t, effects, scope, target, SEALED)
   } else if (kind == tag.CALL) {
     const record = freshRecord(t, id)
     if (record >= 0) { resetValue(t, effects, scope, target, record, seen) }
@@ -694,7 +927,7 @@ function visit(t: schema.Tree, mut effects: Effects, mut scope: Scope, id: int):
     const before = scope.bounded.length
     guard(t, scope, kids[0], false)
     const saved = scope.once
-    scope.once = once(t, kids[0])
+    scope.once = once(t, effects, kids[0])
     visit(t, effects, scope, kids[1])
     scope.once = saved
     while (scope.bounded.length > before) { scope.bounded.pop() }

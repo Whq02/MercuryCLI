@@ -9,37 +9,37 @@ function range(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
 function repeat(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const args = ast.tail(t, id, 1)
   const item = ilist.temp(p)
-  const left = ilist.temp(p)
+  const count = ilist.temp(p)
+  const at = ilist.temp(p)
   const list = ilist.temp(p)
   const top = ilist.label(p)
   const done = ilist.label(p)
   emitexpr.value(t, b, p, args[0])
   ilist.save(p, item)
   emitexpr.value(t, b, p, args[1])
-  ilist.save(p, left)
-  ilist.heap(p)
-  ilist.number(p, typekey.heap(typekey.element(t, t.nodes[id].ty)) ? 1 : 0)
+  ilist.save(p, count)
+  flat.begin(t, p, t.nodes[id].ty)
   ilist.number(p, 0)
-  ilist.load(p, left)
+  ilist.load(p, count)
   ilist.binary(p, "<")
-  ilist.load(p, left)
+  ilist.load(p, count)
   ilist.binary(p, "*")
-  ilist.call(p, "rt_list.make", 3)
+  flat.make(t, p, t.nodes[id].ty)
   ilist.save(p, list)
-  ilist.here(p, top)
   ilist.number(p, 0)
-  ilist.load(p, left)
+  ilist.save(p, at)
+  ilist.here(p, top)
+  ilist.load(p, at)
+  ilist.load(p, count)
   ilist.binary(p, "<")
   ilist.zero(p, done)
-  ilist.heap(p)
   ilist.load(p, list)
   ilist.load(p, item)
-  holds.lent(p, typekey.element(t, t.nodes[id].ty))
-  ilist.call(p, "rt_list.push", 3)
+  holds.lent(t, p, typekey.element(t, t.nodes[id].ty))
+  ilist.heap(p)
+  flat.call(t, p, t.nodes[id].ty, "add", 3)
   ilist.drop(p)
-  ilist.load(p, left)
-  copies.apply(p, "-", 1)
-  ilist.save(p, left)
+  copies.step(p, at)
   ilist.jump(p, top)
   ilist.here(p, done)
   ilist.load(p, list)
@@ -83,10 +83,10 @@ function steps(t: schema.Tree, b: schema.Table, mut p: schema.Piece, call: int, 
   ilist.binary(p, "<")
   ilist.zero(p, done)
   if (loop < 0) {
-    ilist.heap(p)
     ilist.load(p, list)
     ilist.load(p, at)
-    ilist.call(p, "rt_list.push", 3)
+    ilist.heap(p)
+    ilist.call(p, "rt_list.add", 3)
     ilist.drop(p)
   } else {
     ilist.load(p, at)
@@ -104,18 +104,20 @@ function steps(t: schema.Tree, b: schema.Table, mut p: schema.Piece, call: int, 
 
 function length(mut p: schema.Piece, list: int) {
   ilist.load(p, list)
-  emitexpr.raw(p, layout.LENGTH)
+  emitexpr.head(p, layout.LENGTH)
 }
 
-function item(mut p: schema.Piece, list: int, index: int) {
+function item(mut p: schema.Piece, list: int, index: int, width: int) {
   ilist.load(p, list)
-  emitexpr.raw(p, layout.DATA)
+  emitexpr.head(p, layout.DATA)
   ilist.load(p, index)
-  copies.apply(p, "*", 8)
+  if (width > 1) {
+    copies.apply(p, "*", width)
+  }
   ilist.binary(p, "+")
 }
 
-function at(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+function at(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, placed: bool) {
   const receiver = emitbuiltin.receiver(t, id)
   const offset = ast.tail(t, id, 1)[0]
   const list = ilist.temp(p)
@@ -140,10 +142,10 @@ function at(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   length(p, list)
   ilist.binary(p, "<")
   ilist.zero(p, outside)
-  item(p, list, index)
-  ilist.read(p)
-  if (typekey.scalar(typekey.element(t, emitbuiltin.held(t, id)))) {
-    emitexpr.box(p)
+  const ty = emitbuiltin.held(t, id)
+  item(p, list, index, flat.size(t, ty))
+  if (!placed) {
+    given(t, p, ty)
   }
   ilist.jump(p, done)
   ilist.here(p, outside)
@@ -151,7 +153,14 @@ function at(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   ilist.here(p, done)
 }
 
-function within(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+function given(t: schema.Tree, mut p: schema.Piece, ty: int) {
+  flat.read(t, p, ty)
+  if (typekey.scalar(typekey.element(t, ty))) {
+    emitexpr.box(p)
+  }
+}
+
+function within(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, placed: bool) {
   const receiver = t.nodes[id].kids[0]
   const offset = t.nodes[id].kids[1]
   const list = ilist.temp(p)
@@ -168,15 +177,14 @@ function within(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   ilist.binary(p, "<")
   ilist.zero(p, outside)
   if (t.nodes[receiver].ty == typekey.STRING) {
-    ilist.heap(p)
     ilist.load(p, list)
     ilist.load(p, index)
-    ilist.call(p, "rt_search.at", 3)
+    emitexpr.character(p)
   } else {
-    item(p, list, index)
-    ilist.read(p)
-    if (typekey.scalar(typekey.element(t, t.nodes[receiver].ty))) {
-      emitexpr.box(p)
+    const ty = t.nodes[receiver].ty
+    item(p, list, index, flat.size(t, ty))
+    if (!placed) {
+      given(t, p, ty)
     }
   }
   ilist.jump(p, done)
@@ -191,6 +199,8 @@ function reverse(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
   const low = ilist.temp(p)
   const high = ilist.temp(p)
   const kept = ilist.temp(p)
+  const ty = emitbuiltin.held(t, id)
+  const width = flat.size(t, ty)
   const top = ilist.label(p)
   const done = ilist.label(p)
   if (emitcall.root(t, b, receiver) >= 0) {
@@ -199,7 +209,13 @@ function reverse(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
   } else {
     ilist.heap(p)
     emitbuiltin.subject(t, b, p, id)
-    ilist.call(p, "rt_list.copy", 2)
+    flat.call(t, p, ty, "copy", 2)
+  }
+  if (flat.rows(t, ty)) {
+    ilist.dup(p)
+    ilist.call(p, "rt_rows.reverse", 1)
+    ilist.drop(p)
+    return
   }
   ilist.save(p, list)
   ilist.number(p, 0)
@@ -212,16 +228,16 @@ function reverse(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
   ilist.load(p, high)
   ilist.binary(p, "<")
   ilist.zero(p, done)
-  item(p, list, low)
-  ilist.read(p)
+  item(p, list, low, width)
+  flat.read(t, p, ty)
   ilist.save(p, kept)
-  item(p, list, low)
-  item(p, list, high)
-  ilist.read(p)
-  ilist.put(p)
-  item(p, list, high)
+  item(p, list, low, width)
+  item(p, list, high, width)
+  flat.read(t, p, ty)
+  flat.put(t, p, ty)
+  item(p, list, high, width)
   ilist.load(p, kept)
-  ilist.put(p)
+  flat.put(t, p, ty)
   copies.step(p, low)
   ilist.load(p, high)
   copies.apply(p, "-", 1)

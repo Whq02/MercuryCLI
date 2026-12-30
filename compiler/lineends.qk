@@ -1,3 +1,5 @@
+const SITES = 1 << tag.CALL | 1 << tag.BINARY
+
 type Look = { calls: callers.Calls, found: string[], known: Map<int, int> }
 
 const MOST = 12
@@ -12,21 +14,15 @@ const SAME = ["==", "!=", "===", "!=="]
 
 function check(t: schema.Tree, mut b: schema.Table, graph: callers.Calls) {
   let look: Look = { calls: graph, found: [], known: new Map() }
-  for (const fn of b.functions) {
-    const body = t.nodes[fn].kids[3]
-    if (body >= 0 && !bindings.moduleOf(t, fn).startsWith("rt_")) {
-      walk(t, look, fn, body)
-    }
+  for (const site of graph.lineSites) {
+    visit(t, look, site >> 32, site & 0xffffffff)
   }
   if (look.found.length > 0 && b.error == "") {
     b.error = look.found.slice(0, MOST).join("\n")
   }
 }
 
-function walk(t: schema.Tree, mut look: Look, fn: int, id: int) {
-  if (id < 0) {
-    return
-  }
+function visit(t: schema.Tree, mut look: Look, fn: int, id: int) {
   const kids = t.nodes[id].kids
   if (t.nodes[id].tag == tag.CALL && kids.length > 1 && reader(t, id)) {
     tell(t, look, kids[1], origin(t, look, fn, kids[1], 0), "A text with a line end is not a number for this call, so the number in the file is not read")
@@ -37,9 +33,6 @@ function walk(t: schema.Tree, mut look: Look, fn: int, id: int) {
         tell(t, look, kids[side], origin(t, look, fn, kids[side], 0), `A text with a line end is not ${measures.spelled(t, kids[1 - side], 0)}, so the word in the file is not read`)
       }
     }
-  }
-  for (const kid of kids) {
-    walk(t, look, fn, kid)
   }
 }
 

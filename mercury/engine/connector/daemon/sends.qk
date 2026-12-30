@@ -140,7 +140,7 @@ function received(mut s: State, clientMessageId: string, folding: bool, now: int
 }
 
 function waitsFor(s: State, clientMessageId: string): bool {
-  return s.sends.some(send => send.clientMessageId != clientMessageId && send.command != true && (send.state == "pending" || send.state == "delivered" || send.state == "queued"))
+  return s.sends.some(send => send.clientMessageId != clientMessageId && send.command != true && send.state != "taken")
 }
 
 function settleDelivered(mut s: State, folding: bool): bool {
@@ -175,7 +175,7 @@ function dressSend(mut s: State, clientMessageId: string, state: daemonShared.Se
   next.heldFor = heldFor != "" ? heldFor : null
   s.sends[at] = next
   const row = s.echoRows.get(clientMessageId)
-  if (row == null) {
+  if (row == null || state == "unconfirmed") {
     return
   }
   const queued = state == "queued"

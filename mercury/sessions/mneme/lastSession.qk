@@ -31,9 +31,13 @@ function endingOf(tail: string): string | null {
   return status == "completed" ? "done" : status == "failed" ? "failed" : status == "interrupted" ? "stopped by the person" : `ended on ${status}`
 }
 
+function previousTail(path: string): string uses files, shell {
+  return quietly.ifAvailable(path, () => transcriptReader.readTranscriptTailSync(path, sessionStoragePortable.LITE_READ_BUF_SIZE)) ?? ""
+}
+
 function lastSessionFacts(sessionId: string): LastSessionFacts uses files, shell {
   const path = transcriptsPaths.getTranscriptPathForSession(sessionId)
-  const tail = path == null ? "" : transcriptReader.readTranscriptTailSync(path, sessionStoragePortable.LITE_READ_BUF_SIZE)
+  const tail = path == null ? "" : previousTail(path)
   return { title: sessionStoragePortable.extractLastJsonStringField(tail, "customTitle"), request: sessionStoragePortable.extractLastJsonStringField(tail, "lastPrompt"), ending: endingOf(tail) }
 }
 

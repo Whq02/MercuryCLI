@@ -174,7 +174,7 @@ function resolutionReads(): serverConfigs.ScopeRead[] uses files, shell {
 
 function listAction(_operands: string[], _given: Map<string, string[]>): int uses files, shell, screen, network, clock, random, secrets {
   let servers = serverConfigs.getMercuryMcpConfigs().servers
-  for (const [name, config] of serverConfigs.offeredServers()) {
+  for (const [name, config] of serverConfigs.offeredServers(serverConfigs.look())) {
     servers.set(name, config)
   }
   let quiet = true

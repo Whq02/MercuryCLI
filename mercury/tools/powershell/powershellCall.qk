@@ -182,7 +182,7 @@ function finished(toolUseId: string, p: Plan): dialog.Part uses files, shell, ra
   const after = shellExec.afterTheCommand(p.prepared, task.code, task.killedBy != "", false)
   const code = after.code
   const cap = outputLimits.getMaxOutputLength()
-  let own: resultText.Pair[] = []
+  let own = after.lines
   const size = shellCall.settledSize(p.output, own)
   let text = ""
   let spilled = false

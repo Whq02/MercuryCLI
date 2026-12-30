@@ -127,6 +127,10 @@ door function keeper(key: string): string | null {
   return startedBy.get(key)?.owner
 }
 
+door function owned(): Owned[] {
+  return [...startedBy.values()]
+}
+
 door function ownedBy(owner: string): Owned[] {
   let mine: Owned[] = []
   for (const [_, row] of startedBy) {

@@ -10,6 +10,7 @@ function completeIntentionalStop(short: string) uses files, shell, screen, netwo
   try {
     stop.completeRequestedStop(short)
     park.completeFencedRetirement(short)
+    park.leftProcessEnded(short)
   } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
     screen.error(`[daemon] ${short}: the stop was not stamped on its session record, which still reads stopping: ${e.words}`)
   } catch (e) {
@@ -137,8 +138,8 @@ function respawnWhenDue(short: string, token: int, delayMs: int): int uses files
   if (!roster.respawnStillDue(short, token)) {
     return 0
   }
-  if (rosterSpawn.spawnLongLived(short) == null && roster.failedRespawnDegrades(short, "spawn failed (no pid)")) {
-    degrade(short, "spawn failed (no pid)")
-  }
+  const started = rosterSpawn.spawnLongLived(short)
+  const why = started.error ?? "The chat did not start."
+  if (!started.ok && roster.failedRespawnDegrades(short, why)) degrade(short, why)
   return 0
 }

@@ -2,10 +2,12 @@ type Web = { ids: Map<string, schema.Spelling>, names: string[], spot: int[], on
 
 function program(mut t: schema.Tree, b: schema.Table, lowered: schema.Program): schema.Program {
   let w: Web = { ids: new Map(), names: [], spot: [], onward: [], forwards: 0, queue: [], linked: [], first: [], calls: [], used: new Map(), reasons: new Map(), doors: [], aim: [] }
+  let roaming = false
   for (const piece of lowered.functions) {
     number(w, piece.name, false)
+    roaming = roaming || piece.name.startsWith(arenas.ROVER)
   }
-  for (const name of ["rt_fail.stop", "rt_door.perform", "rt_door.call", "rt_job.door", "rt_journal.call"]) {
+  for (const name of ["rt_fail.stop", "rt_door.done", "rt_door.call", "rt_job.door", "rt_journal.call", "rt_door.perform"]) {
     w.doors.push(number(w, name, false))
   }
   number(w, "rt_heap.begin", true)
@@ -28,6 +30,7 @@ function program(mut t: schema.Tree, b: schema.Table, lowered: schema.Program): 
   let order: int[] = []
   let made: int[] = []
   let served = -1
+  let brief: Map<string, int> = new Map()
   for (let i = 0; i < w.queue.length; i += 1) {
     const n = w.queue[i]
     let piece: schema.Piece | null = null
@@ -44,6 +47,9 @@ function program(mut t: schema.Tree, b: schema.Table, lowered: schema.Program): 
     } else if (w.names[n] == callbackAbi.MAIL) {
       piece = callbackAbi.mail()
       made.push(n)
+    } else if (nativeAbi.handmade(w.names[n])) {
+      piece = nativeAbi.piece(w.names[n])
+      made.push(n)
     } else if (callbackAbi.observer(w.names[n])) {
       piece = lower.piece(w.names[n], 0, 0)
       made.push(n)
@@ -51,9 +57,20 @@ function program(mut t: schema.Tree, b: schema.Table, lowered: schema.Program): 
       piece = lower.piece(bulk.DOT, 4, 4)
       made.push(n)
     } else if (n < lowered.functions.length) {
-      piece = lowered.functions[n]
+      piece = lowered.functions[n].name.startsWith(allcores.WORK) ? allcores.watched(t, b, lowered, w.ids, brief, lowered.functions[n], w.names[n]) : lowered.functions[n]
+    } else if (w.names[n].startsWith(allcores.LOOK)) {
+      const plain = allcores.found(t, b, lowered, w.ids, w.names[n].slice(allcores.LOOK.length, w.names[n].length))
+      if (plain != null) { piece = allcores.watched(t, b, lowered, w.ids, brief, plain, w.names[n]) }
+      made.push(n)
+    } else if (orders.base(w.names[n]) != "") {
+      const plain = orders.base(w.names[n])
+      const at = w.ids.get(plain)
+      const found = at != null && at.id < lowered.functions.length ? lowered.functions[at.id] : shelf.unfold(t, b, plain, lowered.scheduled)
+      if (found != null) { piece = orders.made(t.target.own && at == null ? owns.unshared(found) : found, w.names[n]) }
+      made.push(n)
     } else {
       piece = shelf.unfold(t, b, w.names[n], lowered.scheduled)
+      if (piece != null && !roaming) { piece = arenas.settled(piece) }
       if (piece != null && t.target.own) {
         piece = owns.unshared(piece)
       }
@@ -303,7 +320,7 @@ function follow(mut w: Web, p: schema.Piece, n: int, linking: bool) {
     w.calls.push(-1)
     return
   }
-  const relay = n == w.doors[2] || n == w.doors[3] || n == w.doors[4]
+  const relay = n == w.doors[2] || n == w.doors[3] || n == w.doors[4] || n == w.doors[5]
   let depth: int[] = []
   const stamp = w.calls.length * 4
   let open = 0
@@ -324,7 +341,7 @@ function follow(mut w: Web, p: schema.Piece, n: int, linking: bool) {
           if (c == w.doors[0]) {
             w.reasons.set(i > 0 && (p.ops[i - 1] & 127) == opcode.CONST ? ilist.value(p, p.ops[i - 1]) : -1, true)
           }
-          if (c == w.doors[1] || c == w.doors[2] || c == w.doors[3]) {
+          if (c == w.doors[1] || c == w.doors[2] || c == w.doors[3] || c == w.doors[5]) {
             if (depth.length == 0) {
               depth = jobs.depths(p)
             }

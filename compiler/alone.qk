@@ -1,0 +1,204 @@
+type Names = { places: int[], inner: bool[] }
+
+function place(g: graph.Graph, id: int): int {
+  if (owning.own(g, id)) { return owning.place(g, id) }
+  if (g.op[id] == graph.LOAD && g.b[id] < 0 && g.n[id] == 0 && g.f[id] == (3 | graph.PLACE << graph.CLASS)) { return g.a[id] }
+  return -1
+}
+
+function named(g: graph.Graph): Names {
+  let names: Names = { places: [], inner: [] }
+  for (const b of g.order) {
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      if (!owning.own(g, id)) { continue }
+      const at = place(g, id)
+      if (g.op[at] != graph.PARAM) { continue }
+      let k = names.places.indexOf(at)
+      if (k < 0) {
+        k = names.places.length
+        names.places.push(at)
+        names.inner.push(false)
+      }
+      if (g.depth[b] > 0 && !g.cold[b]) { names.inner[k] = true }
+    }
+  }
+  return names
+}
+
+function owner(g: graph.Graph, n: Names, id: int): int {
+  if (id < 0) { return -1 }
+  const at = place(g, id)
+  return at < 0 ? -1 : n.places.indexOf(at)
+}
+
+function lost(mut n: Names, k: int) {
+  if (k >= 0) { n.inner[k] = false }
+}
+
+function box(g: graph.Graph, id: int): bool {
+  return g.op[id] == graph.CALL && g.names[g.n[id]] == "rt_heap.box"
+}
+
+function privateValue(g: graph.Graph, id: int): bool {
+  let work = [id]
+  for (let i = 0; i < work.length; i += 1) {
+    let at = work[i]
+    while (owning.unique(g, at)) { at = g.c[at] }
+    if (owning.made(g, at) || owning.fixed(g, at) || box(g, at)) { continue }
+    if (g.op[at] != graph.PHI) { return false }
+    for (let j = g.x[at]; j < g.x[at] + g.k[at]; j += 1) {
+      const from = g.pool[j]
+      if (work.indexOf(from) < 0) { work.push(from) }
+    }
+  }
+  return true
+}
+
+function isolated(g: graph.Graph, mut n: Names): bool {
+  for (const b of g.order) {
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      const op = g.op[id]
+      if (op == graph.GAIN || op == graph.MARK || sole.shares(g, id) && !box(g, id) || sole.placed(g, id) || simplify.outside(g, id)) { return false }
+      if (op == graph.LOSE && !privateValue(g, g.a[id])) { return false }
+      const held = owner(g, n, g.a[id])
+      const kept = owning.own(g, id)
+      if (place(g, id) < 0) { lost(n, n.places.indexOf(g.a[id])) }
+      if (held >= 0) {
+        if (op != graph.LOAD && op != graph.PUSH && !(op == graph.STORE && (known.inside(g.f[id] >> graph.CLASS & 255) || known.resizes(g, id)))) { lost(n, held) }
+      }
+      lost(n, owner(g, n, g.b[id]))
+      lost(n, n.places.indexOf(g.b[id]))
+      if (!kept) { lost(n, owner(g, n, g.c[id])) }
+      lost(n, n.places.indexOf(g.c[id]))
+      const list = kept || op == graph.CALL && known.pops(g.names[g.n[id]]) || known.widens(g, id)
+      for (let i = 0; i < g.k[id]; i += 1) {
+        const from = g.pool[g.x[id] + i]
+        if (list && i == 1) { continue }
+        lost(n, owner(g, n, from))
+        lost(n, n.places.indexOf(from))
+      }
+    }
+  }
+  return true
+}
+
+function mapped(map: int[], id: int): int {
+  return id < 0 || id >= map.length || map[id] < 0 ? id : map[id]
+}
+
+function copied(mut g: graph.Graph, start: int, fence: int): int {
+  let blocks: int[] = []
+  for (let b = 0; b < g.first.length; b += 1) { blocks.push(-1) }
+  let line: int[] = [start]
+  for (const b of g.order) {
+    if (b != 0) { line.push(b) }
+  }
+  for (const b of line) {
+    const to = graph.block(g)
+    g.cold[to] = true
+    blocks[b] = to
+  }
+  let map = graph.blanks(g, fence)
+  let made: int[] = []
+  for (const b of line) {
+    const to = blocks[b]
+    g.s0[to] = mapped(blocks, g.s0[b])
+    g.s1[to] = mapped(blocks, g.s1[b])
+    let ways: int[] = []
+    for (const p of g.preds[b]) { ways.push(mapped(blocks, p)) }
+    g.preds[to] = ways
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      const copy = graph.put(g, to, g.op[id], g.ty[id], g.a[id], g.b[id], g.n[id], g.at[id])
+      g.c[copy] = g.c[id]
+      g.f[copy] = g.f[id]
+      g.m[copy] = g.m[id]
+      g.k[copy] = g.k[id]
+      g.x[copy] = g.pool.length
+      for (let i = 0; i < g.k[id]; i += 1) { g.pool.push(g.pool[g.x[id] + i]) }
+      map[id] = copy
+      made.push(copy)
+    }
+  }
+  for (const id of made) {
+    g.a[id] = mapped(map, g.a[id])
+    g.b[id] = mapped(map, g.b[id])
+    g.c[id] = mapped(map, g.c[id])
+    for (let i = g.x[id]; i < g.x[id] + g.k[id]; i += 1) { g.pool[i] = mapped(map, g.pool[i]) }
+  }
+  return blocks[start]
+}
+
+function opened(mut g: graph.Graph): int {
+  const start = graph.block(g)
+  let id = g.first[0]
+  while (id >= 0) {
+    const next = g.next[id]
+    if (g.op[id] != graph.PARAM) {
+      graph.remove(g, id)
+      graph.append(g, start, id)
+    }
+    id = next
+  }
+  for (const to of [g.s0[0], g.s1[0]]) {
+    if (to >= 0) { g.preds[to][g.preds[to].indexOf(0)] = start }
+  }
+  g.s0[start] = g.s0[0]
+  g.s1[start] = g.s1[0]
+  g.s0[0] = -1
+  g.s1[0] = -1
+  return start
+}
+
+function run(mut g: graph.Graph): bool {
+  if (g.framed || g.names.indexOf("rt_share.own") < 0 || g.name.startsWith("rt_")) { return false }
+  let n = named(g)
+  if (n.places.length == 0 || !isolated(g, n)) { return false }
+  let places: int[] = []
+  for (let k = 0; k < n.places.length; k += 1) {
+    if (n.inner[k]) {
+      places.push(n.places[k])
+    }
+  }
+  if (places.length == 0) { return false }
+  const at = g.at[g.last[0]]
+  const fence = g.op.length
+  const start = opened(g)
+  const slow = copied(g, start, fence)
+  let from = 0
+  let held: int[] = []
+  for (let k = 0; k < places.length; k += 1) {
+    const value = known.load(g, from, places[k], -1, 0, 3 | graph.PLACE << graph.CLASS, at)
+    held.push(value)
+    from = tested(g, from, slow, graph.put(g, from, graph.NE, graph.INT, value, known.number(g, from, 0, at), 0, at), at)
+    const count = known.holders(g, from, value, at)
+    from = tested(g, from, slow, graph.put(g, from, graph.EQ, graph.INT, count, known.number(g, from, 0, at), 0, at), at)
+  }
+  graph.put(g, from, graph.JUMP, graph.VOID, -1, -1, 0, at)
+  graph.edge(g, from, start)
+  for (const b of g.order) {
+    let id = g.first[b == 0 ? start : b]
+    while (id >= 0) {
+      const next = g.next[id]
+      const k = places.indexOf(place(g, id))
+      if (k >= 0) { graph.replace(g, id, held[k]) }
+      id = next
+    }
+  }
+  graph.shape(g)
+  for (const b of g.order) {
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) { graph.resolve(g, id) }
+  }
+  return true
+}
+
+function tested(mut g: graph.Graph, from: int, slow: int, test: int, at: int): int {
+  graph.put(g, from, graph.BRANCH, graph.VOID, test, -1, 0, at)
+  const next = graph.block(g)
+  graph.edge(g, from, next)
+  const over = graph.block(g)
+  g.cold[over] = true
+  graph.edge(g, from, over)
+  graph.put(g, over, graph.JUMP, graph.VOID, -1, -1, 0, at)
+  graph.edge(g, over, slow)
+  return next
+}

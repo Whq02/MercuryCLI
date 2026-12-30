@@ -157,6 +157,10 @@ function addOnBranch(repoRoot: string, worktreePath: string, branch: string, bas
 }
 
 function createOrResumeWorktree(repoRoot: string, slug: string, options: CreateOrResumeOptions): CreateOrResumeResult uses files, shell, clock, random, screen fails WorktreeError {
+  const refused = windowsPaths.noStartIn(worktreePathForSlug(repoRoot, slug))
+  if (refused != null) {
+    fail WorktreeError { message: refused }
+  }
   const key = git.findCanonicalGitRoot(repoRoot) ?? repoRoot
   while (!claimRepository(key)) {
     clock.sleep(25)

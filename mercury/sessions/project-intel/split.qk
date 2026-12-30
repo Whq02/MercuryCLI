@@ -6,29 +6,20 @@ type SplitCaps = { omissions: string[] }
 
 type WorkSplitSuggestion = { advisory: bool, generation: projectIntelContracts.SnapshotGeneration, perTask: TaskSplit[], contested: Contested[], caps: SplitCaps }
 
-function suggestWorkSplit(workspace: string, tasks: string[]): WorkSplitSuggestion | null uses files, shell, clock, random, screen, network {
-  if (!projectIntelContracts.projectIntelEnabled()) {
-    return null
-  }
-  const read = projectSnapshot.getProjectSnapshot(workspace, null)
-  if (read == null || tasks.length == 0) {
-    return null
-  }
+function suggestWorkSplit(project: projectIntelContracts.ProjectIntelSnapshot, tasks: string[]): WorkSplitSuggestion uses files, shell, clock, network, random {
   let omissions: string[] = []
   let perTask: TaskSplit[] = []
   for (const task of tasks) {
-    const assembled = capsule.assembleContextCapsule({ workspace, task, goal: null, activeTaskSubjects: [], zonePaths: [], recentFiles: [], pins: [], drops: [], maxItems: 16, maxBytes: null, snapshotMaxStaleMs: null, snapshotRead: null, snapshotGiven: false })
+    const assembled = capsule.assembleContextCapsule({ workspace: project.workspace, task, goal: null, activeTaskSubjects: [], zonePaths: [], recentFiles: [], pins: [], drops: [], maxItems: 16, maxBytes: null, map: projectIntelContracts.mapIn(project), changed: project.git.changed })
     let files: string[] = []
-    if (assembled != null) {
-      for (const item of assembled.items) {
-        if (item.tier <= 3 && !files.includes(item.path)) {
-          files.push(item.path)
-        }
+    for (const item of assembled.items) {
+      if (item.tier <= 3 && !files.includes(item.path)) {
+        files.push(item.path)
       }
     }
     let tests: string[] = []
     for (const f of files.slice(0, 6)) {
-      const reach = impact.projectImpact(workspace, f)
+      const reach = impact.projectImpact(project, f)
       if (reach == null) {
         continue
       }
@@ -38,7 +29,7 @@ function suggestWorkSplit(workspace: string, tasks: string[]): WorkSplitSuggesti
         }
       }
     }
-    if (assembled != null && assembled.caps.omitted.count > 0) {
+    if (assembled.caps.omitted.count > 0) {
       omissions.push(`task '${utf8.clip(task, 40)}': ${assembled.caps.omitted.count} capsule candidate(s) omitted`)
     }
     perTask.push({ task, files: files.sorted(), tests: tests.sorted() })
@@ -62,5 +53,5 @@ function suggestWorkSplit(workspace: string, tasks: string[]): WorkSplitSuggesti
       contested.push({ path: claimed[at], tasks: owners[at], note: `needed by ${owners[at].length} streams \u{2014} sequence it (one edits, others wait) or transfer through the zone owner` })
     }
   }
-  return { advisory: true, generation: read.snapshot.generation, perTask, contested: contested.sorted((x, y) => tools.localeOrder(x.path, y.path)), caps: { omissions } }
+  return { advisory: true, generation: project.generation, perTask, contested: contested.sorted((x, y) => tools.localeOrder(x.path, y.path)), caps: { omissions } }
 }

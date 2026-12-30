@@ -154,19 +154,33 @@ function bringAllBack(dir: string): int uses files, shell, clock, screen fails s
   return olderRecords.sessions(dir).length
 }
 
-type SessionTitles = { held: Map<string, string>, older: Map<string, string> }
+type TitleIndex = Map<string, { title: string | null, lastUsedAt: int | null }>
+
+type SessionTitles = { held: TitleIndex, older: TitleIndex }
+
+function indexSession(mut index: TitleIndex, id: string, name: string | null, replaceTitle: bool, used: int | null) {
+  const prior = index.get(id)
+  const title = (name ?? "").trim()
+  const named = title != "" && (replaceTitle || prior?.title == null)
+  const newer = used != null && used > (prior?.lastUsedAt ?? 0)
+  if (named || newer) {
+    index.set(id, { title: named ? title : prior?.title, lastUsedAt: newer ? used : prior?.lastUsedAt })
+  }
+}
 
 function titleOf(titles: SessionTitles, sessionId: string): string | null {
-  return titles.held.get(sessionId) ?? titles.older.get(sessionId)
+  return titles.held.get(sessionId)?.title ?? titles.older.get(sessionId)?.title
+}
+
+function lastUseOf(titles: SessionTitles, sessionId: string): int | null {
+  return titles.held.get(sessionId)?.lastUsedAt ?? titles.older.get(sessionId)?.lastUsedAt
 }
 
 function sessionTitles(): SessionTitles uses files, shell {
-  let titles: Map<string, string> = new Map()
+  let titles: TitleIndex = new Map()
   for (const rec of readSessionWorkers().values()) {
-    const title = (rec.title ?? "").trim()
-    if (title != "" && (rec.endedAt == null || !titles.has(rec.sessionId))) {
-      titles.set(rec.sessionId, title)
-    }
+    const used = concourseRecord.lastUseAt(rec.lastDeliveryAt, rec.lastTurnSettledAt, rec.activity?.lastTurnAt)
+    indexSession(titles, rec.sessionId, rec.title, rec.endedAt == null, used)
   }
   const dir = daemonHome()
   return { held: titles, older: dir == null ? new Map() : olderRecords.titles(dir) }

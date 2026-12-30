@@ -35,6 +35,10 @@ function look(folder: string): string | null uses files {
   return root
 }
 
+function outside(folder: string): bool uses files, shell {
+  return shell.env("GIT_DIR") == null && walk(folder) == null
+}
+
 function walk(startPath: string): string | null uses files {
   let folder = paths.normalize(filesPath.style(), startPath)
   while (true) {

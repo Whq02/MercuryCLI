@@ -29,6 +29,8 @@ const RAW = "\x08\t\n\x0c\r\"\\/"
 const SHORT = "btnfr\"\\/"
 
 function parse(text: string): Value fails BadJson {
+  const direct = readDynamic(text)
+  if (direct != null) { return direct }
   let at = 0
   let open: Open[] = []
   let names: string[] = []
@@ -517,6 +519,54 @@ function appendValue(v: Value, mut out: string[]) {
 }
 
 function renderRaw(v: Value, mut out: string) from json {
+  renderNear(v, out, 12)
+}
+
+function renderNear(v: Value, mut out: string, left: int) from json {
+  if (v == null) {
+    out += "null"
+    return
+  }
+  switch (v.kind) {
+    case "string":
+      out += quoteToken(v)
+    case "int":
+      out += String(v)
+    case "decimal":
+      out += v.literal
+    case "bool":
+      out += v ? "true" : "false"
+    case "list":
+      if (left == 0) {
+        renderDeep(v, out)
+        return
+      }
+      out += "["
+      let first = true
+      for (const item of v) {
+        if (!first) { out += "," }
+        first = false
+        renderNear(item, out, left - 1)
+      }
+      out += "]"
+    case "map":
+      if (left == 0) {
+        renderDeep(v, out)
+        return
+      }
+      out += "{"
+      let first = true
+      for (const [key, item] of v) {
+        if (!first) { out += "," }
+        first = false
+        out += quoteToken(key) + ":"
+        renderNear(item, out, left - 1)
+      }
+      out += "}"
+  }
+}
+
+function renderDeep(v: Value, mut out: string) from json {
   let pieces: string[] = []
   renderTokens(v, out, pieces, false)
 }
@@ -540,9 +590,17 @@ function renderTokens(v: Value, mut out: string, mut pieces: string[], split: bo
     } else {
       switch (value.kind) {
         case "string":
-          emitToken(quoteToken(value), out, pieces, split)
+          if (split) {
+            pieces.push(quoteToken(value))
+          } else {
+            out += quoteToken(value)
+          }
         case "int":
-          emitToken(String(value), out, pieces, split)
+          if (split) {
+            pieces.push(String(value))
+          } else {
+            out += String(value)
+          }
         case "decimal":
           emitToken(value.literal, out, pieces, split)
         case "bool":
@@ -582,7 +640,11 @@ function renderTokens(v: Value, mut out: string, mut pieces: string[], split: bo
         if (node.kind == "list") {
           value = node.list[i]
         } else {
-          emitToken(quoteToken(keys[top][i]), out, pieces, split)
+          if (split) {
+            pieces.push(quoteToken(keys[top][i]))
+          } else {
+            out += quoteToken(keys[top][i])
+          }
           emitToken(":", out, pieces, split)
           value = node.map.get(keys[top][i])
         }

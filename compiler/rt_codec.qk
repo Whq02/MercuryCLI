@@ -306,6 +306,10 @@ function shapeAt(arms: int, index: number): number {
   return arms + load(arms + 8 + index * 8)
 }
 
+function rowsAt(arms: int, index: number): block {
+  return arms + load(arms + 8 + index * 8) - 8
+}
+
 function ordinal(h: block, shape: block): int {
   const arms = rt_job.registry(h)
   let low = 0
@@ -390,7 +394,7 @@ function walk(h: block, at: block, value: int, heap: block, room: int): int {
 }
 
 function begin(h: block, f: int, at: block, value: int, base: number, room: int) {
-  const shape = load(value + layout.SHAPE)
+  const shape = forms() + load32(value + layout.SHAPE)
   const kind = rt_share.kind(value)
   store(f, value)
   store(f + 8, kind)
@@ -410,6 +414,12 @@ function begin(h: block, f: int, at: block, value: int, base: number, room: int)
   if (at != 0) {
     store(at, kind)
     store(at + 8, count)
+  }
+  if (kind == layout.ROWS_TAG) {
+    if (at != 0) { store(at + 16, ordinal(h, shape + 8)) }
+    store(f + 32, 3)
+    store(f + 56, shape + 8)
+    return
   }
   const keys = kind == layout.REFS_TAG ? 1 : load(rt_map.settle(value) + layout.STRING_KEYS)
   if (at != 0 && kind != layout.REFS_TAG) {
@@ -444,10 +454,16 @@ function next(h: block, f: int): int {
     }
     return chosen(f, field, load(shape + 16 + i * 16))
   }
+  const data = load(value + layout.DATA)
+  if (kind == layout.ROWS_TAG) {
+    const shape = load(f + 56)
+    if (i >= load(value + layout.LENGTH) * load(shape) || n > room) { return -1 }
+    store(f + 16, i + 1)
+    return chosen(f, load(data + i * 8), load(shape + 16 + i % load(shape) * 16))
+  }
   if (i >= load(value + layout.LENGTH) || half == 0 && n > room) {
     return -1
   }
-  const data = load(value + layout.DATA)
   if (kind == layout.REFS_TAG) {
     store(f + 16, i + 1)
     return chosen(f, load(data + i * 8), 1)
@@ -482,7 +498,7 @@ function leaf(h: block, at: block, value: int, heap: block): int {
     return 1
   }
   const kind = rt_share.kind(value)
-  if (kind >= 0 || kind == layout.REFS_TAG || kind == layout.MAP_INTS_TAG || kind == layout.MAP_REFS_TAG) {
+  if (kind >= 0 || kind == layout.REFS_TAG || kind == layout.ROWS_TAG || kind == layout.MAP_INTS_TAG || kind == layout.MAP_REFS_TAG) {
     return 0
   }
   if (kind == layout.JOB_TAG) {
@@ -510,6 +526,14 @@ function leaf(h: block, at: block, value: int, heap: block): int {
     return n
   }
   const data = load(value + layout.DATA)
+  if (kind == layout.BYTES_TAG) {
+    const n = 2 + ((count + 7) >> 3)
+    if (at != 0) {
+      store(at + n * 8 - 8, 0)
+      rt_bytes.copy(at + 16, data, count)
+    }
+    return n
+  }
   for (let i = 0; at != 0 && i < count; i += 1) {
     store(at + 16 + i * 16, WORD)
     store(at + 24 + i * 16, load(data + i * 8))
@@ -588,12 +612,30 @@ function opened(h: block, cursor: block, heap: block, stack: int): int {
     store(cursor, at + ((count + 7) & -8))
     return rt_text.from(h, at, count)
   }
+  if (kind == layout.BYTES_TAG) {
+    store(cursor, at + ((count + 7) & -8))
+    return rt_flags.filled(h, at, count, count)
+  }
   if (count > room / 8) {
     return damaged()
   }
   if (kind == layout.INTS_TAG || kind == layout.REFS_TAG) {
     const refs = kind == layout.REFS_TAG ? 1 : 0
     return deeper(h, stack, rt_list.make(h, refs, count), 2, count, refs, 0)
+  }
+  if (kind == layout.ROWS_TAG) {
+    const arms = rt_job.registry(h)
+    const arm = take(cursor) - ARM
+    if (arm < 0 || arm >= load(arms)) {
+      return damaged()
+    }
+    const shape = rowsAt(arms, arm)
+    if (load(shape) != layout.ROWS_TAG) {
+      return damaged()
+    }
+    const rows = rt_rows.make(h, shape, count)
+    store(rows + layout.LENGTH, count)
+    return deeper(h, stack, rows, 4, count * load(shape + 8), shape + 8, 0)
   }
   if (kind == layout.MAP_INTS_TAG || kind == layout.MAP_REFS_TAG) {
     const keys = take(cursor)
@@ -647,14 +689,16 @@ function wanted(f: int): int {
   }
   const shape = load(f + 32)
   const i = load(f + 16)
-  return load(shape + 16 + i * 16)
+  return load(shape + 16 + (kind == 4 ? i % load(shape) : i) * 16)
 }
 
 function filled(h: block, f: int, child: int): int {
   const value = load(f)
   const kind = load(f + 8)
   const i = load(f + 16)
-  if (kind == 2) {
+  if (kind == 4) {
+    store(load(value + layout.DATA) + i * 8, child)
+  } else if (kind == 2) {
     rt_list.push(h, value, child)
   } else if (kind == 3 && load(f + 56) == 0) {
     store(f + 48, child)
@@ -714,9 +758,9 @@ function sameArguments(past: block, current: block, size: number): bool {
       }
     } else if (kind == ABSENT) {
       at += 8
-    } else if (kind == layout.STRING_TAG) {
+    } else if (kind == layout.STRING_TAG || kind == layout.BYTES_TAG) {
       at += 16 + ((load(current + at + 8) + 7) & -8)
-    } else if (kind == layout.MAP_INTS_TAG || kind == layout.MAP_REFS_TAG) {
+    } else if (kind == layout.MAP_INTS_TAG || kind == layout.MAP_REFS_TAG || kind == layout.ROWS_TAG) {
       at += 24
     } else {
       at += 16

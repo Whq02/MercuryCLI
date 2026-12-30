@@ -1,0 +1,251 @@
+function fits(g: graph.Graph, id: int, n: int): bool {
+  const op = g.op[id]
+  if (op == graph.AND || op == graph.OR || op == graph.XOR || (g.f[id] & graph.BOTH) != 0) { return arm64.bitmask(n) >= 0 }
+  return op >= graph.SHL && op <= graph.ROTL || op != graph.MUL && armCode.small(n)
+}
+
+function indexed(mut g: graph.Graph, id: int, mut shared: Map<int, int>) {
+  const base = g.a[id]
+  const size = g.f[id] & 15
+  if (g.b[id] < 0) {
+    if (g.n[id] != 0 || g.op[base] != graph.ADD || g.b[base] < 0 || g.op[g.b[base]] == graph.CONST) { return }
+    if (size == 3) {
+      for (const beside of [g.prev[id], g.next[id]]) {
+        if (beside >= 0 && g.op[beside] == g.op[id] && g.a[beside] == base && g.b[beside] < 0 && (g.f[beside] & 15) == 3 && (g.n[beside] == 8 || g.n[beside] == -8)) { return }
+      }
+    }
+    const left = g.a[base]
+    const right = g.b[base]
+    const turned = moved(g, left, size)
+    g.a[id] = turned ? right : left
+    g.b[id] = turned ? g.a[left] : right
+    g.f[id] = g.f[id] & 0xffffff0f
+    if (turned || moved(g, right, size)) {
+      if (!turned) { g.b[id] = g.a[right] }
+      g.f[id] = g.f[id] | size << graph.SCALE
+    }
+    return
+  }
+  const n = g.n[id]
+  if (n == 0 || g.op[base] == graph.SLOT) { return }
+  const key = base << 32 | n & 0xffffffff
+  const known = shared.get(key)
+  if (known != null && graph.above(g, g.home[known], g.home[id])) {
+    g.a[id] = known
+    g.n[id] = 0
+    return
+  }
+  const near = g.op[base] == graph.HEAP || g.depth[g.home[base]] >= g.depth[g.home[id]]
+  let to = -1
+  if (near) {
+    to = select.step(g, id, graph.ADD, base, n)
+  } else {
+    to = graph.node(g, graph.ADD, graph.INT, base, -1, 0, g.at[base])
+    g.f[to] = graph.FIXED
+    g.m[to] = n
+    let spot = base
+    while (g.next[spot] >= 0 && (g.op[g.next[spot]] == graph.PHI || g.op[g.next[spot]] == graph.FAILED)) { spot = g.next[spot] }
+    graph.after(g, spot, to)
+  }
+  shared.set(key, to)
+  g.a[id] = to
+  g.n[id] = 0
+}
+
+function moved(g: graph.Graph, id: int, by: int): bool {
+  return by > 0 && g.op[id] == graph.SHL && g.b[id] >= 0 && g.op[g.b[id]] == graph.CONST && g.n[g.b[id]] == by
+}
+
+function lone(g: graph.Graph, uses: int[], id: int, by: int): bool {
+  return uses[id] == 1 && g.depth[g.home[id]] == g.depth[g.home[by]]
+}
+
+function bends(g: graph.Graph, uses: int[], x: int, id: int): bool {
+  const op = g.op[x]
+  const logic = g.op[id] == graph.AND || g.op[id] == graph.OR || g.op[id] == graph.XOR
+  if (!(op == graph.SHL || op == graph.SHR || op == graph.USHR || op == graph.ROTL && logic) || !lone(g, uses, x, id)) { return false }
+  return g.b[x] >= 0 && g.op[g.b[x]] == graph.CONST && (g.n[g.b[x]] & 63) != 0
+}
+
+function blend(mut g: graph.Graph, id: int, uses: int[]) {
+  const op = g.op[id]
+  let a = g.a[id]
+  let b = g.b[id]
+  if (b < 0) { return }
+  if (op == graph.SHR || op == graph.USHR) {
+    if (g.op[b] != graph.CONST || g.op[a] != graph.SHL || g.b[a] < 0 || g.op[g.b[a]] != graph.CONST || !lone(g, uses, a, id)) { return }
+    const up = g.n[g.b[a]] & 63
+    const down = g.n[b] & 63
+    if (down < up || down == 0) { return }
+    part(g, id, g.a[a], down - up, 64 - down, op == graph.SHR)
+    graph.remove(g, a)
+    return
+  }
+  if (op == graph.AND && g.op[b] == graph.CONST && (g.op[a] == graph.SHR || g.op[a] == graph.USHR) && g.b[a] >= 0 && g.op[g.b[a]] == graph.CONST && lone(g, uses, a, id)) {
+    const width = simplify.power(g.n[b] + 1)
+    const from = g.n[g.b[a]] & 63
+    if (width > 0 && from + width <= 64) {
+      part(g, id, g.a[a], from, width, false)
+      graph.remove(g, a)
+      return
+    }
+  }
+  if ((op == graph.EQ || op == graph.NE) && g.op[b] == graph.CONST && g.n[b] == 0 && g.op[a] == graph.AND && g.b[a] >= 0 && lone(g, uses, a, id)) {
+    g.a[id] = g.a[a]
+    g.b[id] = g.b[a]
+    g.f[id] = g.f[id] | graph.BOTH | g.f[a] & (graph.FLIP | 63 << graph.BEND | 3 << graph.TWIST)
+    graph.remove(g, a)
+    return
+  }
+  if (op == graph.MUL && g.op[b] == graph.CONST && simplify.power(g.n[b] - 1) > 0) {
+    g.op[id] = graph.ADD
+    g.b[id] = a
+    g.f[id] = simplify.power(g.n[b] - 1) << graph.BEND
+    return
+  }
+  if (g.op[b] == graph.CONST) { return }
+  if (op == graph.ADD || op == graph.SUB) {
+    const by = g.op[b] == graph.MUL && lone(g, uses, b, id) ? b : op == graph.ADD && g.op[a] == graph.MUL && lone(g, uses, a, id) ? a : -1
+    if (by >= 0 && g.b[by] >= 0) {
+      g.c[id] = by == b ? a : b
+      g.op[id] = op == graph.ADD ? graph.MADD : graph.MSUB
+      g.f[id] = 0
+      g.a[id] = g.a[by]
+      g.b[id] = g.b[by]
+      graph.remove(g, by)
+      return
+    }
+  }
+  const logic = op == graph.AND || op == graph.OR || op == graph.XOR
+  if (!logic && op != graph.ADD && op != graph.SUB && !simplify.comparing(op)) { return }
+  if (op != graph.SUB && !bends(g, uses, b, id) && !(logic && g.op[b] == graph.NOT && lone(g, uses, b, id)) && (bends(g, uses, a, id) || logic && g.op[a] == graph.NOT && lone(g, uses, a, id))) {
+    const kept = a
+    a = b
+    b = kept
+    if (simplify.comparing(op)) { g.op[id] = simplify.turned(op) }
+  }
+  if (logic && g.op[b] == graph.NOT && lone(g, uses, b, id)) {
+    g.f[id] = g.f[id] | graph.FLIP
+    graph.remove(g, b)
+    b = g.a[b]
+  }
+  if (bends(g, uses, b, id)) {
+    const by = g.n[g.b[b]] & 63
+    const from = g.op[b]
+    const kind = from == graph.SHL ? 0 : from == graph.USHR ? 1 : from == graph.SHR ? 2 : 3
+    g.f[id] = g.f[id] | kind << graph.TWIST | (from == graph.ROTL ? 64 - by : by) << graph.BEND
+    graph.remove(g, b)
+    b = g.a[b]
+  }
+  g.a[id] = a
+  g.b[id] = b
+}
+
+function part(mut g: graph.Graph, id: int, from: int, low: int, width: int, signed: bool) {
+  g.op[id] = graph.FIELD
+  g.a[id] = from
+  g.b[id] = -1
+  g.n[id] = low | width << 8
+  g.f[id] = signed ? graph.FLIP : 0
+}
+
+function soft(op: int): bool {
+  return op == graph.CALL || op == graph.INVOKE || op == graph.RETURN || op == graph.RAISE || op == graph.COLD
+}
+
+function dear(g: graph.Graph, id: int): bool {
+  return g.op[id] == graph.CONST && armCode.halves(g.n[id]) > 2 && arm64.bitmask(g.n[id]) < 0
+}
+
+function home(g: graph.Graph, id: int, b: int, spot: int): int {
+  if (g.depth[b] == 0 || !dear(g, id) || soft(g.op[spot])) { return b }
+  let head = g.head[b]
+  while (g.over[head] >= 0) { head = g.over[head] }
+  return g.idom[head]
+}
+
+function plain(g: graph.Graph, id: int): bool {
+  return simplify.comparing(g.op[id]) && g.k[id] == 0 && (g.f[id] & graph.BOTH) == 0 && (g.f[id] >> graph.BEND & 63) == 0
+}
+
+function first(g: graph.Graph, uses: int[], id: int): bool {
+  return simplify.comparing(g.op[id]) && g.k[id] == 0 || joint(g, uses, id)
+}
+
+function joint(g: graph.Graph, uses: int[], id: int): bool {
+  if (g.op[id] != graph.OR && g.op[id] != graph.AND || uses[id] != 1 || g.b[id] < 0) { return false }
+  const x = g.a[id]
+  const y = g.b[id]
+  return plain(g, y) && first(g, uses, x) || plain(g, x) && first(g, uses, y)
+}
+
+function linked(mut g: graph.Graph, mut uses: int[], id: int, test: int) {
+  let from = test
+  if (!simplify.comparing(g.op[test])) {
+    const x = g.a[test]
+    const y = g.b[test]
+    const turned = !(plain(g, y) && first(g, uses, x))
+    const prior = graph.node(g, graph.FLAGS, graph.VOID, -1, -1, 0, g.at[test])
+    graph.before(g, id, prior)
+    linked(g, uses, prior, turned ? y : x)
+    from = turned ? x : y
+    const start = g.pool.length
+    for (let i = 0; i < g.k[id]; i += 1) { g.pool.push(g.pool[g.x[id] + i]) }
+    g.pool.push(prior)
+    g.x[id] = start
+    g.k[id] += 1
+    g.f[id] = graph.CHAIN | (g.op[test] == graph.OR ? graph.EITHER : 0)
+    if (test != id) { graph.remove(g, test) }
+  }
+  g.a[id] = g.a[from]
+  g.b[id] = g.b[from]
+  g.m[id] = g.m[from]
+  g.f[id] = g.f[id] | g.op[from] | g.f[from] & 0xfffff00
+  uses[from] -= 1
+  if (uses[from] == 0) { graph.remove(g, from) }
+}
+
+function bent(g: graph.Graph, uses: int[], id: int, by: int): int {
+  const op = g.op[id]
+  if (!lone(g, uses, id, by)) { return 0 }
+  if (op == graph.ADD) { return g.f[id] == graph.FIXED && g.m[id] == 1 || g.f[id] == 0 && simplify.value(g, g.b[id]) == 1 ? 1 : 0 }
+  return op == graph.NOT ? 2 : op == graph.NEG ? 3 : 0
+}
+
+function choices(mut g: graph.Graph) {
+  if (g.op.indexOf(graph.PICK) < 0) { return }
+  const uses = simplify.live(g, false)
+  for (const b of g.order) {
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      if (g.op[id] == graph.PICK) { bend(g, uses, id) }
+    }
+  }
+}
+
+function bend(mut g: graph.Graph, uses: int[], id: int) {
+  if (g.ty[id] != graph.INT) { return }
+  const no = g.pool[g.x[id]]
+  const yes = g.c[id]
+  if (no == yes) { return }
+  const kind = bent(g, uses, no, id)
+  if (kind > 0) {
+    g.n[id] = kind
+    g.pool[g.x[id]] = g.a[no]
+    graph.remove(g, no)
+    return
+  }
+  const other = bent(g, uses, yes, id)
+  if (other == 0) { return }
+  g.n[id] = other | 4
+  g.c[id] = g.a[yes]
+  graph.remove(g, yes)
+}
+
+function whole(mut g: graph.Graph, id: int, mut uses: int[]) {
+  const x = g.a[id]
+  const y = g.b[id]
+  if (y < 0 || !(plain(g, y) && first(g, uses, x) || plain(g, x) && first(g, uses, y))) { return }
+  linked(g, uses, id, id)
+  g.op[id] = g.f[id] & 255
+  g.f[id] = g.f[id] & 0x3fffff00
+}

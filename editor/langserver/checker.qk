@@ -215,7 +215,7 @@ function image(carried: string, target: schema.Target, output: string, file: str
   try {
     const made = built(carried, debugging, file, false)
     let object = relink.empty(false, 0)
-    const image = targets.generate(made.program, debugging, object, false)
+    const image = targets.generate(made.program, debugging, object, "")
     const error = made.error != "" ? made.error : image.error
     if (error == "") {
       files.image(output, image.words, image.size)

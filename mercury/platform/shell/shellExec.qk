@@ -208,6 +208,13 @@ function prepare(judged: commandRoad.Judged, id: string, options: ExecOptions): 
     notes.push(shellDirectoryIsNow(original, why))
     folder = original
   }
+  const refused = pwsh == null ? null : windowsPaths.noStartIn(folder)
+  if (refused != null) {
+    if (asked == null) {
+      writeShellCwd(options.seat, null)
+    }
+    return refusedWith(resultBlock.same(refused), judged, options.seat)
+  }
   const outputDir = diskOutput.getTaskOutputDir()
   let built: bashProvider.Built = { before: "", commandString: "", cwdFilePath: "" }
   let overrides: Map<string, string> = new Map()
@@ -302,7 +309,10 @@ function afterTheCommand(p: Prepared, code: int, interrupted: bool, backgrounded
   } else if (text != null && !p.preventCwdChanges && p.asked == null && !backgrounded) {
     const value = text.split("\u{feff}").join("").trim()
     const recorded = files.system() == "windows" ? hostPaths.msysDrivePathToNative(value, true) : value
-    if (recorded != "" && recorded != p.folder) {
+    const refused = p.launch.kind == "powershell" ? windowsPaths.noStartIn(recorded) : null
+    if (refused != null) {
+      after.lines.push(resultBlock.same(`${refused}. The next command starts in ${p.folder}.`))
+    } else if (recorded != "" && recorded != p.folder) {
       writeShellCwd(p.seat, recorded == sessionCwd(p.seat) ? null : recorded)
       sessionEnvironment.invalidateSessionEnvCache()
     }

@@ -104,7 +104,9 @@ function read(target: route.Target, request: dialog.Request, show: bool, account
   markLocalDebug(stream)
   let sentOn = first.sentOn
   crewmateWatch.opened(crewmate, false)
-  if (hosted && request.tools.some(tool => tool.name == bash.BASH_TOOL_NAME)) shellExec.standsAhead()
+  const shells = hosted && request.tools.some(tool => tool.name == bash.BASH_TOOL_NAME)
+  const shellWhenNamed = shells && processState.getIsSessionOneShotHeadless() && files.system() != "windows"
+  if (shells && !shellWhenNamed) shellExec.standsAhead()
   let usage: dialog.Usage | null = null
   let newline = false
   const bounded = request.querySource == "compact"
@@ -194,6 +196,9 @@ function read(target: route.Target, request: dialog.Request, show: bool, account
       }
       if (event.usage != null) {
         usage = event.usage
+      }
+      if (event.kind == "call_start" && event.name == bash.BASH_TOOL_NAME && shellWhenNamed) {
+        shellExec.standsAhead()
       }
       if (event.kind == "call_start" && owning && !privacyLevel.isEssentialTrafficOnly()) {
         driver.expectNext(stream)

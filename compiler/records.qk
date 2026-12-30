@@ -58,28 +58,33 @@ function literal(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
       return merged(t, b, s, id, expected)
     }
     if (first > 0 || spread(t, entries.slice(1, entries.length)) >= 0) {
-      return mingles(t, b, s, id, ty) ? gathered(t, b, s, id, expected, 0) : merged(t, b, s, id, expected)
+      return mingles(t, b, s, id, ty) ? gathered(t, b, s, id, expected) : merged(t, b, s, id, expected)
     }
     if (!editable(t, b, id, ty)) { return 0 }
     if (ty != 0 && pours(t, b, s, id, ty)) {
-      return gathered(t, b, s, id, expected, 0)
+      return gathered(t, b, s, id, expected)
     }
     const source = t.nodes[entries[0]].kids[0]
     const clean = b.error == ""
+    const held = undo.hold(t, b, s, id)
     const given = expressions.infer(t, b, s, source, ty)
     if (t.forms[given] == typekey.MAP) {
-      if (clean && b.misfit == source) { expressions.settled(b) }
-      return mingles(t, b, s, id, ty) ? gathered(t, b, s, id, expected, 0) : merged(t, b, s, id, expected)
+      if (b.error == "" || clean && b.misfit == source) { undo.back(t, b, s, held) }
+      return mingles(t, b, s, id, ty) ? gathered(t, b, s, id, expected) : merged(t, b, s, id, expected)
+    }
+    if (ty == 0 && common(t, b, given) != 0 && mingles(t, b, s, id, 0)) {
+      undo.back(t, b, s, held)
+      return gathered(t, b, s, id, expected)
     }
     const from = t.forms[given] == typekey.NAMED ? only(t, b, given) : -1
     if (clean && from >= 0 && (ty == 0 ? grows(t, entries, from) : b.misfit == source && only(t, b, ty) >= 0)) {
-      expressions.settled(b)
-      return gathered(t, b, s, id, expected, given)
+      undo.back(t, b, s, held)
+      return gathered(t, b, s, id, expected)
     }
     const made = update(t, b, s, entries, given)
     if (clean && from >= 0 && ty == 0 && b.error != "") {
-      expressions.settled(b)
-      return gathered(t, b, s, id, expected, given)
+      undo.back(t, b, s, held)
+      return gathered(t, b, s, id, expected)
     }
     return made
   }
@@ -129,7 +134,8 @@ function literal(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
       return 0
     }
     if (field < 0 || find(t, entries, name) != entry) {
-      diag.reject(t, b, entry, field < 0 ? `${t.types[ty]} has no field ${name}${closest(t, [arm], name)}; use one of ${fields(t, [arm], [], false)}${namesake(t, b, ty)}` : `give ${name} once`)
+      const local = !t.types[ty].startsWith("rt_") && !t.types[ty].startsWith("faults.")
+      diag.local(t, b, entry, field < 0 ? `${t.types[ty]} has no field ${name}${closest(t, [arm], name)}; use one of ${fields(t, [arm], [], false)}${namesake(t, b, ty)}` : `give ${name} once`, local)
       return 0
     }
     const value = t.nodes[entry].kids[0]
@@ -148,7 +154,8 @@ function literal(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
   if (entries.length < t.nodes[arm].kids.length) {
     const missing = fields(t, [arm], entries, true)
     if (missing != "{}") {
-      diag.reject(t, b, id, `add ${missing} to this ${t.types[ty]}${namesake(t, b, ty)}`)
+      const local = !t.types[ty].startsWith("rt_") && !t.types[ty].startsWith("faults.")
+      diag.local(t, b, id, `add ${missing} to this ${t.types[ty]}${namesake(t, b, ty)}`, local)
       return 0
     }
     thinned(t, b, id, arm)
@@ -219,11 +226,11 @@ function keyed(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     const value = t.nodes[entry].kids[0]
     const clean = b.error == ""
     const braces = t.nodes[value].tag == tag.RECORD_LIT && t.nodes[value].text == ""
+    const held = undo.hold(t, b, s, value)
     const actual = expressions.infer(t, b, s, value, item)
     if (ty == 0 && item != 0 && clean && b.error != "" && (braces || branched(t, value, b.misfit))) {
-      const own = !braces && b.misfit == value
-      expressions.settled(b)
-      let found = own ? actual : expressions.infer(t, b, s, value, 0)
+      undo.back(t, b, s, held)
+      let found = expressions.infer(t, b, s, value, 0)
       if (found == typekey.INT && t.floated.size > 0 && t.floated.has(t.nodes[value].tok)) {
         expressions.fit(t, b, value, found, typekey.FLOAT)
         found = typekey.FLOAT
@@ -248,7 +255,24 @@ function keyed(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     diag.reject(t, b, id, `add ${missing.join(", ")} to this ${t.types[ty]}`)
     return 0
   }
-  return ty == 0 ? typekey.map(t, key, item) : ty
+  if (ty != 0) {
+    return ty
+  }
+  if (t.nodes[id].target != braces.NAMED) {
+    return typekey.map(t, key, item)
+  }
+  let types: int[] = []
+  while (types.length < entries.length) { types.push(item) }
+  return shaped(t, b, id, types)
+}
+
+function common(t: schema.Tree, b: schema.Table, ty: int): int {
+  const arm = t.types[ty].endsWith(BY_NAME) ? only(t, b, ty) : -1
+  const fields = arm < 0 ? t.emptyKids : t.nodes[arm].kids
+  for (const field of fields) {
+    if (t.nodes[field].ty != t.nodes[fields[0]].ty) { return 0 }
+  }
+  return fields.length == 0 ? 0 : t.nodes[fields[0]].ty
 }
 
 function branched(t: schema.Tree, value: int, misfit: int): bool {
@@ -291,6 +315,11 @@ function fielded(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
     }
     types.push(ty)
   }
+  return shaped(t, b, id, types)
+}
+
+function shaped(mut t: schema.Tree, mut b: schema.Table, id: int, types: int[]): int {
+  const entries = t.nodes[id].kids
   let fields: int[] = []
   for (let k = 0; k < entries.length; k += 1) {
     fields.push(outcomes.field(t, (t.nodes[id].tok >> 3 << 3) | tokenkind.ID, t.nodes[entries[k]].text, types[k]))
@@ -304,7 +333,7 @@ function typed(mut t: schema.Tree, mut b: schema.Table, id: int, fields: int[]):
     const label = t.nodes[field].kids[0]
     parts.push(t.nodes[field].text + ":" + (t.nodes[label].tag == tag.KIND_TYPE ? syntax.quote(t.nodes[label].text) : t.types[t.nodes[field].ty]))
   }
-  const key = "{" + syntax.sorted(parts).join(",") + "}"
+  const key = "{" + syntax.sorted(parts).join(",") + (t.nodes[id].target == braces.NAMED ? BY_NAME : "}")
   const made = typekey.id(t, b, key)
   if (!b.symbols.has(key)) {
     const tok = t.nodes[id].tok
@@ -338,9 +367,13 @@ function grows(t: schema.Tree, entries: int[], from: int): bool {
 
 const WHOLE = "whole"
 
+const APART = "apart"
+
+const BY_NAME = ",}"
+
 const OWN = "own"
 
-function gathered(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, expected: int, known: int): int {
+function gathered(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, expected: int): int {
   const ty = typekey.base(t, expected)
   const into = ty == 0 ? -1 : only(t, b, ty)
   const tok = (t.nodes[id].tok >> 3 << 3) | tokenkind.ID
@@ -348,7 +381,7 @@ function gathered(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, 
   let made: int[] = []
   let fields: int[] = []
   let held = -1
-  let given = known
+  let given = 0
   let holds = 0
   if (ty != 0 && into < 0) {
     diag.reject(t, b, id, `use ${t.types[expected]} here, not a record`)
@@ -515,6 +548,13 @@ function keysOf(t: schema.Tree, id: int, mut names: string[]): bool {
 }
 
 function mingles(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, ty: int): bool {
+  const held = undo.hold(t, b, s, id)
+  const mixed = mixes(t, b, s, id, ty)
+  if (b.error == "") { undo.back(t, b, s, held) }
+  return mixed
+}
+
+function mixes(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, ty: int): bool {
   let item = 0
   for (const entry of t.nodes[id].kids) {
     const value = t.nodes[entry].kids[0]
@@ -524,12 +564,20 @@ function mingles(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
     if (b.error != "") {
       return false
     }
-    if (ty != 0 || t.forms[given] != typekey.MAP || item != 0 && typekey.value(t, given) != item) {
+    const held = t.forms[given] == typekey.MAP ? typekey.value(t, given) : common(t, b, given)
+    if (ty != 0 || held == 0 || item != 0 && held != item) {
       return true
     }
-    item = typekey.value(t, given)
+    item = held
   }
-  for (const entry of t.nodes[id].kids) {
+  t.nodes[id].target = APART
+  const other = strays(t, b, s, t.nodes[id].kids, item)
+  t.nodes[id].target = ""
+  return other
+}
+
+function strays(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, entries: int[], item: int): bool {
+  for (const entry of entries) {
     if ((t.nodes[entry].tok & 7) == tokenkind.PUNCT) { continue }
     if (t.nodes[entry].kids.length > 1) {
       return false
@@ -546,7 +594,8 @@ function mingles(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
 function unrolled(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, actual: int, expected: int): bool {
   const ty = typekey.base(t, expected)
   let names: string[] = []
-  if (b.error != "" || t.forms[actual] != typekey.MAP || t.forms[ty] != typekey.NAMED || only(t, b, ty) < 0 || !rooted(t, id) || !keysOf(t, id, names)) {
+  const map = t.forms[actual] == typekey.MAP
+  if (b.error != "" || !map && common(t, b, actual) == 0 || common(t, b, ty) != 0 || t.forms[ty] != typekey.NAMED || only(t, b, ty) < 0 || !rooted(t, id) || map && !keysOf(t, id, names)) {
     return false
   }
   const tok = t.nodes[id].tok
@@ -555,7 +604,7 @@ function unrolled(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, 
   t.nodes[id].text = ""
   t.nodes[id].target = ""
   t.nodes[id].kids = [ast.add(t, tag.ENTRY, "...", (tok >> 3 << 3) | tokenkind.PUNCT, [source])]
-  t.nodes[id].ty = gathered(t, b, s, id, ty, 0)
+  t.nodes[id].ty = gathered(t, b, s, id, ty)
   return true
 }
 
@@ -653,12 +702,13 @@ function whole(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     if (t.nodes[field].target == OWN && base != hint) { tries = [base, hint, 0] }
     const value = t.nodes[entry].kids[0]
     const clean = b.error == ""
+    const held = undo.hold(t, b, s, value)
     let ty = 0
     for (const each of tries) {
       const found = expressions.infer(t, b, s, value, each)
       ty = each == 0 ? found : each
       if (!clean || b.error == "" || each == 0) { break }
-      expressions.settled(b)
+      undo.back(t, b, s, held)
     }
     if (b.error != "") {
       return 0
@@ -841,11 +891,13 @@ function member(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
   if ((name == "value" || name == "failure") && t.types[whole].startsWith("Caught<")) {
     outcomes.access(t, b, s, id)
   }
-  const tested = nulls.key(t, s, receiver)
   const dynamic = t.types[typekey.base(t, whole)] == "json.Value" && name != "kind" && name != "map" && name != "list" && name != "string" && name != "int" && name != "bool" && name != "literal"
-  if (!optional && !dynamic && typekey.absent(t, whole) && (tested == -1 || s.narrow.get(tested) == null)) {
-    diag.reject(t, b, id, nulls.unsure(t, s, receiver, whole, `.${name}`, "read", false))
-    return 0
+  if (!optional && !dynamic && typekey.absent(t, whole)) {
+    const tested = nulls.key(t, s, receiver)
+    if (tested == -1 || s.narrow.get(tested) == null) {
+      diag.reject(t, b, id, nulls.unsure(t, s, receiver, whole, `.${name}`, "read", false))
+      return 0
+    }
   }
   const key = whole * 16777216 + ast.key(t, id)
   const open = tagged.armed(t, s, receiver)
@@ -936,7 +988,7 @@ function member(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
     return typekey.id(t, b, made)
   }
   if (found < 0) {
-    diag.reject(t, b, id, t.types[ty] == typekey.LINES ? `files.Lines has no ${name}: ${typekey.LOOPED}` : t.types[ty] == "shell.Output" && name == "timedOut" ? "catch shell.TimedOut instead: a command past its limit fails, so shell.Output has no field timedOut" : `${t.types[ty]} has no field ${name}${closest(t, arms, name)}; use one of ${fields(t, arms, [], false)}${t.types[ty].indexOf(" or ") > 0 ? `: test which failure came first, as in if (${t.nodes[receiver].tag == tag.NAME ? t.nodes[receiver].text : "e"}.kind == "${expressions.short(t.types[ty].slice(0, t.types[ty].indexOf(" or ")))}"), or catch each by name, as catch (e: ${t.types[ty].slice(0, t.types[ty].indexOf(" or "))})` : ""}`)
+    diag.local(t, b, id, t.types[ty] == typekey.LINES ? `files.Lines has no ${name}: ${typekey.LOOPED}` : t.types[ty] == "shell.Output" && name == "timedOut" ? "catch shell.TimedOut instead: a command past its limit fails, so shell.Output has no field timedOut" : `${t.types[ty]} has no field ${name}${closest(t, arms, name)}; use one of ${fields(t, arms, [], false)}${t.types[ty].indexOf(" or ") > 0 ? `: test which failure came first, as in if (${t.nodes[receiver].tag == tag.NAME ? t.nodes[receiver].text : "e"}.kind == "${expressions.short(t.types[ty].slice(0, t.types[ty].indexOf(" or ")))}"), or catch each by name, as catch (e: ${t.types[ty].slice(0, t.types[ty].indexOf(" or "))})` : ""}`, arms.length > 0)
     return 0
   }
   const lacking = sure || arms.length < 2 || t.types[whole].startsWith("Caught<") ? "" : partial(t, b, receiver, ty, open, name)
@@ -947,6 +999,12 @@ function member(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
   const read = absent ? t.nulls[typekey.base(t, t.nodes[found].ty)] : plain ? t.nodes[found].ty : typekey.labelled(t, b, labels)
   if (open < 0 && !sure) {
     b.reads.set(key, { opened: opened, found: found, read: read })
+  }
+  const at = open < 0 || absent ? -1 : emitexpr.spot(t, arms, ast.key(t, id))
+  if (at >= 0) {
+    b.direct.set(id, at)
+  } else if (b.direct.has(id)) {
+    b.direct.delete(id)
   }
   return project(t, s, id, found, read, optional)
 }

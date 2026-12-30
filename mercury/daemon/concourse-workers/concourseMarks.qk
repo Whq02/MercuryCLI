@@ -63,7 +63,7 @@ function markConcourseWorkerCrash(runnerId: string, reason: string, respawning: 
   }
 }
 
-function markParkedByThePerson(runnerIds: string[]) uses files, shell, clock, screen {
+function markParkedByThePerson(runnerIds: string[], startsAgain: bool = false) uses files, shell, clock, screen {
   if (runnerIds.length == 0) {
     return
   }
@@ -83,6 +83,9 @@ function markParkedByThePerson(runnerIds: string[]) uses files, shell, clock, sc
     })
   } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
     screen.error(`[daemon] the stop was not stamped on the session records, so their work goes on when the chats open again: ${e.words}`)
+  }
+  if (startsAgain) {
+    return
   }
   for (const session of stopped) {
     concourseDispatch.withdrawHeldLines(session, true) catch (e: storeLock.LockBusy) {

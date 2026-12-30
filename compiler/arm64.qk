@@ -12,8 +12,9 @@ const MEMORY = 2
 const LOST = -0x10000000000
 const SAVED = 0x100000
 const LATE = 0x200000
+const HELD = 9
 
-type Stack = { name: string, items: int[], held: int, wide: int[], modes: int[], homes: int[], pinned: int, fixed: int, top: int, kept: int, made: int, above: int, frame: int, depth: int, spilled: bool, base: int, clears: bool, exit: int, returned: int, live: bool, sites: int[], marks: int[], spots: int[], view: int, vk: int, gone: int[], to: int[] }
+type Stack = { name: string, items: int[], held: int, wide: int[], modes: int[], homes: int[], pinned: int, fixed: int, top: int, kept: int, made: int, above: int, frame: int, depth: int, spilled: bool, base: int, deep: int, clears: bool, exit: int, returned: int, live: bool, sites: int[], marks: int[], spots: int[], view: int, vk: int, gone: int[], to: int[] }
 
 function emit(mut a: schema.Code, program: schema.Program, target: schema.Target) {
   parallel.register(a, program)
@@ -162,25 +163,13 @@ function dispatch(mut a: schema.Code, entries: string[]) {
 }
 
 function buffer(mut a: schema.Code, zero: bool) {
-  if (zero) {
-    for (const step of [
-      0xf1000421, 0x5400020d, 0xaa0003e2, 0x36180041, 0xf800845f, 0x6f00e400, 0x36200041,
-      0x3c810440, 0x36280041, 0xac810040, 0xd346fc21, 0xb40000c1, 0xad000040, 0xad010040,
-      0x91010042, 0xf1000421, 0x54ffff81, 0xaa1f03e1, 0xd65f03c0
-    ]) { word(a, step) }
-  } else {
-    for (const step of [
-      0xaa0003e3, 0xf100205f, 0x5400028b, 0xd1002042, 0xf8626824, 0xf100805f, 0x5400012b,
-      0xcb010005, 0xf10080bf, 0x540000c3, 0xacc10420, 0xac810460, 0xd1008042, 0xf100805f,
-      0x54ffff82, 0xb40000a2, 0xf8408425, 0xf8008465, 0xf1002042, 0x54ffffac, 0xf8226864,
-      0x14000007, 0xf100005f, 0x540000ad, 0x38401425, 0x38001465, 0xf1000442, 0x54ffffac,
-      0xaa1f03e1, 0xd65f03c0
-    ]) { word(a, step) }
-  }
+  if (zero) { bytesArm.clear(a) } else { bytesArm.copy(a) }
 }
 
 function piece(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut codes: int[], own: bool) {
+  assembly.gather(a)
   assembly.enter(a, p.name, p.labels)
+  a.far = p.ops.length * 64 > assembly.FAR
   if (p.name == parallel.START) {
     for (const step of [0xa9bf7bfc, 0xf940001c, 0x94000003, 0xa8c17bfc, 0xd65f03c0]) { word(a, step) }
   }
@@ -193,12 +182,20 @@ function piece(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut c
   if (p.name == "rt_num.whole" && p.argc == 2) {
     for (const step of [0xd374f802, 0xf110f85f, 0x54000282, 0x9e670000, 0xb40001e1, 0xf100083f, 0x5400012b, 0x5400014c, 0x1e654001, 0x1e613802, 0x1e6c1003, 0x9e780020, 0x1e632040, 0x9a80b400, 0x14000006, 0x9e700000, 0x14000004, 0x9e680000, 0x14000002, 0x9e780000, 0xd2800001, 0xd65f03c0]) { word(a, step) }
   }
+  if (p.name == "rt_native.word" && p.argc == 3) {
+    numbersArm.word(a)
+    return
+  }
+  if (p.name == "rt_native.setWord" && p.argc == 4) {
+    numbersArm.setWord(a)
+    return
+  }
   if (p.name == "rt_native.real" && p.argc == 3) {
-    for (const step of [0xf100105f, 0x540000c0, 0xf100085f, 0x54000101, 0x7d400020, 0x1ee2c000, 0x14000003, 0xbd400020, 0x1e22c000, 0x9e660000, 0x14000002, 0xf9400020, 0xd2800001, 0xd65f03c0]) { word(a, step) }
+    for (const step of [0xa9bf7bff, 0xf100105f, 0x540000c0, 0xf100085f, 0x54000101, 0x7d400020, 0x1ee2c000, 0x14000003, 0xbd400020, 0x1e22c000, 0x9e660000, 0x14000002, 0xf9400020, 0xd2800001, 0x910043ff, 0xd65f03c0]) { word(a, step) }
     return
   }
   if (p.name == "rt_native.setReal" && p.argc == 4) {
-    for (const step of [0x9e670060, 0xf100105f, 0x540000c0, 0xf100085f, 0x540000e1, 0x1e63c000, 0x7d000020, 0x14000005, 0x1e624000, 0xbd000020, 0x14000002, 0xf9000023, 0xd2800000, 0xd2800001, 0xd65f03c0]) { word(a, step) }
+    for (const step of [0xa9bf7bff, 0x9e670060, 0xf100105f, 0x540000c0, 0xf100085f, 0x540000e1, 0x1e63c000, 0x7d000020, 0x14000005, 0x1e624000, 0xbd000020, 0x14000002, 0xf9000023, 0xd2800000, 0xd2800001, 0x910043ff, 0xd65f03c0]) { word(a, step) }
     return
   }
   if (p.name == "rt_vector.gemm" || p.name == "rt_vector.gemm64") {
@@ -210,12 +207,20 @@ function piece(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut c
     ]) { word(a, step) }
   }
   if (p.name.startsWith("rt_vector.") && vector.arm(a, p.name)) { return }
+  if (p.name == "rt_native.swept" && p.argc == 4) {
+    numbersArm.sweep(a)
+    return
+  }
   if (p.name == bulk.DOT) {
     for (const step of [0x9e670060, 0xf100085f, 0x5400018b, 0xfc408401, 0xfc408422, 0x0e617821, 0x0e617842, 0x6e62dc21, 0x1e612800, 0x5e180422, 0x1e622800, 0xd1000842, 0xf100085f, 0x54fffeca, 0xf100045f, 0x540000e1, 0xbd400001, 0xbd400022, 0x1e22c021, 0x1e22c042, 0x1e620821, 0x1e612800, 0x9e660000, 0xd2800001, 0xd65f03c0]) { word(a, step) }
     return
   }
   if (p.name.startsWith(callbackAbi.PREFIX)) {
     callbackAbi.armEntry(a, target, p)
+    return
+  }
+  if (nativeAbi.handmade(p.name)) {
+    nativeAbi.arm(a, p)
     return
   }
   if (own && target.system == "macos" && p.name == "sha256.blocks" && p.argc == 5) { sha256Blocks(a) }
@@ -227,11 +232,20 @@ function piece(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut c
     for (const step of [0xc85ffc10, 0x8b010211, 0xc802fc11, 0x35ffffa2, 0xaa1003e0, 0xd65f03c0]) { word(a, step) }
     return
   }
+  if (p.name == "rt_arena.rest" && p.argc == 2) {
+    for (const step of target.system == "windows" ? [0xd5033fdf, 0xd65f03c0] : [0xc85ffc10, 0xeb01021f, 0x54000041, 0xd503205f, 0xd65f03c0]) { word(a, step) }
+    return
+  }
   if (p.name == "rt_arena.place" && p.argc == 2) {
     for (const step of [0xc89ffc01, 0xd2800020, 0xd65f03c0]) { word(a, step) }
     return
   }
   if (p.name.startsWith("rt_fault.") || p.name == "rt_os.unwound" || p.name == "rt_os.strayed") { fault(a, p, target) }
+  if (p.name == "rt_native.paired" && p.argc == 0 && target.system == "macos") {
+    word(a, 0xd2800020)
+    word(a, 0xd65f03c0)
+    return
+  }
   if (p.name.startsWith("rt_native.")) { native(a, p, target) }
   if (p.name == "rt_segment.tick" && p.argc == 0) {
     word(a, 0xd53be040)
@@ -261,10 +275,20 @@ function piece(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut c
   dwarf.routine(a, p.name, a.labels[assembly.named(a, p.name)], rows, steps, p.locals, a.homes)
 }
 
+function kernels(p: schema.Piece): bool {
+  for (const op of p.ops) {
+    if ((op & 127) == opcode.CALL && x64.clobbers(ilist.text(p, op))) { return true }
+  }
+  return false
+}
+
+function deep(mut a: schema.Code, s: Stack, op: int) {
+  for (let k = 0; k < s.deep; k += 1) { word(a, op | (cells(s.kept, s.base) * 2 + 2 * k) << 15 | (9 + 2 * k) << 10 | 31 << 5 | 8 + 2 * k) }
+}
+
 function body(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut codes: int[], framed: bool): bool {
-  let s: Stack = { name: p.name, items: [], held: 0, wide: [], modes: [], homes: [], pinned: 0xff00, fixed: 0xff00, top: 0, kept: 0, made: -1, above: p.argc > 8 ? p.argc : 0, frame: 0, depth: 0, spilled: false, base: framed ? 29 : 31, clears: a.checked.has("") || a.checked.has(p.name), exit: -1, returned: -1, live: true, sites: [], marks: [], spots: [], view: -1, vk: 0, gone: a.debug ? [] : x64.dead(p), to: x64.thread(p) }
+  let s: Stack = { name: p.name, items: [], held: 0, wide: [], modes: [], homes: [], pinned: 0xff00, fixed: 0xff00, top: 0, kept: 0, made: -1, above: p.argc > 8 ? p.argc : 0, frame: 0, depth: 0, spilled: false, base: framed ? 29 : 31, deep: kernels(p) ? 4 : 0, clears: a.checked.has("") || a.checked.has(p.name), exit: -1, returned: -1, live: true, sites: [], marks: [], spots: [], view: -1, vk: 0, gone: a.debug ? [] : x64.dead(p), to: x64.thread(p) }
   for (let k = 0; k < p.slots; k += 1) { s.homes.push(0) }
-  let limit = 17
   let leaf = true
   let entry = true
   for (const op of p.ops) {
@@ -277,7 +301,6 @@ function body(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut co
     } else if (code == opcode.ADDR) {
       s.homes[n] = LOST
     } else if (code >= opcode.LABEL && code != opcode.RETURN && code != opcode.RAISE && code != opcode.LINE) {
-      if ((code == opcode.INTR && p.texts[op >> 8 & 0xffffff] == "syscall") || (code == opcode.CALL && x64.clobbers(p.texts[op >> 8 & 0xffffff]))) { limit = 9 }
       if (leaf && (code > opcode.INTR || code > opcode.ZERO && arm64fast.takes(code, n, p.texts[op >> 8 & 0xffffff]))) { leaf = false }
       entry = entry && leaf && code > opcode.ZERO
     }
@@ -290,12 +313,9 @@ function body(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut co
   for (const each of p.locals) { named[each.slot] = true }
   let pins = 0
   let free = 7
-  let room = limit
-  if (limit == 17) {
-    let any: int[] = []
-    for (let k = 0; k < p.slots; k += 1) { any.push(0) }
-    if (x64.viewed(p, any) >= 0) { room = limit - 3 }
-  }
+  let any: int[] = []
+  for (let k = 0; k < p.slots; k += 1) { any.push(0) }
+  const room = x64.viewed(p, any) >= 0 ? HELD - 3 : HELD
   for (let j = 0; j < p.slots; j += 1) {
     const key = order.length == 0 ? 0 : order[j]
     const k = order.length == 0 ? j : 0xfffff - (key & 0xfffff)
@@ -320,7 +340,7 @@ function body(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut co
     s.homes[k] = to
     framed = framed || to == -1
   }
-  if (room < limit) {
+  if (room < HELD) {
     const view = x64.viewed(p, s.homes)
     if (view >= 0 && s.homes[view] >= 16) {
       s.view = view
@@ -328,13 +348,12 @@ function body(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut co
       s.kept += 3
     }
   }
-  if (limit == 9) { s.kept = 17 }
   if (leaf) {
     s.fixed = s.pinned
     while (((s.pinned >> s.top) & 1) != 0) { s.top += 1 }
   }
   if (framed || !leaf || s.kept + s.above > 0) {
-    s.frame = 16 * (p.slots - s.above + cells(s.kept, s.base))
+    s.frame = 16 * (p.slots - s.above + cells(s.kept, s.base) + s.deep)
     if (!p.name.startsWith("rt_")) {
       const need = s.frame + 16 * jobs.peak(p)
       if (!checkedFrame(a, p.name, need)) { return true }
@@ -351,6 +370,7 @@ function body(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut co
     dwarf.step(a, dwarf.SAVED, 29, s.frame)
     dwarf.step(a, dwarf.SAVED, 30, s.frame - 8)
     keep(a, s.kept, s.base, 0xa90003e0)
+    deep(a, s, 0x6d000000)
     if (s.base == 29) { word(a, 0x910003fd) }
     dwarf.step(a, dwarf.REGISTER, 29, 0)
     for (let j = 2; j < s.kept + 2; j += 1) { dwarf.step(a, dwarf.SAVED, saved(j, s.kept, s.base), s.frame - 8 * j) }
@@ -695,18 +715,18 @@ function view(mut a: schema.Code, p: int, k: int) {
   const d = preserved(k + 1)
   const l = preserved(k + 2)
   word(a, 0xf9400000 | (p << 5) | h)
-  word(a, 0xf9400800 | (h << 5) | l)
+  word(a, 0xf9400000 | layout.LENGTH << 7 | (h << 5) | l)
   word(a, 0xd37df000 | (l << 5) | l)
   word(a, 0xf1001c00 | (l << 5) | l)
   word(a, 0x9a9fa000 | (l << 5) | l)
-  word(a, 0xf9400410 | (h << 5))
+  word(a, 0xb9400010 | layout.SHARED << 8 | (h << 5))
   word(a, 0xf100021f)
   word(a, 0x9a9f0000 | (l << 5) | l)
-  word(a, 0xf9401000 | (h << 5) | d)
+  word(a, 0xf9400000 | layout.DATA << 7 | (h << 5) | d)
 }
 
 function preserved(k: int): int {
-  return k < 9 ? k + 19 : k - 1
+  return k + 19
 }
 
 function saved(j: int, kept: int, base: int): int {
@@ -828,9 +848,11 @@ function intrinsic(mut a: schema.Code, mut s: Stack, n: int, text: string, targe
   switch (text) {
     case "load": read(a, s, 0xf9400000)
     case "load8": read(a, s, 0x39400000)
+    case "load32": read(a, s, 0xb9800000)
     case "store":
     case "store8":
-      put(a, s, text == "store" ? 0xf9000000 : 0x39000000)
+    case "store32":
+      put(a, s, text == "store" ? 0xf9000000 : text == "store8" ? 0x39000000 : 0xb9000000)
       hold(s, NUMBER)
     case "syscall":
       if (!arm64fast.direct(a, s, n, target)) {
@@ -841,11 +863,14 @@ function intrinsic(mut a: schema.Code, mut s: Stack, n: int, text: string, targe
       hold(s, VALUE)
     case "invoke":
       pass(a, s, n - 1)
-      fetch(a, 16, 31, n > 9 ? n - 1 : 0)
+      if (s.held > 0) {
+        place(a, s, s.items[s.held - 1], 16)
+      } else {
+        fetch(a, 16, 31, n > 9 ? n - 1 : 0)
+      }
       linked(a, s, n - 1)
       word(a, 0xd63f0200)
-      word(a, 0x910043ff)
-      s.depth -= 1
+      drop(a, s)
       hold(s, VALUE)
     case "f+":
     case "f-":
@@ -1291,6 +1316,7 @@ function leave(mut a: schema.Code, mut s: Stack) {
   dwarf.step(a, dwarf.REMEMBER, 0, 0)
   unwind(a, s.base, s.depth)
   if (s.frame != 0) {
+    deep(a, s, 0x6d400000)
     keep(a, s.kept, s.base, 0xa94003e0)
     word(a, (size < 512 ? 0xa8c003e0 | (size << 12) : 0xa94003e0) | record(a, s))
     if (size >= 512) { stack(a, 0x91000000, size) }
@@ -1335,6 +1361,11 @@ function call(mut a: schema.Code, name: string) {
 }
 
 function fixup(mut a: schema.Code, kind: int, label: int, base: int) {
+  if (a.far && kind == assembly.BRANCH19) {
+    word(a, base ^ (base >> 24 == 0x54 ? 1 : 0x1000000) | 0x40)
+    fixup(a, assembly.BRANCH26, label, 0x14000000)
+    return
+  }
   assembly.patch(a, kind, a.size, label)
   word(a, base)
 }
@@ -1358,7 +1389,7 @@ function slot(mut a: schema.Code, op: int, reg: int, at: int) {
 }
 
 function home(s: Stack, k: int): int {
-  const at = k < s.above ? s.frame + 16 * (s.above - 1 - k) : 16 * (k - s.above + cells(s.kept, s.base))
+  const at = k < s.above ? s.frame + 16 * (s.above - 1 - k) : 16 * (k - s.above + cells(s.kept, s.base) + s.deep)
   return ((s.base == 29 ? at : at + 16 * s.depth) << 2) | s.base
 }
 
@@ -1512,7 +1543,11 @@ function exitGroup(mut a: schema.Code, status: int) {
 
 function native(mut a: schema.Code, p: schema.Piece, target: schema.Target) {
   if (p.name == "rt_native.enter" && p.argc == 2) {
-    for (const w of [0xa9ba7bfd, 0x910003fd, 0xa90153f3, 0xa90227e8, 0xa9032fea, 0xa90437ec, 0xa9053fee, 0xaa0103f3, 0xaa0003f0, 0xf9400394 | (layout.NATIVE >> 3) << 10, 0xf900039d | (layout.NATIVE >> 3) << 10, 0xf9404669, 0xf9404a6a, 0xd37df12b, 0x91003d6b, 0x927ced6b, 0xcb2b63ff, 0x910003ec, 0xb40000a9, 0xf840854d, 0xf800858d, 0xf1000529, 0x54ffffa1, 0x6d448660, 0x6d458e62, 0x6d469664, 0x6d479e66, 0xa9400660, 0xa9410e62, 0xa9421664, 0xa9431e66, 0xf9402268, 0xd63f0200, 0xf9000394 | (layout.NATIVE >> 3) << 10, 0xa9098660, 0x6d0a8660, 0x6d0b8e62, 0x910003bf, 0xa94227e8, 0xa9432fea, 0xa94437ec, 0xa9453fee, 0xa94153f3, 0xa8c67bfd, 0xd65f03c0]) { word(a, w) }
+    nativeAbi.armEnter(a)
+    for (const w of [0xa90153f3, 0xa9bc27e8, 0xa9012fea, 0xa90237ec, 0xa9033fee]) { word(a, w) }
+    for (const w of [0xaa0103f3, 0xaa0003f0, 0xf9400394 | (layout.NATIVE >> 3) << 10, 0xf900039d | (layout.NATIVE >> 3) << 10, 0xf9404669, 0xf9404a6a, 0xd37df12b, 0x91003d6b, 0x927ced6b, 0xcb2b63ff, 0x910003ec, 0xb40000a9, 0xf840854d, 0xf800858d, 0xf1000529, 0x54ffffa1, 0x6d448660, 0x6d458e62, 0x6d469664, 0x6d479e66, 0xa9400660, 0xa9410e62, 0xa9421664, 0xa9431e66, 0xf9402268, 0xd63f0200, 0xf9000394 | (layout.NATIVE >> 3) << 10, 0xa9098660, 0x6d0a8660, 0x6d0b8e62]) { word(a, w) }
+    for (const w of [0xd10103bf, 0xa9433fee, 0xa94237ec, 0xa9412fea, 0xa8c427e8, 0xa94153f3]) { word(a, w) }
+    nativeAbi.armLeave(a)
   } else if (p.name == "rt_native.image" && p.argc == 0 && target.system == "macos") {
     const pages = 0 - (a.size >> 12)
     word(a, 0x90000000 | (pages & 3) << 29 | (pages >> 2 & 0x7ffff) << 5)
@@ -1588,7 +1623,7 @@ function fault(mut a: schema.Code, p: schema.Piece, target: schema.Target) {
 }
 
 function packed(mut a: schema.Code) {
-  for (const w of [0xf9400010, 0xf9400211 | layout.SHARED << 7, 0xb5000431, 0xf9400025 | layout.LENGTH << 7, 0xd343fca6, 0xf9400203 | layout.LENGTH << 7, 0x8b060462, 0x91000842, 0xf9000202 | layout.LENGTH << 7, 0xa9be07fe, 0xa90117e3, 0xaa1003e1, 0xaa1c03e0]) { word(a, w) }
+  for (const w of [0xf9400010, 0xb9400211 | layout.SHARED << 8, 0xb5000431, 0xf9400025 | layout.LENGTH << 7, 0xd343fca6, 0xf9400203 | layout.LENGTH << 7, 0x8b060462, 0x91000842, 0xf9000202 | layout.LENGTH << 7, 0xa9be07fe, 0xa90117e3, 0xaa1003e1, 0xaa1c03e0]) { word(a, w) }
   call(a, "rt_list.room")
   for (const w of [0xa94117e3, 0xa8c207fe, 0x8b030c03, 0xd343fca6, 0x91000021 | layout.TEXT << 10, 0xb40000e6, 0xf8408427, 0x2a0703f0, 0xd360fce7, 0xa8811c70, 0xd10004c6, 0x17fffffa, 0xf9400027, 0xd37d08a5, 0x92800010, 0x9ac52210, 0x8a3000e7, 0x2a0703f0, 0xd360fce7, 0xa9001c70, 0xd65f03c0]) { word(a, w) }
 }
@@ -1599,7 +1634,7 @@ function sha256Blocks(mut a: schema.Code) {
   word(a, 0xa9be07e0)
   word(a, 0xa90113e2)
   word(a, 0xf9400000)
-  word(a, 0xf9400005 | ((layout.SHARED >> 3) << 10))
+  word(a, 0xb9400005 | ((layout.SHARED >> 2) << 10))
   fixup(a, assembly.BRANCH19, scalar, 0xb5000005)
   for (let i = 0; i < 3; i += 1) {
     word(a, 0xf9400005 | ((layout.LENGTH >> 3) << 10) | (i << 5))

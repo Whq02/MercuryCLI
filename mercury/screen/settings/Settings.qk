@@ -121,7 +121,7 @@ function padded(line: string, inner: int, bleed: bool): string {
   return bleed ? ` ${compositor.fit(line, inner)} ` : line
 }
 
-function press(mut state: AppStateStore.AppState, key: keys.Key, raised: PopupGutter.PopupGeometry | null, outside: bool): string uses files, shell, clock {
+function press(mut state: AppStateStore.AppState, key: keys.Key, raised: PopupOverlay.PopupGeometry | null, outside: bool): string uses files, shell, clock {
   const request = state.composer.popup
   if (request == null || raised == null) {
     return ""

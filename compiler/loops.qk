@@ -1,0 +1,276 @@
+function entry(g: graph.Graph, h: int): int {
+  const p = g.idom[h]
+  if (p == h || g.s0[p] != h || g.s1[p] >= 0) { return -1 }
+  for (const b of g.preds[h]) {
+    if (b != p && !graph.above(g, h, b)) { return -1 }
+  }
+  return p
+}
+
+function ready(g: graph.Graph, id: int, p: int): bool {
+  return id < 0 || graph.above(g, g.home[id], p)
+}
+
+function steady(g: graph.Graph, id: int, p: int): bool {
+  for (let k = g.x[id]; k < g.x[id] + g.k[id]; k += 1) {
+    if (!ready(g, g.pool[k], p)) { return false }
+  }
+  return ready(g, g.a[id], p) && ready(g, g.b[id], p) && ready(g, g.c[id], p)
+}
+
+function stable(g: graph.Graph, id: int, changes: int[]): bool {
+  if (changes.length > 32) { return false }
+  for (const by of changes) {
+    if (simplify.spoils(g, by, id)) { return false }
+  }
+  return true
+}
+
+function touched(g: graph.Graph): int[] {
+  let first = moduleEdges.filled(-1, g.op.length)
+  for (const b of g.order) {
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      const op = g.op[id]
+      if (op == graph.LOSE || op == graph.INVOKE || op == graph.SYSTEM || op == graph.CALL && !g.pure[g.n[id]] && !owning.made(g, id)) { return [] }
+      if (op == graph.LOAD && g.b[id] < 0 && g.f[id] >> graph.CLASS == graph.HEAD && first[g.a[id]] < 0) { first[g.a[id]] = b }
+    }
+  }
+  return first
+}
+
+function known(g: graph.Graph, id: int, h: int, p: int, first: int[]): bool {
+  if (g.b[id] >= 0 || g.f[id] >> graph.CLASS != graph.HEAD) { return false }
+  const base = g.a[id]
+  if (base < first.length && first[base] >= 0 && graph.above(g, first[base], p)) { return true }
+  for (const b of [h, p]) {
+    let at = g.last[b]
+    for (let i = 0; at >= 0 && i < 32; i += 1) {
+      if (g.op[at] == graph.LOAD && g.a[at] == g.a[id] && g.b[at] < 0 && g.f[at] >> graph.CLASS == graph.HEAD) { return true }
+      at = g.prev[at]
+    }
+  }
+  return false
+}
+
+function lift(mut g: graph.Graph, id: int, entries: int[], changes: int[][], first: bool, header: int, proven: bool, touch: int[]) {
+  const op = g.op[id]
+  const load = op == graph.LOAD
+  const trap = simplify.trap(g, id)
+  const divide = op == graph.DIV || op == graph.REM
+  if (simplify.outside(g, id) || !load && !trap && !select.cheap(op) && !(op >= graph.ADD && op <= graph.REAL)) { return }
+  if (trap && (g.f[id] & 255) == graph.EQ && simplify.fixed(g, g.b[id]) && g.n[g.b[id]] == 0 && nonzero(g, g.home[id], g.a[id])) {
+    graph.remove(g, id)
+    return
+  }
+  let b = g.home[id]
+  for (let level = 0; level < 12 && g.head[b] >= 0; level += 1) {
+    const h = g.head[b]
+    const p = entries[h]
+    if (p < 0 || (trap ? !ready(g, g.a[id], p) || !ready(g, g.b[id], p) : !steady(g, id, p))) { break }
+    if (divide && !nonzero(g, p, g.b[id])) { break }
+    if (load) {
+      if (!stable(g, id, changes[h])) { break }
+      if (!proven && !known(g, id, h, p, touch)) {
+        if (level > 0 || b != h) { break }
+        if (!first && !(header == g.a[id] && g.b[id] < 0 && g.f[id] >> graph.CLASS == graph.HEAD)) { break }
+      }
+    }
+    if (trap) {
+      if (!first || b != h || level > 0) { break }
+      for (let k = g.x[id]; k < g.x[id] + g.k[id]; k += 1) {
+        if (!ready(g, g.pool[k], p)) { return }
+      }
+    }
+    b = p
+  }
+  if (b != g.home[id]) {
+    if (divide && !simplify.fixed(g, g.b[id])) { g.f[id] = 0 }
+    graph.remove(g, id)
+    graph.before(g, g.last[b], id)
+  }
+}
+
+function run(mut g: graph.Graph) {
+  const kept = owning.run(g)
+  let entries: int[] = []
+  let changes: int[][] = []
+  let any = false
+  for (let b = 0; b < g.first.length; b += 1) {
+    entries.push(g.head[b] == b ? entry(g, b) : -1)
+    changes.push([])
+    if (entries[b] >= 0) { any = true }
+  }
+  if (!any) { return }
+  const touch = touched(g)
+  for (const b of g.order) {
+    if (g.head[b] < 0) { continue }
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      if (!simplify.writes(g.op[id]) || simplify.trap(g, id)) { continue }
+      let h = g.head[b]
+      while (h >= 0 && changes[h].length <= 32) {
+        changes[h].push(id)
+        h = g.over[h]
+      }
+    }
+  }
+  for (const b of g.order) {
+    if (g.head[b] < 0) { continue }
+    let first = true
+    let header = -1
+    let id = g.first[b]
+    while (id != g.last[b]) {
+      const next = g.next[id]
+      lift(g, id, entries, changes, first, header, kept >= 0 && g.a[id] == kept && g.b[id] < 0 && g.f[id] >> graph.CLASS == graph.HEAD, touch)
+      if (first && g.op[id] == graph.LOAD && g.f[id] >> graph.CLASS == graph.HEAD) { header = g.a[id] }
+      if (simplify.writes(g.op[id]) || simplify.outside(g, id)) {
+        first = false
+        if (!simplify.trap(g, id)) { header = -1 }
+      }
+      id = next
+    }
+  }
+  let changed = false
+  for (const h of g.order) {
+    if (entries[h] >= 0 && firstWrite(g, h, entries[h], changes[h])) { changed = true }
+  }
+  if (changed) { simplify.sweep(g) }
+  if (g.names.indexOf("rt_share.unique") >= 0 && !g.name.startsWith("rt_")) {
+    const live = owning.isolated(g)
+    headers(g, live, entries, changes)
+  }
+}
+
+function unpacked(g: graph.Graph, p: int): int {
+  return p >= 0 && g.prev[g.last[p]] >= 0 && g.op[g.prev[g.last[p]]] == graph.LANES ? -1 : p
+}
+
+function late(mut g: graph.Graph) {
+  let entries: int[] = []
+  let any = false
+  for (let b = 0; b < g.first.length; b += 1) {
+    entries.push(g.head[b] == b ? unpacked(g, entry(g, b)) : -1)
+    if (entries[b] >= 0) { any = true }
+  }
+  if (!any) { return }
+  for (const b of g.order) {
+    if (g.head[b] < 0) { continue }
+    let id = g.first[b]
+    while (id >= 0 && id != g.last[b]) {
+      const next = g.next[id]
+      if (g.op[id] == graph.PICK) { lift(g, id, entries, [], false, -1, false, []) }
+      id = next
+    }
+  }
+}
+
+function incoming(g: graph.Graph, id: int, h: int, way: int): int {
+  if (g.op[id] == graph.PHI && g.home[id] == h) { return g.pool[g.x[id] + way] }
+  return id
+}
+
+function starts(g: graph.Graph, h: int, way: int, b: int): bool {
+  const end = g.last[h]
+  if (g.op[end] != graph.BRANCH) { return false }
+  const test = g.a[end]
+  if (!simplify.comparing(g.op[test])) { return false }
+  const x = incoming(g, g.a[test], h, way)
+  const y = incoming(g, g.b[test], h, way)
+  if (!simplify.fixed(g, x) || !simplify.fixed(g, y)) { return false }
+  const yes = simplify.compared(g.op[test], g.n[x], g.n[y])
+  return (yes ? g.s0[h] : g.s1[h]) == b
+}
+
+function firstWrite(mut g: graph.Graph, h: int, p: int, by: int[]): bool {
+  if (g.preds[h].length != 2 || by.length > 32) { return false }
+  let own = -1
+  let kept: int[] = []
+  for (const id of by) {
+    const op = g.op[id]
+    if (op == graph.PUSH || op == graph.STORE && known.inside(g.f[id] >> graph.CLASS) || simplify.outside(g, id) || known.resizes(g, id) || known.widens(g, id)) { continue }
+    if (simplify.kept(g, id)) {
+      kept.push(id)
+      continue
+    }
+    if (own >= 0 || op != graph.COLD || g.names[g.n[id]] != "rt_share.unique") { return false }
+    own = id
+  }
+  if (own < 0) { return false }
+  const b = g.home[own]
+  const way = g.preds[h].indexOf(p)
+  const phi = g.c[own]
+  if (g.op[phi] != graph.PHI || g.home[phi] != h || g.pool[g.x[phi] + 1 - way] != own) { return false }
+  if (g.s0[b] != h || g.s1[b] >= 0 || !starts(g, h, way, b)) { return false }
+  const held = g.a[own]
+  if (g.op[held] != graph.LOAD || g.home[held] != b || g.a[held] != phi || g.n[held] != layout.SHARED) { return false }
+  for (let id = g.first[h]; id != g.last[h]; id = g.next[id]) {
+    if (g.op[id] == graph.PHI && g.pool[g.x[id] + 1 - way] == phi) { return false }
+    if (g.op[id] >= graph.LOAD || g.a[id] == phi || g.b[id] == phi) { return false }
+  }
+  for (let id = g.first[b]; id != own; id = g.next[id]) {
+    if (id != held && (g.op[id] >= graph.LOAD || g.a[id] == phi || g.b[id] == phi)) { return false }
+  }
+  const heap = g.pool[g.x[own]]
+  if (!ready(g, heap, p) || !ready(g, g.b[own], p)) { return false }
+  const initial = g.pool[g.x[phi] + way]
+  g.a[held] = initial
+  g.c[own] = initial
+  g.pool[g.x[own] + 1] = initial
+  graph.remove(g, held)
+  graph.before(g, g.last[p], held)
+  graph.remove(g, own)
+  graph.before(g, g.last[p], own)
+  for (const id of kept) {
+    if (g.c[id] != own) { continue }
+    const place = graph.node(g, graph.SLOT, graph.INT, -1, -1, g.n[g.a[id]], g.at[id])
+    graph.before(g, g.last[p], place)
+    g.a[id] = place
+    graph.remove(g, id)
+    graph.before(g, g.last[p], id)
+  }
+  graph.replace(g, phi, own)
+  return true
+}
+
+function headers(mut g: graph.Graph, live: bool[], entries: int[], changes: int[][]) {
+  for (const b of g.order) {
+    if (g.head[b] < 0) { continue }
+    let id = g.first[b]
+    while (id != g.last[b]) {
+      const next = g.next[id]
+      if (g.op[id] == graph.LOAD && g.b[id] < 0 && g.f[id] >> graph.CLASS == graph.HEAD && live[g.a[id]]) {
+        lift(g, id, entries, changes, false, -1, true, [])
+      }
+      id = next
+    }
+  }
+}
+
+function excludes(g: graph.Graph, b: int, child: int, x: int): bool {
+  const last = g.last[b]
+  if (g.op[last] != graph.BRANCH || g.s0[b] != child && g.s1[b] != child) { return false }
+  const test = g.a[last]
+  const op = g.op[test]
+  if (!simplify.comparing(op)) { return false }
+  const left = g.a[test] == x
+  if (!left && g.b[test] != x) { return false }
+  let other = left ? g.b[test] : g.a[test]
+  if (g.op[other] == graph.PHI && g.home[other] == b && g.head[b] == b && g.preds[b].length == 2) {
+    const p = entry(g, b)
+    if (p < 0 || !ready(g, x, p) || graph.inside(g, g.s0[b] == child ? g.s1[b] : g.s0[b], b)) { return false }
+    other = g.pool[g.x[other] + g.preds[b].indexOf(p)]
+  }
+  if (!simplify.fixed(g, other)) { return false }
+  const n = g.n[other]
+  return simplify.compared(op, left ? 0 : n, left ? n : 0) != (g.s0[b] == child)
+}
+
+function nonzero(g: graph.Graph, b: int, x: int): bool {
+  if (simplify.fixed(g, x)) { return g.n[x] != 0 }
+  let child = b
+  for (let level = 0; level < 16 && child != g.home[x] && child != 0; level += 1) {
+    const parent = g.idom[child]
+    if (excludes(g, parent, child, x)) { return true }
+    child = parent
+  }
+  return false
+}

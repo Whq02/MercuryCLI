@@ -32,6 +32,7 @@ function launched(l: Launched, description: string, prompt: string): crew.Launch
       "backgrounded" => crewResultWords.BACKGROUND,
       "message-queued" => crewResultWords.QUEUED,
       "lead-asked" => crewResultWords.ASKED,
+      "moved" => crewResultWords.NEW_VERSION,
       _ => crewResultWords.ALWAYS
     })
   }

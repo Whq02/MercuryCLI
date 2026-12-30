@@ -29,5 +29,5 @@ function RowPickModal(pick: RowPick, cols: int, rows: int, hover: string, t: mer
   }
   body.push("")
   body.push(color.paint(`\u{2191}\u{2193} choose${itemGap.GAP}\u{21b5} sets this session's effort${itemGap.GAP}esc keeps it`, t.textInstruction))
-  return GroundPicker.roundBox(body, PopupGutter.popupWidth(width(cols), cols), 2, t.info)
+  return GroundPicker.roundBox(body, PopupOverlay.popupWidth(width(cols), cols), 2, t.info)
 }

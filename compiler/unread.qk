@@ -1,4 +1,4 @@
-type Records = { arms: int[], first: Map<int, int>, private: Map<int, bool> }
+type Records = { arms: int[], first: Map<int, int>, private: Map<int, bool>, readers: Map<string, int[]> }
 
 function scalar(t: schema.Tree, arm: int): bool {
   if (t.nodes[arm].tag != tag.ARM || t.nodes[arm].target != "") { return false }
@@ -19,8 +19,8 @@ function elsewhere(t: schema.Tree, mut seen: Records, id: int) {
 }
 
 function recordsOf(t: schema.Tree, b: schema.Table): Records {
-  let seen: Records = { arms: [], first: new Map(), private: b.private }
-  if (b.mains.length == 0 || t.verified.size > 0) { return seen }
+  let seen: Records = { arms: [], first: new Map(), private: b.private, readers: t.fieldReaders }
+  if (b.mains.length == 0) { return seen }
   const home = statements.home(t, b)
   for (let i = 0; i < t.types.length; i += 1) { seen.arms.push(-1) }
   for (const id of t.roots) {
@@ -78,7 +78,18 @@ function value(t: schema.Tree, mut seen: Records, fn: int, id: int, parent: int)
   if (up == tag.RETURN_STMT && t.nodes[fn].ty == ty) { return }
   if (up == tag.MEMBER && t.nodes[parent].kids[0] == id) {
     const field = records.find(t, t.nodes[arm].kids, t.nodes[parent].text)
-    if (field >= 0) { seen.first.set(field, -1); return }
+    if (field >= 0) {
+      if (t.reviewing) {
+        const unit = syntax.unit(t, t.nodes[fn].tok)
+        if (unit != syntax.unit(t, t.nodes[field].tok) && t.files[unit].supplied) {
+          const name = syntax.named(t.types[ty], t.nodes[field].text)
+          if (!seen.readers.has(name)) { seen.readers.set(name, []) }
+          if (seen.readers[name].indexOf(unit) < 0) { seen.readers[name].push(unit) }
+        }
+      }
+      seen.first.set(field, -1)
+      return
+    }
   }
   whole(t, seen, ty)
 }
@@ -90,6 +101,7 @@ function errors(t: schema.Tree, seen: Records): string[] {
     for (const field of t.nodes[arm].kids) {
       const at = seen.first.get(field)
       if (at == null || at < 0) { continue }
+      if (seen.readers.has(syntax.named(t.types[t.nodes[arm].ty], t.nodes[field].text))) { continue }
       if (errors.length >= uncalled.MOST) { return errors }
       const place = diag.where(t, t.nodes[at].tok)
       errors.push(diag.at(t, t.nodes[field].tok, `remove field ${t.nodes[field].text} and its value from ${t.types[t.nodes[arm].ty]}: ${place} writes it and nothing reads it`))

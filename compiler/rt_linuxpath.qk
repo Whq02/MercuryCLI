@@ -13,7 +13,7 @@ function base(path: text): int {
   return rt_safeopen.base(path)
 }
 
-function atPlace(h: block, path: text): int {
+function atPlace(h: block, path: text, _now: bool): int {
   return rt_safeopen.atPlace(h, 1, path)
 }
 
@@ -57,6 +57,10 @@ function record(h: block, path: text): int {
   return rt_safeopen.record(h, 1, path, false)
 }
 
+function recordNow(h: block, path: text): int {
+  return record(h, path)
+}
+
 function reader(h: block, path: text): int {
   return rt_safeopen.record(h, 1, path, true)
 }
@@ -75,6 +79,10 @@ function releaseIdle(h: block) {
 
 function reading(h: block, path: text, size: slot): int {
   return readUntil(h, path, size, 0)
+}
+
+function portion(h: block, path: text, part: slot, stop: block): int {
+  return rt_safeopen.portion(h, 1, path, part, stop)
 }
 
 function readUntil(h: block, path: text, size: slot, stop: block): int {

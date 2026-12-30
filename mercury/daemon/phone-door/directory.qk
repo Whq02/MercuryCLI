@@ -13,9 +13,11 @@ const MATE = "~"
 
 type Profile = { id: int, name: string, home: string, own: bool, daemonDir: string }
 
-type Place = { transcript: string, workspace: string, runsIn: string, daemonDir: string }
+type StartFailure = { at: int, preview: string, words: string }
 
-type Placed = { profile: int, session: string, transcript: string, daemonDir: string }
+type Place = { transcript: string, workspace: string, runsIn: string, daemonDir: string, failure?: StartFailure }
+
+type Placed = { profile: int, session: string, transcript: string, daemonDir: string, failure?: StartFailure }
 
 type Listed = { chat: string, session: string, record: concourseRecord.ConcourseWorkerRecordV1, face: string, facts: seatProjections.SessionFactsV1 | null, factsKey: string, asksRead: seatProjections.SessionAsksV1 | null, asksKey: string, asks: chatLog.LiveAsk[], title: string, titleKey: string, place: Place, own: bool }
 
@@ -304,7 +306,7 @@ door function mutesChanged() {
   }
 }
 
-door function attended(phones: int) {
+door function attended(phones: int, first: bool = false) {
   if (!running) {
     return
   }
@@ -312,7 +314,7 @@ door function attended(phones: int) {
     attendedNow = false
     return
   }
-  if (!attendedNow) {
+  if (!attendedNow || first) {
     attendedNow = true
     soon = atOnce(soon, lastLook, clock.mark())
   }
@@ -649,8 +651,20 @@ function titleKeyOf(rec: concourseRecord.ConcourseWorkerRecordV1, store: string,
   return `${keyOf(transcript)} ${keyOf(missionCard.missionCardPath(rec.sessionId, store))} ${openingOf(rec.sessionId) == null ? "" : "begun"} ${rec.title ?? ""}`
 }
 
+function startFailure(rec: concourseRecord.ConcourseWorkerRecordV1, kept: failedStart.Notice | null): StartFailure | null uses files, shell {
+  if (kept == null && rec.parkedAt == null && rec.stoppedAt == null && rec.crash == null && rec.pid != null) return null
+  const gate = spawnedBy.assertSpawnCwd(rec.worktreePath ?? rec.workspaceId)
+  const why = gate.kind == "no" ? gate.reason : kept?.why
+  if (why == null || workerIdentity.workerPidAlive(rec)) return null
+  const missing = gate.kind == "no" && gate.missing == true
+  const words = `Mercury cannot start this chat. ${why}`
+  const preview = missing ? "Cannot start: the folder is missing." : words
+  return { at: rec.parkedAt ?? rec.stoppedAt ?? rec.lastLiveAt, preview, words }
+}
+
 function listedChats(profile: Profile, previous: json.Value): Listed[] uses files, shell, clock, screen {
   const before = sentNow()
+  const failures = failedStart.recordedIn(profile.daemonDir)
   let stores: Map<string, string> = new Map()
   let chats: Listed[] = []
   for (const [rec, face] of facedRecords(profile, previous)) {
@@ -669,7 +683,8 @@ function listedChats(profile: Profile, previous: json.Value): Listed[] uses file
     const transcript = paths.join(filesPath.style(), store, `${rec.sessionId}.jsonl`)
     const titleKey = titleKeyOf(rec, store, transcript)
     const title = was != null && was.titleKey == titleKey ? was.title : titleFrom(rec, transcript)
-    chats.push({ chat, session: rec.sessionId, record: rec, face, facts, factsKey, asksRead, asksKey, asks, title, titleKey, place: { transcript, workspace: rec.workspaceId, runsIn: rec.worktreePath ?? rec.workspaceId, daemonDir: profile.daemonDir }, own: profile.own })
+    const failure = startFailure(rec, failures.find(notice => notice.session == rec.sessionId))
+    chats.push({ chat, session: rec.sessionId, record: rec, face, facts, factsKey, asksRead, asksKey, asks, title, titleKey, place: { transcript, workspace: rec.workspaceId, runsIn: rec.worktreePath ?? rec.workspaceId, daemonDir: profile.daemonDir, failure }, own: profile.own })
   }
   return chats
 }
@@ -893,9 +908,16 @@ function chatOf(chat: Listed, offered: logins.Offered, services: serviceContract
   const single = spend.length == 1 && spend[0].unpricedTurns == 0 && spend[0].provider == runs.login && sender != null && sender == account && wirecore.text(login, "billing") == "metered"
   m.set("spent_usd", single ? sessionCost.amount(spend[0].costUSD) : null)
   if (single) m.set("main_spent_usd", sessionCost.amount(spend[0].costUSD))
-  const activity = activityOf(chat, log)
-  m.set("activity", activity)
-  m.set("last", chatShown.lastLine(log?.last ?? null, !["working", "needs_you"].includes(wirecore.text(activity, "state"))))
+  const failure = chat.place.failure
+  if (failure == null) {
+    const activity = activityOf(chat, log)
+    m.set("activity", activity)
+    m.set("last", chatShown.lastLine(log?.last ?? null, !["working", "needs_you"].includes(wirecore.text(activity, "state"))))
+  } else {
+    const at = dates.iso(failure.at)
+    m.set("activity", jsonvalue.map({ state: jsonvalue.text("idle"), since: jsonvalue.text(at), turn: null }))
+    m.set("last", chatLog.lastLine("mercury", failure.preview, at))
+  }
   m.set("head", jsonvalue.number(log?.head ?? 0))
   m.set("unread", jsonvalue.number(log?.unread ?? 0))
   m.set("crew", { kind: "list", list: crewOf(facts, offered, now) })
@@ -946,7 +968,7 @@ function settle(now: int) uses files, shell, screen, network, clock, random, sec
     const group = listedChats(profile, previous)
     for (const chat of group) {
       if (!profile.own) faces.set(chat.chat, jsonvalue.text(chat.face))
-      placed.push({ profile: profile.id, session: chat.session, transcript: chat.place.transcript, daemonDir: chat.place.daemonDir })
+      placed.push({ profile: profile.id, session: chat.session, transcript: chat.place.transcript, daemonDir: chat.place.daemonDir, failure: chat.place.failure })
       chats.push(chat)
     }
     groups.push(group)
@@ -1003,6 +1025,7 @@ function beat(now: int, lists: int) uses files, shell, screen, network, clock, r
   }
   if (due(notices.wanted())) {
     settle(now)
+    machine.pendingDirectories()
     lookEnded()
   }
 }

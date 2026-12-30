@@ -13,6 +13,7 @@ let since = 0
 let mover = 0
 let lifted: string[] = []
 let waiters: string[] = []
+let leadHeldBy = 0
 
 function pauseGateModelWords(): string {
   return `${OPERATOR_PAUSE_WORDS}${itemGap.GAP}at a model call \u{2014} ${OPERATOR_PAUSE_DOOR}`
@@ -57,6 +58,27 @@ door function moverNow(): int {
 
 door function holds(key: string): bool {
   return closed && !lifted.includes(key)
+}
+
+door function holdLead(by: int) {
+  leadHeldBy = by
+}
+
+door function freeLead() {
+  leadHeldBy = 0
+}
+
+door function leadHolder(): int {
+  return leadHeldBy
+}
+
+door function holdsLead(ticket: int = 0): bool {
+  jobs.heeds(ticket)
+  return leadHeldBy != 0
+}
+
+door function leadStands(): bool {
+  return leadHeldBy != 0 && waiters.includes(PAUSE_GATE_MAIN_SEAT)
 }
 
 door function lift(key: string): bool {

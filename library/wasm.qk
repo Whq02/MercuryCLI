@@ -848,18 +848,14 @@ function put(mut m: Machine, to: int, bytes: string) {
   }
 }
 
+function span(mem: int[], from: int, size: int): int[] {
+  let bytes: int[] = []
+  for (let i = 0; i < size; i += 1) { bytes.push(read(mem, from + i, 1)) }
+  return bytes
+}
+
 function text(m: Machine, from: int, size: int): string {
-  let parts: string[] = []
-  let chunk: int[] = []
-  for (let i = 0; i < size; i += 1) {
-    chunk.push(read(m.mem, from + i, 1))
-    if (chunk.length == 65536) {
-      parts.push(String.fromCharCode(...chunk))
-      chunk = []
-    }
-  }
-  parts.push(String.fromCharCode(...chunk))
-  return parts.join("")
+  return String.fromCharCode(...span(m.mem, from, size))
 }
 
 function line(m: Machine, from: int): string {

@@ -79,7 +79,12 @@ const NEAR = 88
 const NEAR_DEVICE = 96
 const NEAR_INODE = 104
 const HOUSE = 112
-const BLOCK = 120
+const PART = 120
+const PART_DEVICE = 16
+const PART_INODE = 24
+const PART_TIME = 32
+const PART_NANOS = 40
+const BLOCK = 168
 const KNOWN = 256
 const OWNER = 0x180
 const STAT = 272
@@ -1113,6 +1118,58 @@ function retry(n: number, a: int, b: int, c: int, d: int, e: int): int {
 }
 
 
+function extent(linux: number, found: block): int {
+  return linux == 0 ? load(found + 96) : (load(found) & 0x200) != 0 ? load(found + 40) : 0
+}
+
+function recyclable(h: block, linux: number, found: block): bool {
+  return found >= 0 && plain(linux, found) && extent(linux, found) > 0 && (linux == 0 || (load(found) & 0x80) != 0) && !marked(h, linux, found)
+}
+
+function keptPart(h: block, linux: number, reader: block, found: block): bool {
+  if (!recyclable(h, linux, found) || load(reader + PART_DEVICE) != device(linux, found) || load(reader + PART_INODE) != inode(linux, found) || load(reader + PART_TIME) != changed(linux, found) || load(reader + PART_NANOS) != nanos(linux, found)) { return false }
+  const where = whereabouts(h, linux, load(reader) - 1, linux == 0 ? 1024 : 4096)
+  if (where <= 0) { return false }
+  const cut = base(where)
+  const folder = folderOf(h, where, cut)
+  const there = seen(h, linux, folder, true)
+  return there >= 0 && !sealed(h, linux, there) && cleared(h, linux, there, folder, cut > 1 ? cut - 1 : cut)
+}
+
+function portion(h: block, linux: number, path: text, part: slot, stop: block): int {
+  const reader = guard(h) + PART
+  if (load(reader) != 0) {
+    const named = seen(h, linux, path + layout.TEXT, true)
+    if (keptPart(h, linux, reader, named)) {
+      store(part, extent(linux, named))
+      store(part + rt_files.OFFSET, load(reader + rt_files.OFFSET))
+      store(part + rt_files.READER, reader)
+      return load(reader) - 1
+    }
+    releasePart(reader)
+  }
+  const fd = reading(h, linux, path, part, stop)
+  if (fd < 0) { return fd }
+  const found = describe(h, linux, fd)
+  if (recyclable(h, linux, found)) {
+    store(part, extent(linux, found))
+    store(part + rt_files.READER, reader)
+    store(reader, fd + 1)
+    store(reader + PART_DEVICE, device(linux, found))
+    store(reader + PART_INODE, inode(linux, found))
+    store(reader + PART_TIME, changed(linux, found))
+    store(reader + PART_NANOS, nanos(linux, found))
+  }
+  return fd
+}
+
+function releasePart(reader: block) {
+  if (load(reader) != 0) {
+    rt_os.close(load(reader) - 1)
+    store(reader, 0)
+  }
+}
+
 function reading(h: block, linux: number, path: text, size: slot, stop: block): int {
   if (linux == 0 && seen(h, 0, path + layout.TEXT, true) == MISSING) {
     return MISSING
@@ -1137,7 +1194,7 @@ function reading(h: block, linux: number, path: text, size: slot, stop: block): 
   if (links(linux, found) != 1 && !unlinked(h, linux, found)) {
     return shut(fd, REFUSED)
   }
-  const bytes = linux == 0 ? load(found + 96) : (load(found) & 0x200) != 0 ? load(found + 40) : 0
+  const bytes = extent(linux, found)
   store(size, bytes > 0 ? bytes : -1)
   return fd
 }
@@ -1163,14 +1220,16 @@ function fetch(h: block, linux: number, dir: handle, name: block, most: number, 
   if (found < 0 || mark(linux, found) != FILE || links(linux, found) != 1) {
     return shut(fd, rt_files.AGAIN)
   }
-  const bytes = linux == 0 ? load(found + 96) : (load(found) & 0x200) != 0 ? load(found + 40) : 0
+  const bytes = extent(linux, found)
   const text = rt_files.sought(h, fd, most, bytes > 0 ? bytes : -1, data)
   rt_os.close(fd)
   return text < 0 && text != rt_files.ABSENT ? rt_files.AGAIN : text
 }
 
 function releaseParent(block: block) {
-  const cached = block == 0 ? 0 : load(block + NEAR)
+  if (block == 0) { return }
+  releasePart(block + PART)
+  const cached = load(block + NEAR)
   if (cached != 0) {
     rt_os.close(cached - 1)
     store(block + NEAR, 0)

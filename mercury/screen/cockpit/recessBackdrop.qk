@@ -95,7 +95,7 @@ function recessed(row: string, from: int, to: int, cfg: RecessTransform): string
   return cfg.quantize256 ? style.fit(out, "palette") : out
 }
 
-door function applyRecessPass(rows: string[], width: int, rect: PopupGutter.PopupGeometry, cfg: RecessTransform): string[] {
+door function applyRecessPass(rows: string[], width: int, rect: PopupOverlay.PopupGeometry, cfg: RecessTransform): string[] {
   if (dimmedFor != cfg || dimmedWidth != width) {
     dimmedFor = cfg
     dimmedWidth = width

@@ -1,4 +1,4 @@
-type Look = { lane: string, used: int, moved: int, waits: bool, inFile: bool }
+type Look = { lane: string, used: int, moved: int, waits: bool, inFile: bool, fileWait: bool }
 
 const LIB_SYSTEM = "/usr/lib/libSystem.B.dylib"
 const USAGE_KIND = 4
@@ -37,6 +37,7 @@ door function onMac(pid: int): Look | null uses shell fails system.Missing {
     moved: system.word(room + 48, 8) + system.word(room + 144, 8) + system.word(room + 152, 8) + system.word(room + 232, 8),
     waits: state != MAC_WAITING && state != MAC_STOPPED,
     inFile: false,
+    fileWait: false,
   }
   system.release(room)
   return read ? look : null
@@ -47,7 +48,7 @@ function onLinux(pid: int): Look | null uses files, shell {
   const stat = files.read(`/proc/${pid}/stat`) catch { return null }
   const lane = files.read(`/proc/${pid}/schedstat`) catch { return null }
   const state = stat.slice(stat.lastIndexOf(")") + 2).slice(0, 1)
-  return used == null ? null : { lane, used: used.worked, moved: 0, waits: state != "S" && state != "T", inFile: false }
+  return used == null ? null : { lane, used: used.worked, moved: 0, waits: state != "S" && state != "T", inFile: false, fileWait: false }
 }
 
 door function rowsOnWindows(): int uses shell fails system.Missing {
@@ -71,9 +72,11 @@ door function onWindows(pid: int): Look | null uses shell fails system.Missing {
   let look: Look | null = null
   if (system.word(row + 80, 8) == pid) {
     let main = row + PROCESS_ROW
-    for (let i = 1; i < system.word(row + 4, 4); i += 1) {
+    let fileWait = false
+    for (let i = 0; i < system.word(row + 4, 4); i += 1) {
       const thread = row + PROCESS_ROW + i * THREAD_ROW
       if (system.word(thread + 16, 8) < system.word(main + 16, 8)) main = thread
+      if (system.word(thread + 68, 4) == WINDOWS_WAITING && FILE_WAITS.includes(system.word(thread + 72, 4))) fileWait = true
     }
     const waiting = system.word(main + 68, 4) == WINDOWS_WAITING
     const reason = system.word(main + 72, 4)
@@ -83,6 +86,7 @@ door function onWindows(pid: int): Look | null uses shell fails system.Missing {
       moved: system.word(row + 232, 8) + system.word(row + 240, 8),
       waits: !waiting || !OWN_WAITS.includes(reason),
       inFile: waiting && FILE_WAITS.includes(reason),
+      fileWait,
     }
   }
   system.release(room)

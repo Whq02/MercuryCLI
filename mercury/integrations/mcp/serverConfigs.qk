@@ -5,6 +5,8 @@ type McpConfigError = { filePath: string, path: string, message: string, suggest
 
 type ScopeRead = { servers: Map<string, mcpServerRecords.ServerConfig>, errors: McpConfigError[], notices: string[] }
 
+type Look = { project: ScopeRead, shared: Map<string, mcpServerRecords.ServerConfig> }
+
 type Resolved = { servers: Map<string, mcpServerRecords.ServerConfig>, errors: string[] }
 
 function emptyRead(): ScopeRead {
@@ -219,8 +221,9 @@ function projectDirectoryChain(): string[] uses files, shell {
 
 function getProjectMcpConfigs(): ScopeRead uses files, shell {
   let read = emptyRead()
-  const roots = projectConsent.foldersOfScan()
+  let roots = projectConsent.foldersOfScan()
   for (const directory of projectDirectoryChain().reverse()) {
+    roots = projectConsent.scannedInto(roots, directory)
     const result = parseMcpConfigFromFilePath(configPaths.projectMcpFilePath(directory), true, "project", roots)
     for (const [name, config] of result.servers) {
       read.servers.set(name, config)
@@ -250,10 +253,14 @@ function getSharedMcpConfigs(): Map<string, mcpServerRecords.ServerConfig> uses 
   return servers
 }
 
-function sharedServers(configured: Map<string, mcpServerRecords.ServerConfig>, taken: bool): Map<string, mcpServerRecords.ServerConfig> uses files, shell {
+function look(): Look uses files, shell {
+  return { project: getProjectMcpConfigs(), shared: getSharedMcpConfigs() }
+}
+
+function sharedServers(configured: Map<string, mcpServerRecords.ServerConfig>, taken: bool, shared: Map<string, mcpServerRecords.ServerConfig>): Map<string, mcpServerRecords.ServerConfig> uses files, shell {
   const had = [...configured.values()].map(config => getMcpServerSignature(config) ?? "")
   let servers: Map<string, mcpServerRecords.ServerConfig> = new Map()
-  for (const [name, config] of getSharedMcpConfigs()) {
+  for (const [name, config] of shared) {
     if (!configured.has(name) && !had.includes(getMcpServerSignature(config) ?? "") && serverChoices.turnedOn(name, config) == taken) {
       servers.set(name, config)
     }
@@ -261,11 +268,11 @@ function sharedServers(configured: Map<string, mcpServerRecords.ServerConfig>, t
   return servers
 }
 
-function offeredServers(): Map<string, mcpServerRecords.ServerConfig> uses files, shell {
-  let configured = getAllMcpConfigs().servers
-  merge(configured, getProjectMcpConfigs().servers)
+function offeredServers(seen: Look): Map<string, mcpServerRecords.ServerConfig> uses files, shell {
+  let configured = getAllMcpConfigs(seen).servers
+  merge(configured, seen.project.servers)
   let offered: Map<string, mcpServerRecords.ServerConfig> = new Map()
-  for (const [name, config] of filterMcpServersByPolicy(sharedServers(configured, false))) {
+  for (const [name, config] of filterMcpServersByPolicy(sharedServers(configured, false, seen.shared))) {
     offered.set(name, { ...config, offer: { digest: serverChoices.digestHere(config), words: serverEntry.words(config) } })
   }
   return offered
@@ -446,7 +453,7 @@ function filterMcpServersByPolicy(configs: Map<string, mcpServerRecords.ServerCo
   return allowed
 }
 
-function getMercuryMcpConfigs(): Resolved uses files, shell {
+function getMercuryMcpConfigs(seen?: Look): Resolved uses files, shell {
   if (doesEnterpriseMcpConfigExist()) {
     const enterprise = getEnterpriseMcpConfigs()
     return { servers: filterMcpServersByPolicy(enterprise.servers), errors: faultLines([enterprise]) }
@@ -454,7 +461,7 @@ function getMercuryMcpConfigs(): Resolved uses files, shell {
   const mcpLocked = extensionOnlyPolicy.isRestrictedToExtensionsOnly("mcp")
   const projectUntrusted = trust.projectHeld()
   const user = mcpLocked ? emptyRead() : getUserMcpConfigs()
-  const project = mcpLocked || projectUntrusted ? emptyRead() : getProjectMcpConfigs()
+  const project = mcpLocked || projectUntrusted ? emptyRead() : seen?.project ?? getProjectMcpConfigs()
   const local = mcpLocked ? emptyRead() : getLocalMcpConfigs()
   let approvedProject: Map<string, mcpServerRecords.ServerConfig> = new Map()
   for (const [name, config] of project.servers) {
@@ -473,16 +480,16 @@ function getMercuryMcpConfigs(): Resolved uses files, shell {
   merge(merged, user.servers)
   merge(merged, approvedProject)
   merge(merged, local.servers)
-  merge(merged, sharedServers(merged, true))
+  merge(merged, sharedServers(merged, true, seen?.shared ?? getSharedMcpConfigs()))
   return { servers: filterMcpServersByPolicy(merged), errors: faultLines([user, project, local]).concat(suppressionNotices(deduped.suppressed)) }
 }
 
-function getAllMcpConfigs(): Resolved uses files, shell {
+function getAllMcpConfigs(seen?: Look): Resolved uses files, shell {
   const dynamic = mcpConfigs.dynamicMcpConfig()
   if (mcpConfigs.onlyMcp()) {
     return { servers: dynamic, errors: [] }
   }
-  let found = getMercuryMcpConfigs()
+  let found = getMercuryMcpConfigs(seen)
   merge(found.servers, dynamic)
   const connectors = anthropicConnectors.remembered()
   if (doesEnterpriseMcpConfigExist() || connectors == null || connectors.size == 0) {
@@ -531,7 +538,7 @@ function getMcpConfigByName(name: string): mcpServerRecords.ServerConfig | null 
   if (project != null) {
     return project
   }
-  return getUserMcpConfigs().servers.get(name) ?? offeredServers().get(name) ?? getSharedMcpConfigs().get(name)
+  return getUserMcpConfigs().servers.get(name) ?? offeredServers(look()).get(name) ?? getSharedMcpConfigs().get(name)
 }
 
 type Suppressed = { name: string, duplicateOf: string }

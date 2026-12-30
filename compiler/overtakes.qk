@@ -1,6 +1,14 @@
-type Look = { calls: callers.Calls, holds: Map<int, bool>, lets: Map<int, bool>, hands: Map<string, bool>, pours: Map<string, int[]>, moves: Map<string, bool>, found: string[] }
+type Look = { calls: callers.Calls, roles: Map<int, int>, lent: Map<int, bool>, above: Map<string, Above>, safe: Map<string, bool>, kin: Map<string, int[]>, made: Map<string, bool>, holds: Map<int, bool>, lets: Map<int, bool>, hands: Map<string, bool>, pours: Map<string, int[]>, moves: Map<string, bool>, lays: Map<int, int[]>, found: string[] }
 
 type Flow = { from: Map<int, bool>, ends: int[], moves: bool }
+
+type Spot = { id: int, key: string, hops: int }
+
+type Above = { called: bool, bare: Spot[] }
+
+type Touches = { facts: callers.Fact[], sources: callers.Source[] }
+
+type Way = { steps: int, hands: int, dead: bool }
 
 const MOST = 12
 
@@ -14,27 +22,422 @@ const LOCKS = ["files.lock", "files.lockRange"]
 
 const MAKES = ["files.mkdir", "files.writeNew", "files.writeNew.timed", "files.link"]
 
+const GIVES = 1
+
+const MADE = 2
+
+const LETS = 16
+
+const RELEASES = 32
+
+const LENDS = 64
+
 function check(t: schema.Tree, mut b: schema.Table, graph: callers.Calls) {
-  let look: Look = { calls: graph, holds: new Map(), lets: new Map(), hands: new Map(), pours: new Map(), moves: new Map(), found: [] }
-  hold(t, look)
-  for (const fn of graph.reads.keys()) {
-    const mine = graph.reads.get(fn)
-    const others = graph.writes.get(fn)
-    if (mine == null || others == null) {
+  let look: Look = { calls: graph, roles: new Map(), lent: new Map(), above: new Map(), safe: new Map(), kin: new Map(), made: new Map(), holds: new Map(), lets: new Map(), hands: new Map(), pours: new Map(), moves: new Map(), lays: new Map(), found: [] }
+  const read = files(t, b, look, false)
+  const written = files(t, b, look, true)
+  if (t.currentFiles.size > 0) {
+    look.calls.reads = callers.tabled(read.facts)
+    look.calls.writes = callers.tabled(written.facts)
+    for (const fn of b.functions) {
+      if (t.nodes[fn].text.indexOf("<") >= 0 && !shut(t, fn)) { look.made.set(callAhead.keyed(t, fn), true) }
+    }
+  }
+  let roles = hold(t, look)
+  lend(t, b, look, roles)
+  let owes: Map<string, string[]> = new Map()
+  if (t.currentFiles.size > 0) { owing(t, b, look, owes) }
+  for (const fn of look.calls.reads.keys()) {
+    const mine = look.calls.reads.get(fn)
+    const others = look.calls.writes.get(fn)
+    if (mine == null || others == null || shut(t, fn)) {
       continue
     }
     for (const key of mine.keys()) {
       if (others.has(key) && !below(t, look, fn, key)) {
-        meets(t, look, fn, key)
+        meets(t, b, look, fn, key, owes)
       }
     }
   }
+  if (t.reviewing) {
+    if (t.currentFiles.size > 0) { recheck(t, b, look, roles) }
+    b.guarded.locks = roles
+    b.guarded.owes = owes
+    b.guarded.reads = recorded(t, b, look, read, false)
+    b.guarded.writes = recorded(t, b, look, written, true)
+    cover(t, b, look)
+    pathFacts.record(t, b, look.calls)
+  }
   if (look.found.length > 0 && b.error == "") {
     b.error = look.found.slice(0, MOST).join("\n")
+    if (b.traceUnits.length == 0) { b.localErrors.set(b.error, true) }
+    b.asking = b.error
   }
 }
 
-function hold(t: schema.Tree, mut look: Look) {
+function shut(t: schema.Tree, fn: int): bool {
+  return t.currentFiles.size > 0 && t.currentFiles.has(syntax.unit(t, t.nodes[fn].tok))
+}
+
+function kept(t: schema.Tree, b: schema.Table, look: Look, key: string): bool {
+  const id = b.symbols.get(key)
+  return t.currentFiles.has(callAhead.home(t, key)) || id != null && t.nodes[id].tag == tag.GENERIC && !look.made.has(key)
+}
+
+function files(t: schema.Tree, b: schema.Table, mut look: Look, writes: bool): Touches {
+  let sources: callers.Source[] = []
+  if (!t.reviewing) { return { facts: [], sources: sources } }
+  let facts = callers.opened(t, look.calls, writes ? callers.WRITES : callers.READS)
+  const known = writes ? t.witness.writes : t.witness.reads
+  for (const fn of look.calls.heads.keys()) {
+    const rows = shut(t, fn) ? known.get(callAhead.keyed(t, fn)) : null
+    if (rows == null) { continue }
+    for (const row of rows) {
+      const colon = row.indexOf(":")
+      const key = pathFacts.present(t, b, row.slice(colon + 1, row.length).split("\x05")[0])
+      const flag = row.charCodeAt(2) == 49
+      const mark = `${fn} ${key}`
+      if (!writes) {
+        look.hands.set(mark, flag)
+      } else if (key == "") {
+        look.lays.set(fn, places(row, colon))
+        continue
+      } else {
+        look.pours.set(mark, places(row, colon))
+        if (flag) { look.moves.set(mark, true) }
+      }
+      facts.push({ fn: fn, key: key, deep: fn, steps: row.charCodeAt(0) - 48, hands: row.charCodeAt(1) - 48 })
+    }
+  }
+  const found = callers.spread(t, look.calls, facts, sources)
+  return { facts: found, sources: sources }
+}
+
+function places(row: string, end: int): int[] {
+  let found: int[] = []
+  if (end > 3) {
+    for (const part of row.slice(3, end).split(",")) {
+      const place = parseInt(part)
+      if (place == null) { continue }
+      found.push(place)
+    }
+  }
+  return found
+}
+
+function positions(found: int[]): string {
+  let parts: string[] = []
+  for (const place of found) { parts.push(String(place)) }
+  return parts.join(",")
+}
+
+function recorded(t: schema.Tree, mut b: schema.Table, mut look: Look, touches: Touches, writes: bool): Map<string, string[]> {
+  const old = writes ? t.witness.writes : t.witness.reads
+  let rows: Map<string, string[]> = new Map()
+  let from: Map<string, string> = new Map()
+  let names: Map<string, string> = new Map()
+  for (const each of touches.sources) {
+    if (shut(t, each.fn) || each.key.indexOf("\x03") >= 0) { continue }
+    const spot = `${each.from} ${each.spot}`
+    if (!names.has(spot)) { names.set(spot, `\x05${callAhead.keyed(t, each.from)}\x06${pathFacts.lasting(t, each.spot)}\x06`) }
+    const at = `${each.fn} ${each.key}`
+    const known = from.get(at)
+    const source = `${names[spot]}${each.step ? 1 : 0}`
+    if (known == null) { from.set(at, source) } else if (known.indexOf(source) < 0) { from.set(at, known + source) }
+  }
+  for (const fact of touches.facts) {
+    if (shut(t, fact.fn) || fact.key.indexOf("\x03") >= 0) { continue }
+    const slots = writes ? positions(poured(t, look, fact.fn, fact.key)) : ""
+    const flag = writes ? look.moves.has(`${fact.fn} ${fact.key}`) : handed(t, look, fact.fn, fact.key)
+    const sources = from.get(`${fact.fn} ${fact.key}`)
+    keep(t, rows, fact.fn, `${fact.steps}${fact.hands}${flag ? 1 : 0}${slots}:${pathFacts.lasting(t, fact.key)}${sources == null ? "" : sources}`)
+  }
+  for (let i = 0; writes && i < look.calls.doors.length; i += 2) {
+    const fn = look.calls.doors[i]
+    if (shut(t, fn)) { continue }
+    const slots = lays(t, look, fn)
+    if (slots.length > 0) { keep(t, rows, fn, `000${positions(slots)}:`) }
+  }
+  if (t.currentFiles.size == 0) { return rows }
+  let changed: string[] = []
+  for (const key of rows.keys()) {
+    if (!same(rows[key], old.get(key))) { changed.push(key) }
+  }
+  for (const key of old.keys()) {
+    if (rows.has(key)) { continue }
+    if (kept(t, b, look, key)) { rows.set(key, old[key]) } else { changed.push(key) }
+  }
+  let drift: string[] = []
+  for (const key of changed) {
+    const now = rows.get(key)
+    if (gained(now == null ? [] : now, old.get(key))) { reopened(t, b, key) } else { drift.push(key) }
+  }
+  if (drift.length > 0) { settled(t, b, rows, drift) }
+  return rows
+}
+
+function keep(t: schema.Tree, mut rows: Map<string, string[]>, fn: int, row: string) {
+  const key = callAhead.keyed(t, fn)
+  const known = rows.get(key)
+  let mine: string[] = known == null ? [] : known
+  if (mine.indexOf(row) < 0) { mine.push(row) }
+  rows.set(key, mine)
+}
+
+function heads(rows: string[], from: int): string[] {
+  let found: string[] = []
+  for (const row of rows) {
+    const head = row.split("\x05")[0]
+    const text = head.slice(from, head.length)
+    if (found.indexOf(text) < 0) { found.push(text) }
+  }
+  return found
+}
+
+function same(rows: string[], old: string[] | null): bool {
+  if (old == null) { return false }
+  const mine = heads(rows, 0)
+  const theirs = heads(old, 0)
+  if (mine.length != theirs.length) { return false }
+  for (const head of mine) {
+    if (theirs.indexOf(head) < 0) { return false }
+  }
+  return true
+}
+
+function way(row: string): Way {
+  return { steps: row.charCodeAt(0) - 48, hands: row.charCodeAt(1) - 48, dead: false }
+}
+
+function ends(at: Way): bool {
+  return at.steps >= callers.STEPS || at.hands >= callers.HANDS
+}
+
+function gained(rows: string[], old: string[] | null): bool {
+  if (old == null) { return true }
+  const before = heads(old, 2)
+  for (const head of heads(rows, 2)) {
+    if (before.indexOf(head) < 0) { return true }
+  }
+  for (const row of old) {
+    if (!ends(way(row))) { continue }
+    for (const now of rows) {
+      if (heads([now], 2)[0] == heads([row], 2)[0] && !ends(way(now))) { return true }
+    }
+  }
+  return false
+}
+
+function shorter(rows: Map<string, string[]>, row: string): Way | null {
+  let best: Way | null = null
+  let dead = false
+  for (const source of row.split("\x05").slice(1, row.length)) {
+    const parts = source.split("\x06")
+    const from = rows.get(parts[0])
+    let alive = false
+    for (const each of from == null ? [] : from) {
+      const head = each.split("\x05")[0]
+      const at = way(each)
+      if (ends(at) || head.slice(head.indexOf(":") + 1, head.length) != parts[1]) { continue }
+      alive = true
+      const steps = parts[2] == "1" ? at.steps + 1 : at.steps
+      const hands = parts[2] == "1" ? at.hands : at.hands + 1
+      if (best == null || steps + hands < best.steps + best.hands || steps + hands == best.steps + best.hands && steps < best.steps) { best = { steps: steps, hands: hands, dead: false } }
+    }
+    dead = dead || !alive
+  }
+  if (best == null) { return null }
+  return { steps: best.steps, hands: best.hands, dead: dead }
+}
+
+function settled(t: schema.Tree, mut b: schema.Table, mut rows: Map<string, string[]>, drift: string[]) {
+  let users: Map<string, string[]> = new Map()
+  for (const key of rows.keys()) {
+    for (const row of rows[key]) {
+      const parts = row.split("\x05")
+      for (let i = 1; i < parts.length; i += 1) {
+        const from = parts[i].split("\x06")[0]
+        const known = users.get(from)
+        let mine: string[] = known == null ? [] : known
+        if (mine.indexOf(key) < 0) { mine.push(key) }
+        users.set(from, mine)
+      }
+    }
+  }
+  let queue = drift
+  for (let i = 0; i < queue.length; i += 1) {
+    const above = users.get(queue[i])
+    if (above == null) { continue }
+    for (const key of above) {
+      const before = rows[key]
+      let now: string[] = []
+      for (const row of before) {
+        const at = row.indexOf("\x05") < 0 || row.startsWith("00") ? way(row) : shorter(rows, row)
+        if (at == null) { continue }
+        if (at.dead) { receiptRows.reopen(t, b, callAhead.home(t, key)) }
+        now.push(`${at.steps}${at.hands}${row.slice(2, row.length)}`)
+      }
+      if (same(now, before)) { continue }
+      rows.set(key, now)
+      if (gained(now, before)) { reopened(t, b, key) }
+      queue.push(key)
+    }
+  }
+}
+
+function reopened(t: schema.Tree, mut b: schema.Table, key: string) {
+  for (const user of callAhead.usersOf(t, callAhead.home(t, key), key)) { receiptRows.reopen(t, b, user) }
+}
+
+function wake(t: schema.Tree, mut b: schema.Table, key: string) {
+  const unit = callAhead.home(t, key)
+  const id = b.symbols.get(key)
+  const users = id != null && t.nodes[id].tag == tag.GENERIC ? callAhead.usersOf(t, unit, key) : []
+  receiptRows.reopen(t, b, unit)
+  if (users.length > 0) { receiptRows.reopen(t, b, users[0]) }
+}
+
+function note(t: schema.Tree, mut roles: Map<string, growth.Lock>, fn: int, flags: int, place: int) {
+  const key = callAhead.keyed(t, fn)
+  const known = roles.get(key)
+  let role: growth.Lock = known == null ? { flags: 0, asks: [] } : known
+  role.flags = role.flags | flags
+  if (place >= 0 && role.asks.indexOf(place) < 0) { role.asks.push(place) }
+  roles.set(key, role)
+}
+
+function matches(role: growth.Lock | null, old: growth.Lock): bool {
+  if (role == null || role.flags != old.flags || role.asks.length != old.asks.length) { return false }
+  for (const place of role.asks) {
+    if (old.asks.indexOf(place) < 0) { return false }
+  }
+  return true
+}
+
+function lend(t: schema.Tree, b: schema.Table, mut look: Look, mut roles: Map<string, growth.Lock>) {
+  for (const fn of look.roles.keys()) {
+    if ((look.roles[fn] & LENDS) != 0) { covered(t, look, fn) }
+  }
+  for (const fn of b.functions) {
+    if (look.roles.has(fn) || !t.reviewing && callers.first(look.calls, fn) < 0 || !handles(t, fn) || !lends(t, look, fn, 0)) { continue }
+    covered(t, look, fn)
+    if (t.reviewing) { note(t, roles, fn, LENDS, -1) }
+  }
+  if (!t.reviewing) { return }
+  for (const fn of look.lets.keys()) {
+    if (!look.roles.has(fn)) { note(t, roles, fn, LETS | RELEASES, -1) }
+    for (let at = callers.first(look.calls, fn); at >= 0; at = look.calls.links[at + 2]) { note(t, roles, look.calls.links[at + 1], RELEASES, -1) }
+  }
+}
+
+function handles(t: schema.Tree, fn: int): bool {
+  for (const param of callers.paramsOf(t, fn)) {
+    if (t.types[t.nodes[param].ty].indexOf("=>") >= 0) { return true }
+  }
+  return false
+}
+
+function covered(t: schema.Tree, mut look: Look, fn: int) {
+  let sites: int[] = []
+  for (let at = callers.first(look.calls, fn); at >= 0; at = look.calls.links[at + 2]) {
+    for (const arg of ast.tail(t, look.calls.links[at], 1)) {
+      if (t.nodes[arg].tag == tag.ARROW) { within(t, sites, arg) }
+    }
+  }
+  for (const site of sites) { look.lent.set(site, true) }
+}
+
+function recheck(t: schema.Tree, mut b: schema.Table, look: Look, mut roles: Map<string, growth.Lock>) {
+  let changed: string[] = []
+  for (const key of t.witness.locks.keys()) {
+    if (kept(t, b, look, key)) {
+      if (t.edited.has(callAhead.home(t, key))) { wake(t, b, key) }
+      roles.set(key, t.witness.locks[key])
+    } else if (!matches(roles.get(key), t.witness.locks[key])) {
+      changed.push(key)
+    }
+  }
+  for (const key of roles.keys()) {
+    if (!t.witness.locks.has(key)) { changed.push(key) }
+  }
+  for (const key of changed) { reopened(t, b, key) }
+}
+
+function cover(t: schema.Tree, mut b: schema.Table, look: Look) {
+  let marks: Map<int, int> = new Map()
+  let hops: Map<int, int> = new Map()
+  for (const fn of b.functions) {
+    if (shut(t, fn) || !look.holds.has(fn) && !local(t, fn)) { continue }
+    const far = look.holds.has(fn) ? -1 : outward(t, look, hops, fn)
+    let sites: int[] = []
+    within(t, sites, t.nodes[fn].kids[3])
+    for (const site of sites) { marks.set(site, far < 0 ? probe.COVERED : far << probe.HOPS) }
+  }
+  for (const site of look.lent.keys()) { marks.set(site, probe.COVERED) }
+  b.covered = marks
+}
+
+function local(t: schema.Tree, fn: int): bool {
+  return t.nodes[fn].text.indexOf("[local") >= 0
+}
+
+function outward(t: schema.Tree, look: Look, mut hops: Map<int, int>, fn: int): int {
+  if (!local(t, fn)) { return 0 }
+  const known = hops.get(fn)
+  if (known != null) { return known }
+  hops.set(fn, DEPTH)
+  let most = callers.first(look.calls, fn) < 0 ? DEPTH : -1
+  for (let at = callers.first(look.calls, fn); at >= 0; at = look.calls.links[at + 2]) {
+    const caller = look.calls.links[at + 1]
+    if (caller == fn || look.holds.has(caller) || look.lent.has(look.calls.links[at])) { continue }
+    const far = outward(t, look, hops, caller)
+    if (far >= most && far >= 0) { most = far < DEPTH ? far + 1 : DEPTH }
+  }
+  hops.set(fn, most)
+  return most
+}
+
+function owing(t: schema.Tree, mut b: schema.Table, mut look: Look, mut owes: Map<string, string[]>) {
+  let touched: Map<string, bool> = new Map()
+  for (const fn of look.calls.heads.keys()) { touched.set(callAhead.keyed(t, fn), true) }
+  const names = t.retainedCalls.names.keys()
+  for (const unit of t.edited.keys()) {
+    const sites = t.retainedCalls.sites[unit]
+    for (let i = 0; i < sites.length; i += 2) { touched.set(syntax.named(t.files[probe.home(sites[i])].name, names[sites[i] >> probe.HOME]), true) }
+  }
+  for (const key of t.witness.owes.keys()) {
+    if (!kept(t, b, look, key)) { continue }
+    let chain = t.witness.owes[key]
+    let moved = false
+    for (const each of chain) { moved = moved || touched.has(each) }
+    if (moved) {
+      const spot: Spot = { id: -1, key: key, hops: 0 }
+      if (!shelter(t, b, look, spot, 0)) {
+        wake(t, b, key)
+        continue
+      }
+      chain = []
+      climb(t, b, look, spot, chain)
+    }
+    owes.set(key, chain)
+  }
+}
+
+function recall(t: schema.Tree, mut look: Look, mut givers: int[], mut makers: int[], mut asks: int[]) {
+  for (const fn of look.calls.heads.keys()) {
+    const role = shut(t, fn) ? t.witness.locks.get(callAhead.keyed(t, fn)) : null
+    if (role == null) { continue }
+    look.roles.set(fn, role.flags)
+    if ((role.flags & GIVES) != 0) { givers.push(fn) }
+    if ((role.flags & LETS) != 0) { look.lets.set(fn, true) }
+    for (let depth = 0; depth <= HANDED; depth += 1) {
+      if ((role.flags & (MADE << depth)) != 0) { makers.push(fn); makers.push(depth) }
+    }
+    for (const place of role.asks) { asks.push(fn); asks.push(place) }
+  }
+}
+
+function hold(t: schema.Tree, mut look: Look): Map<string, growth.Lock> {
   let givers: int[] = []
   let makers: int[] = []
   let asks: int[] = []
@@ -63,6 +466,7 @@ function hold(t: schema.Tree, mut look: Look) {
       }
     }
   }
+  if (t.currentFiles.size > 0) { recall(t, look, givers, makers, asks) }
   for (let i = 0; i < asks.length; i += 2) {
     let at = callers.first(look.calls, asks[i])
     while (at >= 0) {
@@ -107,6 +511,18 @@ function hold(t: schema.Tree, mut look: Look) {
       at = look.calls.links[at + 2]
     }
   }
+  let roles: Map<string, growth.Lock> = new Map()
+  if (!t.reviewing) { return roles }
+  for (const fn of givers) {
+    if (!look.roles.has(fn)) { note(t, roles, fn, GIVES, -1) }
+  }
+  for (let i = 0; i < makers.length; i += 2) {
+    if (!look.roles.has(makers[i])) { note(t, roles, makers[i], MADE << makers[i + 1], -1) }
+  }
+  for (let i = 0; i < asks.length; i += 2) {
+    if (!look.roles.has(asks[i])) { note(t, roles, asks[i], 0, asks[i + 1]) }
+  }
+  return roles
 }
 
 function lets(t: schema.Tree, look: Look, fn: int, maker: int): bool {
@@ -119,6 +535,10 @@ function lets(t: schema.Tree, look: Look, fn: int, maker: int): bool {
     const ref = t.nodes[site].ref
     if (ref < 0 || ref == maker || t.nodes[ref].tag != tag.FN || t.nodes[ref].kids[3] < 0) {
       continue
+    }
+    const role = look.roles.get(ref)
+    if (role != null && (role & RELEASES) != 0) {
+      return true
     }
     let inner: int[] = []
     within(t, inner, t.nodes[ref].kids[3])
@@ -383,6 +803,10 @@ function staged(t: schema.Tree, mut look: Look, mut flow: Flow, fn: int, site: i
 }
 
 function lays(t: schema.Tree, mut look: Look, fn: int): int[] {
+  const known = look.lays.get(fn)
+  if (known != null) {
+    return known
+  }
   let out: int[] = []
   for (let i = 0; i < look.calls.doors.length; i += 2) {
     if (look.calls.doors[i] != fn) {
@@ -397,6 +821,7 @@ function lays(t: schema.Tree, mut look: Look, fn: int): int[] {
       }
     }
   }
+  look.lays.set(fn, out)
   return out
 }
 
@@ -427,12 +852,12 @@ function poured(t: schema.Tree, mut look: Look, fn: int, key: string): int[] {
   }
   look.pours.set(mark, [])
   const mine = flow(t, look, fn, key, false)
-  const places = fedBy(t, fn, mine.ends)
-  look.pours.set(mark, places)
+  const fed = fedBy(t, fn, mine.ends)
+  look.pours.set(mark, fed)
   if (mine.moves && mine.ends.length == 0) {
     look.moves.set(mark, true)
   }
-  return places
+  return fed
 }
 
 function fedBy(t: schema.Tree, fn: int, ends: int[]): int[] {
@@ -460,7 +885,7 @@ function landed(t: schema.Tree, from: Map<int, bool>, ends: int[]): int {
   return -1
 }
 
-function meets(t: schema.Tree, mut look: Look, fn: int, key: string) {
+function meets(t: schema.Tree, b: schema.Table, mut look: Look, fn: int, key: string, mut owes: Map<string, string[]>) {
   const mine = flow(t, look, fn, key, true)
   if (mine.from.size == 0 || mine.ends.length == 0) {
     return
@@ -472,7 +897,20 @@ function meets(t: schema.Tree, mut look: Look, fn: int, key: string) {
   let from = mine.from
   settle(t, from, t.nodes[fn].kids[3])
   const end = landed(t, from, mine.ends)
-  if (end < 0 || t.nodes[end].tok < t.nodes[read].tok && !inside(look, read, end) || held(t, look, fn, end, 0)) {
+  if (end < 0 || t.nodes[end].tok < t.nodes[read].tok && !inside(look, read, end)) {
+    return
+  }
+  if (look.holds.has(fn) || look.lent.has(end)) {
+    return
+  }
+  const spot: Spot = { id: fn, key: callAhead.keyed(t, fn), hops: 0 }
+  if (shelter(t, b, look, spot, 0)) {
+    if (t.reviewing) {
+      const known = owes.get(spot.key)
+      let chain: string[] = known == null ? [] : known
+      climb(t, b, look, spot, chain)
+      owes.set(spot.key, chain)
+    }
     return
   }
   const said = diag.at(t, t.nodes[end].tok, `write files.update(path, text => …) in place of this line and the read at ${diag.where(t, t.nodes[read].tok)}. A different job or program can write the file between the two, and then this line removes its change`)
@@ -489,34 +927,85 @@ function inside(look: Look, id: int, outer: int): bool {
   return at == outer
 }
 
-function held(t: schema.Tree, look: Look, fn: int, node: int, depth: int): bool {
-  if (look.holds.has(fn) || lent(t, look, node)) {
-    return true
-  }
-  let at = depth > DEPTH ? -1 : callers.first(look.calls, fn)
-  if (at < 0) {
-    return false
-  }
-  while (at >= 0) {
-    const caller = look.calls.links[at + 1]
-    if (caller != fn && !held(t, look, caller, look.calls.links[at], depth + 1)) {
-      return false
+function kin(t: schema.Tree, b: schema.Table, mut look: Look, key: string): int[] {
+  const id = b.symbols.get(key)
+  if (id == null) { return [] }
+  if (t.nodes[id].tag == tag.FN) { return [id] }
+  if (look.kin.size == 0) {
+    look.kin.set("", [])
+    for (const fn of look.calls.heads.keys()) {
+      if (t.nodes[fn].text.indexOf("<") < 0) { continue }
+      const name = callAhead.keyed(t, fn)
+      const known = look.kin.get(name)
+      let all: int[] = known == null ? [] : known
+      all.push(fn)
+      look.kin.set(name, all)
     }
-    at = look.calls.links[at + 2]
   }
-  return true
+  const found = look.kin.get(key)
+  return found == null ? [] : found
 }
 
-function lent(t: schema.Tree, look: Look, node: int): bool {
-  let at = node
-  while (at >= 0) {
-    const up = callers.above(look.calls, at)
-    if (up >= 0 && t.nodes[at].tag == tag.ARROW && t.nodes[up].tag == tag.CALL && lends(t, look, t.nodes[up].ref, 0)) {
-      return true
-    }
-    at = up
+function above(t: schema.Tree, b: schema.Table, mut look: Look, spot: Spot): Above {
+  const open = spot.id >= 0 && !shut(t, spot.id)
+  const mark = open ? String(spot.id) : spot.key
+  const known = look.above.get(mark)
+  if (known != null) {
+    return known
   }
-  return false
+  let found: Above = { called: false, bare: [] }
+  for (const id of open ? [spot.id] : kin(t, b, look, spot.key)) {
+    for (let at = callers.first(look.calls, id); at >= 0; at = look.calls.links[at + 2]) {
+      const caller = look.calls.links[at + 1]
+      found.called = true
+      if (caller != id && !look.holds.has(caller) && !look.lent.has(look.calls.links[at])) {
+        found.bare.push({ id: caller, key: callAhead.keyed(t, caller), hops: 0 })
+      }
+    }
+  }
+  if (t.currentFiles.size > 0) { remembered(t, found, spot.key) }
+  look.above.set(mark, found)
+  return found
+}
+
+function remembered(t: schema.Tree, mut found: Above, key: string) {
+  const home = callAhead.home(t, key)
+  const target = probe.target(t.retainedCalls, home, key.slice(key.indexOf(".") + 1, key.length))
+  for (const user of callAhead.usersOf(t, home, key)) {
+    const names = t.priorFaces[user].keys()
+    const sites = t.retainedCalls.sites[user]
+    for (let i = 0; i < sites.length; i += 2) {
+      const site = sites[i + 1]
+      if (sites[i] != target || (site & probe.CALL) == 0) { continue }
+      found.called = true
+      const caller = syntax.named(t.files[user].name, names[probe.slot(site)])
+      const hops = (site >> probe.HOPS) & 3
+      if ((site & probe.COVERED) == 0 && (caller != key || hops > 0)) { found.bare.push({ id: -1, key: caller, hops: hops }) }
+    }
+  }
+}
+
+function shelter(t: schema.Tree, b: schema.Table, mut look: Look, spot: Spot, depth: int): bool {
+  if (depth > DEPTH) {
+    return false
+  }
+  const mark = `${depth} ${spot.id} ${spot.key}`
+  const known = look.safe.get(mark)
+  if (known != null) {
+    return known
+  }
+  const up = above(t, b, look, spot)
+  let safe = up.called
+  for (const each of up.bare) { safe = safe && shelter(t, b, look, each, depth + 1 + each.hops) }
+  look.safe.set(mark, safe)
+  return safe
+}
+
+function climb(t: schema.Tree, b: schema.Table, mut look: Look, spot: Spot, mut chain: string[]) {
+  if (chain.indexOf(spot.key) >= 0) { return }
+  chain.push(spot.key)
+  const up = above(t, b, look, spot)
+  for (const each of up.bare) { climb(t, b, look, each, chain) }
 }
 
 function lends(t: schema.Tree, look: Look, fn: int, depth: int): bool {
@@ -525,6 +1014,10 @@ function lends(t: schema.Tree, look: Look, fn: int, depth: int): bool {
   }
   if (look.holds.has(fn)) {
     return true
+  }
+  const role = look.roles.get(fn)
+  if (role != null) {
+    return (role & LENDS) != 0
   }
   const params = callers.paramsOf(t, fn)
   let sites: int[] = []

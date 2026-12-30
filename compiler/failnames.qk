@@ -19,7 +19,7 @@ function gather(t: schema.Tree, mut b: schema.Table, user: string, home: string,
     found.push(home == user ? spelling : key)
     return
   }
-  b.unnamed.delete(decl)
+  reachProof.use(t, b, decl, -1, user)
   if (opened.has(key)) {
     return
   }

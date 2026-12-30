@@ -53,7 +53,7 @@ function seen(t: schema.Tree, mut calls: callers.Calls, id: int) {
 }
 
 function check(t: schema.Tree, mut b: schema.Table, calls: callers.Calls) {
-  if (b.mains.length == 0 || t.verified.size > 0) { return }
+  if (b.mains.length == 0) { return }
   const home = statements.home(t, b)
   let errors = calls.fields
   for (const root of calls.filled.keys()) {

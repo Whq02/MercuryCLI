@@ -2,7 +2,7 @@ type MissionInputs = {
   workspace: string,
   runObjective: string | null,
   runLifecycle: string | null,
-  snapshot: projectIntelContracts.SnapshotRead | null,
+  git: projectSnapshot.GitFactsRead | null,
   memoryRefs: memoryRefs.MemoryRef[],
   executions: missionContracts.MissionExecutionRef[],
   evidenceDigest: string | null,
@@ -30,16 +30,13 @@ function composeMissionView(inputs: MissionInputs): missionContracts.MissionView
     return null
   }
   const goal: missionContracts.MissionGoal = hasRunGoal ? { source: "run-objective", text: objective } : { source: "mission-card", text: armedCard == null ? null : armedCard.goal }
-  const read = inputs.snapshot
-  const generation = read == null ? null : read.snapshot.generation
+  const git = inputs.git
   const fingerprint: missionContracts.MissionFingerprint = {
-    available: generation != null,
+    available: git?.facts.state == "ok",
     workspace: inputs.workspace,
-    treeDigest: generation == null ? null : generation.treeDigest,
-    headSha: generation == null ? null : generation.headSha,
-    branch: generation == null ? null : generation.branch,
-    changedCount: read == null ? 0 : read.snapshot.git.changed.length,
-    provenance: read == null ? null : read.from,
+    headSha: git?.headSha,
+    branch: git?.branch,
+    changedCount: git?.facts.changed.length ?? 0,
   }
   const lifecycle = inputs.runLifecycle ?? ""
   let outcome: missionContracts.MissionOutcome | null = null
@@ -71,7 +68,7 @@ function gatherMissionView(model: string | null): missionContracts.MissionView |
   const run = runCoordinator.getRunSnapshot(owner)
   const runObjective = run == null ? null : run.objective
   const runLifecycle = run == null ? null : `${run.lifecycle}`
-  const snapshot = projectSnapshot.getProjectSnapshot(workspace, 30000)
+  const git = projectIntelContracts.projectIntelEnabled() ? projectSnapshot.gitFacts(workspace) : null
   const goalText = runObjective ?? ""
   const memory: memoryRefs.MemoryRef[] = goalText == "" ? [] : memoryRefs.collectMemoryRefs(goalText, missionContracts.MISSION_MEMORY_CAP, null, null, [])
   let executions: missionContracts.MissionExecutionRef[] = []
@@ -81,7 +78,7 @@ function gatherMissionView(model: string | null): missionContracts.MissionView |
   const evidenceDigest = verificationState.verifyEvidenceEnabled() ? verificationState.computeWorkingTreeDigest(workspace, false) : null
   const record = missionCard.readMissionCard(processState.getSessionId())
   const card: missionContracts.MissionCardView | null = record == null ? null : { sessionId: record.sessionId, goal: record.goal, state: record.state, nextStep: record.nextStep, iterations: record.iterations, updatedAt: record.updatedAt }
-  return composeMissionView({ workspace, runObjective, runLifecycle, snapshot, memoryRefs: memory, executions, evidenceDigest, model, card, now: clock.now() })
+  return composeMissionView({ workspace, runObjective, runLifecycle, git, memoryRefs: memory, executions, evidenceDigest, model, card, now: clock.now() })
 }
 
 function buildMissionRow(view: missionContracts.MissionView | null): MissionRow | null {
@@ -93,7 +90,7 @@ function buildMissionRow(view: missionContracts.MissionView | null): MissionRow 
   let detail: string[] = [
     `mission: ${view.missionId}${itemGap.GAP}goal[${view.goal.source}]: ${view.goal.text ?? "\u{2014}"}`,
     `model: ${view.policy.model ?? "\u{2014}"} (the session model)`,
-    `fingerprint: ${fingerprint.available ? `${fingerprint.branch ?? "?"}@${fingerprint.headSha == null ? "?" : fingerprint.headSha.slice(0, 8)}${itemGap.GAP}${fingerprint.changedCount} changed${itemGap.GAP}${fingerprint.provenance ?? ""}` : "unavailable"}`,
+    `fingerprint: ${fingerprint.available ? `${fingerprint.branch ?? "?"}@${fingerprint.headSha == null ? "?" : fingerprint.headSha.slice(0, 8)}${itemGap.GAP}${fingerprint.changedCount} changed` : "unavailable"}`,
     `evidence: ${view.evidence.available ? `digest ${(view.evidence.treeDigest ?? "").slice(0, 12)}` : "unavailable"}`,
   ]
   for (const ref of view.memory) {

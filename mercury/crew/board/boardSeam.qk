@@ -278,6 +278,14 @@ function quiet(): int uses files, random, clock {
   return 0
 }
 
+function leaves() uses files, random, clock {
+  saved()
+  if (quietIn() == null) {
+    return
+  }
+  clock.wait(settle(), clock.NO_DEADLINE)
+}
+
 function wholeAtEnd() uses files, random, clock {
   if (quietIn() == null) {
     return
@@ -348,7 +356,7 @@ function wholeAfterADeath(record: string) uses files, random {
 
 function saved() uses files, random, clock {
   const path = boardFile()
-  if (path == "" || boardStore.wave() == "") return
+  if (path == "" || boardStore.wave() == "" || crewFollows.on()) return
   clock.wait(queuePublication(path), clock.NO_DEADLINE)
 }
 
@@ -592,7 +600,7 @@ door function crewIsBack(): bool {
 }
 
 function dispatchWakes() uses files, shell, screen, network, clock, random, secrets {
-  if (!crewIsBack() || pauseGate.holds(pauseGate.PAUSE_GATE_MAIN_SEAT)) {
+  if (!crewIsBack() || crewFollows.on() || pauseGate.holds(pauseGate.PAUSE_GATE_MAIN_SEAT)) {
     return
   }
   const now = clock.now()

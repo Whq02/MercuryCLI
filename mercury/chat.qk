@@ -7,7 +7,7 @@ type Session = { user: int, model: int, crew: crew.Crew, fold: makeRequest.Turni
 
 type Chatting = { target: route.Target, selector: string, allowed: bool, kept: transcriptsWriter.Kept, status: int, pending: dialog.Part | null, effort: string, prompted: dialog.Part[], sendId?: string }
 
-type Screen = { state: AppStateStore.AppState, previous: compositor.Frame, standing?: frame.Standing, reader: keys.Reader, lines: TypedLine[], asked: bool, extensionLines?: TypedLine[], closing: bool, stopping: bool, sendingNow: bool, backgrounding: bool, reviving: bool, suspending: bool, continued: bool, columns: int, rows: int, painted: int, built: int, due: int, rail: HelmLanesRail.Moves, glows: bool, fed: int, capture: bool, pointerShape: bool, keyboard: capabilities.KeyboardModes, noted: string, zones: click.Zone[], pane: pane.Pane, copying: string, opening: string, opens: int, popup: PopupGutter.PopupGeometry | null, slot: PopupGutter.PopupGeometry | null, boarded: int, title: string, mark: string, turns: int, shape: string, system: string, accel: ScrollKeybindingHandler.WheelAccelState, away: bool, editing: string | null, used: string[], imaging: Imaging | null, processingImage?: Imaging, imageKeys: keys.Key[], clipboardHint: useClipboardImageHint.Hint, draft: Drafted, completing: Completing | null, interacted: int, focusSeen: bool, pingAt: int, routing: string, commanding: int, renewing: bool, wake: int }
+type Screen = { state: AppStateStore.AppState, previous: compositor.Frame, standing?: frame.Standing, reader: keys.Reader, lines: TypedLine[], asked: bool, extensionLines?: TypedLine[], closing: bool, stopping: bool, sendingNow: bool, backgrounding: bool, reviving: bool, suspending: bool, continued: bool, columns: int, rows: int, painted: int, built: int, due: int, rail: HelmLanesRail.Moves, glows: bool, fed: int, capture: bool, pointerShape: bool, keyboard: capabilities.KeyboardModes, noted: string, zones: click.Zone[], pane: pane.Pane, copying: string, opening: string, opens: int, popup: PopupOverlay.PopupGeometry | null, slot: PopupOverlay.PopupGeometry | null, boarded: int, title: string, mark: string, turns: int, shape: string, system: string, accel: ScrollKeybindingHandler.WheelAccelState, away: bool, editing: string | null, used: string[], imaging: Imaging | null, processingImage?: Imaging, imageKeys: keys.Key[], clipboardHint: useClipboardImageHint.Hint, draft: Drafted, completing: Completing | null, interacted: int, focusSeen: bool, pingAt: int, routing: string, commanding: int, renewing: bool, wake: int }
 
 type Completing = { input: string, at: int }
 
@@ -695,7 +695,7 @@ door function rewindStats(userMessageId: string, stats: rewindStats.CodeStats | 
   if (open == null || open.kind != "rewind" || open.rewind.phase != "confirm" || RewindPicker.idOf(RewindPicker.chosen(open.rewind)) != userMessageId) {
     return
   }
-  app.state.composer.surface = { kind: "rewind", rewind: { ...open.rewind, storeStats: stats } }
+  app.state.composer.surface = { kind: "rewind", rewind: { ...open.rewind, storeStats: stats, unanswered: stats == null } }
 }
 
 door function rewindDone(staged: bool, undone?: dialog.Turn): bool uses files, shell {

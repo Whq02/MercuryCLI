@@ -17,6 +17,13 @@ function named(t: schema.Tree, id: int): bool {
   return false
 }
 
+function survey(mut t: schema.Tree) {
+  t.landing = false
+  for (let id = 0; id < t.nodes.length && !t.landing; id += 1) {
+    t.landing = t.nodes[id].tag == tag.TRY_STMT && named(t, id)
+  }
+}
+
 function lastly(t: schema.Tree, id: int): bool {
   return t.nodes[ast.tail(t, id, 1)[0]].text.startsWith(stmtparse.STOP)
 }

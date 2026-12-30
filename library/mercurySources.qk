@@ -3,9 +3,16 @@ function compiler(): string[] uses files fails NotFound | Denied {
 }
 
 function application(): string[] uses files fails NotFound | Denied {
+  return discover(false)
+}
+
+function discover(batch: bool): string[] uses files fails NotFound | Denied from builder {
+  const roots = ["mercury", "secure"]
   let found: string[] = []
-  walk("mercury", found)
-  walk("secure", found)
+  if (!batch || !gather(roots, found)) {
+    found = []
+    for (const folder of roots) { walk(folder, found) }
+  }
   found.sort()
   for (const path of listed("library", "download")) {
     if (path != "library/models.qk" && path != "library/builder.qk" && path != "library/seedstop.qk" && path != "library/modelCatalogue.qk" && path != "library/reference.qk") {
@@ -45,4 +52,74 @@ function walk(folder: string, mut found: string[]) uses files fails NotFound | D
       found.push(path)
     }
   }
+}
+
+const BATCH = 128
+
+function gather(roots: string[], mut found: string[]): bool uses files from mercurySources {
+  let folders = roots.slice()
+  let at = 0
+  while (at < folders.length) {
+    const group = folders.slice(at, at + BATCH)
+    at += group.length
+    const listings = files.lists(group.join("\0"))
+    for (let i = 0; i < group.length; i += 1) {
+      if (!listings[i].read) { return false }
+      for (const entry of listings[i].entries) {
+        if (entry.kind == "folder") {
+          folders.push(`${group[i]}/${entry.name}`)
+        } else if (entry.kind == "file" && entry.name.endsWith(".qk")) {
+          found.push(`${group[i]}/${entry.name}`)
+        }
+      }
+    }
+  }
+  return true
+}
+
+function different(prior: Map<string, string>, group: string[]): int[] uses files from mercurySources {
+  const limit = 524288
+  const parts = files.parts(group.join("\0"), limit, "") catch { [] }
+  let changed: int[] = []
+  for (let k = 0; k < group.length; k += 1) {
+    if (k >= parts.length || !parts[k].read || parts[k].text.length >= limit || prior.get(group[k]) != parts[k].text) {
+      changed.push(k)
+    }
+  }
+  return changed
+}
+
+function refresh(paths: string[], prior: Map<string, string>): Map<string, string> | null uses files from builder {
+  if (paths.length != prior.size) { return sources(paths, prior) }
+  const width = 24
+  let groups: string[][] = []
+  for (let at = 0; at < paths.length; at += width) { groups.push(paths.slice(at, at + width)) }
+  let changes: int[][] = []
+  for (const group of groups) { changes.push(arena different(prior, group)) }
+  let given = prior
+  for (let i = 0; i < groups.length; i += 1) {
+    for (const k of changes[i]) {
+      const path = groups[i][k]
+      if (!prior.has(path)) { return sources(paths, prior) }
+      const text = files.read(path) catch { return null }
+      given.set(path, text)
+    }
+  }
+  return given
+}
+
+function sources(paths: string[], prior: Map<string, string>): Map<string, string> | null uses files from mercurySources {
+  const limit = 65536
+  let given: Map<string, string> = new Map()
+  for (let at = 0; at < paths.length; at += BATCH) {
+    const group = paths.slice(at, at + BATCH)
+    const parts = files.parts(group.join("\0"), limit, "") catch { return null }
+    for (let k = 0; k < group.length; k += 1) {
+      const path = group[k]
+      const text = k < parts.length && parts[k].read && parts[k].text.length < limit ? parts[k].text : files.read(path) catch { return null }
+      const before = prior.get(path)
+      given.set(path, before != null && before == text ? before : text)
+    }
+  }
+  return given
 }

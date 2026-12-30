@@ -193,9 +193,9 @@ function inside(p: Picker, inner: int, room: int, tok: mercuryTokens.Tokens): st
 
 function draw(p: Picker, hostColumns: int, hostRows: int, plain: bool): Drawn {
   const tok = useMercuryTokens.tokens()
-  const width = PopupGutter.popupWidth(panelWidth(hostColumns), hostColumns)
+  const width = PopupOverlay.popupWidth(panelWidth(hostColumns), hostColumns)
   const inner = max(1, width - 4)
   const foot = footer(p, results(p).length).map(line => color.paint(wrap.clip(line, inner, "\u{2026}"), tok.textMuted))
-  const lines = [widgetsComponents.ProductLockup(p.view, "", " \u{2014} ", plain, tok), ...inside(p, inner, max(1, hostRows - 2 * PopupGutter.POPUP_GUTTER - 4 - foot.length), tok), "", ...foot]
+  const lines = [widgetsComponents.ProductLockup(p.view, "", " \u{2014} ", plain, tok), ...inside(p, inner, max(1, hostRows - 2 * PopupOverlay.HOST_INSET - 4 - foot.length), tok), "", ...foot]
   return { rows: compositor.box(lines, width, lines.length + 2, color.ink(tok.borderStrong), 1), width }
 }

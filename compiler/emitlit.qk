@@ -35,11 +35,21 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     const arms = arm < 0 ? emitexpr.arms(t, b, ty) : [arm]
     ilist.heap(p)
     if (arm < 0) {
-      emitexpr.value(t, b, p, t.nodes[entries[0]].kids[0])
+      rowviews.light(t, b, p, t.nodes[entries[0]].kids[0])
       ilist.call(p, "rt_record.copy", 2)
     } else {
-      ilist.shape(p, arm)
-      ilist.call(p, "rt_record.make", 2)
+      ilist.op(p, opcode.SHAPE, arm, flat(t, arm) ? "flat" : "")
+      const ready = settled(t, arm, entries, pair)
+      ilist.call(p, ready < 0 ? "rt_record.make" : "rt_record.blank", 2)
+      for (let i = ready; i >= 0 && i < entries.length; i += 1) {
+        if (emitexpr.marked(t, arm, i)) {
+          ilist.dup(p)
+          ilist.number(p, layout.FIELDS + flat.slot(t, arm, i) * 8)
+          ilist.binary(p, "+")
+          ilist.number(p, 0)
+          ilist.put(p)
+        }
+      }
     }
     holds.made(p)
     for (let i = 0; i < entries.length; i += 1) {
@@ -47,9 +57,14 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       const item = pair ? entries[i] : t.nodes[entries[i]].kids[0]
       const at = emitexpr.settled(t, arms, ast.key(t, pair ? t.nodes[arm].kids[i] : entries[i]))
       const key = b.fields.get(name)
-      if (at >= 0) {
+      if (at >= 0 && flat.inner(t, t.nodes[arms[0]].kids[at]) >= 0) {
+        const to = ilist.temp(p)
         ilist.dup(p)
-        ilist.number(p, layout.FIELDS + at * 8)
+        ilist.save(p, to)
+        rowviews.settle(t, b, p, flat.inner(t, t.nodes[arms[0]].kids[at]), { slot: to, word: flat.slot(t, arms[0], at), kind: rowviews.BLOCK }, item)
+      } else if (at >= 0) {
+        ilist.dup(p)
+        ilist.number(p, layout.FIELDS + flat.slot(t, arms[0], at) * 8)
         ilist.binary(p, "+")
         if (!jobemit.ready(t, p, item, tickets, i)) { emitexpr.value(t, b, p, item) }
         if (arm < 0 && emitexpr.marked(t, arms[0], at)) {
@@ -79,4 +94,25 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   } else {
     joins.value(t, b, p, id)
   }
+}
+
+function settled(t: schema.Tree, arm: int, entries: int[], pair: bool): int {
+  const fields = t.nodes[arm].kids
+  if (entries.length != fields.length) { return -1 }
+  let direct = 0
+  for (let i = 0; i < entries.length; i += 1) {
+    const entry = t.nodes[entries[i]]
+    if (!pair && ast.key(t, entries[i]) != ast.key(t, fields[i])) { return -1 }
+    const item = pair ? entries[i] : entry.kids[0]
+    const kind = t.nodes[item].tag
+    if (direct == i && (t.nodes[item].m & 15) == 0 && (kind == tag.INTEGER || kind == tag.BOOL_LIT || kind == tag.STRING_LIT || kind == tag.NONE_LIT)) { direct += 1 }
+  }
+  return direct
+}
+
+function flat(t: schema.Tree, arm: int): bool {
+  for (const field of flat.leaves(t, arm)) {
+    if (!typekey.scalar(t.nodes[field].ty)) { return false }
+  }
+  return true
 }

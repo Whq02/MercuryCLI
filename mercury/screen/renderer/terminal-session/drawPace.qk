@@ -29,7 +29,7 @@ door function write(changed: string, width: int, height: int): bool uses screen,
     pace.crossing = (pace.crossing * 3 + clock.ticks() / 1000 - now) / 4
     return true
   }
-  const held = PopupGutter.held()
+  const held = PopupOverlay.held()
   if (!screen.write(held ? ASK + frame : frame, width, height)) return false
   pace = { ...pace, asked: held ? now : 0, armed: 0 }
   return true
@@ -42,7 +42,7 @@ door function listening(most: int): int uses screen, shell {
     pace.armed = 0
   }
   if (pace.armed == 0 && pace.asked == 0) {
-    if (!PopupGutter.held() || shell.env("TERM_PROGRAM") != "Apple_Terminal") {
+    if (!PopupOverlay.held() || shell.env("TERM_PROGRAM") != "Apple_Terminal") {
       return most
     }
     if (now >= pace.again) {

@@ -216,19 +216,109 @@ function open(h: block, host: text, port: number, limit: number): int {
   return fd < 0 ? fd : rt_handles.open(h, fd)
 }
 
-function send(h: block, fd: handle, ask: list): int {
+function slicePart(frame: block, offset: number, words: text, start: number, end: number): block {
+  const size = load(words + layout.LENGTH)
+  const a = rt_text.clip(start, size)
+  const b = rt_text.clip(end, size)
+  return span(frame, offset, words + layout.TEXT + a, b > a ? b - a : 0)
+}
+
+function integerPart(frame: block, offset: number, scratch: block, value: int): block {
+  let at = scratch + 32
+  let n = value < 0 ? value : -value
+  while (true) {
+    at -= 1
+    store8(at, 48 - n % 10)
+    n = n / 10
+    if (n == 0) { break }
+  }
+  if (value < 0) {
+    at -= 1
+    store8(at, 45)
+  }
+  return span(frame, offset, at, scratch + 32 - at)
+}
+
+function part(frame: block, offset: number, words: text): block {
+  return span(frame, offset, words + layout.TEXT, load(words + layout.LENGTH))
+}
+
+function span(frame: block, offset: number, bytes: block, size: number): block {
+  store(frame + offset, bytes)
+  store(frame + offset + 8, size)
+  store(frame + 8, load(frame + 8) + size)
+  return frame
+}
+
+function chunk(h: block, native: handle, parts: block): int {
+  let last = parts
+  let room = CHUNK
+  while (load(last + 8) < room) {
+    room -= load(last + 8)
+    last += 16
+  }
+  if (last == parts) { return rt_os.netSend(native, load(parts), CHUNK) }
+  const length = load(last + 8)
+  store(last + 8, room)
+  const sent = rt_os.netBatch(h, native, parts, (last - parts) / 16 + 1, CHUNK)
+  store(last + 8, length)
+  return sent
+}
+
+function joined(h: block, native: handle, parts: block, count: number, size: number): int {
+  let first = parts
+  let n = count
+  let left = size
+  while (left > 0) {
+    const sent = n == 1 ? rt_os.netSend(native, load(first), left < CHUNK ? left : CHUNK) : left > CHUNK ? chunk(h, native, first) : rt_os.netBatch(h, native, first, n, left)
+    if (sent <= 0) { return sent == 0 ? -9 : sent }
+    if (sent == left) { return size }
+    left -= sent
+    let used = sent
+    while (used >= load(first + 8)) {
+      used -= load(first + 8)
+      first += 16
+      n -= 1
+    }
+    store(first, load(first) + used)
+    store(first + 8, load(first + 8) - used)
+  }
+  return size
+}
+
+function binary(frame: block, bytes: list, limit: int): block {
+  store(frame, 0)
+  store(frame + 8, limit)
+  store(frame + 16, bytes)
+  return frame
+}
+
+function send(h: block, fd: handle, ask: list, framed: bool): int {
   const native = connection(h, fd)
-  const limit = rt_heap.unbox(rt_list.get(ask, 1))
   if (native < 0) {
     return native
   }
+  if (framed && load(ask) < 0) { return joined(h, native, ask + 16, -load(ask), load(ask + 8)) }
+  const limit = framed ? load(ask + 8) : rt_heap.unbox(rt_list.get(ask, 1))
   if (limit < 1) {
     return -110
   }
-  const size = load(rt_list.get(ask, 0) + layout.LENGTH)
-  const raw = rt_heap.alloc(h, size)
-  pack(ask, raw)
+  const packed = framed ? load(ask) != 0 : load(ask + layout.LENGTH) > 2
+  const bytes = framed ? packed ? load(ask) : load(ask + 16) : rt_list.get(ask, 0)
+  const size = load(bytes + layout.LENGTH)
+  if (packed) {
+    return deliver(h, native, bytes + layout.TEXT, size, 0, limited(h, limit), 0, 0)
+  }
+  if (framed && size <= 4096) { return smallSend(h, native, bytes, size, limit) }
+  const raw = rt_heap.spare(h, size)
+  packList(bytes, raw, size)
   return rt_heap.freed(h, raw, deliver(h, native, raw, size, 0, limited(h, limit), 0, 0))
+}
+
+function smallSend(h: block, native: handle, bytes: list, size: number, limit: number): int {
+  const raw = stackSpare(4096)
+  packList(bytes, raw, size)
+  return deliver(h, native, raw, size, 0, limited(h, limit), 0, 0)
 }
 
 function pack(ask: list, raw: block) {
@@ -236,11 +326,31 @@ function pack(ask: list, raw: block) {
   const size = load(bytes + layout.LENGTH)
   if (load(ask + layout.LENGTH) > 2) {
     rt_bytes.copy(raw, bytes + layout.TEXT, size)
-    return
+  } else {
+    packList(bytes, raw, size)
   }
-  const words = load(bytes + layout.DATA)
-  for (let i = 0; i < size; i += 1) {
-    store8(raw + i, load(words + 8 * i))
+}
+
+function packList(bytes: list, raw: block, size: number) {
+  let src = load(bytes + layout.DATA)
+  let dst = raw
+  const end = raw + size
+  while (dst + 8 <= end) {
+    store8(dst, load(src))
+    store8(dst + 1, load(src + 8))
+    store8(dst + 2, load(src + 16))
+    store8(dst + 3, load(src + 24))
+    store8(dst + 4, load(src + 32))
+    store8(dst + 5, load(src + 40))
+    store8(dst + 6, load(src + 48))
+    store8(dst + 7, load(src + 56))
+    src += 64
+    dst += 8
+  }
+  while (dst < end) {
+    store8(dst, load(src))
+    src += 8
+    dst += 1
   }
 }
 
@@ -305,7 +415,9 @@ function receive(h: block, fd: handle, max: int, limit: number, packed: bool): i
   if (max < 1) {
     return rt_fail.stop(8)
   }
-  const native = connection(h, fd)
+  const found = rt_handles.locate(h, fd)
+  if (found == 0 || load(found) >= LISTENER) { return -9 }
+  const native = load(found)
   if (native < 0) {
     return native
   }
@@ -313,36 +425,81 @@ function receive(h: block, fd: handle, max: int, limit: number, packed: bool): i
     return -110
   }
   const room = max < CHUNK ? max : CHUNK
-  const raw = rt_heap.alloc(h, room < 64 ? 64 : room)
-  const end = rt_clock.deadline(h, limit < LONGEST ? limit : LONGEST)
-  let left = limit == 0 ? 0 : rt_clock.remaining(h, end)
-  let wait = left > 0 ? sliced(h, native, left) : left
-  while (wait < left && rt_os.arrived(h, native, wait) == 0) {
-    left = rt_clock.remaining(h, end)
-    if (left <= 0) {
-      return rt_heap.freed(h, raw, -110)
-    }
-    wait = sliced(h, native, left)
+  const ms = limit < LONGEST ? limit : LONGEST
+  const prompt = ms == 0 || load(h + rt_job.STATE) == 0
+  const small = prompt && room <= 8192
+  const end = ms == 0 ? 0 : rt_clock.deadline(h, ms)
+  if (small) {
+    const result = smallRead(h, native, room, ms, found, packed)
+    if (result > 0) { return result }
+    if (result != -110 || ms == 0) { return result }
   }
-  const got = rt_os.netRead(h, native, raw, room, left > 0 ? left : 0)
-  if (got < 0) {
-    return rt_heap.freed(h, raw, got)
+  const raw = rt_heap.spare(h, room)
+  let got = prompt && !small ? rt_os.netFirst(h, native, raw, room, ms, found) : -110
+  if (got == -110 && ms > 0) {
+    got = readBy(h, native, raw, room, end, rt_handles.local(found))
   }
-  if (packed) {
-    return rt_heap.freed(h, raw, rt_text.from(h, raw, got))
-  }
-  const list = rt_list.make(h, 0, got)
-  const words = load(list + layout.DATA)
-  for (let i = 0; i < got; i += 1) {
-    store(words + 8 * i, load8(raw + i))
-  }
-  store(list + layout.LENGTH, got)
-  return rt_heap.freed(h, raw, list)
+  return rt_heap.freed(h, raw, received(h, raw, got, packed))
 }
 
-function sliced(h: block, native: handle, left: number): number {
+function smallRead(h: block, native: handle, room: number, limit: number, found: slot, packed: bool): int {
+  const raw = stackSpare(8192)
+  return received(h, raw, rt_os.netFirst(h, native, raw, room, limit, found), packed)
+}
+
+function received(h: block, raw: block, got: number, packed: bool): int {
+  if (got < 0) { return got }
+  if (packed) { return rt_text.from(h, raw, got) }
+  const list = rt_list.make(h, 0, got)
+  let dst = load(list + layout.DATA)
+  let src = raw
+  const end = raw + got
+  while (src + 8 <= end) {
+    store(dst, load8(src))
+    store(dst + 8, load8(src + 1))
+    store(dst + 16, load8(src + 2))
+    store(dst + 24, load8(src + 3))
+    store(dst + 32, load8(src + 4))
+    store(dst + 40, load8(src + 5))
+    store(dst + 48, load8(src + 6))
+    store(dst + 56, load8(src + 7))
+    src += 8
+    dst += 64
+  }
+  while (src < end) {
+    store(dst, load8(src))
+    src += 1
+    dst += 8
+  }
+  store(list + layout.LENGTH, got)
+  return list
+}
+
+function readBy(h: block, native: handle, raw: block, room: number, end: number, home: bool): int {
+  let left = rt_clock.remaining(h, end)
+  while (left > 0) {
+    const wait = sliced(h, native, left, home)
+    if (wait == left) { return rt_os.netRead(h, native, raw, room, left) }
+    if (rt_os.arrived(h, native, wait) != 0) { return rt_os.netRead(h, native, raw, room, 0) }
+    left = rt_clock.remaining(h, end)
+  }
+  return -110
+}
+
+function sliced(h: block, native: handle, left: number, home: bool): number {
   const wait = rt_job.slice(h, left)
-  return wait > LOOKS_MS && line(native, false) != HOME ? LOOKS_MS : wait
+  return wait > LOOKS_MS && !home && line(native, false) != HOME ? LOOKS_MS : wait
+}
+
+function local(native: handle): bool {
+  const own = stackBytes(64)
+  const size = rt_os.netNames(native, own, own + 32)
+  return size != 0 && sameAddress(own, own + 32, size)
+}
+
+function sameAddress(own: block, other: block, size: number): bool {
+  const at = size == 16 ? 4 : 8
+  return rt_bytes.compare(own + at, other + at, size == 16 ? 4 : 16) == 0
 }
 
 function line(native: handle, slept: bool): int {
@@ -350,13 +507,11 @@ function line(native: handle, slept: bool): int {
   const peer = own + 32
   const now = own + 64
   const size = rt_os.netNames(native, own, peer)
-  const at = size == 16 ? 4 : 8
-  const bytes = size == 16 ? 4 : 16
-  if (size == 0 || rt_bytes.compare(own + at, peer + at, bytes) == 0) {
+  if (size == 0 || sameAddress(own, peer, size)) {
     return HOME
   }
   const way = rt_os.netWay(peer, size, now)
-  const moved = way && rt_bytes.compare(own + at, now + at, bytes) != 0
+  const moved = way && !sameAddress(own, now, size)
   const asked = rt_os.netAsked(native)
   const times = moved && rt_os.netGone(own, size) ? GONE_ASKS : moved || way && slept ? DOUBT_ASKS : asked == GONE_ASKS ? ASKS : asked
   if (times != asked) {

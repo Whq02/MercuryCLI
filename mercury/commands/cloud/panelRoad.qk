@@ -225,7 +225,7 @@ function liveQuestion(ask: llmHost.LlmHostAsk, plan: llmHost.LlmHostQuestion, li
 }
 
 function yes(ask: llmHost.LlmHostAsk, said: string, label: string): bool uses files, shell, clock, screen {
-  return ask({ step: "cloud-yes", title: "Your yes", found: said, willRun: "", rows: [{ value: "yes", label }, { value: "no", label: `No${itemGap.GAP}change nothing` }] }) == "yes"
+  return ask({ step: "cloud-yes", title: "Your yes", found: said, willRun: "", initial: "no", rows: [{ value: "yes", label }, { value: "no", label: `No${itemGap.GAP}change nothing` }] }) == "yes"
 }
 
 function typed(ask: llmHost.LlmHostAsk, step: string, title: string, found: string, initial: string): string | null uses files, shell, clock, screen {
@@ -530,7 +530,7 @@ function giveBudget(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit, session:
   if (current != null) {
     lines.push(ciBudget.status(current))
   }
-  const answer = ask({ step: "rent-confirm", title: cloudWords.ciGrant(name, ciBudget.amountText(proposed)), found: cloudWords.CI_SENDS, lines, willRun: "Take it back under CI. Closing this window ends the budget.", rows: [
+  const answer = ask({ step: "rent-confirm", title: cloudWords.ciGrant(name, ciBudget.amountText(proposed)), found: cloudWords.CI_SENDS, lines, willRun: "Take it back under CI. Closing this window ends the budget.", initial: "cancel", rows: [
     { value: "give", label: current != null ? `Change budget to ${ciBudget.amountText(proposed)}` : `Give ${ciBudget.amountText(proposed)} and start CI` },
     { value: "cancel", label: "Cancel" }
   ] })
@@ -576,7 +576,7 @@ function chooseCi(ask: llmHost.LlmHostAsk, session: string, standing: grant.CiGr
       rows.push({ value: "agent", label: active ? "Add a provider" : cloudWords.CI_CHOICE })
     }
     rows.push({ value: "manual", label: cloudWords.CI_MANUAL + (standing != null ? itemGap.GAP + standing.target : "") })
-    const plan: llmHost.LlmHostQuestion = active ? { step: "rent-confirm", title: "CI for this chat", found: budgets.map(budget => ciBudget.status(budget)).join("\n"), lines: [cloudWords.CI_RESERVE], willRun: cloudWords.CI_WITHDRAW, rows } : { step: "rent-confirm", title: "CI for this chat", found: "Give this chat a total dollar budget for CI, or choose the command and machine yourself.", initial: "agent", willRun: "", rows }
+    const plan: llmHost.LlmHostQuestion = active ? { step: "rent-confirm", title: "CI for this chat", found: budgets.map(budget => ciBudget.status(budget)).join("\n"), lines: [cloudWords.CI_RESERVE], initial: "change:" + ciBudget.vendorOf(budgets[0]), willRun: cloudWords.CI_WITHDRAW, rows } : { step: "rent-confirm", title: "CI for this chat", found: "Give this chat a total dollar budget for CI, or choose the command and machine yourself.", initial: "agent", willRun: "", rows }
     const choice = liveQuestion(ask, plan, active)
     if (choice != llmHost.WOKEN) {
       return choice
@@ -703,7 +703,7 @@ function setUpCi(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit): Next uses 
     lines.push(`CEILING${itemGap.GAP}a run rents only when the machine is ${presentation.money(ceiling)}/hr or less then${hourly != null && hourly > ceiling ? `${itemGap.GAP}it is ${presentation.money(hourly)}/hr now, so a run asked for now is refused` : ""}`)
   }
   lines.push(cloudWords.grants(runs), cloudWords.GRANT_KEYS, cloudWords.GRANT_DOLLARS, `STOP${itemGap.GAP}a run under RUNNERS here, or with mercury cloud down <runner>${itemGap.GAP}the grant ends with this session, or when you take it back here`)
-  const granted = ask({ step: "rent-confirm", title: "Grant this session CI runs", found: card[0], lines, willRun: "Nothing is rented now. A run starts when you ask for one in the chat.", rows: [{ value: "grant", label: `Grant ${numerals.plural(runs, "run")} on ${machine.target}` }, { value: "cancel", label: "Cancel" }] })
+  const granted = ask({ step: "rent-confirm", title: "Grant this session CI runs", found: card[0], lines, willRun: "Nothing is rented now. A run starts when you ask for one in the chat.", initial: "cancel", rows: [{ value: "grant", label: `Grant ${numerals.plural(runs, "run")} on ${machine.target}` }, { value: "cancel", label: "Cancel" }] })
   if (granted != "grant") {
     return { result: null, note: "" }
   }
@@ -773,7 +773,7 @@ function agentRun(run: int, args: string[], repo: string, ask: llmHost.LlmHostAs
   let card: string[] = []
   followed(() => cloudVerb.cloudCommand(args, { ...cloudVerb.options(), cwd: repo, mode: "ask", out: lineSink(lines), tell: (words: string) => {
     card = words.split("\n")
-  }, confirm: (asked: string) => ask({ step: "rent-confirm", title: "Start this agent", found: card[0] ?? "", lines: card.slice(1), willRun: asked, rows: [{ value: "start", label: "Start the agent" }, { value: "cancel", label: "Cancel" }] }) == "start", write: (line: string) => {
+  }, confirm: (asked: string) => ask({ step: "rent-confirm", title: "Start this agent", found: card[0] ?? "", lines: card.slice(1), willRun: asked, initial: "cancel", rows: [{ value: "start", label: "Start the agent" }, { value: "cancel", label: "Cancel" }] }) == "start", write: (line: string) => {
     const read = json.parse(line) catch { return }
     const runner = wirecore.text(read, "runner")
     if (wirecore.text(read, "type") == "lease" && runner != "") {
@@ -919,6 +919,13 @@ function openBox(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit, name: strin
     return e.message
   }
   return `box:${name} is forgotten`
+}
+
+function fromFirstRow(ask: llmHost.LlmHostAsk): llmHost.LlmHostAsk {
+  return question => {
+    const rows = question.rows ?? []
+    return ask(rows.length == 0 || rows.some(row => row.value == question.initial) ? question : { ...question, initial: rows[0].value })
+  }
 }
 
 function runCloudPanel(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit): llmHost.LlmHostResult uses files, shell, network, clock, random, screen, secrets {

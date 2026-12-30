@@ -1,16 +1,15 @@
 function mark(ptr: block): block {
-  if (ptr != 0 && load(ptr + layout.SHAPE) == 0 && load(ptr + layout.SHARED) == 0 && !rt_arena.borrowed(heap(), ptr)) {
-    store(ptr + layout.SHAPE, heap() + layout.STRING_SHAPE)
+  if (ptr != 0 && load(ptr) == 0 && !rt_arena.borrowed(heap(), ptr)) {
+    store32(ptr + layout.SHAPE, layout.STRING_SHAPE)
   }
   return ptr
 }
 
 function gain(ptr: block): int {
-  if (ptr != 0 && !rt_arena.borrowed(heap(), ptr)) {
-    const held = load(ptr + layout.SHARED)
-    if (held >= 0) {
-      store(ptr + layout.SHARED, held + 1)
-    }
+  if (ptr == 0) return 0
+  const held = load32(ptr + layout.SHARED)
+  if (held >= 0 && (load(heap() + rt_arena.TEAM) <= 0 || !rt_arena.borrowed(heap(), ptr))) {
+    store32(ptr + layout.SHARED, held + 1)
   }
   return ptr
 }
@@ -19,11 +18,25 @@ function lose(h: block, ptr: block): int {
   if (ptr == 0 || load(h + layout.COUNTED) == 0) {
     return 0
   }
-  const held = load(ptr + layout.SHARED)
+  const held = load32(ptr + layout.SHARED)
   if (held > 0) {
-    store(ptr + layout.SHARED, held - 1)
+    store32(ptr + layout.SHARED, held - 1)
   } else if (held == 0) {
-    release(h, ptr)
+    const code = load32(ptr + layout.SHAPE)
+    if (code > layout.STRING_SHAPE) {
+      const shape = forms() + code
+      const kind = load(shape)
+      if (kind > 0) {
+        if (load(shape + 8 + kind * 16) != 0) return release(h, ptr)
+      } else if (kind >= layout.STRING_TAG || kind == layout.BOX_TAG) {
+        return rt_heap.file(h, ptr)
+      } else if (kind == layout.INTS_TAG || kind == layout.BYTES_TAG) {
+        if (load(ptr + layout.DATA) != ptr + layout.ITEMS) return release(h, ptr)
+      } else {
+        return release(h, ptr)
+      }
+    }
+    return rt_heap.file(h, ptr)
   }
   return 0
 }
@@ -34,92 +47,243 @@ function clear(h: block, at: block): int {
   return lose(h, held)
 }
 
-function drop(ptr: block, todo: int): int {
-  if (ptr == 0) {
-    return todo
+function packed(top: block, child: block): block {
+  if (child == 0) return top
+  const held = load32(child + layout.SHARED)
+  if (held == 0) {
+    store(top, child)
+    return top + 8
   }
-  const held = load(ptr + layout.SHARED)
-  if (held != 0) {
-    if (held > 0) {
-      store(ptr + layout.SHARED, held - 1)
-    }
-    return todo
-  }
-  store(ptr + layout.SHARED, todo)
-  return ptr
+  if (held > 0) store32(child + layout.SHARED, held - 1)
+  return top
 }
 
-function each(at: block, count: number, todo: int): int {
-  let list = todo
+function each(at: block, count: number, pending: block): block {
+  let top = pending
   const end = at + count * 8
   for (let p = at; p < end; p += 8) {
-    list = drop(load(p), list)
+    top = packed(top, load(p))
+  }
+  return top
+}
+
+function rows(at: block, count: number, shape: block, pending: block): block {
+  let top = pending
+  const size = load(shape) * 8
+  const refs = rt_rows.refs(shape)
+  if (load(refs) == 0) return top
+  const first = load(refs) - layout.FIELDS
+  const end = at + count * size
+  if (load(refs + 8) == 0) {
+    for (let item = at; item < end; item += size) { top = packed(top, load(item + first)) }
+    return top
+  }
+  const second = load(refs + 8) - layout.FIELDS
+  if (load(refs + 16) == 0) {
+    for (let item = at; item < end; item += size) {
+      top = packed(top, load(item + first))
+      top = packed(top, load(item + second))
+    }
+    return top
+  }
+  for (let item = at; item < end; item += size) {
+    for (let ref = refs; load(ref) != 0; ref += 8) {
+      top = packed(top, load(item + load(ref) - layout.FIELDS))
+    }
+  }
+  return top
+}
+
+function members(h: block, block: block, kind: number, data: block, start: block): block {
+  let top = start
+  if (kind == layout.REFS_TAG) {
+    top = each(data, load(block + layout.LENGTH), top)
+  } else if (kind == layout.ROWS_TAG) {
+    top = rows(data, load(block + layout.LENGTH), forms() + load32(block + layout.SHAPE) + 8, top)
+  } else if (kind == layout.MAP_INTS_TAG || kind == layout.MAP_REFS_TAG) {
+    const count = load(block + layout.LENGTH) + load(block + layout.HOLES)
+    const values = load(block + layout.VALUES)
+    if (load(block + layout.STRING_KEYS) != 0) top = each(data, count, top)
+    if (kind == layout.MAP_REFS_TAG) top = each(values, count, top)
+  } else if (kind == layout.JOB_TAG) {
+    if (load(block + rt_job.GIVES) != 0) top = each(block + rt_job.VALUE, 1, top)
+    top = each(block + rt_job.FAULT, 1, top)
+    top = each(block + rt_job.OWNER, 1, top)
+    top = each(block + rt_job.PROMPT, 1, top)
+    if (load(block + rt_job.PARK) != 0) rt_heap.file(h, load(block + rt_job.PARK))
+  }
+  return top
+}
+
+function release(h: block, ptr: block): int {
+  let block = ptr
+  let pending = 0
+  while (true) {
+    const code = load32(block + layout.SHAPE)
+    let top = block
+    if (code > layout.STRING_SHAPE) {
+      const shape = forms() + code
+      const kind = load(shape)
+      if (kind > 0) {
+        const refs = shape + 8 + kind * 16
+        if (load(refs) != 0) {
+          top = packed(top, load(block + load(refs)))
+          if (load(refs + 8) != 0) {
+            top = packed(top, load(block + load(refs + 8)))
+            for (let ref = refs + 16; load(ref) != 0; ref += 8) {
+              top = packed(top, load(block + load(ref)))
+            }
+          }
+        }
+      } else if (kind == layout.JOB_TAG) {
+        top = members(h, block, kind, block, block)
+      } else if (kind < layout.STRING_TAG && kind != layout.BOX_TAG) {
+        const data = load(block + layout.DATA)
+        if (data != 0) {
+          const inline = kind == layout.MAP_INTS_TAG || kind == layout.MAP_REFS_TAG ? data == block + layout.MAP_ITEMS : rt_heap.origin(block) == block + layout.ITEMS
+          top = members(h, block, kind, data, inline ? block : data)
+          if (!inline) {
+            rt_heap.file(h, block)
+            block = data
+          }
+        }
+      }
+    }
+    if (top != block) {
+      const first = load(block)
+      store(block, pending | 1)
+      pending = top - 8
+      block = first
+    } else {
+      rt_heap.file(h, block)
+      while (true) {
+        if (pending == 0) return 0
+        const next = load(pending)
+        if ((next & 1) == 0) {
+          block = next
+          pending -= 8
+          break
+        }
+        rt_heap.file(h, pending)
+        pending = next - 1
+      }
+    }
+  }
+}
+
+function narrowed(list: list, start: number, end: number, h: block): list {
+  const size = load(list + layout.LENGTH)
+  const low = rt_text.clip(start, size)
+  const high = rt_text.clip(end, size)
+  const count = high > low ? high - low : 0
+  if (settled(h, list, count)) {
+    const out = part(h, list, low, low + count)
+    lose(h, list)
+    return out
+  }
+  dropped(h, list, low + count, size)
+  dropped(h, list, 0, low)
+  store(list + layout.LENGTH, count)
+  rt_heap.advance(list, low, count, step(list))
+  return list
+}
+
+function closed(list: list, start: number, end: number, h: block): list {
+  const size = load(list + layout.LENGTH)
+  const low = rt_text.clip(start, size)
+  const high = rt_text.clip(end, size)
+  const count = low + size - high
+  if (high < low || settled(h, list, count)) {
+    const out = part(h, list, 0, low)
+    extended(h, out, part(h, list, high, size))
+    lose(h, list)
+    return out
+  }
+  dropped(h, list, low, high)
+  store(list + layout.LENGTH, count)
+  const width = step(list)
+  const data = load(list + layout.DATA)
+  if (width >= 8 && low < size - high) {
+    rt_bytes.copy(data + (high - low) * width, data, low * width)
+    rt_heap.advance(list, high - low, count, width)
+  } else {
+    rt_bytes.copy(data + low * width, data + high * width, (size - high) * width)
   }
   return list
 }
 
-function release(h: block, ptr: block): int {
-  let todo = ptr
-  while (todo != 0) {
-    const block = todo
-    todo = load(block + layout.SHARED)
-    const shape = load(block + layout.SHAPE)
-    const kind = shape == 0 ? layout.STRING_TAG : load(shape)
-    if (kind > 0) {
-      let heap = shape + 16
-      const end = block + layout.FIELDS + kind * 8
-      for (let field = block + layout.FIELDS; field < end; field += 8) {
-        if (load(heap) != 0) {
-          todo = drop(load(field), todo)
-        }
-        heap += 16
-      }
-    } else if (kind == layout.INTS_TAG || kind == layout.REFS_TAG) {
-      const data = load(block + layout.DATA)
-      if (kind == layout.REFS_TAG) {
-        todo = each(data, load(block + layout.LENGTH), todo)
-      }
-      if (data != block + layout.ITEMS) {
-        rt_heap.free(h, data)
-      }
-    } else if (kind == layout.MAP_INTS_TAG || kind == layout.MAP_REFS_TAG) {
-      const keys = load(block + layout.DATA)
-      if (keys != 0) {
-        const count = load(block + layout.LENGTH) + load(block + layout.HOLES)
-        if (load(block + layout.STRING_KEYS) != 0) {
-          todo = each(keys, count, todo)
-        }
-        if (kind == layout.MAP_REFS_TAG) {
-          todo = each(load(block + layout.VALUES), count, todo)
-        }
-        if (keys != block + layout.MAP_ITEMS) rt_heap.free(h, keys)
-      }
-    } else if (kind == layout.JOB_TAG) {
-      if (load(block + rt_job.GIVES) != 0) {
-        todo = drop(load(block + rt_job.VALUE), todo)
-      }
-      todo = drop(load(block + rt_job.FAULT), todo)
-      todo = drop(load(block + rt_job.OWNER), todo)
-      todo = drop(load(block + rt_job.PROMPT), todo)
-      if (load(block + rt_job.PARK) != 0) {
-        rt_heap.free(h, load(block + rt_job.PARK))
-      }
-    }
-    rt_heap.free(h, block)
+function inserted(list: list, start: number, end: number, h: block): list {
+  const size = load(list + layout.LENGTH) - 1
+  const low = rt_text.clip(start, size)
+  const high = rt_text.clip(end, size)
+  if (high < low || settled(h, list, low + 1 + size - high)) {
+    const out = part(h, list, 0, low)
+    extended(h, out, part(h, list, size, size + 1))
+    extended(h, out, part(h, list, high, size))
+    lose(h, list)
+    return out
   }
-  return 0
+  dropped(h, list, low, high)
+  const width = step(list)
+  const data = load(list + layout.DATA)
+  const item = stackBytes(64)
+  rt_bytes.copy(item, data + size * width, width)
+  if (high != low + 1) rt_bytes.copy(data + (low + 1) * width, data + high * width, (size - high) * width)
+  rt_bytes.copy(data + low * width, item, width)
+  store(list + layout.LENGTH, low + 1 + size - high)
+  return list
+}
+
+function extended(h: block, list: list, rest: list) {
+  const kind = load(forms() + load32(list + layout.SHAPE))
+  if (kind == layout.BYTES_TAG) { rt_flags.extend(h, list, rest) } else if (kind == layout.ROWS_TAG) { rt_rows.extend(h, list, rest) } else { rt_list.extend(h, list, rest) }
+  lose(h, rest)
+}
+
+function settled(h: block, list: list, count: number): bool {
+  return load32(list + layout.SHARED) != 0 || rt_arena.borrowed(h, list) || count * 3 < load(list + layout.CAPACITY)
+}
+
+function part(h: block, list: list, start: number, end: number): list {
+  const kind = load(forms() + load32(list + layout.SHAPE))
+  return kind == layout.BYTES_TAG ? rt_flags.slice(h, list, start, end) : kind == layout.ROWS_TAG ? rt_rows.slice(h, list, start, end) : rt_sequence.slice(h, list, start, end)
+}
+
+function step(list: list): number {
+  const kind = load(forms() + load32(list + layout.SHAPE))
+  return kind == layout.BYTES_TAG ? 1 : kind == layout.ROWS_TAG ? rt_rows.width(list) : 8
+}
+
+function dropped(h: block, list: list, start: number, end: number) {
+  const shape = forms() + load32(list + layout.SHAPE)
+  const kind = load(shape)
+  if (start == end || load(h + layout.COUNTED) == 0 || kind != layout.REFS_TAG && kind != layout.ROWS_TAG) return
+  const width = step(list)
+  const from = load(list + layout.DATA) + start * width
+  if (kind == layout.REFS_TAG) {
+    column(h, from, end - start, width)
+    return
+  }
+  for (let ref = rt_rows.refs(shape + 8); load(ref) != 0; ref += 8) { column(h, from + load(ref) - layout.FIELDS, end - start, width) }
+}
+
+function column(h: block, start: block, count: number, step: number) {
+  for (let slot = start + (count - 1) * step; slot >= start; slot -= step) {
+    lose(h, load(slot))
+  }
 }
 
 function kind(ptr: block): int {
-  const shape = load(ptr + layout.SHAPE)
-  return shape == 0 ? layout.STRING_TAG : load(shape)
+  const shape = forms() + load32(ptr + layout.SHAPE)
+  return load(shape)
 }
 
 function unique(h: block, ptr: int): int {
   if (ptr != 0) {
-    if (load(ptr + layout.SHARED) != 0 || rt_arena.borrowed(h, ptr)) {
-      const kind = load(load(ptr + layout.SHAPE))
-      const copy = kind >= 0 ? rt_record.copy(h, ptr) : kind == layout.INTS_TAG || kind == layout.REFS_TAG ? rt_list.copy(h, ptr) : rt_map.copy(h, ptr)
+    if (load32(ptr + layout.SHARED) != 0 || load(h + rt_arena.TEAM) > 0 && rt_arena.borrowed(h, ptr)) {
+      if (load(h + rt_heap.FRAMES) != 0 && rt_sequence.sorted(h, ptr)) return ptr
+      const kind = load(forms() + load32(ptr + layout.SHAPE))
+      const copy = kind >= 0 ? rt_record.copy(h, ptr) : kind == layout.INTS_TAG || kind == layout.REFS_TAG ? rt_list.copy(h, ptr) : kind == layout.BYTES_TAG ? rt_flags.copy(h, ptr) : kind == layout.ROWS_TAG ? rt_rows.copy(h, ptr) : rt_map.copy(h, ptr)
       lose(h, ptr)
       return copy
     }
@@ -154,9 +318,14 @@ function until(a: list, b: list): int {
   }
   const right = load(b + layout.LENGTH)
   const most = left < right ? left : right
+  if (load(forms() + load32(a + layout.SHAPE)) == layout.ROWS_TAG) {
+    let same = 0
+    while (same < most && alike(rt_rows.width(a), rowed(a, same), rowed(b, same), forms() + load32(a + layout.SHAPE) + 8)) { same += 1 }
+    return same
+  }
   const first = load(a + layout.DATA)
   const second = load(b + layout.DATA)
-  const deep = load(load(a + layout.SHAPE)) == layout.REFS_TAG
+  const deep = load32(a + layout.SHAPE) == layout.REFS_SHAPE
   let i = 0
   while (i < most) {
     const x = load(first + i * 8)
@@ -167,6 +336,17 @@ function until(a: list, b: list): int {
     i += 1
   }
   return most
+}
+
+function rowed(list: list, index: number): block {
+  return load(list + layout.DATA) + index * rt_rows.width(list)
+}
+
+function alike(size: number, a: block, b: block, shape: block): bool {
+  for (let i = 0; i < size; i += 8) {
+    if (load(a + i) != load(b + i) && (load(shape + 16 + i * 2) == 0 || same(load(a + i), load(b + i)) == 0)) { return false }
+  }
+  return true
 }
 
 function level(cell: slot, a: int, b: text): int {
@@ -187,13 +367,23 @@ function level(cell: slot, a: int, b: text): int {
   if (shape == layout.BOX_TAG || other == layout.BOX_TAG) {
     return shape == other && load(a + layout.FIELDS) == load(b + layout.FIELDS) ? 1 : 0
   }
-  const list = shape == layout.INTS_TAG || shape == layout.REFS_TAG
+  const list = shape == layout.INTS_TAG || shape == layout.REFS_TAG || shape == layout.BYTES_TAG || shape == layout.ROWS_TAG
   if (shape != other || !list && load(a + layout.STRING_KEYS) != load(b + layout.STRING_KEYS)) {
     return 0
   }
   const size = load(a + layout.LENGTH)
   if (size != load(b + layout.LENGTH)) {
     return 0
+  }
+  if (shape == layout.BYTES_TAG) {
+    return rt_bytes.compare(load(a + layout.DATA), load(b + layout.DATA), size) == 0 ? 1 : 0
+  }
+  if (shape == layout.ROWS_TAG) {
+    const row = forms() + load32(a + layout.SHAPE) + 8
+    for (let k = 0; k < size * load(row); k += 1) {
+      if (item(cell, load(load(a + layout.DATA) + k * 8), load(load(b + layout.DATA) + k * 8), load(row + 16 + k % load(row) * 16)) == 0) { return 0 }
+    }
+    return 1
   }
   const deep = shape == layout.REFS_TAG || shape == layout.MAP_REFS_TAG ? 1 : 0
   if (!list) {
@@ -217,8 +407,8 @@ function level(cell: slot, a: int, b: text): int {
 }
 
 function fields(cell: slot, a: int, b: int, count: number): int {
-  const left = load(a + layout.SHAPE)
-  const right = load(b + layout.SHAPE)
+  const left = forms() + load32(a + layout.SHAPE)
+  const right = forms() + load32(b + layout.SHAPE)
   let i = 0
   while (i < count) {
     const key = load(left + 8 + i * 16)

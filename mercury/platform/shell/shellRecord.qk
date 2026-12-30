@@ -147,18 +147,8 @@ function versionShaped(version: string): bool {
   return i + 1 < version.length && version[i + 1] >= "0" && version[i + 1] <= "9"
 }
 
-function zshNamedBeforeBash(shells: (string | null)[]): string | null uses files {
-  for (const shell of shells) {
-    const name = filesPath.afterSlash(shell ?? "")
-    if (name == "bash") {
-      return null
-    }
-    if (shell == null || name != "zsh" || !folders.exists(shell)) {
-      continue
-    }
-    return shell
-  }
-  return null
+function zshAt(shell: string | null): string | null uses files {
+  return shell != null && filesPath.afterSlash(shell) == "zsh" && folders.exists(shell) ? shell : null
 }
 
 function systemBashCandidates(): string[] uses files, shell {
@@ -176,8 +166,13 @@ function systemBashCandidates(): string[] uses files, shell {
 function posixSystemRecord(): ShellRecord uses files, shell, clock fails NoShell {
   const pack = bashPack.resolveBashPackDir()
   if (pack.state == "ok") {
-    const version = startedBashVersion(pack.binaryPath)
+    const program = programAnswers.programOf(pack.binaryPath, "bash")
+    const known = programAnswers.kept(program)
+    const version = known ?? startedBashVersion(pack.binaryPath)
     if (version != null) {
+      if (known == null) {
+        programAnswers.keep(program, version)
+      }
       return { path: pack.binaryPath, dialect: "bash", version, origin: "shipped" }
     }
     passOver(`the bash Mercury ships, ${pack.binaryPath}, does not start`)

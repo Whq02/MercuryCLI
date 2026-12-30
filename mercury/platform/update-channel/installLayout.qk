@@ -6,13 +6,15 @@ type PointerSwitch = { previous: string | null, priorPrevious: string | null }
 
 type LockResult = { state: "acquired", lock: int } | { state: "held" } | { state: "failed", note: string, remedy: string }
 
-type InstallOutcome = { state: "installed", previous: string | null } | { state: "failed", stage: string, note: string, held: string, previous: string | null, restored: bool }
+type InstallOutcome = { state: "installed", previous: string | null } | { state: "failed", stage: string, note: string, held: string, remedy: string, previous: string | null, restored: bool }
 
 type Promotion = { target: string, backup: string, staging: string }
 
 const NATIVE_TRIAL_TIMEOUT_MS = 60000
 
 const HELD_FILE_RETRY_DELAYS_MS = [50, 100, 200]
+
+const FREE_DISK_SPACE = "free disk space"
 
 const WIN32_NATIVE_COMMAND = "mercury.exe"
 
@@ -309,9 +311,15 @@ function acquireUpdateLock(roots: LayoutRoots): LockResult uses files {
     return { state: "held" }
   } catch (e: files.NotFound | files.Denied) {
     const code = e.kind == "Denied" ? e.code : ""
-    const remedy = code == "ENOSPC" || code == "EDQUOT" ? "free disk space" : `make sure you can write to ${roots.versionsDir}`
-    return { state: "failed", note: prompts.adapterNotWritten(e.path, code), remedy }
+    return { state: "failed", note: prompts.adapterNotWritten(e.path, code), remedy: writeRemedy(roots, e.path, code) }
   }
+}
+
+function writeRemedy(roots: LayoutRoots, path: string, code: string): string {
+  if (code == "ENOSPC" || code == "EDQUOT") {
+    return FREE_DISK_SPACE
+  }
+  return `make sure you can write to ${path.startsWith(roots.binDir) ? roots.binDir : roots.versionsDir}`
 }
 
 function releaseUpdateLock(lock: int) uses files {
@@ -520,8 +528,8 @@ function finishAfterExit(roots: LayoutRoots, version: string) uses files, shell 
   shell.detach([program, FINISH_COMMAND_CHANGE, String(shell.self())], { cwd: filesPath.homedir(), env: shell.environ() }) catch {}
 }
 
-function stopped(stage: string, note: string): InstallOutcome {
-  return { state: "failed", stage, note, held: "", previous: null, restored: false }
+function stopped(stage: string, note: string, remedy: string = ""): InstallOutcome {
+  return { state: "failed", stage, note, held: "", remedy, previous: null, restored: false }
 }
 
 function publish(roots: LayoutRoots, version: string, payload: Promotion | null, native: Promotion | null, progress: updateService.Progress, stagedShim: string): InstallOutcome uses files, shell, clock, screen {
@@ -531,6 +539,7 @@ function publish(roots: LayoutRoots, version: string, payload: Promotion | null,
   let stage = "staging"
   let note = ""
   let held = ""
+  let remedy = ""
   try {
     if (payload != null) {
       promote(payload)
@@ -566,7 +575,10 @@ function publish(roots: LayoutRoots, version: string, payload: Promotion | null,
     held = e.path
     note = pointerHeldWords(e.path)
   } catch (e: files.NotFound | files.Denied) {
-    note = stage == "command" ? `${roots.shimPath} could not be replaced` : prompts.adapterNotWritten(e.path, e.kind == "Denied" ? e.code : "")
+    const code = e.kind == "Denied" ? e.code : ""
+    const open = e.path == versionDir(roots, version) && stillRuns(roots, version)
+    note = open ? `Mercury ${version} still runs` : stage == "command" ? `${roots.shimPath} could not be replaced` : prompts.adapterNotWritten(e.path, code)
+    remedy = open ? `close the windows of Mercury ${version}` : writeRemedy(roots, e.path, code)
   }
   let recovery: string[] = []
   if (native != null && (nativeInstalled || folders.exists(native.backup))) {
@@ -594,9 +606,9 @@ function publish(roots: LayoutRoots, version: string, payload: Promotion | null,
     return stopped("restore", `${stage} failed: ${note}; ${recovery.join("; ")}`)
   }
   if (switched != null) {
-    return { state: "failed", stage, note, held, previous: switched.previous, restored: true }
+    return { state: "failed", stage, note, held, remedy, previous: switched.previous, restored: true }
   }
-  return { state: "failed", stage, note, held, previous: null, restored: false }
+  return { state: "failed", stage, note, held, remedy, previous: null, restored: false }
 }
 
 type ArchiveVouch = { name: string, sha256: string }
@@ -621,11 +633,11 @@ function installPayload(roots: LayoutRoots, source: string, version: string, sha
         files.chmod(binary, 0o755)
       }
       if (files.digest(binary) != sha256) {
-        return stopped("staging", `staged copy incomplete: ${binary} differs from the verified payload`)
+        return stopped("staging", `staged copy incomplete: ${binary} differs from the verified payload`, FREE_DISK_SPACE)
       }
       const fault = artifactVerify.chunkSetFault(staging, releaseTarget.commandFileFor(files.target()))
       if (fault != "") {
-        return stopped("staging", fault)
+        return stopped("staging", fault, FREE_DISK_SPACE)
       }
       if (!shared) {
         files.sync(binary)
@@ -664,7 +676,8 @@ function installPayload(roots: LayoutRoots, source: string, version: string, sha
     }
     return result
   } catch (e: files.NotFound | files.Denied) {
-    return stopped("staging", prompts.adapterNotWritten(e.path, e.kind == "Denied" ? e.code : ""))
+    const code = e.kind == "Denied" ? e.code : ""
+    return stopped("staging", prompts.adapterNotWritten(e.path, code), writeRemedy(roots, e.path, code))
   } finally {
     if (payload != null) {
       discard(payload.staging)
@@ -720,6 +733,20 @@ function runs(roots: LayoutRoots, version: string, running: peerProcess.Running[
     return false
   }
   return running.some(each => each.device == program.device && each.inode == program.inode)
+}
+
+function stillRuns(roots: LayoutRoots, version: string): bool uses files, shell {
+  if (!roots.isWindows) {
+    return false
+  }
+  const dir = versionDir(roots, version)
+  const real = files.realpath(dir) catch { dir }
+  const inside = hostPaths.foldPathCase(`${real}\\`)
+  const bin = files.realpath(roots.binDir) catch { roots.binDir }
+  const command = hostPaths.foldPathCase(`${bin}\\${WIN32_NATIVE_COMMAND}`)
+  const digest = recordedDigest(roots, version)
+  const programs = new Set(shell.processes().map(row => hostPaths.foldPathCase(shell.program(row.pid))))
+  return [...programs].some(program => program.startsWith(inside) || digest != "" && program.startsWith(command) && digestAt(program) == digest)
 }
 
 function pruneSupersededVersions(roots: LayoutRoots, live: string): PruneReport uses files, shell, clock {

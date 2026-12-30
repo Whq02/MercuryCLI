@@ -116,10 +116,19 @@ function supportedPython(version: string): bool {
   return major > 3 || (major == 3 && minor >= 10)
 }
 
+function answered(path: string, version: string): Availability {
+  return supportedPython(version) ? available("py", path, version) : unavailable("py", `${path} is ${version} — Python 3.10+ is required`)
+}
+
 function runProbe(path: string, env: Map<string, string>): Availability uses files, shell {
   const installer = pythonProject.storePythonInstallerAlias(path, env)
   if (installer != null) {
     return unavailable("py", `${path}: ${installer} is the Microsoft Store's Python installer, not a Python`)
+  }
+  const program = programAnswers.programOf(which.whichSync(path, "window") ?? path, "python")
+  const known = programAnswers.kept(program)
+  if (known != null) {
+    return answered(path, known)
   }
   try {
     const run = shell.run([path, "--version"], { timeout: PROBE_TIMEOUT_MS, env })
@@ -127,7 +136,8 @@ function runProbe(path: string, env: Map<string, string>): Availability uses fil
       return unavailable("py", `${path}: exit ${run.code}`)
     }
     const version = (run.stdout + run.stderr).trim()
-    return supportedPython(version) ? available("py", path, version) : unavailable("py", `${path} is ${version} — Python 3.10+ is required`)
+    programAnswers.keep(program, version)
+    return answered(path, version)
   } catch (e: shell.NotStarted) {
     const reason = e.code == 2 ? "ENOENT" : e.code == 13 ? "EACCES" : String(e.code)
     return unavailable("py", `${path}: spawn ${path} ${reason}`)

@@ -3,6 +3,7 @@ const UNKNOWN = "    "
 const DIGITS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".split("")
 const MOST_BYTES = 4194304
 const MOST_WHOLE_BYTES = 262144
+const COMPARE_MS = 1000
 
 type Row = { number: int, count: int, now: int, every: int }
 
@@ -340,13 +341,30 @@ function placesOf(was: string[], next: string[], changes: difference.Change[]): 
   return lineAnchors.placesAfter(was, next, changes.map(change => ({ start: change.before, removed: change.removed, added: change.added })))
 }
 
+function changesFrom(was: string[], next: string[]): difference.Change[] {
+  const found = difference.changesWithin(was, next, COMPARE_MS)
+  if (found != null) {
+    return found
+  }
+  const most = math.min(was.length, next.length)
+  let top = 0
+  while (top < most && was[top] == next[top]) {
+    top += 1
+  }
+  let end = 0
+  while (end < most - top && was[was.length - 1 - end] == next[next.length - 1 - end]) {
+    end += 1
+  }
+  return [{ before: top, removed: was.length - top - end, after: top, added: next.length - top - end }]
+}
+
 function moved(held: Held, now: Now): Held {
   const next = now.lines.map(sumOf)
   const apart = now.whole && !held.whole
   const top = apart && held.first > 1 ? [UNKNOWN] : []
   const was = [...top, ...held.lines, ...(apart ? [UNKNOWN] : [])]
   const above = held.first - 1 - top.length
-  const changes = difference.changes(was, next)
+  const changes = changesFrom(was, next)
   const spans: filesFile.EndingChange[] = changes.map(change => ({ start: change.before, removed: change.removed, added: change.added }))
   const places = lineAnchors.placesAfter(was, next, spans)
   const shown = shifted(held.shown, 0 - above)
@@ -435,7 +453,7 @@ function afterWrite(read: fileStateCache.FileState | null, own: fileStateCache.W
   let owed: readThrough.LineRange[] = []
   if (found != null && found.owed.length > 0) {
     const next = sumsOf(after)
-    owed = placed(found.owed, placesOf(found.lines, next, difference.changes(found.lines, next)))
+    owed = placed(found.owed, placesOf(found.lines, next, changesFrom(found.lines, next)))
   }
   const total = lineAnchors.anchorDomainLines(after).length
   const known = found?.numbers ?? start
@@ -449,7 +467,7 @@ function afterWrite(read: fileStateCache.FileState | null, own: fileStateCache.W
 }
 
 function changesOf(before: string, after: string): filesFile.EndingChange[] {
-  return difference.changes(lineAnchors.anchorDomainLines(before), lineAnchors.anchorDomainLines(after)).map(change => ({ start: change.before, removed: change.removed, added: change.added }))
+  return changesFrom(lineAnchors.anchorDomainLines(before), lineAnchors.anchorDomainLines(after)).map(change => ({ start: change.before, removed: change.removed, added: change.added }))
 }
 
 function told(held: Held, now: Now, room: int, around: int): News {

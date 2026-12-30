@@ -53,6 +53,8 @@ These options apply to the home screen also:
 | `-w parser` | Starts in its own copy of the project. See [Give a chat its own copy of the project](#give-a-chat-its-own-copy-of-the-project). |
 | `--chat` | Starts without the Session Manager. |
 
+On Windows, the path of a project folder must have 258 characters or less. If it has more, Mercury does not start there and tells you how many characters it has.
+
 `mercury --help` lists all options.
 
 ## Open an earlier chat
@@ -131,7 +133,7 @@ If a different chat works, the first `ctrl+c` shows `1 working session still run
 
 The chat that stopped is then below `parked` in the Session Manager. When you select it, the last line of the screen says `stopped: window closed`, or `stopped: Mercury closed` after `/exit`. Open it. Then write `continue`.
 
-Nothing starts by itself. Its crewmates stay `stopped` until you or the agent resume them. Its schedules stay paused until you resume them in `/schedule`.
+The turn does not continue by itself. The crewmates stay `stopped` until you or the agent resume them. The [schedules](SATURN.md) of the chat continue when you open it. A schedule that you paused stays paused.
 
 To keep a window open without the chat on the screen, press `shift+←` two times to go to the home screen: the chat continues there.
 
@@ -222,7 +224,7 @@ The first line of your first prompt is the name. After the second answer, Mercur
 
 Use `/handoff` when the task continues, and `/clear` for a new task. A new chat in a folder sees which models you used there and when the last chat ended. It does not read the old conversation.
 
-Memory is off by default. With `/memory on`, a new chat can also read the title and last request of the previous chat.
+Memory is off by default. With `/memory on`, a new chat can also read the title and last request of the previous chat. On Windows, if another program holds that file, the new chat starts without the title and the last request.
 
 If the agent works, `/clear` says `this session is mid-turn`. Press `esc` first.
 
@@ -282,4 +284,6 @@ The daemon is the background process that runs your sessions. Mercury starts it 
 | `mercury daemon stop` | Stops the daemon and all sessions. Your next prompt in a window starts it again. |
 | `mercury daemon restart` | Starts the daemon again when its sessions are complete. |
 
-When you update Mercury, each open chat continues in the new version between two of its steps. A chat that started a background command stays in its version until that command ends. `/restart` stops that chat with all that it started, also while the agent works, and opens it again in the new version. If there is no new version, the chat opens again in the same version.
+When you update Mercury, each open chat continues in the new version between two of its steps. Each crewmate follows at its own next step, so no crewmate waits for a different one. A long reply, a long command and a background command end in the version before. On Windows, a chat that started a background command stays in its version until that command ends.
+
+`/restart` stops a chat with all that it started, also while the agent works, and opens it again in the new version. If there is no new version, the chat opens again in the same version. Your prompts that still wait go to the agent when the chat opens again, one time each. If the chat does not stop in 20 seconds, Mercury opens it again when it stops.

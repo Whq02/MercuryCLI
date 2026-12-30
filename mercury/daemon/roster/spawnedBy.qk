@@ -1,15 +1,30 @@
 type CwdGate =
   | { kind: "ok" }
-  | { kind: "no", reason: string }
+  | { kind: "no", reason: string, missing?: bool }
 
 function assertSpawnCwd(cwd: string): CwdGate uses files {
   if (cwd == "") {
     return { kind: "ok" }
   }
-  try {
-    files.stat(cwd)
-    return { kind: "ok" }
-  } catch (e: NotFound | Denied) {
-    return { kind: "no", reason: `spawn cwd does not exist: ${cwd}` }
+  const refused = windowsPaths.noStartIn(cwd)
+  if (refused != null) {
+    return { kind: "no", reason: refused }
   }
+  const info = files.stat(cwd) catch {
+    NotFound => return { kind: "no", reason: `Its folder ${cwd} is no longer there.`, missing: true }
+    Denied => return denied(cwd)
+  }
+  if (info.kind != "folder") return { kind: "no", reason: `${cwd} is not a folder.` }
+  if (files.system() != "windows") {
+    try {
+      files.stat(`${cwd}/.`)
+    } catch (e: Denied) {
+      if (e.code == "EACCES" || e.code == "EPERM") return denied(cwd)
+    } catch (e: NotFound) {}
+  }
+  return { kind: "ok" }
+}
+
+function denied(cwd: string): CwdGate {
+  return { kind: "no", reason: `Mercury cannot open the folder ${cwd}. Restore access to it.` }
 }

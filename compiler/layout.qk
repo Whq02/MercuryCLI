@@ -1,26 +1,26 @@
 const SHAPE = 0
-const SHARED = 8
-const LENGTH = 16
-const CAPACITY = 24
-const DATA = 32
-const ITEMS = 40
-const TEXT = 24
-const FIELDS = 16
-const VALUES = 40
-const STRING_KEYS = 48
-const BUCKETS = 56
-const HOLES = 64
+const SHARED = 4
+const LENGTH = 8
+const CAPACITY = 16
+const DATA = 24
+const ITEMS = 32
+const TEXT = 16
+const FIELDS = 8
+const VALUES = 32
+const STRING_KEYS = 40
+const LAST_KEY = 48
+const HOLES = 56
 const MAP_ITEMS = HOLES + 8
 const LINEAR_KEYS = 8
 const NEXT = 0
 const LIMIT = 8
 const ENVIRONMENT = 96
-const STRING_SHAPE = 16
-const INTS_SHAPE = 24
-const REFS_SHAPE = 32
-const MAP_INTS_SHAPE = 40
-const MAP_REFS_SHAPE = 48
-const BOX_SHAPE = 56
+const STRING_SHAPE = 8
+const INTS_SHAPE = 16
+const REFS_SHAPE = 24
+const MAP_INTS_SHAPE = 32
+const MAP_REFS_SHAPE = 40
+const BOX_SHAPE = 48
 const SCREEN = 88
 const STRING_TAG = -1
 const INTS_TAG = -2
@@ -29,13 +29,19 @@ const MAP_INTS_TAG = -4
 const MAP_REFS_TAG = -5
 const BOX_TAG = -6
 const JOB_TAG = -7
+const BYTES_TAG = -8
+const ROWS_TAG = -9
 const CODE_KEY = -1
 const CELL_KEY = -2
 const WORD_KEY = -3
 const NATIVE_KEY = -4
 const JOB_KEY = -5
+const INNER_KEY = -6
 const STATIC = -1
 const PINNED = -2
+const LENT = -3
+const BORN = 0
+const FULL = -0x80000000
 const PENDING_LOOKUP = 104
 const WORKSPACE = 128
 const WATCH = 136
@@ -48,7 +54,7 @@ const EMPTY_INTS = 176
 const EMPTY_REFS = 216
 const SCRATCHED = 256
 const CONSTS = 264
-const JOB_SHAPE = 272
+const JOB_SHAPE = 56
 const HELD = 280
 const CAP = 288
 const GIVEN = 296
@@ -81,8 +87,28 @@ const CENSUS = SITE + 80
 const NATIVE = CENSUS + 8
 const HURT = NATIVE + 8
 const WITHIN = HURT + 8
+const BYTES_SHAPE = 64
+const EMPTY_BYTES = WITHIN + 8
+const GIVEN_ROW = EMPTY_BYTES + ITEMS
+const TURNS = GIVEN_ROW + 64
+const LOOPS = 64
+const TURN_CELL = 24
+const TURN_STATE = 48
+const TURN_TEAM = 4088
+const TURN_HALT = 224
+const TURN_WIDTH = 56
+const TURN_CHUNK = 4096
+const TURN_WORDS = 112
+const TURN_STRIDE = 120
+const TURN_POOL = 128
+const TURN_BYTES = 136
+const TURN_ROOM = 0x800000
+const TURN_STACK = FAULT_STACK * 2
+const TURN_WORKER = TURNS + LOOPS * 8
 const OPERATION = 127
 const MAILBOXES = 32
+const STRAYS = 40
+const FELL = 64
 const WORD = 0x80
 const PAIR = 0x100
 const SCALAR = 0x200
@@ -92,10 +118,16 @@ const ISSUES = 0x1000
 const ENDS = 0x2000
 const PRIVATE = 0x4000
 const TEXTS = 0x8000
+const FRAME = 0x10000
 const SHOWN = "shown"
 
 const SHORT_TEXT = 16
+const CHARACTER = TEXT + 8
 const FIRST_ITEMS = 2
+
+function descriptions(): int[] {
+  return [STRING_TAG, STRING_TAG, INTS_TAG, REFS_TAG, MAP_INTS_TAG, MAP_REFS_TAG, BOX_TAG, JOB_TAG, BYTES_TAG]
+}
 
 function listSpace(length: int): int {
   if (length < FIRST_ITEMS) { return FIRST_ITEMS }
@@ -109,7 +141,7 @@ function literalKey(length: int, first: int, last: int): int {
   return ((low ^ (low >> 32) ^ last) * prime) >> 32 & 0xffffffff
 }
 
-type Door = { operation: int, name: string, takes: string[], gives: string, raiser: string, then: string, call: string, ask: string, last: bool, env: bool, own: bool, fixed: bool, subject: int, word: int }
+type Door = { operation: int, name: string, takes: string[], gives: string, raiser: string, then: string, unpack: string, call: string, ask: string, last: bool, env: bool, own: bool, fixed: bool, subject: int, word: int }
 
 function doors(): string[] {
   return [
@@ -187,7 +219,7 @@ function doors(): string[] {
     "58 screen.rows(): int scalar private",
     "59 files.stat(string): rt_fileops.Stat raise rt_files.fault then rt_fileops.facts quiet",
     "60 files.part(string, int, int): string raise rt_files.fault pair quiet",
-    "61 files.partAt(string, int, int): rt_fileops.Seen raise rt_files.fault pair then rt_fileops.seen quiet",
+    "61 files.partAt(string, int, int): rt_fileops.Seen raise rt_files.fault pair then rt_fileops.seen unpack rt_fileops.partText quiet",
     "64 shell.self(): int scalar quiet",
     "65 shell.uid(): int scalar quiet",
     "66 shell.program(): string quiet",
@@ -240,7 +272,7 @@ function doors(): string[] {
     "100 files.truncate(string, int): void raise rt_files.fault pair",
     "101 files.writeAt(string, int, string): void raise rt_files.fault ask rt_door.placing",
     "102 files.listUnsorted(string): rt_fileops.Entry[] raise rt_files.fault then rt_fileops.entries quiet",
-    "103 files.notesFrom(string, int): rt_fileops.Notes raise rt_files.fault pair then rt_fileops.noted quiet",
+    "103 files.notesFrom(string, int): rt_fileops.Notes raise rt_files.fault pair then rt_fileops.noted unpack rt_fileops.noteText quiet",
     "110 files.parts(string, int, string): rt_fileops.Part[] raise rt_files.fault ask rt_door.placing then rt_fileops.parted quiet",
     "115 files.lists(string): rt_fileops.Listing[] then rt_fileops.listed quiet",
     "11 network.now(): int scalar quiet own",
@@ -291,6 +323,9 @@ function direct(): string[] {
     "0 network.kept(int): int call rt_handles.keep own",
     "0 network.taken(int): int call rt_handles.take own",
     "0 jobs.self(): int call rt_job.self",
+    "0 jobs.made(): int call rt_job.branchCutoff",
+    "0 jobs.inBranch(int, int): bool call rt_job.inBranch",
+    "0 jobs.endBranch(int, int): void call rt_job.endBranch",
     "0 jobs.signal(): int call rt_clock.signal",
     "0 jobs.wake(int): bool call rt_clock.wake",
     "0 jobs.heeds(int): bool call rt_job.heeds",
@@ -330,6 +365,10 @@ function direct(): string[] {
     "0 system.call.timed(int, string, int[], float[]): int call rt_native.mixed",
     "0 system.reals(int, string, int[], float[]): float[] call rt_native.reals",
     "0 system.addf32(int, int, int, int): void call rt_vector.add",
+    "0 system.mulf32(int, int, int, int): void call rt_vector.multiply",
+    "0 system.clampf32(int, int, int): void call rt_vector.clamped",
+    "0 system.minf32(int, int): float call rt_vector.least",
+    "0 system.maxf32(int, int): float call rt_vector.most",
     "0 system.norm(int, int, int, int, int, int, float): void call rt_vector.norm",
     "0 system.gelu(int, int): void call rt_vector.gelu",
     "0 system.mapFile(string, int): int call rt_native.mapFile",
@@ -344,12 +383,14 @@ function direct(): string[] {
     "0 system.gemm64(int, int, int, int, int, int, int, int, int, bool, float): void call rt_vector.gemm64",
     "0 system.gemvBatch(int, int, int, int, int, int, int, int, int, float): void call rt_vector.gemm",
     "0 system.argmax(int, int): int call rt_vector.argmax",
+    "0 system.orderedDots(int, int, int, int, int, int, int, bool): bool call rt_vector.orderedDots",
     "0 system.softmax(int, int, int): void call rt_vector.softmax",
     "0 system.softmax64(int, int, int): void call rt_vector.softmax64",
     "0 system.expandHalf(int, int, int): void call rt_vector.expandHalf",
     "0 system.expandQ5(int, int, int): void call rt_vector.expandQ5",
     "0 system.expandQ8(int, int, int): void call rt_vector.expandQ8",
     "0 system.gemvQ5(int, int, int, int, int): void call rt_vector.gemvQ5",
+    "0 system.gemmHalf(int, int, int, int, int, int, int): bool call rt_vector.gemmHalf",
     "0 system.gemmQ8(int, int, int, int, int, int, int): bool call rt_vector.gemmQ8",
     "0 system.dotQ5(int, int, int): float call rt_vector.dotQ5",
     "0 system.dotQ8(int, int, int): float call rt_vector.dotQ8",
@@ -357,6 +398,11 @@ function direct(): string[] {
     "0 system.dot64(int, int, int): float call rt_vector.dot64",
     "0 system.real(int, int): float call rt_native.real",
     "0 system.setReal(int, int, float): void call rt_native.setReal",
+    "0 system.setReals(int, int, float[], int, int): void call rt_native.setReals",
+    "0 system.setRows(int, int, record[], int, int): void call rt_native.setRows",
+    "0 system.setWords(int, int, int[], int, int): void call rt_native.setWords",
+    "0 system.takeReals(int, int, int): float[] call rt_native.takeReals",
+    "0 system.takeWords(int, int, int): int[] call rt_native.takeWords",
     "0 system.text(int): string call rt_native.text"
   ]
 }
@@ -380,7 +426,7 @@ function read(row: string): Door {
   for (let i = 0; i < space; i += 1) {
     operation = operation * 10 + row.charCodeAt(i) - 48
   }
-  let found: Door = { operation: operation, name: row.slice(space + 1, open), takes: [], gives: words[0], raiser: "", then: "", call: "", ask: "", last: false, env: false, own: false, fixed: false, subject: 0, word: operation }
+  let found: Door = { operation: operation, name: row.slice(space + 1, open), takes: [], gives: words[0], raiser: "", then: "", unpack: "", call: "", ask: "", last: false, env: false, own: false, fixed: false, subject: 0, word: operation }
   if (close > open + 1) {
     found.takes = row.slice(open + 1, close).split(", ")
   }
@@ -394,6 +440,9 @@ function read(row: string): Door {
       case "then":
         i += 1
         found.then = words[i]
+      case "unpack":
+        i += 1
+        found.unpack = words[i]
       case "call":
         i += 1
         found.call = words[i]

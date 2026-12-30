@@ -22,6 +22,7 @@ let widths: Map<string, Width> = new Map()
 let callSeq = 0
 let turns: Turns = { atWork: [], inLine: [] }
 let turnSeq = 0
+let reserved: Map<string, int> = new Map()
 let places = 1
 
 function admitted(had: Turns, most: int): Turns {
@@ -38,11 +39,40 @@ function admitted(had: Turns, most: int): Turns {
   return { atWork, inLine }
 }
 
+function entered(had: Turns, id: int, seat: string, most: int): Turns {
+  return admitted({ atWork: had.atWork, inLine: [...had.inLine, { id, seat, ticket: 0 }] }, most)
+}
+
+function without(had: Turns, id: int, most: int): Turns {
+  return admitted({ atWork: had.atWork.filter(held => held != id), inLine: had.inLine.filter(turn => turn.id != id) }, most)
+}
+
 door function enterTurn(seat: string, most: int): int {
+  const had = reserved.get(seat)
+  if (had != null) {
+    reserved.delete(seat)
+    return had
+  }
   places = max(1, most)
   turnSeq += 1
-  turns = admitted({ atWork: turns.atWork, inLine: [...turns.inLine, { id: turnSeq, seat, ticket: 0 }] }, places)
+  turns = entered(turns, turnSeq, seat, places)
   return turnSeq
+}
+
+door function reserveTurn(seat: string, most: int) {
+  places = max(1, most)
+  turnSeq += 1
+  turns = entered(turns, turnSeq, seat, places)
+  reserved.set(seat, turnSeq)
+}
+
+door function leaveReserved(seat: string) {
+  const had = reserved.get(seat)
+  if (had == null) {
+    return
+  }
+  reserved.delete(seat)
+  turns = without(turns, had, places)
 }
 
 door function turnTicket(id: int): int {
@@ -56,7 +86,7 @@ door function turnTicket(id: int): int {
 }
 
 door function leaveTurn(id: int) {
-  turns = admitted({ atWork: turns.atWork.filter(held => held != id), inLine: turns.inLine.filter(turn => turn.id != id) }, places)
+  turns = without(turns, id, places)
 }
 
 door function waitsTurn(seat: string): bool {

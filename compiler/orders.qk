@@ -1,0 +1,117 @@
+const MARK = "@"
+const TEXT = "text"
+const NUMBER = "number"
+const FAMILY = ["rt_ranks.sort", "rt_ranks.ranked", "rt_ranks.few", "rt_ranks.many", "rt_ranks.line", "rt_sequence.sort", "rt_sequence.guarded", "rt_sequence.order", "rt_sequence.runs", "rt_sequence.insert", "rt_sequence.merge", "rt_flags.sort", "rt_rows.sort", "rt_rows.arrange", "rt_rows.order", "rt_rows.runs", "rt_rows.insert", "rt_rows.merge"]
+
+function base(name: string): string {
+  const at = name.indexOf(MARK)
+  return at > 0 && FAMILY.indexOf(name.slice(0, at)) >= 0 ? name.slice(0, at) : ""
+}
+
+function part(parts: string[], at: int): int {
+  const value = at < parts.length ? parseInt(parts[at]) : null
+  return value == null ? 0 : value
+}
+
+function tail(called: string, parts: string[]): string {
+  if (called == "rt_ranks.line") { return MARK + NUMBER }
+  const order = MARK + parts[0]
+  if (called.startsWith("rt_sequence.") || called.startsWith("rt_flags.")) { return order }
+  return called.startsWith("rt_rows.") ? parts.length > 1 ? order + ":" + parts[1] : order : MARK + parts.join(":")
+}
+
+function made(p: schema.Piece, name: string): schema.Piece {
+  const parts = name.slice(name.indexOf(MARK) + 1, name.length).split(":")
+  const wide = part(parts, 1)
+  let q = lower.piece(name, p.argc, p.slots)
+  q.library = p.library
+  q.labels = p.labels
+  for (const word of p.ops) {
+    const called = (word & 127) == opcode.CALL ? ilist.text(p, word) : ""
+    if (called == "rt_rows.step" || called == "rt_ranks.step") {
+      ilist.number(q, wide == 0 ? 8 : wide)
+    } else if (called == "rt_ranks.kinds") {
+      ilist.number(q, part(parts, 2))
+    } else if (called == "rt_ranks.count") {
+      ilist.number(q, part(parts, 3))
+    } else if (called == "rt_ranks.item" && wide != 0) {
+      ilist.number(q, wide)
+      ilist.call(q, "rt_ranks.row", 3)
+    } else if (called == "rt_ranks.key") {
+      keyed(q, parts[0])
+    } else if (called == "rt_ranks.rest") {
+      const order = wide == 0 ? "rt_sequence.order" : "rt_rows.order"
+      ilist.call(q, order + tail(order, parts), 5)
+    } else if (called == "rt_sequence.after" || called == "rt_rows.after") {
+      compared(q, parts[0], called == "rt_sequence.after")
+    } else if (FAMILY.indexOf(called) >= 0) {
+      ilist.call(q, called + tail(called, parts), word >> 32)
+    } else {
+      ilist.copy(q, p, word)
+    }
+  }
+  return q
+}
+
+function keyed(mut q: schema.Piece, order: string) {
+  if (order != TEXT && order != NUMBER) {
+    ilist.call(q, closures.ARROW + order + sortkeys.MARK, 3)
+    return
+  }
+  const item = ilist.temp(q)
+  ilist.drop(q)
+  ilist.save(q, item)
+  ilist.drop(q)
+  ilist.load(q, item)
+  if (order == TEXT) { ilist.call(q, "rt_text.first", 1) }
+}
+
+function compared(mut q: schema.Piece, order: string, skips: bool) {
+  if (order == TEXT) {
+    ilist.call(q, "rt_sequence.later", 4)
+    return
+  }
+  const b = ilist.temp(q)
+  const a = ilist.temp(q)
+  const f = ilist.temp(q)
+  ilist.save(q, b)
+  ilist.save(q, a)
+  if (skips) { ilist.drop(q) }
+  ilist.save(q, f)
+  if (order != NUMBER) { ilist.load(q, f) }
+  ilist.load(q, b)
+  ilist.load(q, a)
+  if (order != NUMBER) {
+    ilist.call(q, closures.ARROW + order, 3)
+    ilist.number(q, 0)
+  }
+  ilist.binary(q, "<")
+}
+
+function symbol(t: schema.Tree, id: int): string {
+  return String(id) + (rowviews.mode(t, id) == rowviews.VIEW ? sortkeys.ROW : "")
+}
+
+type Plan = { name: string, guarded: bool, width: int }
+
+function plan(t: schema.Tree, ty: int, id: int, supplied: bool): Plan {
+  const kind = flat.form(t, ty)
+  if (!supplied && kind == flat.WORDS && !t.target.debug) {
+    const order = t.plains[typekey.element(t, ty)] == typekey.STRING ? `${TEXT}:0:${sortkeys.TEXT}:1` : `${NUMBER}:0:${sortkeys.EXACT}:1`
+    return { name: "rt_ranks.sort" + MARK + order, guarded: false, width: 0 }
+  }
+  const known = id >= 0 && !t.target.debug
+  const tail = known ? MARK + symbol(t, id) : ""
+  const views = known && kind == flat.ROWS && (rowviews.mode(t, id) == rowviews.VIEW || rowviews.mode(t, t.nodes[t.nodes[id].kids[0]].kids[0]) == rowviews.VIEW)
+  const width = kind != flat.ROWS ? kind : views ? flat.size(t, ty) : -1
+  if (known && (views || kind == flat.WORDS)) {
+    const keys = sortkeys.found(t, sortkeys.source(t, id))
+    if (keys.length > 0) {
+      return { name: `rt_ranks.sort${tail}:${width}:${sortkeys.kinds(keys)}:${keys.length}`, guarded: false, width: width }
+    }
+  }
+  const guarded = supplied && t.landing
+  const plain = kind == flat.ROWS ? "rt_rows.sort" : kind == flat.BYTES ? "rt_flags.sort" : "rt_sequence.sort"
+  const name = guarded ? "rt_sequence.guarded" + tail : views ? `rt_rows.arrange${tail}:${width}` : plain + tail
+  return { name: name, guarded: guarded, width: width }
+}

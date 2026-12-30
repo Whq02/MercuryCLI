@@ -1,0 +1,172 @@
+type Found = { fresh: bool[], whole: bool[], bare: bool[], read: bool[], ends: bool[], source: int[], words: Map<int, int>, links: int[], work: int[] }
+
+function run(mut g: graph.Graph) {
+  for (let turn = 0; turn < 4 && step(g); turn += 1) { simplify.run(g) }
+}
+
+function made(g: graph.Graph, id: int): bool {
+  if (g.op[id] != graph.CALL) { return false }
+  const name = g.names[g.n[id]]
+  if (name == "rt_list.make") { return simplify.fixed(g, g.pool[g.x[id] + 1]) }
+  if (name != "rt_record.blank" && (name != "rt_rows.make" || !simplify.fixed(g, g.pool[g.x[id] + 2]))) { return false }
+  const shape = g.pool[g.x[id] + 1]
+  return g.op[shape] == graph.SHAPE && g.f[shape] == owning.FLAT
+}
+
+function nested(g: graph.Graph, id: int): bool {
+  return owning.made(g, id) && g.names[g.n[id]] == "rt_list.make" && simplify.value(g, g.pool[g.x[id] + 1]) != 0
+}
+
+function use(mut s: Found, id: int) {
+  if (id < 0) { return }
+  s.fresh[id] = false
+  if (s.ends[id]) {
+    s.ends[id] = false
+    s.work.push(id)
+  }
+}
+
+function field(g: graph.Graph, mut s: Found, id: int) {
+  const a = g.a[id]
+  const list = owning.made(g, a)
+  const n = g.n[id]
+  if (g.b[id] >= 0 || (g.f[id] & 255) != 3 || n < layout.FIELDS) {
+    s.fresh[a] = false
+    return
+  }
+  const key = a << 32 | n
+  const old = s.words.get(key)
+  if (g.op[id] == graph.STORE) {
+    if (old != null && g.home[old] != g.home[id] || list && n != layout.LENGTH && n < layout.ITEMS) { s.fresh[a] = false }
+    s.words.set(key, id)
+  } else if (old != null && graph.above(g, g.home[old], g.home[id])) {
+    s.source[id] = g.c[old]
+    if (n >= layout.ITEMS && nested(g, a)) {
+      s.whole[a] = false
+      s.read[a] = true
+    }
+  } else {
+    s.whole[a] = false
+    s.read[a] = true
+    if (list && n == layout.DATA) { s.bare[a] = false }
+  }
+}
+
+function base(g: graph.Graph, mut s: Found, id: int) {
+  const a = g.a[id]
+  const op = g.op[id]
+  if (a < 0 || op == graph.GAIN || op == graph.LOSE) { return }
+  if (!s.fresh[a]) {
+    use(s, a)
+  } else if (op == graph.LOAD || op == graph.STORE) {
+    field(g, s, id)
+  } else if (op == graph.ADD && simplify.fixed(g, g.b[id])) {
+    s.whole[a] = false
+    s.bare[a] = false
+    s.read[a] = true
+  } else {
+    s.fresh[a] = false
+  }
+}
+
+function scan(g: graph.Graph): Found {
+  let s: Found = { fresh: [], whole: [], bare: [], read: [], ends: [], source: [], words: new Map(), links: [], work: [] }
+  for (let id = 0; id < g.op.length; id += 1) {
+    s.fresh.push(made(g, id))
+    s.whole.push(true)
+    s.bare.push(true)
+    s.read.push(false)
+    s.ends.push(g.op[id] == graph.PHI)
+    s.source.push(-1)
+  }
+  for (const b of g.order) {
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      if (g.op[id] == graph.PHI || simplify.kept(g, id)) { continue }
+      const c = g.c[id]
+      base(g, s, id)
+      use(s, g.b[id])
+      if (g.op[id] == graph.STORE && c >= 0 && g.n[id] >= layout.ITEMS && nested(g, g.a[id])) {
+        if (s.fresh[c]) {
+          s.links.push(c)
+          s.links.push(g.a[id])
+        } else {
+          if (!owning.permanent(g, c)) { s.whole[g.a[id]] = false }
+          use(s, c)
+        }
+      } else {
+        use(s, c)
+      }
+      for (let i = g.x[id]; i < g.x[id] + g.k[id]; i += 1) { use(s, g.pool[i]) }
+    }
+  }
+  while (s.work.length > 0) {
+    const id = s.work[s.work.length - 1]
+    s.work.pop()
+    for (let i = g.x[id]; i < g.x[id] + g.k[id]; i += 1) { use(s, g.pool[i]) }
+  }
+  let moved = s.links.length > 0
+  while (moved) {
+    moved = false
+    for (let i = 0; i < s.links.length; i += 2) {
+      const child = s.links[i]
+      const parent = s.links[i + 1]
+      if ((s.fresh[child] && s.whole[child]) != (s.fresh[parent] && s.whole[parent])) {
+        s.whole[child] = false
+        s.whole[parent] = false
+        moved = true
+      }
+    }
+  }
+  moved = s.links.length > 0
+  while (moved) {
+    moved = false
+    for (let i = 0; i < s.links.length; i += 2) {
+      const parent = s.links[i + 1]
+      if (s.fresh[s.links[i]] && (!s.fresh[parent] || s.read[parent])) {
+        s.fresh[s.links[i]] = false
+        moved = true
+      }
+    }
+  }
+  return s
+}
+
+function any(g: graph.Graph): bool {
+  if (g.names.indexOf("rt_list.make") < 0 && g.names.indexOf("rt_rows.make") < 0 && g.names.indexOf("rt_record.blank") < 0) { return false }
+  for (let id = 0; id < g.op.length; id += 1) {
+    if (g.home[id] >= 0 && made(g, id)) { return true }
+  }
+  return false
+}
+
+function step(mut g: graph.Graph): bool {
+  if (!any(g)) { return false }
+  const s = scan(g)
+  if (s.fresh.indexOf(true) < 0) { return false }
+  let changed = false
+  for (const b of g.order) {
+    let id = g.first[b]
+    while (id >= 0) {
+      const next = g.next[id]
+      const a = g.a[id]
+      const op = g.op[id]
+      if (s.fresh[id] && s.whole[id]) {
+        graph.replace(g, id, simplify.constant(g, id, 0))
+        changed = true
+      } else if (op == graph.STORE && s.fresh[a] && s.whole[a]) {
+        graph.remove(g, id)
+      } else if (op == graph.LOAD && s.fresh[a]) {
+        const n = g.n[id]
+        if (s.source[id] >= 0 && (s.bare[a] || n == layout.LENGTH)) {
+          graph.replace(g, id, s.source[id])
+          changed = true
+        } else if (n == layout.DATA && owning.made(g, a)) {
+          graph.replace(g, id, simplify.fresh(g, id, graph.ADD, a, simplify.constant(g, id, layout.ITEMS)))
+          changed = true
+        }
+      }
+      id = next
+    }
+  }
+  return changed
+}

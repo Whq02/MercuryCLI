@@ -163,7 +163,7 @@ function entered(t: schema.Tree, b: schema.Table, entry: int, ty: string, k: int
   if (from >= 0 && first == entry) {
     return into(t, b, literal, ty, k)
   }
-  const arm = t.nodes[literal].ref >= 0 || from < 0 ? t.nodes[literal].ref : records.only(t, b, typekey.base(t, t.nodes[from].ty))
+  const arm = t.nodes[literal].ref >= 0 || from < 0 ? t.nodes[literal].ref : t.nodes[literal].target == records.APART ? -1 : records.only(t, b, typekey.base(t, t.nodes[from].ty))
   if (arm < 0) {
     return from < 0 ? into(t, b, literal, syntax.map(syntax.STRING, ty), k) : -1
   }
@@ -257,6 +257,10 @@ function made(t: schema.Tree, b: schema.Table, id: int, ty: string, k: int): int
     if (ty.startsWith("Map<")) {
       return made(t, b, t.nodes[kids[0]].kids[0], syntax.value(ty), k - before(ty, syntax.value(ty)))
     }
+    const common = t.types[records.common(t, b, t.nodes[id].ty)]
+    if (ints(common) > 0) {
+      return made(t, b, t.nodes[kids[0]].kids[0], common, k % ints(common))
+    }
     for (const entry of kids) {
       const at = offset(ty, t.nodes[entry].text)
       const part = t.nodes[entry].kids[0]
@@ -301,6 +305,7 @@ function declared(t: schema.Tree, b: schema.Table, decl: int, ty: string, k: int
   }
   const type = kids[kind == tag.FN ? 1 : 0]
   const whole = t.types[t.nodes[decl].ty]
+  const held = t.types[typekey.base(t, t.nodes[decl].ty)]
   if (kind == tag.FOR_OF) {
     return t.forms[typekey.base(t, t.nodes[type].ty)] == typekey.LIST ? made(t, b, type, syntax.list(whole), k) : -1
   }
@@ -314,7 +319,7 @@ function declared(t: schema.Tree, b: schema.Table, decl: int, ty: string, k: int
     return -1
   }
   const changes = kind == tag.LET_DECL || kind == tag.MEMORY
-  return changes && (whole == syntax.INT || whole == syntax.list(syntax.INT) && t.nodes[kids[1]].tag == tag.LIST_LIT) ? t.nodes[decl].tok : changes || kind == tag.CONST_DECL || kind == tag.GLOBAL ? made(t, b, kids[1], whole, k) : -1
+  return changes && (whole == syntax.INT || whole == syntax.list(syntax.INT) && t.nodes[kids[1]].tag == tag.LIST_LIT) ? t.nodes[decl].tok : changes || kind == tag.CONST_DECL || kind == tag.GLOBAL ? made(t, b, kids[1], held == syntax.INT ? whole : held, k) : -1
 }
 
 function item(t: schema.Tree, b: schema.Table, param: int, ty: string, k: int): int {

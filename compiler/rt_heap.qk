@@ -17,7 +17,7 @@ const CARVE_HOME = layout.SITE + 24
 const RESTING_SMALL = layout.SITE + 32
 const RESTING_LARGE = layout.SITE + 40
 const HANDOFF = layout.SITE + 56
-const CREW = layout.WITHIN + 8
+const CREW = layout.TURN_WORKER + 8
 const TICKED = CREW + 8
 const PULSES = CREW + 16
 const PACED = CREW + 24
@@ -28,14 +28,25 @@ const REGIONS_DEBT = CREW + 88
 const PARKED = CREW + 96
 const FRESH = CREW + 104
 const WATCHED = FRESH + 8
-const LOTS = WATCHED + 8
+const RESERVE = WATCHED + 8
+const WET = RESERVE + 8
+const FRAMES = WET + 8
+const FRAMED = FRAMES + 8
+const LOTS = FRAMED + 8
 const OPENED = LOTS + 216
 const SHELVES = 1384
 const DIGESTS = OPENED + SHELVES
+const GIVEN = DIGESTS - 520
 const EMPTY_MAPS = DIGESTS + 8
 const BOXES = EMPTY_MAPS + 4 * layout.MAP_ITEMS
 const BOX_COUNT = 16
-const START = BOXES + BOX_COUNT * (layout.FIELDS + 8)
+const ROOT = BOXES + BOX_COUNT * (layout.FIELDS + 8)
+const EDGE = ROOT + 8
+const DIRECTORY = EDGE + 8
+const GROUPS = 256
+const CACHE = DIRECTORY + GROUPS * 8
+const SLOTS = 256
+const START = CACHE + SLOTS * 8
 const POOL_LOW = 8
 const POOL_DEBT = 16
 const LOT = 24
@@ -44,19 +55,25 @@ const LOT_LOW = 16
 const UNIT = 0x4000
 const PARKABLE = 0x20000
 const KEPT_BLOCKS = 32
+const KEPT_LARGE = 16
+const KEPT_BYTES = 0x1000000
 const PERIOD = 500
 const SOON = 5000
 const LATER = 60000
 const PACE = 0x100000
-const CARVED = 0x400000
+const SHIFT = 22
+const CARVED = 1 << SHIFT
 const NEXT_SMALL = 0
 const NEXT_LARGE = 8
 const LISTED = 16
 const SMALL_UNITS = 24
 const LARGE_UNITS = 56
+const END = LARGE_UNITS + 32
+const FOLLOW = END + 8
+const BASES = FOLLOW + 16
 const UNIT_SHIFT = 14
 const REGION = 0x40000
-const PARK = 0x800000
+const PARK = 0x4000000
 const REGION_SIZE = 8
 const REGION_HIGH = 16
 const REGION_PARKED = 24
@@ -72,11 +89,15 @@ const FREE = 24
 const BUMP = 32
 const WATER = 40
 const HOME = 48
-const PAYLOAD = 56
+const FORM = 56
+const PAYLOAD = 64
+const FRONT = 0x2000
 const SMALL = 512
+const OLDER = EMPTY_REGIONS - SMALL - 8
 const LARGE = 520
 const WIDE = 0x1000000000
 const MAPPED = 0x4000000000000000
+const MOVED = 0x800000000000000
 
 function begin(): int {
   return started(BIG)
@@ -95,95 +116,95 @@ function laid(h: block, size: number): int {
   store(h + layout.NEXT, h + START)
   store(h + layout.SPENT, -h - START)
   store(h + layout.LIMIT, h + size)
-  store(h + layout.SHELF, h + layout.BINS)
-  store(h + layout.STRING_SHAPE, layout.STRING_TAG)
-  store(h + layout.INTS_SHAPE, layout.INTS_TAG)
-  store(h + layout.REFS_SHAPE, layout.REFS_TAG)
-  store(h + layout.MAP_INTS_SHAPE, layout.MAP_INTS_TAG)
-  store(h + layout.MAP_REFS_SHAPE, layout.MAP_REFS_TAG)
-  store(h + layout.BOX_SHAPE, layout.BOX_TAG)
-  store(h + layout.JOB_SHAPE, layout.JOB_TAG)
-  store(h + layout.EMPTY_INTS, h + layout.INTS_SHAPE)
-  store(h + layout.EMPTY_INTS + layout.SHARED, layout.PINNED)
+  store(h + layout.SHELF, h + layout.BINS + 8)
+  store(h + ROOT, h)
+  store(h + EDGE, -size)
+  store(h + layout.EMPTY_INTS, layout.INTS_SHAPE | layout.PINNED << 32)
   store(h + layout.EMPTY_INTS + layout.DATA, h + layout.EMPTY_INTS + layout.ITEMS)
-  store(h + layout.EMPTY_REFS, h + layout.REFS_SHAPE)
-  store(h + layout.EMPTY_REFS + layout.SHARED, layout.PINNED)
+  store(h + layout.EMPTY_REFS, layout.REFS_SHAPE | layout.PINNED << 32)
   store(h + layout.EMPTY_REFS + layout.DATA, h + layout.EMPTY_REFS + layout.ITEMS)
+  store(h + layout.EMPTY_BYTES, layout.BYTES_SHAPE | layout.PINNED << 32)
+  store(h + layout.EMPTY_BYTES + layout.DATA, h + layout.EMPTY_BYTES + layout.ITEMS)
   for (let i = 0; i < 4; i += 1) {
     const ptr = h + EMPTY_MAPS + i * layout.MAP_ITEMS
-    store(ptr + layout.SHAPE, h + (i < 2 ? layout.MAP_INTS_SHAPE : layout.MAP_REFS_SHAPE))
-    store(ptr + layout.SHARED, layout.PINNED)
+    store(ptr, (i < 2 ? layout.MAP_INTS_SHAPE : layout.MAP_REFS_SHAPE) | layout.PINNED << 32)
     store(ptr + layout.STRING_KEYS, i & 1)
   }
   for (let i = 0; i < BOX_COUNT; i += 1) {
     const ptr = h + BOXES + i * (layout.FIELDS + 8)
-    store(ptr + layout.SHAPE, h + layout.BOX_SHAPE)
-    store(ptr + layout.SHARED, layout.PINNED)
+    store(ptr, layout.BOX_SHAPE | layout.PINNED << 32)
     store(ptr + layout.FIELDS, i)
   }
   return h
 }
 
 function alloc(h: block, size: number): block {
-  if (load(h + HANDOFF) != 0) unload(h)
-  return clearedBlock(h, size)
-}
-
-function clearedBlock(h: block, size: number): block {
-  const total = (size + 15) & -8
-  if ((size - 1 | total | (SMALL - total)) >= 0) {
-    const bin = load(h + layout.SHELF) + total
-    const block = load(bin)
-    if (block != 0) {
-      store(bin, load(block))
-      store(h + layout.REUSED, load(h + layout.REUSED) + total)
-      return clear(block, total)
-    }
-    const at = load(h + layout.NEXT)
-    if (at + total <= load(h + layout.LIMIT)) {
-      store(h + layout.NEXT, at + total)
-      store(at, total | load(h + layout.ROOM))
-      return at + 8
-    }
-    if (load(h + layout.COUNTED) == MANAGED && load(h + layout.ROOM) == 0) {
-      return takeSpan(h, total, h + SPANS + total, 1)
-    }
-  }
-  return grow(h, size, 1)
+  if (size <= 0 || size > SMALL - 8) return grow(h, size, 1)
+  return clear(spare(h, size), (size + 15) & -8)
 }
 
 function spare(h: block, size: number): block {
-  if (load(h + HANDOFF) != 0) unload(h)
-  const total = (size + 15) & -8
-  if ((size - 1 | total | (SMALL - total)) < 0) {
-    return grow(h, size, 0)
-  }
-  const bin = load(h + layout.SHELF) + total
+  if (size <= 0 || size > SMALL - 8) return grow(h, size, 0)
+  const width = (size + 7) & -8
+  const bin = load(h + layout.SHELF) + width
   const block = load(bin)
-  if (block == 0) {
-    if (load(h + layout.COUNTED) == MANAGED && load(h + layout.ROOM) == 0 && load(h + layout.NEXT) + total > load(h + layout.LIMIT)) {
-      return takeSpan(h, total, h + SPANS + total, 0)
-    }
-    return clearedBlock(h, size)
+  if (block == 0) return refill(h, width + 8, bin)
+  store(h + layout.REUSED, load(h + layout.REUSED) + width)
+  if (block > 0) {
+    store(bin, load(block))
+    return block
   }
-  store(bin, load(block))
-  store(h + layout.REUSED, load(h + layout.REUSED) + total)
-  return block
+  return supplied(bin, block, width)
+}
+
+function supplied(bin: slot, value: block, width: number): block {
+  store(bin, (value & (COMPACT - 1)) >= width * 2 ? value - width : 0)
+  return 0 - value
+}
+
+function refill(h: block, total: number, bin: slot): block {
+  if (load(h + HANDOFF) != 0) unload(h)
+  if (load(h + layout.ROOM) == 0) {
+    const head = load(h + OLDER + total)
+    if (head != 0) {
+      store(h + OLDER + total, 0)
+      store(bin, load(head))
+      store(h + layout.REUSED, load(h + layout.REUSED) + total - 8)
+      return head
+    }
+  }
+  const at = load(h + layout.NEXT)
+  if (at + total <= load(h + layout.LIMIT)) {
+    store(h + layout.NEXT, at + total)
+    store(at, total | load(h + layout.ROOM))
+    return at + 8
+  }
+  if (load(h + layout.COUNTED) == MANAGED) {
+    if (load(h + layout.ROOM) == 0) return takeSpan(h, total, h + SPANS + total, 0)
+    if (load(h + layout.ARENA) != 0) return inRoom(h, total, bin)
+  }
+  return grow(h, total - 8, 0)
 }
 
 function grow(h: block, size: number, zero: int): int {
+  if (load(h + HANDOFF) != 0) unload(h)
   const total = sized(size)
   if ((size | total) < 0 || total >= WIDE - LEAN) {
     return rt_fail.stop(4)
   }
-  let bin = load(h + layout.SHELF) + (total > SMALL ? slot(total) : total)
+  let bin = load(h + layout.SHELF) - 8 + (total > SMALL ? slot(total) : total)
   let block = load(bin)
+  if (block < 0) {
+    const at = supplied(bin, block, total - 8)
+    store(h + layout.REUSED, load(h + layout.REUSED) + total - 8)
+    return zero != 0 ? clear(at, total) : at
+  }
   if (total >= MAPS && (block == 0 || (load(block - 8) & (WIDE - 1)) < total)) {
-    bin = load(h + layout.SHELF) + slot(rounded(total))
+    bin = load(h + layout.SHELF) - 8 + slot(rounded(total))
     block = load(bin)
   }
   if (block != 0) {
-    const whole = load(block - 8) & (WIDE - 1)
+    const whole = total <= SMALL ? total : load(block - 8) & (WIDE - 1)
     store(bin, load(block))
     store(h + layout.REUSED, load(h + layout.REUSED) + whole)
     return zero != 0 ? clear(block, whole) : block
@@ -192,6 +213,8 @@ function grow(h: block, size: number, zero: int): int {
   if ((total < MAPS || load(h + layout.ROOM) != 0) && at + total <= load(h + layout.LIMIT)) {
     store(h + layout.NEXT, at + total)
     store(at, total | load(h + layout.ROOM))
+    const wet = load(h + WET)
+    if (zero != 0 && wet > at) clear(at + 8, wet < at + total ? wet - at : total)
     return at + 8
   }
   if (load(h + layout.COUNTED) == MANAGED && load(h + layout.ROOM) == 0) {
@@ -201,6 +224,8 @@ function grow(h: block, size: number, zero: int): int {
     if (total <= PARKABLE) {
       return paged(h, (total + UNIT - 1) & -UNIT, zero)
     }
+    const kept = reclaim(h, total)
+    if (kept != 0) return zero != 0 ? clear(kept, total) : kept
   }
   return rt_arena.region(h, total)
 }
@@ -252,6 +277,126 @@ function unpark(h: block, lot: slot): int {
   return 1
 }
 
+function fitting(h: block, total: number): slot {
+  let best = 0
+  let least = WIDE
+  let link = h + RESERVE
+  while (load(link) != 0) {
+    const size = load(load(link)) - MAPPED
+    if (size >= total && size <= least && (!rt_os.OVERHANG || reservation(size) == reservation(total))) {
+      best = link
+      least = size
+    }
+    link = load(link) + 8
+  }
+  return best
+}
+
+function reclaim(h: block, total: number): block {
+  const link = fitting(h, total)
+  if (link == 0) return 0
+  const base = load(link)
+  const size = divide(h, link, base, (total + UNIT - 1) & -UNIT)
+  store(base, size | MAPPED)
+  store(h + layout.REUSED, load(h + layout.REUSED) + size)
+  if (load(h + layout.CENSUS) != rt_segment.OFF) rt_segment.made(h, base, size)
+  return base + 8
+}
+
+function divide(h: block, link: slot, base: block, kept: number): number {
+  const size = load(base) - MAPPED
+  const next = load(base + 8)
+  if (size - kept <= PARKABLE) {
+    store(link, next)
+    return size
+  }
+  if (rt_os.PIECES) {
+    const rest = base + kept
+    store(rest, size - kept | MAPPED)
+    store(rest + 8, next)
+    store(rest + 16, load(base + 16))
+    store(link, rest)
+    return kept
+  }
+  store(link, next)
+  if ((rt_os.OVERHANG ? rt_os.discardPages(base + kept, size - kept) : rt_os.releaseTail(base + kept, size - kept)) != 0) return size
+  store(h + layout.HELD, load(h + layout.HELD) - size + kept)
+  return kept
+}
+
+function absorb(h: block, base: block, before: number, total: number): number {
+  let link = h + RESERVE
+  while (load(link) != 0 && load(link) != base + before) {
+    link = load(link) + 8
+  }
+  const rest = load(link)
+  if (rest == 0 || before + load(rest) - MAPPED < total) return 0
+  return before + divide(h, link, rest, (total - before + UNIT - 1) & -UNIT)
+}
+
+function shelve(h: block, base: block, total: number): int {
+  if (total > KEPT_BYTES) return leave(h, base, total)
+  let link = h + RESERVE
+  let sum = total
+  let count = 1
+  while (load(link) != 0) {
+    sum += load(load(link)) - MAPPED
+    count += 1
+    if (sum > KEPT_BYTES || count > KEPT_LARGE) {
+      release(h, link)
+    } else {
+      link = load(link) + 8
+    }
+  }
+  store(base + 8, load(h + RESERVE))
+  store(base + 16, 0)
+  store(h + RESERVE, base)
+  return pulse(h)
+}
+
+function release(h: block, link: slot): int {
+  const base = load(link)
+  store(link, load(base + 8))
+  return leave(h, base, load(base) - MAPPED)
+}
+
+function clearReserve(h: block): int {
+  while (load(h + RESERVE) != 0) {
+    release(h, h + RESERVE)
+  }
+  return 1
+}
+
+function age(h: block) {
+  let link = h + RESERVE
+  while (load(link) != 0) {
+    const base = load(link)
+    if (load(base + 16) != 0) {
+      release(h, link)
+    } else {
+      store(base + 16, 1)
+      link = base + 8
+    }
+  }
+}
+
+function leave(h: block, base: block, total: number): int {
+  if (total > PARK && load(h + rt_job.STATE) != 0) {
+    let more = 1
+    while (more != 0 && load(h + HANDOFF) != 0) {
+      more = unload(h)
+    }
+    handoff(h, base, total)
+  } else if (rt_os.unreserve(base, rt_os.OVERHANG ? reservation(total) : total) == 0) {
+    store(h + layout.HELD, load(h + layout.HELD) - total)
+  } else {
+    const bin = h + layout.BINS + slot(total)
+    store(base + 8, load(bin))
+    store(bin, base + 8)
+  }
+  return 0
+}
+
 function attach(bin: slot, base: block) {
   const next = load(bin)
   store(base + LINK, next)
@@ -268,9 +413,9 @@ function detach(base: block) {
   store(base + BACK, 0)
 }
 
-function newSpan(h: block, total: number, bin: slot): int {
-  const compact = total <= 2048
+function space(h: block, compact: bool): block {
   const pool = h + (compact ? EMPTY_SMALL : EMPTY_LARGE)
+  if (compact && load(pool) == 0) flush(h)
   let base = load(pool)
   if (base != 0) {
     store(pool, load(base + LINK))
@@ -279,6 +424,14 @@ function newSpan(h: block, total: number, bin: slot): int {
     base = rested(h, compact)
     if (base == 0) base = carve(h, compact ? COMPACT : STEP)
   }
+  return base
+}
+
+function newSpan(h: block, total: number, bin: slot): int {
+  const compact = total <= 2048
+  const base = space(h, compact)
+  if (compact) store(cache(h, base), total <= SMALL ? base + total : 0)
+  store(base + FORM, SPANNED | total)
   store(base + BUMP, base + PAYLOAD)
   store(base + FREE, 0)
   attach(bin, base)
@@ -288,12 +441,14 @@ function newSpan(h: block, total: number, bin: slot): int {
 }
 
 function roomier(h: block, total: number, bin: slot): block {
+  if (total == SMALL || total < SMALL && load(h + GIVEN + total) > FRONT) return 0
+  const next = load(bin + 8)
+  if (next != 0 && (load(next + FREE) != 0 || load(bin + OPENED - SPANS) == 0)) return next
   const more = total > SMALL || total < 32 ? 16 : total >> 1
   const end = total > SMALL || bin + more < h + SPANS + SMALL ? bin + more : h + SPANS + SMALL
-  const first = load(bin + OPENED - SPANS) == 0
-  for (let next = bin + 8; next <= end; next += 8) {
-    const base = load(next)
-    if (base != 0 && (first || load(base + FREE) != 0)) return base
+  for (let at = bin + 16; at <= end; at += 8) {
+    const base = load(at)
+    if (base != 0 && (load(base + FREE) != 0 || load(bin + OPENED - SPANS) == 0)) return base
   }
   return 0
 }
@@ -303,66 +458,161 @@ function takeSpan(h: block, asked: number, bin: slot, zero: int): int {
   let base = load(bin)
   if (base == 0) {
     base = roomier(h, asked, bin)
-    if (base != 0) {
-      total = load(base + PAYLOAD) & (WIDE - 1)
-    } else {
+    if (base == 0) {
       base = newSpan(h, asked, bin)
+    } else {
+      total = load(base + FORM) & (WIDE - 1)
+      if (asked <= SMALL) store(h + GIVEN + asked, load(h + GIVEN + asked) + total)
+      const stock = h + layout.BINS + total
+      if (total <= SMALL && load(stock) > 0) {
+        const got = load(stock)
+        store(stock, load(got))
+        store(h + layout.REUSED, load(h + layout.REUSED) + total - 8)
+        return zero != 0 ? clear(got, total) : got
+      }
     }
   }
   const block = load(base + FREE)
-  const live = load(base + LIVE) + total
-  store(base + LIVE, live)
-  if (live + PAYLOAD + total > (total <= 2048 ? COMPACT : STEP)) detach(base)
-  if (block != 0) {
-    const reused = load(h + layout.REUSED) + total
-    store(base + FREE, load(block))
-    store(h + layout.REUSED, reused)
-    if (reused > load(h + PACED)) pulse(h)
-    return zero == 0 ? block : clear(block, total)
+  if (block == 0) return cut(h, base, asked, total, zero)
+  const width = total - 8
+  let live = load(base + LIVE) + width
+  let head = load(block)
+  if (total == asked && total <= SMALL && head != 0 && load(h + layout.CENSUS) <= rt_segment.OFF) {
+    store(h + layout.BINS + total, head)
+    live = load(base + BUMP) - base - PAYLOAD
+    head = 0
   }
-  const at = load(base + BUMP)
-  store(base + BUMP, at + total)
-  store(at, SPANNED | ((at - base) << OFFSET) | total)
-  store(h + layout.SPENT, load(h + layout.SPENT) + total)
-  return zero != 0 && at < load(base + WATER) ? clear(at + 8, total) : at + 8
+  store(base + LIVE, live)
+  store(base + FREE, head)
+  if (head == 0 && live + PAYLOAD + width > (total <= 2048 ? COMPACT : STEP)) detach(base)
+  const reused = load(h + layout.REUSED) + width
+  store(h + layout.REUSED, reused)
+  if (reused > load(h + PACED)) pulse(h)
+  return zero == 0 ? block : clear(block, total)
 }
 
-function putSpan(h: block, ptr: slot, word: number, total: number): int {
-  const base = ptr - 8 - ((word & (SPANNED - 1)) >> OFFSET)
-  const left = load(base + LIVE) - total
-  store(base + LIVE, left)
-  store(h + layout.FREED, load(h + layout.FREED) + total)
-  const bin = h + SPANS + (total > SMALL ? slot(total) : total)
-  if (left == 0) {
+function offered(at: block, limit: block, width: number, bin: slot): block {
+  store(bin, 0 - at - width)
+  return at + (limit - at) / width * width
+}
+
+function cut(h: block, base: block, asked: number, total: number, zero: int): block {
+  const width = total - 8
+  const at = load(base + BUMP)
+  const limit = base + (total <= 2048 ? COMPACT : STEP)
+  const next = total == asked && total <= SMALL && at + width * 2 <= limit && load(h + layout.CENSUS) <= rt_segment.OFF ? offered(at, limit, width, h + layout.BINS + total) : at + width
+  store(base + LIVE, next - base - PAYLOAD)
+  store(base + BUMP, next)
+  if (next + width > limit) detach(base)
+  store(h + layout.SPENT, load(h + layout.SPENT) + width)
+  return zero != 0 && at < load(base + WATER) ? clear(at, total) : at
+}
+
+function inRoom(h: block, total: number, bin: slot): block {
+  const base = space(h, true)
+  store(cache(h, base), 0)
+  const last = load(h + layout.ARENA) + rt_arena.RUNS
+  store(base + LINK, load(last))
+  store(last, base)
+  store(base + FORM, load(h + layout.ROOM) | total)
+  const at = base + PAYLOAD
+  store(base + BUMP, offered(at, base + COMPACT, total - 8, bin))
+  store(h + layout.SPENT, load(h + layout.SPENT) + total - 8)
+  if (load(h + layout.CENSUS) > rt_segment.OFF) rt_segment.spanOpened(h, base, COMPACT, 1)
+  return at
+}
+
+function endRuns(h: block, first: block) {
+  let base = first
+  while (base != 0) {
+    const next = load(base + LINK)
     if (load(h + layout.CENSUS) > rt_segment.OFF) rt_segment.spanClosed(h, base)
-    store(bin + OPENED - SPANS, load(bin + OPENED - SPANS) - 1)
-    if (load(base + BACK) != 0) detach(base)
-    const pool = h + (total <= 2048 ? EMPTY_SMALL : EMPTY_LARGE)
-    const count = h + (total <= 2048 ? SMALL_COUNT : LARGE_COUNT)
-    if (load(base + BUMP) > load(base + WATER)) store(base + WATER, load(base + BUMP))
-    store(base + LINK, load(pool))
-    store(pool, base)
-    store(count, load(count) + 1)
-    pulse(h)
-  } else {
-    if (load(base + BACK) == 0) attach(bin, base)
-    store(ptr, load(base + FREE))
-    store(base + FREE, ptr)
+    store(base + LIVE, 0)
+    recycle(h, base, true)
+    base = next
+  }
+}
+
+function relist(h: block, base: block, total: number, left: number): int {
+  const bin = h + SPANS + (total > SMALL ? slot(total) : total)
+  if (left != 0) {
+    attach(bin, base)
+    return 0
+  }
+  if (load(h + layout.CENSUS) > rt_segment.OFF) rt_segment.spanClosed(h, base)
+  store(bin + OPENED - SPANS, load(bin + OPENED - SPANS) - 1)
+  if (load(base + BACK) != 0) detach(base)
+  recycle(h, base, total <= 2048)
+  return 1
+}
+
+function recycle(h: block, base: block, compact: bool) {
+  const pool = h + (compact ? EMPTY_SMALL : EMPTY_LARGE)
+  const count = h + (compact ? SMALL_COUNT : LARGE_COUNT)
+  if (load(base + BUMP) > load(base + WATER)) store(base + WATER, load(base + BUMP))
+  store(base + LINK, load(pool))
+  store(pool, base)
+  store(count, load(count) + 1)
+}
+
+function cache(h: block, ptr: block): slot {
+  return h + CACHE + (ptr >> UNIT_SHIFT & (SLOTS - 1)) * 8
+}
+
+function bucket(table: block, ptr: block): slot {
+  return table + (ptr >> SHIFT & (GROUPS - 1)) * 8
+}
+
+function indexed(h: block, home: block, size: number) {
+  const table = load(h + ROOT) + DIRECTORY
+  const first = bucket(table, home)
+  const last = bucket(table, home + size - 1)
+  store(home + END, home + size)
+  store(home + FOLLOW, load(first))
+  rt_arena.place(first, home)
+  if (last != first) {
+    store(home + FOLLOW + 8, load(last))
+    rt_arena.place(last, home + 8)
+  }
+}
+
+function source(h: block, ptr: block): block {
+  let node = load(bucket(load(h + ROOT) + DIRECTORY, ptr))
+  while (node != 0) {
+    const home = node & -16
+    if (ptr >= home && ptr < load(home + END)) return load(home + BASES + ((ptr - home) >> UNIT_SHIFT) * 8)
+    node = load(node + FOLLOW)
   }
   return 0
+}
+
+function word(ptr: block): int {
+  return ((ptr - load(heap() + ROOT)) & -BIG) == 0 ? load(ptr - 8) : outside(ptr)
+}
+
+function outside(ptr: block): int {
+  const base = source(heap(), ptr)
+  if (base == 0) return load(ptr - 8)
+  const form = load(base + FORM)
+  if ((ptr - base - PAYLOAD) % ((form & (WIDE - 1)) - 8) != 0) return load(ptr - 8)
+  return (form & SPANNED) == 0 ? form : form | (ptr - base - 8) << OFFSET
 }
 
 function carve(h: block, size: number): int {
   let at = load(h + CARVE)
   if (at + size > load(h + CARVE_END)) {
-    const chunk = fit(h, COMPACT + size, CARVED)
-    const home = fresh(h, chunk)
+    const chunk = fit(h, COMPACT * 2 + size, CARVED)
+    const raw = fresh(h, chunk)
+    const home = (raw + COMPACT - 1) & -COMPACT
+    indexed(h, home, raw + chunk - home)
     store(h + CARVE_HOME, home)
-    store(h + CARVE_END, home + chunk)
+    store(h + CARVE_END, raw + chunk)
     at = home + COMPACT
   }
   store(h + CARVE, at + size)
-  store(at + HOME, load(h + CARVE_HOME))
+  const home = load(h + CARVE_HOME)
+  store(at + HOME, home)
+  for (let p = at; p < at + size; p += COMPACT) { store(home + BASES + ((p - home) >> UNIT_SHIFT) * 8, at) }
   store(at + WATER, at + PAYLOAD)
   return at
 }
@@ -431,11 +681,74 @@ function rest(h: block, compact: bool): int {
   return 1
 }
 
+function flush(h: block) {
+  for (let total = 16; total <= SMALL; total += 8) {
+    if (load(h + GIVEN + total) != 0) drain(h, total)
+  }
+}
+
+function drain(h: block, total: number) {
+  const bin = h + layout.BINS + total
+  let first = load(bin)
+  store(h + GIVEN + total, load(h + layout.CENSUS) > rt_segment.OFF ? FRONT : 0)
+  while (first > 0) {
+    const base = first & -COMPACT
+    if (((first - h) & load(h + EDGE)) == 0 || (load(cache(h, first)) & -COMPACT) != base && source(h, first) == 0) {
+      const next = load(first)
+      store(first, load(h + OLDER + total))
+      store(h + OLDER + total, first)
+      first = next
+      continue
+    }
+    const stop = base + COMPACT
+    let last = first
+    let next = load(first)
+    let whole = total - 8
+    while (next >= base && next < stop) {
+      last = next
+      next = load(next)
+      whole += total - 8
+    }
+    giveBack(h, base, first, last, total, whole)
+    first = next
+  }
+  if (first < 0) {
+    const now = 0 - first
+    const base = now & -COMPACT
+    const left = load(base + LIVE) - (load(base + BUMP) - now)
+    store(base + BUMP, now)
+    store(base + LIVE, left)
+    if (left == 0 || load(base + BACK) == 0) relist(h, base, total, left)
+    first = 0
+  }
+  store(bin, first)
+}
+
+function giveBack(h: block, base: block, first: block, last: block, total: number, whole: number): int {
+  const left = load(base + LIVE) - whole
+  store(base + LIVE, left)
+  store(last, load(base + FREE))
+  store(base + FREE, first)
+  if (left != 0 && load(base + BACK) != 0) return 0
+  return relist(h, base, total, left)
+}
+
+function loose(h: block): bool {
+  for (let at = h + GIVEN + 16; at <= h + GIVEN + SMALL; at += 8) {
+    if (load(at) != 0) return true
+  }
+  return false
+}
+
 function parked(h: block): bool {
-  return load(h + SMALL_COUNT) != 0 || load(h + LARGE_COUNT) != 0 || load(h + EMPTY_REGIONS) != 0 || load(h + PARKED) != 0
+  return load(h + SMALL_COUNT) != 0 || load(h + LARGE_COUNT) != 0 || load(h + EMPTY_REGIONS) != 0 || load(h + PARKED) != 0 || loose(h)
 }
 
 function pulse(h: block): int {
+  if (load(h + HANDOFF) != 0) {
+    unload(h)
+    return 0
+  }
   const beats = load(h + PULSES) + 1
   store(h + PULSES, beats)
   store(h + PACED, load(h + layout.REUSED) + PACE)
@@ -452,6 +765,7 @@ function pulse(h: block): int {
 function tick(h: block, now: number): int {
   if (now - load(h + TICKED) < PERIOD) return 0
   store(h + TICKED, now)
+  flush(h)
   owe(h + SMALL_COUNT)
   owe(h + LARGE_COUNT)
   const held = load(h + EMPTY_REGIONS)
@@ -459,6 +773,7 @@ function tick(h: block, now: number): int {
   const low = load(h + REGIONS_LOW)
   store(h + REGIONS_DEBT, low < count ? low : count)
   store(h + REGIONS_LOW, count)
+  age(h)
   if (load(h + PARKED) != 0) {
     for (let lot = h + LOTS + 2 * LOT; lot < h + OPENED; lot += LOT) {
       let unused = load(lot + LOT_LOW)
@@ -553,9 +868,11 @@ function retire(h: block, first: number, last: block) {
 function handoff(h: block, base: block, size: number) {
   const tail = load(h + HANDOFF)
   store(base + REGION_SIZE, size)
+  if (rt_os.OVERHANG) store(base + REGION_HIGH, reservation(size))
   store(base + LINK, tail == 0 ? base : load(tail + LINK))
   if (tail != 0) store(tail + LINK, base)
   store(h + HANDOFF, base)
+  store(h + PACED, 0)
 }
 
 function unload(h: block): int {
@@ -566,7 +883,9 @@ function unload(h: block): int {
   if (size > REGION) {
     const kept = (size - 1) & -REGION
     const cut = size - kept
-    if (rt_os.releaseTail(base + kept, cut) != 0) return 0
+    const released = rt_os.OVERHANG ? load(base + REGION_HIGH) - kept : cut
+    if (rt_os.releaseTail(base + kept, released) != 0) return 0
+    if (rt_os.OVERHANG) store(base + REGION_HIGH, kept)
     store(base + REGION_SIZE, kept)
     store(h + layout.HELD, load(h + layout.HELD) - cut)
     return 1
@@ -583,6 +902,7 @@ function unload(h: block): int {
 
 function trimIdle(h: block): int {
   if (load(h + HANDOFF) != 0) return unload(h)
+  if (load(h + RESERVE) != 0) return clearReserve(h)
   if (!parked(h)) return 0
   tick(h, rt_os.steady(h) / 1000000)
   return ease(h)
@@ -597,6 +917,8 @@ function within(h: block, wait: number): number {
 
 function squeeze(h: block): int {
   if (load(h + HANDOFF) != 0) return unload(h)
+  if (load(h + RESERVE) != 0) return clearReserve(h)
+  flush(h)
   if (dropRegion(h) > 0) return 1
   if (load(h + PARKED) != 0) {
     for (let lot = h + LOTS + 2 * LOT; lot < h + OPENED; lot += LOT) {
@@ -606,9 +928,22 @@ function squeeze(h: block): int {
   return rest(h, false) > 0 || rest(h, true) > 0 ? 1 : 0
 }
 
+function reservation(size: number): int {
+  if (size <= PARKABLE) return size
+  let limit = PARK
+  while (limit < size) limit *= 8
+  return limit < WIDE ? limit : WIDE
+}
+
+function dedicated(h: block, size: number): block {
+  charge(h, size)
+  const base = rt_os.reserveMapped(size)
+  return base == 0 ? rt_fail.stop(4) : base
+}
+
 function region(h: block, total: number): int {
   if (total >= MAPS) {
-    const base = fresh(h, total)
+    const base = dedicated(h, total)
     store(h + layout.SPENT, load(h + layout.SPENT) + total)
     store(base, total | MAPPED)
     if (load(h + layout.CENSUS) != rt_segment.OFF) rt_segment.made(h, base, total)
@@ -618,6 +953,7 @@ function region(h: block, total: number): int {
   const slab = fresh(h, size)
   store(h + layout.SPENT, load(h + layout.SPENT) + load(h + layout.NEXT) - slab)
   store(h + layout.NEXT, slab + total)
+  store(h + WET, 0)
   store(h + layout.LIMIT, slab + size)
   store(slab, total)
   return slab + 8
@@ -651,6 +987,13 @@ function slot(total: number): int {
   return LARGE + ((shift - 7) * 4 + (wide >> shift) - 4) * 8
 }
 
+function dried(h: block) {
+  const at = load(h + layout.NEXT)
+  const wet = load(h + WET)
+  if (wet > at) clear(at, wet - at + 8)
+  store(h + WET, 0)
+}
+
 function clear(block: block, total: number): block {
   const end = block + total - 8
   let at = block
@@ -666,46 +1009,70 @@ function free(h: block, ptr: block): int {
 }
 
 function file(h: block, ptr: block): int {
-  const word = load(ptr - 8)
-  const born = word & -WIDE
-  const total = word - born
-  if ((born & SPANNED) != 0) return putSpan(h, ptr, word, total)
+  const tag = load(ptr - 8)
+  if (((ptr - h) & load(h + EDGE)) == 0) {
+    if (tag > SMALL) return other(h, ptr, tag)
+    const list = h + layout.BINS + tag
+    store(ptr, load(list))
+    store(list, ptr)
+    return load(h + layout.REUSED) > load(h + PACED) ? pulse(h) : 0
+  }
+  const info = load(cache(h, ptr))
+  if (((info ^ ptr) & -COMPACT) != 0 || (tag & MOVED) != 0) return other(h, ptr, outside(ptr))
+  return putBack(h, ptr, info & (COMPACT - 1))
+}
+
+function putBack(h: block, ptr: block, total: number): int {
+  const bin = h + layout.BINS + total
+  store(ptr, load(bin))
+  store(bin, ptr)
+  store(h + GIVEN + total, load(h + GIVEN + total) + total)
+  return load(h + layout.REUSED) > load(h + PACED) ? pulse(h) : 0
+}
+
+function other(h: block, ptr: block, tag: int): int {
+  const total = tag & (WIDE - 1)
+  const born = tag - total
+  if ((born & SPANNED) != 0 && total <= SMALL) {
+    store(cache(h, ptr), (ptr & -COMPACT) + total)
+    return putBack(h, ptr, total)
+  }
+  if ((born & MOVED) == 0) return returned(h, ptr, born, total)
+  const base = basis(ptr, born)
+  const header = word(base)
+  const whole = header & (WIDE - 1)
+  return header == ptr ? 0 : returned(h, base, header - whole, whole)
+}
+
+function returned(h: block, ptr: block, born: int, total: number): int {
+  if ((born & SPANNED) != 0) {
+    return giveBack(h, ptr + (SPANNED >> OFFSET) - 8 - (born >> OFFSET), ptr, ptr, total, total - 8) != 0 ? pulse(h) : 0
+  }
   if (born != 0 && born != MAPPED && born != load(h + layout.ROOM)) {
     return 0
   }
-  store(h + layout.FREED, load(h + layout.FREED) + total)
   if (born == MAPPED) {
     const base = ptr - 8
     if (load(h + layout.CENSUS) > rt_segment.OFF) rt_segment.gone(h, base, total)
-    if (total > PARK && load(h + rt_job.STATE) != 0) {
-      let more = 1
-      while (more != 0 && load(h + HANDOFF) != 0) {
-        more = unload(h)
-      }
-      handoff(h, base, total)
-      return 0
+    if (load(h + layout.COUNTED) == MANAGED) {
+      if (total > PARKABLE) return shelve(h, base, total)
+      if ((total & (UNIT - 1)) == 0 && park(h, base, total) != 0) return 0
     }
-    if (total <= PARKABLE && (total & (UNIT - 1)) == 0 && load(h + layout.COUNTED) == MANAGED && park(h, base, total) != 0) {
-      return 0
-    }
-    if (rt_os.unreserve(base, total) == 0) {
-      store(h + layout.HELD, load(h + layout.HELD) - total)
-      return 0
-    }
+    return leave(h, base, total)
   }
-  if (born != 0 && born != MAPPED && total + rt_arena.HEAD > REGION) {
+  if (born != 0 && total + rt_arena.HEAD > REGION) {
     return rt_arena.returned(h, ptr - 8 - rt_arena.HEAD)
   }
   if (born == load(h + layout.ROOM) && ptr - 8 + total == load(h + layout.NEXT)) {
-    clear(ptr - 8, total + 8)
+    if (load(h + WET) < ptr - 8 + total) store(h + WET, ptr - 8 + total)
     store(h + layout.NEXT, ptr - 8)
     store(h + layout.SPENT, load(h + layout.SPENT) + total)
     return 0
   }
-  const bin = (born == 0 || born == MAPPED ? h + layout.BINS : load(h + layout.SHELF)) + (total > SMALL ? slot(total) : total)
+  const bin = born == 0 && total <= SMALL ? h + OLDER + total : (born == 0 ? h + layout.BINS : load(h + layout.SHELF) - 8) + (total > SMALL ? slot(total) : total)
   store(ptr, load(bin))
   store(bin, ptr)
-  return 0
+  return load(h + layout.REUSED) > load(h + PACED) ? pulse(h) : 0
 }
 
 function scratch(h: block, size: number): block {
@@ -720,6 +1087,32 @@ function noted(h: block, ptr: block): int {
   }
   rt_list.push(h, log, ptr)
   return ptr
+}
+
+function basis(data: block, word: number): block {
+  return (word & MOVED) == 0 ? data : data - ((word & (MOVED - 1)) >> OFFSET << 3)
+}
+
+function origin(list: block): block {
+  const data = load(list + layout.DATA)
+  return data == list + layout.ITEMS ? data : basis(data, word(data))
+}
+
+function advance(list: list, gone: number, left: number, step: number) {
+  if (gone == 0) return
+  const data = load(list + layout.DATA)
+  const base = origin(list)
+  const next = data + gone * step
+  if (step < 8 || next - base > left * step || next - base >= SLAB) {
+    rt_bytes.copy(base, next, left * step)
+    store(list + layout.DATA, base)
+    store(list + layout.CAPACITY, load(list + layout.CAPACITY) + (data - base) / step)
+    return
+  }
+  const room = (data == list + layout.ITEMS ? word(list) - layout.ITEMS : word(data)) & (WIDE - 1)
+  store(next - 8, MOVED | next - base >> 3 << OFFSET | room - gone * step)
+  store(list + layout.DATA, next)
+  store(list + layout.CAPACITY, load(list + layout.CAPACITY) - gone)
 }
 
 function drained(h: block, value: int): int {
@@ -745,8 +1138,7 @@ function freed(h: block, ptr: block, value: int): int {
 }
 
 function fits(ptr: block, size: number): bool {
-  const word = load(ptr - 8)
-  return span(size) <= word - (word & -WIDE)
+  return span(size) <= (word(ptr) & (WIDE - 1))
 }
 
 function resize(h: block, ptr: block, old: int, size: number): block {
@@ -758,13 +1150,54 @@ function resize(h: block, ptr: block, old: int, size: number): block {
   return out
 }
 
+function remap(h: block, ptr: block, size: number): block {
+  if (size < MAPS || size >= WIDE - 32) return 0
+  if (load(h + layout.ROOM) != 0) return rt_arena.regrow(h, ptr, span(size))
+  const base = ptr - 8
+  const header = word(ptr)
+  if ((header & -WIDE) != MAPPED) return 0
+  const before = header - MAPPED
+  const total = span(size)
+  if (total <= before) return ptr
+  if (before <= PARKABLE && load(h + layout.COUNTED) == MANAGED) return 0
+  let got = base
+  let whole = rt_os.PIECES ? absorb(h, base, before, total) : 0
+  if (whole == 0) {
+    if (total > load(h + layout.CAP) - load(h + layout.HELD) || fitting(h, total) != 0) return 0
+    clearReserve(h)
+    got = rt_os.growPages(base, before, total)
+    if (got == 0) return 0
+    whole = total
+    store(h + layout.HELD, load(h + layout.HELD) + total - before)
+  }
+  store(got, whole | MAPPED)
+  store(h + layout.SPENT, load(h + layout.SPENT) + whole)
+  if (load(h + layout.CENSUS) > rt_segment.OFF) {
+    rt_segment.gone(h, base, before)
+    rt_segment.made(h, got, whole)
+  }
+  return got + 8
+}
+
+function separate(h: block, list: list, size: number): block {
+  const data = spare(h, size)
+  if (data != list + layout.ITEMS) return data
+  const other = spare(h, size)
+  file(h, data)
+  return other
+}
+
 function regrow(h: block, list: list, old: int, size: number): block {
   const ptr = load(list + layout.DATA)
   const inline = ptr == list + layout.ITEMS
   if (size <= old || (inline ? fits(list, layout.ITEMS + size) : fits(ptr, size))) {
     return size < 0 ? rt_fail.stop(4) : ptr
   }
-  const out = rt_bytes.copy(spare(h, size), ptr, old)
+  if (size >= MAPS && !inline) {
+    const grown = remap(h, ptr, size)
+    if (grown != 0) return grown
+  }
+  const out = rt_bytes.copy(separate(h, list, size), ptr, old)
   if (!inline) {
     file(h, ptr)
   }
@@ -772,9 +1205,9 @@ function regrow(h: block, list: list, old: int, size: number): block {
 }
 
 function trim(h: block, ptr: block, old: int, size: number): block {
-  const word = load(ptr - 8)
-  const born = word & -WIDE
-  const slack = word - born - sized(size)
+  const header = word(ptr)
+  const born = header & -WIDE
+  const slack = header - born - sized(size)
   if (size >= old || slack <= 0 || born == MAPPED && slack < MAPS && size >= MAPS) {
     return ptr
   }
@@ -789,8 +1222,8 @@ function allocated(h: block): int {
 
 function box(h: block, value: int): block {
   if (value >= 0 && value < BOX_COUNT) return h + BOXES + value * (layout.FIELDS + 8)
-  const ptr = alloc(h, layout.FIELDS + 8)
-  store(ptr + layout.SHAPE, h + layout.BOX_SHAPE)
+  const ptr = spare(h, layout.FIELDS + 8)
+  store(ptr, layout.BOX_SHAPE | layout.BORN << 32)
   store(ptr + layout.FIELDS, value)
   return ptr
 }
@@ -806,9 +1239,24 @@ function fresh(h: block, size: number): int {
 }
 
 function charge(h: block, size: number): int {
+  if (load(h + layout.TURN_WORKER) != 0) { return rt_allcores.halt(h) }
   if (size > load(h + layout.CAP) - load(h + layout.HELD)) {
     while (size > room(h)) {
-      if (squeeze(h) == 0 && size > room(h)) return full(h, size)
+      if (squeeze(h) == 0 && size > room(h)) {
+        if (!rt_os.OVERHANG || load(h + ROOT) != h || load(h + layout.COUNTED) != MANAGED) return full(h, size)
+        const end = load(h + CARVE_END)
+        const give = (size - room(h) + UNIT - 1) & -UNIT
+        if (give > end - load(h + CARVE)) return full(h, size)
+        const home = load(h + CARVE_HOME)
+        const cut = end - give
+        rt_arena.place(home + END, cut)
+        if (rt_os.releaseTail(cut, give) != 0) {
+          rt_arena.place(home + END, end)
+          return full(h, size)
+        }
+        store(h + CARVE_END, cut)
+        store(h + layout.HELD, load(h + layout.HELD) - give)
+      }
     }
   }
   store(h + layout.HELD, load(h + layout.HELD) + size)
@@ -824,7 +1272,7 @@ function fit(h: block, need: number, most: number): int {
   if (left >= most) {
     return most
   }
-  return left < need ? full(h, need) : left
+  return left < need ? (rt_os.OVERHANG ? (need + STEP - 1) & -STEP : full(h, need)) : left
 }
 
 function room(h: block): int {

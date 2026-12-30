@@ -1,70 +1,26 @@
-const HEAD_BYTES = 1048576
-
 const TRIES = 2
+const EXCHANGES = 4
 
-type HeadFacts = { assistantTurns: int, description: string }
-
-function textOf(content: json.Value): string {
-  if (content == null) {
-    return ""
-  }
-  if (content.kind == "string") {
-    return content.string
-  }
-  if (content.kind != "list") {
-    return ""
-  }
-  let texts: string[] = []
-  for (const block of content.list) {
-    const text = wirecore.at(block, "text")
-    if (wirecore.text(block, "type") != "text" || text == null || text.kind != "string") {
+function currentTopic(history: dialog.Turn[]): string {
+  const room = sessionTitle.DESCRIPTION_BUDGET / EXCHANGES - 1
+  let exchanges: string[] = []
+  let answered = false
+  let reply = ""
+  for (let i = history.length - 1; i >= 0 && exchanges.length < EXCHANGES; i -= 1) {
+    const turn = history[i]
+    if (turn.role == "assistant" && turn.apiError != true) {
+      answered = true
+      if (reply == "") reply = sessionTitle.extractConversationText([turn]).trim()
       continue
     }
-    texts.push(text.string)
+    const prompt = operatorTurns.ownWords(turn).filter(word => !operatorTurns.isCommandEcho(word)).join("\n").trim()
+    if (prompt == "") continue
+    const words = utf8.slice(prompt, 0, room)
+    const answer = utf8.slice(reply, 0, max(0, room - words.length - 1))
+    exchanges.push(answer == "" ? words : `${words}\n${answer}`)
+    reply = ""
   }
-  return texts.join(" ")
-}
-
-function transcriptHeadFacts(record: string): HeadFacts uses files, clock {
-  let assistantTurns = 0
-  let parts: string[] = []
-  historyParts.historyLines(record, 0, HEAD_BYTES, line => {
-    if (line.length < 8) {
-      return false
-    }
-    const parsed = json.parse(line) catch {
-      return false
-    }
-    if ((parsed == null || parsed.kind != "map")) {
-      return false
-    }
-    const version = parsed.map.get("schemaVersion")
-    const payload = parsed.map.get("payload")
-    if (version == null || (version.kind != "int" && version.kind != "decimal") || payload == null || payload.kind != "map") {
-      return false
-    }
-    const entry = entryCodec.recordToEntry(parsed.map)
-    const kind = entryCodec.str(entry.get("type") ?? null)
-    if ((kind != "user" && kind != "assistant") || jsonvalue.isTrue(entry.get("isVirtual") ?? null)) {
-      return false
-    }
-    const content = wirecore.at(entry.get("message") ?? null, "content")
-    const blocks: json.Value[] = kind == "assistant" && content != null && content.kind == "list" && content.list.length > 0 ? content.list.map(block => ({ kind: "list", list: [block] })) : [content]
-    for (const block of blocks) {
-      const text = textOf(block)
-      if (kind == "assistant") {
-        assistantTurns += 1
-      }
-      if (text.trim().length > 0 && parts.length < 4) {
-        parts.push(utf8.slice(strings.words(text).join(" ").trim(), 0, 300))
-      }
-      if (assistantTurns >= 2 && parts.length >= 3) {
-        return true
-      }
-    }
-    return false
-  }) catch {}
-  return { assistantTurns, description: utf8.slice(parts.join("\n"), 0, 1000) }
+  return answered ? exchanges.reverse().join("\n") : ""
 }
 
 type Minting = { sessionId: string, tries: int, titled: bool, flight: int }
@@ -100,15 +56,19 @@ function mint(live: runnerPorts.Live, own: route.Target): int uses files, shell,
   if (rec == null) {
     return 0
   }
-  const facts = transcriptHeadFacts(live.record)
-  if (!sessionNaming.shouldMintTitle(rec.title, rec.titleMintedAt, rec.endedAt, facts.assistantTurns)) {
-    if ((rec.title ?? "").trim() != "") {
-      noteTitled(live.sessionId)
-    }
+  if ((rec.title ?? "").trim() != "" || rec.titleMintedAt != null) {
+    noteTitled(live.sessionId)
     return 0
   }
+  const past = transcriptReader.readPast(live.record) catch { return 0 }
+  if (past.title.trim() != "") {
+    noteTitled(live.sessionId)
+    return 0
+  }
+  const description = currentTopic(past.history)
+  if (description == "") return 0
   noteAsked(live.sessionId)
-  const title = sessionTitle.generateSessionTitle(facts.description, own, live.selector)
+  const title = sessionTitle.generateSessionTitle(description, own, live.selector)
   if (title != null && keep(live.sessionId, title)) {
     noteTitled(live.sessionId)
   }

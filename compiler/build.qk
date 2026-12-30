@@ -72,11 +72,13 @@ function settled(mut t: schema.Tree, runtime: string, pack: int, built: front.Fr
   }
   let named: string[] = []
   inputs.settle(t, named, runtime, pack, false)
-  return { program: built.program, error: t.error, lacks: "", claims: true, meter: built.meter, doors: built.doors, uses: null, receipt: null, origin: built.origin, copyNotes: built.copyNotes, seat: null, partial: null, links: null }
+  return { program: built.program, error: t.error, lacks: "", claims: true, meter: built.meter, doors: built.doors, uses: null, receipt: null, origin: built.origin, copyNotes: built.copyNotes, seat: null, partial: null, inspection: null, debt: null, traceUnits: null, links: null }
 }
 
 function verdict(sources: string[], given: Map<string, string>, target: schema.Target, runtime: string, prior: freshcheck.Receipt | null): front.Front uses files, clock fails NotFound | Denied {
-  return explained(sources, given, target, runtime, prior, [])
+  let answer = explained(sources, given, target, runtime, prior, [])
+  if (answer.error != "") { answer.receipt = prior }
+  return answer
 }
 
 function explained(sources: string[], given: Map<string, string>, target: schema.Target, runtime: string, prior: freshcheck.Receipt | null, wanted: string[]): front.Front uses files, clock fails NotFound | Denied {
@@ -92,7 +94,7 @@ function explained(sources: string[], given: Map<string, string>, target: schema
 function reviewed(sources: string[], given: Map<string, string>, target: schema.Target, runtime: string, door: string, prior: freshcheck.Receipt | null, wanted: string[]): front.Front uses files, clock fails NotFound | Denied {
   let t = schema.empty([], target)
   const timing = times.start(false)
-  shelf.open(t, sources, given, runtime, door)
+  const generated = shelf.opening(t, sources, given, runtime, door, prior == null ? null : prior.generated, prior == null ? [] : prior.files)
   if (t.error != "") {
     const nothing: schema.Program = { functions: [], shapes: [], scheduled: false, own: false, views: dwarfvalues.table() }
     return { program: nothing, error: t.error, lacks: "", claims: false, meter: timing, doors: [] }
@@ -105,6 +107,7 @@ function reviewed(sources: string[], given: Map<string, string>, target: schema.
   if (made != null) {
     let receipt = made
     receipt.door = door
+    receipt.generated = generated
     checked.receipt = receipt
     const layers = given.get(moduleEdges.TABLE)
     if (checked.error == "" && layers != null) {

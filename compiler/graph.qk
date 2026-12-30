@@ -1,0 +1,535 @@
+type Buffers = { zeros: int[], missing: int[] }
+
+type Graph = {
+  buffers: Buffers,
+  name: string,
+  argc: int,
+  slots: int,
+  op: int[],
+  ty: int[],
+  a: int[],
+  b: int[],
+  c: int[],
+  n: int[],
+  m: int[],
+  f: int[],
+  x: int[],
+  k: int[],
+  at: int[],
+  home: int[],
+  next: int[],
+  prev: int[],
+  rep: int[],
+  pool: int[],
+  names: string[],
+  pure: bool[],
+  paths: string[],
+  rows: int[],
+  first: int[],
+  last: int[],
+  s0: int[],
+  s1: int[],
+  preds: int[][],
+  cold: bool[],
+  order: int[],
+  rank: int[],
+  idom: int[],
+  into: int[],
+  out: int[],
+  depth: int[],
+  head: int[],
+  over: int[],
+  yes: int[],
+  no: int[],
+  packs: lanes.Pack[],
+  framed: bool,
+  held: int[],
+  refills: int[],
+  watch: int,
+  frame: int,
+  moved: bool,
+  loose: bool,
+  error: string
+}
+
+const NOP = 0
+const CONST = 1
+const PARAM = 2
+const HEAP = 3
+const DATA = 4
+const SHAPE = 5
+const FUNC = 6
+const SLOT = 7
+const PHI = 8
+const ADD = 10
+const SUB = 11
+const MUL = 12
+const AND = 13
+const OR = 14
+const XOR = 15
+const SHL = 16
+const SHR = 17
+const USHR = 18
+const ROTL = 19
+const NEG = 20
+const NOT = 21
+const DIV = 22
+const REM = 23
+const HIGH = 24
+const SHIGH = 25
+const LEA = 26
+const MADD = 27
+const MSUB = 28
+const PICK = 29
+const EQ = 30
+const NE = 31
+const LT = 32
+const GE = 33
+const LE = 34
+const GT = 35
+const ULT = 36
+const UGE = 37
+const ULE = 38
+const UGT = 39
+const FADD = 40
+const FSUB = 41
+const FMUL = 42
+const FDIV = 43
+const FSQRT = 44
+const FNEG = 45
+const FCMP = 46
+const FLOAT = 47
+const TRUNC = 48
+const BITS = 49
+const REAL = 50
+const FIELD = 51
+const FLAGS = 52
+const LOAD = 60
+const STORE = 61
+const CALL = 62
+const FAILED = 63
+const INVOKE = 64
+const SYSTEM = 65
+const COLD = 66
+const GAIN = 67
+const LOSE = 68
+const MARK = 69
+const PUSH = 70
+const LANES = 71
+const JUMP = 80
+const BRANCH = 81
+const RETURN = 82
+const RAISE = 83
+const STOP = 84
+
+const VOID = 0
+const INT = 1
+const REALS = 2
+
+const ANY = 0
+const WORD = 1
+const ITEM = 2
+const BYTE = 3
+const PLACE = 4
+const HEAD = 5
+const OUTSIDE = 6
+const KEPT = 7
+const ROW = 8
+
+const SCALE = 4
+const CLASS = 8
+const FIXED = 0x10000
+const TRAP = 0x20000
+const FOLDED = 0x40000
+const KIND = 20
+const BOTH = 0x40000
+const FLIP = 0x80000
+const TWIST = 20
+const BEND = 22
+const CHAIN = 0x10000000
+const EITHER = 0x20000000
+const BASE = 0x40000000
+const CALM = 0x8000000
+const CLOSED = 0x100000
+const MASK = 0x1000000
+const NARROW = 0x2000000
+const HALF = 0x4000000
+
+function empty(name: string, argc: int, slots: int): Graph {
+  return { buffers: { zeros: [], missing: [] }, name: name, argc: argc, slots: slots, op: [], ty: [], a: [], b: [], c: [], n: [], m: [], f: [], x: [], k: [], at: [], home: [], next: [], prev: [], rep: [], pool: [], names: [], pure: [], paths: [], rows: [], first: [], last: [], s0: [], s1: [], preds: [], cold: [], order: [], rank: [], idom: [], into: [], out: [], depth: [], head: [], over: [], yes: [], no: [], packs: [], framed: false, held: [], refills: [], watch: -1, frame: -1, moved: false, loose: true, error: "" }
+}
+
+function block(mut g: Graph): int {
+  const id = g.first.length
+  g.first.push(-1)
+  g.last.push(-1)
+  g.s0.push(-1)
+  g.s1.push(-1)
+  g.preds.push([])
+  g.cold.push(false)
+  return id
+}
+
+function blanks(mut g: Graph, count: int): int[] {
+  while (g.buffers.missing.length < count) { g.buffers.missing.push(-1) }
+  return g.buffers.missing.slice(0, count)
+}
+
+function zeros(mut g: Graph, count: int): int[] {
+  while (g.buffers.zeros.length < count) { g.buffers.zeros.push(0) }
+  return g.buffers.zeros.slice(0, count)
+}
+
+function reserve(mut g: Graph, count: int) {
+  g.ty = zeros(g, count)
+  g.a = blanks(g, count)
+  g.b = blanks(g, count)
+  g.c = blanks(g, count)
+  g.n = zeros(g, count)
+  g.m = zeros(g, count)
+  g.f = zeros(g, count)
+  g.x = zeros(g, count)
+  g.k = zeros(g, count)
+  g.at = zeros(g, count)
+  g.home = blanks(g, count)
+  g.next = blanks(g, count)
+  g.prev = blanks(g, count)
+  g.rep = blanks(g, count)
+}
+
+function node(mut g: Graph, op: int, ty: int, a: int, b: int, n: int, at: int): int {
+  return put(g, -1, op, ty, a, b, n, at)
+}
+
+function put(mut g: Graph, to: int, op: int, ty: int, a: int, b: int, n: int, at: int): int {
+  const id = g.op.length
+  g.op.push(op)
+  const last = to < 0 ? -1 : g.last[to]
+  if (id < g.ty.length) {
+    g.ty[id] = ty
+    if (a != -1) { g.a[id] = a }
+    if (b != -1) { g.b[id] = b }
+    if (n != 0) { g.n[id] = n }
+    if (at != 0) { g.at[id] = at }
+    g.home[id] = to
+    g.prev[id] = last
+  } else {
+    g.ty.push(ty)
+    g.a.push(a)
+    g.b.push(b)
+    g.c.push(-1)
+    g.n.push(n)
+    g.m.push(0)
+    g.f.push(0)
+    g.x.push(0)
+    g.k.push(0)
+    g.at.push(at)
+    g.home.push(to)
+    g.next.push(-1)
+    g.prev.push(last)
+    g.rep.push(-1)
+  }
+  if (to >= 0) {
+    if (last < 0) { g.first[to] = id } else { g.next[last] = id }
+    g.last[to] = id
+  }
+  return id
+}
+
+function append(mut g: Graph, to: int, id: int) {
+  const last = g.last[to]
+  g.home[id] = to
+  g.prev[id] = last
+  g.next[id] = -1
+  if (last < 0) { g.first[to] = id } else { g.next[last] = id }
+  g.last[to] = id
+}
+
+function before(mut g: Graph, spot: int, id: int) {
+  const to = g.home[spot]
+  const prior = g.prev[spot]
+  g.home[id] = to
+  g.prev[id] = prior
+  g.next[id] = spot
+  g.prev[spot] = id
+  if (prior < 0) { g.first[to] = id } else { g.next[prior] = id }
+}
+
+function after(mut g: Graph, spot: int, id: int) {
+  const to = g.home[spot]
+  const rest = g.next[spot]
+  g.home[id] = to
+  g.next[id] = rest
+  g.prev[id] = spot
+  g.next[spot] = id
+  if (rest < 0) { g.last[to] = id } else { g.prev[rest] = id }
+}
+
+function remove(mut g: Graph, id: int) {
+  const to = g.home[id]
+  if (to < 0) { return }
+  const prior = g.prev[id]
+  const rest = g.next[id]
+  if (prior < 0) { g.first[to] = rest } else { g.next[prior] = rest }
+  if (rest < 0) { g.last[to] = prior } else { g.prev[rest] = prior }
+  g.home[id] = -1
+  g.prev[id] = -1
+  g.next[id] = -1
+}
+
+function find(mut g: Graph, id: int): int {
+  if (id < 0 || g.rep[id] < 0) { return id }
+  let to = g.rep[id]
+  while (g.rep[to] >= 0) { to = g.rep[to] }
+  g.rep[id] = to
+  return to
+}
+
+function replace(mut g: Graph, id: int, by: int) {
+  g.loose = true
+  remove(g, id)
+  g.rep[id] = by
+}
+
+function name(mut g: Graph, text: string): int {
+  const found = g.names.indexOf(text)
+  if (found >= 0) { return found }
+  g.names.push(text)
+  g.pure.push(known.pure(text))
+  return g.names.length - 1
+}
+
+function listed(op: int): bool {
+  return op == PHI || op == CALL || op == INVOKE || op == SYSTEM || op == COLD || op == PICK
+}
+
+function closing(op: int): bool {
+  return op >= JUMP
+}
+
+function resolve(mut g: Graph, id: int) {
+  const a = g.a[id]
+  if (a >= 0 && g.rep[a] >= 0) { g.a[id] = find(g, a) }
+  const b = g.b[id]
+  if (b >= 0 && g.rep[b] >= 0) { g.b[id] = find(g, b) }
+  const c = g.c[id]
+  if (c >= 0 && g.rep[c] >= 0) { g.c[id] = find(g, c) }
+  if (g.k[id] == 0) { return }
+  const end = g.x[id] + g.k[id]
+  for (let i = g.x[id]; i < end; i += 1) {
+    const x = g.pool[i]
+    if (x >= 0 && g.rep[x] >= 0) { g.pool[i] = find(g, x) }
+  }
+}
+
+function edge(mut g: Graph, from: int, to: int) {
+  if (g.s0[from] < 0) { g.s0[from] = to } else { g.s1[from] = to }
+  g.preds[to].push(from)
+}
+
+function forwards(g: Graph, b: int): bool {
+  if (g.op[g.last[b]] != JUMP) { return false }
+  let to = g.s0[b]
+  while (g.rank[to] < g.rank[b] && g.op[g.last[to]] == JUMP) {
+    const next = g.s0[to]
+    if (g.rank[next] <= g.rank[to]) { break }
+    to = next
+  }
+  return to != b
+}
+
+function cut(mut g: Graph, from: int, to: int) {
+  const old = g.preds[to]
+  let at = 0
+  while (old[at] != from) { at += 1 }
+  let kept: int[] = []
+  for (let i = 0; i < old.length; i += 1) {
+    if (i != at) { kept.push(old[i]) }
+  }
+  g.preds[to] = kept
+  let id = g.first[to]
+  while (id >= 0 && g.op[id] == PHI) {
+    const from = g.x[id]
+    for (let i = at; i + 1 < g.k[id]; i += 1) { g.pool[from + i] = g.pool[from + i + 1] }
+    g.k[id] = g.k[id] - 1
+    id = g.next[id]
+  }
+}
+
+function walk(mut g: Graph) {
+  const count = g.first.length
+  let rank = blanks(g, count)
+  let order = zeros(g, count)
+  let stack = zeros(g, count)
+  let size = 0
+  let top = 0
+  rank[0] = 0
+  while (top >= 0) {
+    const b = stack[top]
+    const step = rank[b]
+    if (step < 2) {
+      rank[b] = step + 1
+      const to = step == 0 ? g.s1[b] : g.s0[b]
+      if (to >= 0 && rank[to] < 0) {
+        rank[to] = 0
+        top += 1
+        stack[top] = to
+      }
+    } else {
+      order[size] = b
+      size += 1
+      top -= 1
+    }
+  }
+  for (let i = 0; i * 2 < size; i += 1) {
+    const j = size - 1 - i
+    const first = order[j]
+    const last = order[i]
+    order[i] = first
+    order[j] = last
+    rank[first] = i
+    rank[last] = j
+  }
+  g.order = size == count ? order : order.slice(0, size)
+  g.rank = rank
+}
+
+function dominate(mut g: Graph): int[] {
+  const count = g.first.length
+  let idom = blanks(g, count)
+  idom[0] = 0
+  let moved = true
+  while (moved) {
+    moved = false
+    for (let i = 1; i < g.order.length; i += 1) {
+      const b = g.order[i]
+      let found = -1
+      for (const p of g.preds[b]) {
+        if (g.rank[p] < 0) { continue }
+        if (idom[p] < 0) {
+          moved = true
+          continue
+        }
+        if (found < 0) {
+          found = p
+          continue
+        }
+        let x = p
+        let y = found
+        while (x != y) {
+          while (g.rank[x] > g.rank[y]) { x = idom[x] }
+          while (g.rank[y] > g.rank[x]) { y = idom[y] }
+        }
+        found = x
+      }
+      if (idom[b] != found) {
+        if (idom[b] >= 0) { moved = true }
+        idom[b] = found
+      }
+    }
+  }
+  let child = blanks(g, count)
+  let beside = blanks(g, count)
+  let into = blanks(g, count)
+  let out = blanks(g, count)
+  for (let i = g.order.length - 1; i > 0; i -= 1) {
+    const b = g.order[i]
+    beside[b] = child[idom[b]]
+    child[idom[b]] = b
+  }
+  let time = 0
+  let preorder = zeros(g, g.order.length)
+  let size = 1
+  into[0] = 0
+  let here = 0
+  while (true) {
+    const next = child[here]
+    time += 1
+    if (next >= 0) {
+      child[here] = beside[next]
+      into[next] = time
+      preorder[size] = next
+      size += 1
+      here = next
+    } else {
+      out[here] = time
+      if (here == 0) { break }
+      here = idom[here]
+    }
+  }
+  g.idom = idom
+  g.into = into
+  g.out = out
+  return preorder
+}
+
+function above(g: Graph, x: int, y: int): bool {
+  return g.into[x] <= g.into[y] && g.out[y] <= g.out[x]
+}
+
+function earlier(g: Graph, x: int, y: int): bool {
+  const one = g.home[x]
+  const two = g.home[y]
+  if (one != two) { return above(g, one, two) }
+  let at = g.next[x]
+  while (at >= 0 && at != y) { at = g.next[at] }
+  return at == y
+}
+
+function loops(mut g: Graph) {
+  const count = g.first.length
+  let depth = zeros(g, count)
+  let head = blanks(g, count)
+  let over = blanks(g, count)
+  let seen = blanks(g, count)
+  for (let i = 0; i < g.order.length; i += 1) {
+    const h = g.order[i]
+    let work: int[] = []
+    for (const p of g.preds[h]) {
+      if (g.rank[p] >= 0 && above(g, h, p)) { work.push(p) }
+    }
+    if (work.length == 0) { continue }
+    seen[h] = h
+    depth[h] += 1
+    over[h] = head[h]
+    head[h] = h
+    while (work.length > 0) {
+      const b = work[work.length - 1]
+      work.pop()
+      if (seen[b] == h) { continue }
+      seen[b] = h
+      depth[b] += 1
+      head[b] = h
+      for (const p of g.preds[b]) {
+        if (g.rank[p] >= 0 && seen[p] != h) { work.push(p) }
+      }
+    }
+  }
+  g.depth = depth
+  g.head = head
+  g.over = over
+  g.yes = g.s0
+  g.no = g.s1
+}
+
+function inside(g: Graph, b: int, h: int): bool {
+  let at = g.head[b]
+  while (at >= 0 && at != h) { at = g.over[at] }
+  return at == h
+}
+
+function shaped(g: Graph): bool {
+  const count = g.first.length
+  if (g.yes.length != count) { return false }
+  for (let b = 0; b < count; b += 1) {
+    if (g.s0[b] != g.yes[b] || g.s1[b] != g.no[b]) { return false }
+  }
+  return true
+}
+
+function shape(mut g: Graph) {
+  if (shaped(g)) { return }
+  walk(g)
+  dominate(g)
+  loops(g)
+}

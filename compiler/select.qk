@@ -1,0 +1,629 @@
+const WORD = 0xffffffff
+
+function wide(n: int): bool {
+  return n >= -0x80000000 && n < 0x80000000
+}
+
+function halved(n: int, by: int): int {
+  const q = ((n >> 1 & 0x7fffffffffffffff) / by) << 1
+  const rest = n - q * by
+  return simplify.below(rest, by) ? q : q + 1
+}
+
+type Magic = { factor: int, shift: int }
+
+function magic(d: int): Magic {
+  const two = 1 << 63
+  const ad = d < 0 ? 0 - d : d
+  const t = d < 0 ? two + 1 : two
+  const anc = t - 1 - (t - halved(t, ad) * ad)
+  let p = 63
+  let q1 = halved(two, anc)
+  let r1 = two - q1 * anc
+  let q2 = halved(two, ad)
+  let r2 = two - q2 * ad
+  let more = true
+  while (more) {
+    p += 1
+    q1 = q1 << 1
+    r1 = r1 << 1
+    if (!simplify.below(r1, anc)) {
+      q1 += 1
+      r1 -= anc
+    }
+    q2 = q2 << 1
+    r2 = r2 << 1
+    if (!simplify.below(r2, ad)) {
+      q2 += 1
+      r2 -= ad
+    }
+    const delta = ad - r2
+    more = simplify.below(q1, delta) || (q1 == delta && r1 == 0)
+  }
+  return { factor: d < 0 ? 0 - q2 - 1 : q2 + 1, shift: p - 64 }
+}
+
+function step(mut g: graph.Graph, spot: int, op: int, a: int, by: int): int {
+  const id = graph.node(g, op, graph.INT, a, -1, 0, g.at[spot])
+  g.f[id] = graph.FIXED
+  g.m[id] = by
+  graph.before(g, spot, id)
+  return id
+}
+
+function plain(mut g: graph.Graph, spot: int, op: int, a: int, b: int): int {
+  const id = graph.node(g, op, graph.INT, a, b, 0, g.at[spot])
+  graph.before(g, spot, id)
+  return id
+}
+
+function divide(mut g: graph.Graph, id: int, arm: bool): int {
+  const x = g.a[id]
+  const d = g.n[g.b[id]]
+  const whole = g.op[id] == graph.DIV
+  const size = d < 0 ? 0 - d : d
+  if (g.f[id] == ranges.SMALLER) { return whole ? simplify.constant(g, id, 0) : x }
+  const positive = g.f[id] == ranges.NATURAL || g.f[id] == ranges.ONCE
+  const shift = size == ranges.BOTTOM ? 63 : simplify.power(size)
+  if (shift > 0 && positive) {
+    if (!whole) { return wide(size - 1) ? step(g, id, graph.AND, x, size - 1) : plain(g, id, graph.AND, x, simplify.constant(g, id, size - 1)) }
+    const down = step(g, id, graph.USHR, x, shift)
+    return d < 0 ? plain(g, id, graph.NEG, down, -1) : down
+  }
+  let quotient = -1
+  if (shift > 0) {
+    const sign = shift == 1 ? x : step(g, id, graph.SHR, x, 63)
+    const bias = step(g, id, graph.USHR, sign, 64 - shift)
+    const sum = plain(g, id, graph.ADD, x, bias)
+    if (!whole) {
+      const mask = 0 - size
+      const low = wide(mask) ? step(g, id, graph.AND, sum, mask) : plain(g, id, graph.AND, sum, simplify.constant(g, id, mask))
+      return plain(g, id, graph.SUB, x, low)
+    }
+    quotient = step(g, id, graph.SHR, sum, shift)
+    return d < 0 ? plain(g, id, graph.NEG, quotient, -1) : quotient
+  }
+  if (positive) {
+    if (g.f[id] == ranges.ONCE) {
+      quotient = plain(g, id, graph.GE, x, d > 0 ? g.b[id] : simplify.constant(g, id, size))
+    } else {
+      const factor = magic(size)
+      quotient = plain(g, id, graph.HIGH, x, simplify.constant(g, id, factor.factor))
+      if (factor.shift > 0) { quotient = step(g, id, graph.USHR, quotient, factor.shift) }
+    }
+    if (whole) { return d < 0 ? plain(g, id, graph.NEG, quotient, -1) : quotient }
+    const multiple = wide(size) ? step(g, id, graph.MUL, quotient, size) : plain(g, id, graph.MUL, quotient, simplify.constant(g, id, size))
+    return plain(g, id, graph.SUB, x, multiple)
+  }
+  const by = magic(d)
+  let high = plain(g, id, graph.SHIGH, x, simplify.constant(g, id, by.factor))
+  if (d > 0 && by.factor < 0) { high = plain(g, id, graph.ADD, high, x) }
+  if (d < 0 && by.factor > 0) { high = plain(g, id, graph.SUB, high, x) }
+  if (by.shift > 0) { high = step(g, id, graph.SHR, high, by.shift) }
+  const carry = step(g, id, graph.USHR, high, 63)
+  quotient = plain(g, id, graph.ADD, high, carry)
+  if (whole) { return quotient }
+  const back = wide(d) && !arm ? step(g, id, graph.MUL, quotient, d) : plain(g, id, graph.MUL, quotient, simplify.constant(g, id, d))
+  return plain(g, id, graph.SUB, x, back)
+}
+
+function address(mut g: graph.Graph, id: int) {
+  let base = g.a[id]
+  if (g.b[id] < 0 && g.op[base] == graph.ADD && g.b[base] >= 0 && g.op[g.b[base]] != graph.CONST) {
+    const left = g.a[base]
+    const right = g.b[base]
+    g.a[id] = left
+    g.b[id] = right
+    g.f[id] = g.f[id] & 0xffffff0f
+    if (g.op[right] == graph.SHL && g.b[right] >= 0 && g.op[g.b[right]] == graph.CONST && g.n[g.b[right]] < 4) {
+      g.b[id] = g.a[right]
+      g.f[id] = g.f[id] | g.n[g.b[right]] << graph.SCALE
+    } else if (g.op[left] == graph.SHL && g.b[left] >= 0 && g.op[g.b[left]] == graph.CONST && g.n[g.b[left]] < 4) {
+      g.a[id] = right
+      g.b[id] = g.a[left]
+      g.f[id] = g.f[id] | g.n[g.b[left]] << graph.SCALE
+    }
+    base = g.a[id]
+  }
+  const index = g.b[id]
+  if (index >= 0 && g.op[index] == graph.ADD && g.b[index] >= 0 && g.op[g.b[index]] == graph.CONST) {
+    const reach = g.n[id] + (g.n[g.b[index]] << (g.f[id] >> graph.SCALE & 15))
+    if (wide(g.n[g.b[index]]) && reach > -0x40000000 && reach < 0x40000000) {
+      g.b[id] = g.a[index]
+      g.n[id] = reach
+    }
+  }
+  if (g.op[base] == graph.ADD && g.b[base] >= 0 && g.op[g.b[base]] == graph.CONST) {
+    const reach = g.n[id] + g.n[g.b[base]]
+    if (wide(g.n[g.b[base]]) && reach > -0x40000000 && reach < 0x40000000) {
+      g.a[id] = g.a[base]
+      g.n[id] = reach
+    }
+  }
+}
+
+function test(mut g: graph.Graph, id: int, mut uses: int[], arm: bool) {
+  const from = g.a[id]
+  const op = g.op[from]
+  if (arm && armSelect.joint(g, uses, from)) {
+    armSelect.linked(g, uses, id, from)
+    return
+  }
+  if (simplify.comparing(op)) {
+    g.a[id] = g.a[from]
+    g.b[id] = g.b[from]
+    g.m[id] = g.m[from]
+    g.f[id] = op | g.f[from] & 0x3fffff00
+    immediate(g, id, arm)
+  } else if (op == graph.FCMP) {
+    g.a[id] = g.a[from]
+    g.b[id] = g.b[from]
+    g.f[id] = graph.FCMP | g.n[from] << 8
+  } else if (arm && op == graph.AND && (g.f[from] | graph.FIXED) == graph.FIXED && armSelect.lone(g, uses, from, id)) {
+    g.a[id] = g.a[from]
+    g.b[id] = g.b[from]
+    g.m[id] = g.m[from]
+    g.f[id] = graph.NE | graph.BOTH | g.f[from]
+    immediate(g, id, arm)
+  } else {
+    g.f[id] = graph.NE | graph.FIXED
+    g.m[id] = 0
+    return
+  }
+  uses[from] -= 1
+  if (uses[from] == 0) { graph.remove(g, from) }
+}
+
+function immediate(mut g: graph.Graph, id: int, arm: bool) {
+  const b = g.b[id]
+  if (b >= 0 && g.op[b] == graph.CONST && (arm ? armSelect.fits(g, id, g.n[b]) : wide(g.n[b]) || g.op[id] == graph.AND && g.n[b] == WORD)) {
+    g.m[id] = g.n[b]
+    g.f[id] = g.f[id] | graph.FIXED
+    g.b[id] = -1
+  }
+}
+
+function masked(mut g: graph.Graph, id: int, uses: int[]) {
+  const from = g.a[id]
+  if (g.m[id] != 0 || (g.f[id] & graph.FIXED) == 0 || g.op[from] != graph.AND || (g.f[from] | graph.FIXED) != graph.FIXED || g.m[from] == WORD || uses[from] != 1) { return }
+  g.a[id] = g.a[from]
+  g.b[id] = g.b[from]
+  g.m[id] = g.m[from]
+  g.f[id] = (g.f[id] ^ graph.FIXED) | graph.MASK | g.f[from] & graph.FIXED
+  graph.remove(g, from)
+}
+
+function narrowed(mut g: graph.Graph, id: int, uses: int[]) {
+  const from = g.a[id]
+  const op = g.op[from]
+  if (g.f[id] != graph.FIXED || g.m[id] != 255 || uses[from] != 1 || g.f[from] != 0 || op != graph.XOR && op != graph.OR && op != graph.ADD) { return }
+  const x = g.a[from]
+  const y = g.b[from]
+  const byte = octet(g, x) ? x : octet(g, y) ? y : -1
+  const other = byte == x ? y : x
+  if (byte < 0 || cheap(g.op[other])) { return }
+  g.op[id] = op
+  g.a[id] = byte
+  g.b[id] = other
+  g.f[id] = graph.NARROW
+  g.m[id] = 0
+  graph.remove(g, from)
+}
+
+function octet(g: graph.Graph, id: int): bool {
+  return g.op[id] == graph.LOAD && (g.f[id] & 15) == 0
+}
+
+function rotate(mut g: graph.Graph, id: int) {
+  const a = g.a[id]
+  const b = g.b[id]
+  if (b < 0) { return }
+  const left = g.op[a] == graph.SHL ? a : b
+  const part = left == a ? b : a
+  if (g.op[left] != graph.SHL || g.op[part] != graph.AND) { return }
+  const right = g.a[part]
+  if (g.op[right] != graph.SHR || g.a[left] != g.a[right]) { return }
+  const bits = simplify.value(g, g.b[left])
+  if (bits <= 0 || bits > 63 || simplify.value(g, g.b[right]) != 64 - bits || simplify.value(g, g.b[part]) != (1 << bits) - 1) { return }
+  g.op[id] = graph.ROTL
+  g.a[id] = g.a[left]
+  g.b[id] = g.b[left]
+}
+
+function scaled(mut g: graph.Graph, id: int) {
+  const n = (g.f[id] & graph.FIXED) != 0 ? g.m[id] : simplify.value(g, g.b[id])
+  if (n != 3 && n != 5 && n != 9) { return }
+  g.op[id] = graph.LEA
+  g.b[id] = g.a[id]
+  g.f[id] = (n == 3 ? 1 : n == 5 ? 2 : 3) << graph.SCALE
+  g.n[id] = 0
+  g.m[id] = 0
+}
+
+function lean(mut g: graph.Graph, id: int, uses: int[]) {
+  const a = g.a[id]
+  const b = g.b[id]
+  if (b < 0) { return }
+  if (g.op[b] == graph.CONST) {
+    if (g.op[a] == graph.LEA && uses[a] == 1 && wide(g.n[a] + g.n[b])) {
+      g.op[id] = graph.LEA
+      g.a[id] = g.a[a]
+      g.b[id] = g.b[a]
+      g.f[id] = g.f[a]
+      g.n[id] = g.n[a] + g.n[b]
+    }
+    return
+  }
+  const by = g.op[b] == graph.SHL && uses[b] == 1 ? b : g.op[a] == graph.SHL && uses[a] == 1 ? a : -1
+  if (by < 0 || g.b[by] < 0 || g.op[g.b[by]] != graph.CONST || g.n[g.b[by]] > 3) { return }
+  const other = by == b ? a : b
+  g.op[id] = graph.LEA
+  g.a[id] = other
+  g.b[id] = g.a[by]
+  g.f[id] = g.n[g.b[by]] << graph.SCALE
+  g.n[id] = 0
+  graph.remove(g, by)
+}
+
+function real(mut g: graph.Graph, id: int, uses: int[]) {
+  const op = g.op[id]
+  if (op == graph.STORE && g.c[id] >= 0 && g.op[g.c[id]] == graph.BITS && (g.f[id] & 15) == 3) {
+    g.c[id] = g.a[g.c[id]]
+  } else if (op == graph.REAL && g.op[g.a[id]] == graph.BITS) {
+    graph.replace(g, id, g.a[g.a[id]])
+  } else if (op == graph.REAL && g.op[g.a[id]] == graph.COLD && uses[g.a[id]] == 1 && g.c[g.a[id]] >= 0 && g.op[g.c[g.a[id]]] == graph.BITS) {
+    const from = g.a[id]
+    g.ty[from] = graph.REALS
+    g.c[from] = g.a[g.c[from]]
+    graph.replace(g, id, from)
+  } else if (op == graph.REAL && g.op[g.a[id]] == graph.LOAD && uses[g.a[id]] == 1 && (g.f[g.a[id]] & 15) == 3) {
+    const from = g.a[id]
+    g.ty[from] = graph.REALS
+    graph.replace(g, id, from)
+  }
+}
+
+function alike(g: graph.Graph, x: int, y: int): bool {
+  return x == y || g.op[x] == graph.CONST && g.op[y] == graph.CONST && g.n[x] == g.n[y]
+}
+
+function maskable(g: graph.Graph, id: int): bool {
+  const by = g.b[id]
+  if (g.op[by] != graph.CONST) { return false }
+  return g.n[by] == 0 || g.f[id] == ranges.SMALLER || g.f[id] != 0 && simplify.power(g.n[by]) > 0
+}
+
+function quotients(mut g: graph.Graph) {
+  let whole: int[] = []
+  let rest: int[] = []
+  for (const b of g.order) {
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      if (g.op[id] == graph.DIV) { whole.push(id) } else if (g.op[id] == graph.REM && !maskable(g, id)) { rest.push(id) }
+    }
+  }
+  let changed = false
+  for (const id of rest) {
+    let found = -1
+    for (const each of whole) {
+      if (g.home[each] < 0 || g.a[each] != g.a[id] || !alike(g, g.b[each], g.b[id])) { continue }
+      if (found < 0 && graph.earlier(g, each, id)) {
+        found = each
+      } else if (graph.earlier(g, id, each)) {
+        if (found < 0) {
+          found = plain(g, id, graph.DIV, g.a[id], g.b[id])
+          g.f[found] = g.f[id]
+        }
+        graph.replace(g, each, found)
+      }
+    }
+    if (found < 0) { continue }
+    graph.replace(g, id, plain(g, id, graph.SUB, g.a[id], plain(g, id, graph.MUL, found, g.b[id])))
+    changed = true
+  }
+  if (changed) { settled(g) }
+}
+
+function settled(mut g: graph.Graph) {
+  for (const b of g.order) {
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) { graph.resolve(g, id) }
+  }
+}
+
+function rounding(mut g: graph.Graph) {
+  if (g.names.indexOf("rt_num.whole") < 0) { return }
+  for (const b of g.order) {
+    let id = g.first[b]
+    while (id >= 0) {
+      const next = g.next[id]
+      if (g.op[id] == graph.CALL && g.names[g.n[id]] == "rt_num.whole" && g.k[id] == 2 && g.op[g.pool[g.x[id] + 1]] == graph.CONST) { floored(g, id) }
+      id = next
+    }
+  }
+  for (const b of g.order) {
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) { graph.resolve(g, id) }
+  }
+}
+
+function floored(mut g: graph.Graph, id: int) {
+  const at = g.at[id]
+  const x = graph.node(g, graph.REAL, graph.REALS, g.pool[g.x[id]], -1, 0, at)
+  graph.before(g, id, x)
+  const code = simplify.constant(g, id, 11)
+  const stop = graph.node(g, graph.COLD, graph.VOID, x, x, graph.name(g, "rt_fail.stop"), at)
+  g.f[stop] = graph.FCMP | 13 << 8 | graph.TRAP
+  g.x[stop] = g.pool.length
+  g.k[stop] = 1
+  g.pool.push(code)
+  graph.before(g, id, stop)
+  const n = graph.node(g, graph.TRUNC, graph.INT, x, -1, g.n[g.pool[g.x[id] + 1]], at)
+  graph.before(g, id, n)
+  graph.replace(g, id, n)
+}
+
+function positive(g: graph.Graph, id: int, depth: int): bool {
+  const op = g.op[id]
+  if (depth > 8) { return false }
+  if (op == graph.REAL) {
+    const from = g.a[id]
+    if (from < 0) { return false }
+    if (simplify.fixed(g, from)) { return g.n[from] >= 0 }
+    return g.op[from] == graph.BITS && positive(g, g.a[from], depth + 1)
+  }
+  if (op == graph.FSQRT) { return positive(g, g.a[id], depth + 1) }
+  if (op == graph.FMUL && g.a[id] == g.b[id]) { return true }
+  if (op != graph.FADD && op != graph.FMUL && op != graph.FDIV) { return false }
+  return positive(g, g.a[id], depth + 1) && positive(g, g.b[id], depth + 1)
+}
+
+function run(mut g: graph.Graph, arm: bool) {
+  quotients(g)
+  let divided = false
+  const seen = simplify.live(g, true)
+  for (const b of g.order) {
+    let id = g.first[b]
+    while (id >= 0) {
+      const next = g.next[id]
+      const op = g.op[id]
+      if ((op == graph.DIV || op == graph.REM) && g.op[g.b[id]] == graph.CONST && g.n[g.b[id]] != 0) {
+        graph.replace(g, id, divide(g, id, arm))
+        divided = true
+      } else if (op == graph.COLD && g.c[id] >= 0 && g.names[g.n[id]] == "math.sqrt" && (arm || g.op[g.a[id]] == graph.BITS && positive(g, g.a[g.a[id]], 0))) {
+        graph.replace(g, id, g.c[id])
+        divided = true
+      } else if (op == graph.STORE || op == graph.REAL) {
+        graph.resolve(g, id)
+        real(g, id, seen)
+        divided = divided || g.home[id] < 0
+      }
+      id = next
+    }
+  }
+  if (divided) { settled(g) }
+  let shared: Map<int, int> = new Map()
+  for (const b of g.order) {
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      const op = g.op[id]
+      if (op == graph.LOAD || op == graph.STORE) {
+        if (arm) { armSelect.indexed(g, id, shared) } else { address(g, id) }
+      }
+      if (op == graph.OR || op == graph.XOR) { rotate(g, id) }
+      if (op == graph.MUL && !arm) { scaled(g, id) }
+    }
+  }
+  let uses = simplify.live(g, false)
+  for (const b of g.order) {
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      if (arm) { armSelect.blend(g, id, uses) } else if (g.op[id] == graph.ADD) { lean(g, id, uses) }
+    }
+  }
+  for (const b of g.order) {
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      const op = g.op[id]
+      if (op == graph.BRANCH) {
+        test(g, id, uses, arm)
+      } else if (op == graph.PICK) {
+        const yes = g.b[id]
+        g.x[id] = g.pool.length
+        g.k[id] = 1
+        g.pool.push(g.c[id])
+        g.b[id] = -1
+        g.c[id] = yes
+        test(g, id, uses, arm)
+      } else if (op >= graph.ADD && op <= graph.ROTL || simplify.comparing(op) || op == graph.COLD) {
+        immediate(g, id, arm)
+      } else if (arm && op == graph.REAL && g.op[g.a[id]] == graph.CONST) {
+        g.m[id] = g.n[g.a[id]]
+        g.f[id] = graph.FIXED
+        g.a[id] = -1
+      } else if (arm && op == graph.PUSH && g.c[id] < 0) {
+        g.ty[id] = graph.VOID
+      } else if (op == graph.CALL || arm && op == graph.INVOKE) {
+        if (arm || intelCall.passes(g.names[g.n[id]], g.k[id])) { g.f[id] = g.f[id] | graph.FIXED }
+      } else if (op == graph.STORE && g.op[g.c[id]] == graph.CONST && (arm ? g.n[g.c[id]] == 0 : wide(g.n[g.c[id]]))) {
+        g.m[id] = g.n[g.c[id]]
+        g.f[id] = g.f[id] | graph.FIXED
+        g.c[id] = -1
+      }
+    }
+  }
+  for (const b of g.order) {
+    for (let id = g.last[b]; arm && id >= 0; id = g.prev[id]) {
+      if (g.op[id] == graph.AND || g.op[id] == graph.OR) { armSelect.whole(g, id, uses) }
+    }
+  }
+  local(g, arm)
+}
+
+function trimmed(g: graph.Graph, id: int): bool {
+  return g.op[id] == graph.AND && g.f[id] == graph.FIXED && g.m[id] == WORD
+}
+
+function word(mut g: graph.Graph, id: int, mut seen: int[]): bool {
+  const op = g.op[id]
+  if (op == graph.CONST) { return g.n[id] >= 0 && g.n[id] <= WORD }
+  if ((g.f[id] & graph.HALF) != 0 || simplify.comparing(op) || octet(g, id)) { return true }
+  const fixed = (g.f[id] & graph.FIXED) != 0
+  if (op == graph.AND && fixed && g.m[id] >= 0) { return true }
+  if (seen.indexOf(id) >= 0) { return op == graph.PHI }
+  if (seen.length == 16) { return false }
+  if (op == graph.PHI) {
+    seen.push(id)
+    for (let i = g.x[id]; i < g.x[id] + g.k[id]; i += 1) {
+      if (!word(g, graph.find(g, g.pool[i]), seen)) { return false }
+    }
+    return true
+  }
+  if (g.f[id] != 0 && g.f[id] != graph.FIXED) { return false }
+  if (op == graph.SHR || op == graph.USHR) { return word(g, g.a[id], seen) }
+  if (op != graph.XOR && op != graph.OR && op != graph.AND || !word(g, g.a[id], seen)) { return false }
+  return fixed ? g.m[id] >= 0 : word(g, g.b[id], seen)
+}
+
+function bared(mut g: graph.Graph, mut uses: int[], id: int): int {
+  if (id < 0 || !trimmed(g, id)) { return id }
+  const from = g.a[id]
+  uses[from] += 1
+  uses[id] -= 1
+  if (uses[id] == 0) {
+    uses[from] -= 1
+    graph.remove(g, id)
+  }
+  return from
+}
+
+function turned(mut g: graph.Graph, id: int, mut uses: int[], cut: bool): bool {
+  const a = g.a[id]
+  const b = g.b[id]
+  if (b < 0 || g.f[id] != 0) { return false }
+  const left = g.op[a] == graph.SHL ? a : b
+  const right = left == a ? b : a
+  if (g.op[left] != graph.SHL || g.op[right] != graph.SHR && g.op[right] != graph.USHR || g.f[right] != graph.FIXED) { return false }
+  if (g.f[left] != (graph.FIXED | graph.HALF) && (!cut || g.f[left] != graph.FIXED) || g.m[left] < 1 || g.m[left] > 31 || g.m[left] + g.m[right] != 32) { return false }
+  const x = g.a[right]
+  const y = g.a[left]
+  if (uses[left] != 1 || (trimmed(g, x) ? g.a[x] : x) != (trimmed(g, y) ? g.a[y] : y)) { return false }
+  let seen: int[] = []
+  if (!word(g, x, seen)) { return false }
+  g.op[id] = graph.ROTL
+  g.a[id] = x
+  g.b[id] = -1
+  g.f[id] = graph.FIXED | graph.HALF
+  g.m[id] = g.m[left]
+  uses[y] -= 1
+  graph.remove(g, left)
+  if (uses[y] == 0 && trimmed(g, y)) { graph.remove(g, y) }
+  uses[right] -= 1
+  if (uses[right] == 0) { graph.remove(g, right) } else { uses[x] += 1 }
+  return true
+}
+
+function lesser(g: graph.Graph, id: int): bool {
+  const op = g.op[id]
+  const f = g.f[id]
+  if (op == graph.LEA) { return (f & 0xffffff0f) == 0 }
+  if (op == graph.SHL) { return f == graph.FIXED && g.m[id] >= 0 && g.m[id] < 32 }
+  return (f == 0 || f == graph.FIXED) && (op >= graph.ADD && op <= graph.MUL || op >= graph.AND && op <= graph.XOR)
+}
+
+function shortened(mut g: graph.Graph, id: int, mut uses: int[]): bool {
+  const from = g.a[id]
+  let seen: int[] = []
+  if (word(g, from, seen)) {
+    uses[from] += uses[id] - 1
+    graph.replace(g, id, from)
+    return true
+  }
+  if (uses[from] != 1) { return false }
+  if ((g.op[from] == graph.OR || g.op[from] == graph.XOR || g.op[from] == graph.ADD) && g.f[from] == 0 && turned(g, from, uses, true)) {
+    uses[from] = uses[id]
+    graph.replace(g, id, from)
+    return true
+  }
+  if (!lesser(g, from)) { return false }
+  const op = g.op[from]
+  const b = g.b[from]
+  const n = b >= 0 && g.op[b] == graph.CONST ? g.n[b] : 0
+  g.op[id] = op
+  g.f[id] = g.f[from] | graph.HALF
+  g.n[id] = g.n[from]
+  g.m[id] = g.m[from]
+  g.a[id] = bared(g, uses, g.a[from])
+  if (n != 0 && op != graph.LEA) {
+    g.b[id] = -1
+    g.m[id] = n << 32 >> 32
+    g.f[id] = g.f[id] | graph.FIXED
+  } else {
+    g.b[id] = bared(g, uses, b)
+  }
+  graph.remove(g, from)
+  return false
+}
+
+function bits(mut g: graph.Graph) {
+  if (g.op.indexOf(graph.AND) < 0) { return }
+  let uses = simplify.live(g, false)
+  let gone = false
+  for (const b of g.order) {
+    let next = -1
+    for (let id = g.first[b]; id >= 0; id = next) {
+      next = g.next[id]
+      if (gone) { graph.resolve(g, id) }
+      const op = g.op[id]
+      if (trimmed(g, id)) {
+        if (shortened(g, id, uses)) { gone = true }
+      } else if (op == graph.AND) {
+        narrowed(g, id, uses)
+      } else if (op == graph.OR || op == graph.XOR || op == graph.ADD) {
+        turned(g, id, uses, false)
+      } else if (op == graph.BRANCH && (g.f[id] & 255) != graph.FCMP || op == graph.COLD || op == graph.PICK && (g.f[id] & 255) != graph.FCMP || simplify.comparing(op)) {
+        masked(g, id, uses)
+      }
+    }
+  }
+  if (gone) { settled(g) }
+}
+
+function cheap(op: int): bool {
+  return op == graph.CONST || op >= graph.HEAP && op <= graph.SLOT
+}
+
+function local(mut g: graph.Graph, arm: bool) {
+  const count = g.op.length
+  let copy = graph.blanks(g, count)
+  let place = graph.blanks(g, count)
+  for (const b of g.order) {
+    let next = -1
+    for (let id = g.first[b]; id >= 0; id = next) {
+      next = g.next[id]
+      if (id >= count || g.op[id] == graph.PHI) { continue }
+      if (cheap(g.op[id])) {
+        graph.remove(g, id)
+        continue
+      }
+      if (g.a[id] >= 0) { g.a[id] = near(g, copy, place, id, b, g.a[id], arm) }
+      if (g.b[id] >= 0) { g.b[id] = near(g, copy, place, id, b, g.b[id], arm) }
+      if (g.c[id] >= 0) { g.c[id] = near(g, copy, place, id, b, g.c[id], arm) }
+      const end = g.x[id] + g.k[id]
+      for (let i = g.x[id]; i < end; i += 1) { g.pool[i] = near(g, copy, place, id, b, g.pool[i], arm) }
+    }
+    for (const to of [g.s0[b], g.s1[b]]) {
+      if (to < 0) { continue }
+      const way = g.preds[to].indexOf(b)
+      for (let id = g.first[to]; id >= 0 && g.op[id] == graph.PHI; id = g.next[id]) {
+        g.pool[g.x[id] + way] = near(g, copy, place, g.last[b], b, g.pool[g.x[id] + way], false)
+      }
+    }
+  }
+}
+
+function near(mut g: graph.Graph, mut copy: int[], mut place: int[], spot: int, b: int, id: int, arm: bool): int {
+  if (id < 0 || id >= copy.length || !cheap(g.op[id])) { return id }
+  const to = arm ? armSelect.home(g, id, b, spot) : b
+  if (place[id] == to) { return copy[id] }
+  const made = graph.node(g, g.op[id], g.ty[id], -1, -1, g.n[id], g.at[id])
+  g.m[made] = g.m[id]
+  graph.before(g, to == b ? spot : g.last[to], made)
+  copy[id] = made
+  place[id] = to
+  return made
+}

@@ -1,0 +1,1474 @@
+type Emit = {
+  g: graph.Graph,
+  plan: registers.Plan,
+  saves: int[],
+  size: int,
+  row: int,
+  lined: bool,
+  clears: bool,
+  near: bool,
+  stubs: int[],
+  labels: int[],
+  codes: int[],
+  most: int,
+  done: int,
+  next: int,
+  waits: bool,
+  lean: bool[],
+  starts: bool[],
+  bare: bool,
+  passed: int[],
+  homes: int[],
+  twins: int[]
+}
+
+type Move = { to: int, from: int, id: int }
+
+const S0 = 16
+const S1 = 17
+const HEAP = 28
+const LINK = 30
+const ZERO = 31
+const SP = 31
+const REALS = 32
+const F0 = 62
+const F1 = 63
+const STACK = 64
+const LOADS = 0xf9400000
+const STORES = 0xf9000000
+const REACH = 28000
+const LENT = 160
+const NEAR = 512
+const FREE = 0x3fff00ff0000ffff
+const PASSED = [0, 1, 2, 3, 4, 5, 6, 7]
+const QUIET = ["rt_heap.", "rt_share.", "rt_list.", "rt_text.", "rt_strings.", "rt_search.", "rt_map.", "rt_lookup.", "rt_hash.", "rt_record.", "rt_num.", "rt_real.", "rt_bytes.", "rt_fail.", "rt_utf8.", "rt_flags.", "rt_rows."]
+
+function loose(r: int): bool {
+  return r < S0 || r >= REALS && (r < REALS + 8 || r > REALS + 15)
+}
+
+function bank(): registers.Bank {
+  let reals: int[] = []
+  let deep: int[] = []
+  for (let r = REALS; r < F0; r += 1) {
+    if (loose(r)) { reals.push(r) } else { deep.push(r) }
+  }
+  return { early: [8, 9, 10, 11, 12, 13, 14, 15, 7, 6, 5, 4, 3, 2, 1, 0], late: [19, 20, 21, 22, 23, 24, 25, 26, 27, 29], reals: reals, deep: deep, divide: [], high: [], shift: [], passed: PASSED, count: F0, result: 0, failure: 1, entry: registers.FULL }
+}
+
+function apart(p: schema.Piece): bool {
+  return p.name == "sha256.blocks" || p.name == "bytebuf.packText" || p.name == "rt_arena.clear"
+}
+
+function condition(op: int): int {
+  switch (op) {
+    case graph.EQ:
+      return 0
+    case graph.NE:
+      return 1
+    case graph.LT:
+      return 11
+    case graph.GE:
+      return 10
+    case graph.LE:
+      return 13
+    case graph.GT:
+      return 12
+    case graph.ULT:
+      return 3
+    case graph.UGE:
+      return 2
+    case graph.ULE:
+      return 9
+  }
+  return 8
+}
+
+function ordered(take: int): int {
+  switch (take) {
+    case 1:
+      return 4
+    case 2:
+      return 0
+    case 3:
+      return 9
+    case 4:
+      return 12
+    case 6:
+      return 10
+  }
+  return 1
+}
+
+function shelf(e: Emit, k: int): int {
+  if (k >= 0) { return 8 * (e.saves.length + k) }
+  return e.size + 16 * (e.g.argc + 1 + k)
+}
+
+function placeOf(e: Emit, n: int): int {
+  const above = e.g.argc > 8 ? e.g.argc : 0
+  if (n < above) { return e.size + 16 * (above - 1 - n) }
+  return 16 * ((e.saves.length + e.plan.slots + 1 >> 1) + n - above)
+}
+
+function made(e: Emit, id: int): bool {
+  return select.cheap(e.g.op[id]) && e.g.op[id] != graph.HEAP
+}
+
+function held(e: Emit): string {
+  const frame = placeOf(e, e.g.frame)
+  let table = ""
+  for (const slot of e.g.held) { table += jobs.digits((placeOf(e, slot) - frame) / 8 + 0x8000000, 4) }
+  return table
+}
+
+function place(e: Emit, id: int): int {
+  if (e.g.op[id] == graph.HEAP) { return HEAP }
+  if (e.plan.reg[id] >= 0) { return e.plan.reg[id] }
+  return e.plan.slot[id] == -1 ? -1 : STACK + shelf(e, e.plan.slot[id])
+}
+
+function bare(e: Emit, id: int): bool {
+  return place(e, id) < 0
+}
+
+function memory(mut a: schema.Code, op: int, r: int, base: int, n: int, spare: int) {
+  const size = op >> 30 & 3
+  if (n >= 0 && n >> size < 4096 && (n & (1 << size) - 1) == 0) {
+    arm64.word(a, op | n >> size << 10 | base << 5 | r)
+  } else if (n >= -256 && n < 256) {
+    arm64.word(a, op - 0x1000000 | (n & 511) << 12 | base << 5 | r)
+  } else {
+    arm64.move(a, spare, n)
+    arm64.word(a, op - 0x1000000 | 0x206800 | spare << 16 | base << 5 | r)
+  }
+}
+
+function fetch(mut a: schema.Code, r: int, at: int) {
+  if (r >= REALS) { memory(a, 0xfd400000, r - REALS, SP, at + a.depth, S1) } else { memory(a, LOADS, r, SP, at + a.depth, r) }
+}
+
+function keep(mut a: schema.Code, r: int, at: int) {
+  if (r >= REALS) { memory(a, 0xfd000000, r - REALS, SP, at + a.depth, S0) } else { memory(a, STORES, r, SP, at + a.depth, r == S0 ? S1 : S0) }
+}
+
+function carry(mut a: schema.Code, to: int, from: int) {
+  if (to == from) { return }
+  if (to >= STACK) {
+    if (from >= STACK) { fetch(a, F0, from - STACK) }
+    keep(a, from >= STACK ? F0 : from, to - STACK)
+  } else if (from >= STACK) {
+    fetch(a, to, from - STACK)
+  } else if (to >= REALS && from >= REALS) {
+    arm64.word(a, 0x4ea01c00 | from - REALS << 16 | from - REALS << 5 | to - REALS)
+  } else if (to >= REALS) {
+    arm64.word(a, 0x9e670000 | from << 5 | to - REALS)
+  } else if (from >= REALS) {
+    arm64.word(a, 0x9e660000 | from - REALS << 5 | to)
+  } else {
+    arm64.word(a, 0xaa0003e0 | from << 16 | to)
+  }
+}
+
+function added(mut a: schema.Code, to: int, base: int, n: int) {
+  const size = n < 0 ? 0 - n : n
+  const op = n < 0 ? 0xd1000000 : 0x91000000
+  if (size >= 0 && size < 4096) {
+    if (size > 0 || base == SP || to != base) { arm64.word(a, op | size << 10 | base << 5 | to) }
+  } else if (size > 0 && size < 0x1000000) {
+    arm64.word(a, op | 0x400000 | size >> 12 << 10 | base << 5 | to)
+    if ((size & 4095) != 0) { arm64.word(a, op | (size & 4095) << 10 | to << 5 | to) }
+  } else {
+    const spare = to == base ? base == S1 ? S0 : S1 : to
+    arm64.move(a, spare, n)
+    arm64.word(a, 0x8b206000 | spare << 16 | base << 5 | to)
+  }
+}
+
+function halves(n: int): int {
+  let zeros = 0
+  let ones = 0
+  for (let i = 0; i < 64; i += 16) {
+    const half = n >> i & 0xffff
+    if (half == 0) { zeros += 1 } else if (half == 0xffff) { ones += 1 }
+  }
+  const most = zeros > ones ? zeros : ones
+  return most == 4 ? 1 : 4 - most
+}
+
+function constant(mut a: schema.Code, r: int, n: int) {
+  if (n == 0) {
+    arm64.word(a, 0xd2800000 | r)
+    return
+  }
+  if (halves(n) > 1 && !(a.trace.active && n == a.trace.stamp)) {
+    const mask = arm64.bitmask(n)
+    if (mask >= 0) {
+      arm64.word(a, 0xb20003e0 | mask | r)
+      return
+    }
+  }
+  arm64.move(a, r, n)
+}
+
+function make(mut a: schema.Code, e: Emit, id: int, r: int) {
+  const op = e.g.op[id]
+  const n = e.g.n[id]
+  if (op == graph.CONST) {
+    constant(a, r, n)
+  } else if (op == graph.SLOT) {
+    added(a, r, SP, placeOf(e, n) + a.depth)
+  } else if (op == graph.SHAPE) {
+    arm64.locate(a, assembly.shape(a, n), r)
+  } else if (op == graph.DATA) {
+    if (a.trace.active) { a.trace.sites.push(e.g.m[id]) }
+    arm64.locate(a, assembly.literal(a, n == e.g.watch ? held(e) : e.g.names[n]), r)
+  } else {
+    arm64.locate(a, assembly.named(a, e.g.names[n]), r)
+  }
+}
+
+function into(mut a: schema.Code, e: Emit, id: int, r: int) {
+  if (made(e, id)) { make(a, e, id, r) } else { carry(a, r, place(e, id)) }
+}
+
+function register(mut a: schema.Code, e: Emit, id: int, spare: int): int {
+  const at = place(e, id)
+  if (at >= 0 && at < STACK) { return at }
+  if (at < 0) { make(a, e, id, spare) } else { fetch(a, spare, at - STACK) }
+  return spare
+}
+
+function valued(mut a: schema.Code, e: Emit, id: int, spare: int): int {
+  if (!made(e, id)) { return register(a, e, id, spare) }
+  if (e.g.op[id] == graph.CONST && e.g.n[id] == 0) { return ZERO }
+  make(a, e, id, spare)
+  return spare
+}
+
+function target(e: Emit, id: int): int {
+  return e.plan.reg[id] >= 0 ? e.plan.reg[id] : S0
+}
+
+function finish(mut a: schema.Code, e: Emit, id: int, r: int) {
+  if (e.plan.reg[id] < 0 && e.plan.slot[id] != -1) { keep(a, r, shelf(e, e.plan.slot[id])) }
+}
+
+function realTarget(e: Emit, id: int): int {
+  return e.plan.reg[id] >= 0 ? e.plan.reg[id] : F1
+}
+
+function bend(form: int): int {
+  const by = form >> graph.BEND & 63
+  if (by == 0) { return 0 }
+  return (form >> graph.TWIST & 3) << 22 | by << 10
+}
+
+function turned(form: int): int {
+  return (form & graph.FLIP) != 0 ? 0x200000 : 0
+}
+
+function arithmetic(mut a: schema.Code, e: Emit, id: int) {
+  const g = e.g
+  const op = g.op[id]
+  const form = g.f[id]
+  const r = target(e, id)
+  const x = register(a, e, g.a[id], S0)
+  if ((form & graph.FIXED) != 0) {
+    const n = op == graph.SUB ? 0 - g.m[id] : g.m[id]
+    if (op == graph.ADD || op == graph.SUB) {
+      added(a, r, x, n)
+      finish(a, e, id, r)
+      return
+    }
+    const mask = op == graph.MUL ? -1 : arm64.bitmask(n)
+    if (mask >= 0) {
+      arm64.word(a, (op == graph.AND ? 0x92000000 : op == graph.OR ? 0xb2000000 : 0xd2000000) | mask | x << 5 | r)
+      finish(a, e, id, r)
+      return
+    }
+    constant(a, S1, n)
+  }
+  const y = (form & graph.FIXED) != 0 ? S1 : register(a, e, g.b[id], S1)
+  if (op == graph.MUL) {
+    arm64.word(a, 0x9b007c00 | y << 16 | x << 5 | r)
+  } else {
+    const code = op == graph.ADD ? 0x8b000000 : op == graph.SUB ? 0xcb000000 : op == graph.AND ? 0x8a000000 : op == graph.OR ? 0xaa000000 : 0xca000000
+    arm64.word(a, code | bend(form) | turned(form) | y << 16 | x << 5 | r)
+  }
+  finish(a, e, id, r)
+}
+
+function fused(mut a: schema.Code, e: Emit, id: int) {
+  const g = e.g
+  const r = target(e, id)
+  let other = place(e, g.c[id])
+  const x = register(a, e, g.a[id], S0)
+  const y = register(a, e, g.b[id], S1)
+  if (other < 0 || other >= STACK) {
+    arm64.word(a, 0x9b007c00 | y << 16 | x << 5 | S0)
+    other = register(a, e, g.c[id], S1)
+    arm64.word(a, (g.op[id] == graph.MADD ? 0x8b000000 : 0xcb000000) | S0 << 16 | other << 5 | r)
+  } else {
+    arm64.word(a, (g.op[id] == graph.MADD ? 0x9b000000 : 0x9b008000) | y << 16 | other << 10 | x << 5 | r)
+  }
+  finish(a, e, id, r)
+}
+
+function shift(mut a: schema.Code, e: Emit, id: int) {
+  const g = e.g
+  const op = g.op[id]
+  const r = target(e, id)
+  const x = register(a, e, g.a[id], S0)
+  if ((g.f[id] & graph.FIXED) != 0) {
+    const by = g.m[id] & 63
+    if (op == graph.SHL) {
+      arm64.word(a, 0xd3400000 | (64 - by & 63) << 16 | 63 - by << 10 | x << 5 | r)
+    } else if (op == graph.ROTL) {
+      arm64.word(a, 0x93c00000 | x << 16 | (64 - by & 63) << 10 | x << 5 | r)
+    } else {
+      arm64.word(a, (op == graph.SHR ? 0x9340fc00 : 0xd340fc00) | by << 16 | x << 5 | r)
+    }
+  } else {
+    let y = register(a, e, g.b[id], S1)
+    if (op == graph.ROTL) {
+      arm64.word(a, 0xcb0003e0 | y << 16 | S1)
+      y = S1
+    }
+    arm64.word(a, (op == graph.SHL ? 0x9ac02000 : op == graph.SHR ? 0x9ac02800 : op == graph.USHR ? 0x9ac02400 : 0x9ac02c00) | y << 16 | x << 5 | r)
+  }
+  finish(a, e, id, r)
+}
+
+function field(mut a: schema.Code, e: Emit, id: int) {
+  const g = e.g
+  const r = target(e, id)
+  const x = register(a, e, g.a[id], S0)
+  const from = g.n[id] & 63
+  const width = g.n[id] >> 8
+  arm64.word(a, ((g.f[id] & graph.FLIP) != 0 ? 0x93400000 : 0xd3400000) | from << 16 | from + width - 1 << 10 | x << 5 | r)
+  finish(a, e, id, r)
+}
+
+function divide(mut a: schema.Code, e: Emit, id: int) {
+  const g = e.g
+  const op = g.op[id]
+  const r = target(e, id)
+  const x = register(a, e, g.a[id], S0)
+  const y = register(a, e, g.b[id], S1)
+  if (op != graph.REM) {
+    arm64.word(a, (op == graph.DIV ? 0x9ac00c00 : op == graph.HIGH ? 0x9bc07c00 : 0x9b407c00) | y << 16 | x << 5 | r)
+  } else if (x != S0) {
+    arm64.word(a, 0x9ac00c00 | y << 16 | x << 5 | S0)
+    arm64.word(a, 0x9b008000 | y << 16 | x << 10 | S0 << 5 | r)
+  } else if (y != S1) {
+    arm64.word(a, 0x9ac00c00 | y << 16 | x << 5 | S1)
+    arm64.word(a, 0x9b008000 | y << 16 | x << 10 | S1 << 5 | r)
+  } else {
+    arm64.word(a, 0x9ac00c00 | y << 16 | x << 5 | S0)
+    arm64.word(a, 0x9b007c00 | y << 16 | S0 << 5 | S1)
+    into(a, e, g.a[id], S0)
+    arm64.word(a, 0xcb000000 | S1 << 16 | S0 << 5 | r)
+  }
+  finish(a, e, id, r)
+}
+
+type Spot = { base: int, index: int, scale: int, disp: int }
+
+function spot(mut a: schema.Code, e: Emit, id: int): Spot {
+  const g = e.g
+  const slot = g.op[g.a[id]] == graph.SLOT
+  const size = g.f[id] & 15
+  const scale = g.f[id] >> graph.SCALE & 15
+  const disp = g.n[id] + (slot ? placeOf(e, g.n[g.a[id]]) + a.depth : 0)
+  if (g.b[id] < 0) { return { base: slot ? SP : register(a, e, g.a[id], S0), index: -1, scale: 0, disp: disp } }
+  if (slot) {
+    const index = register(a, e, g.b[id], S1)
+    added(a, S0, SP, disp)
+    if (scale == 0 || scale == size) { return { base: S0, index: index, scale: scale, disp: 0 } }
+    arm64.word(a, 0x8b000000 | index << 16 | scale << 10 | S0 << 5 | S0)
+    return { base: S0, index: -1, scale: 0, disp: 0 }
+  }
+  const base = register(a, e, g.a[id], S0)
+  const index = register(a, e, g.b[id], S1)
+  if (disp == 0 && (scale == 0 || scale == size) && !(base == S0 && index == S1)) { return { base: base, index: index, scale: scale, disp: 0 } }
+  arm64.word(a, 0x8b000000 | index << 16 | scale << 10 | base << 5 | S0)
+  return { base: S0, index: -1, scale: 0, disp: disp }
+}
+
+function access(mut a: schema.Code, op: int, r: int, at: Spot, spare: int) {
+  if (at.index < 0) {
+    memory(a, op, r, at.base, at.disp, spare)
+  } else {
+    arm64.word(a, op - 0x1000000 | 0x206800 | (at.scale > 0 ? 0x1000 : 0) | at.index << 16 | at.base << 5 | r)
+  }
+}
+
+function load(mut a: schema.Code, mut e: Emit, id: int) {
+  if (e.g.at[id] != 0 && simplify.outside(e.g, id)) { line(a, e, id, 0, 0) }
+  const at = spot(a, e, id)
+  if (e.g.ty[id] == graph.REALS) {
+    const x = realTarget(e, id)
+    const single = (e.g.f[id] & 15) == 2
+    access(a, single ? 0xbd400000 : 0xfd400000, x - REALS, at, S1)
+    if (single) { arm64.word(a, 0x1e22c000 | x - REALS << 5 | x - REALS) }
+    finish(a, e, id, x)
+    return
+  }
+  const r = target(e, id)
+  const size = e.g.f[id] & 15
+  const other = at.index < 0 && e.plan.reg[id] >= 0 ? twin(e, id) : -1
+  const low = other < 0 ? 0 : e.g.n[other] < e.g.n[id] ? at.disp - 8 : at.disp
+  if (other >= 0 && e.plan.reg[other] >= 0 && e.plan.reg[other] != r && low >= -512 && low <= 504 && (low & 7) == 0) {
+    const s = e.plan.reg[other]
+    arm64.word(a, 0xa9400000 | (low >> 3 & 127) << 15 | (low == at.disp ? s : r) << 10 | at.base << 5 | (low == at.disp ? r : s))
+    e.done = other
+    return
+  }
+  access(a, size == 0 ? 0x39400000 : size == 1 ? 0x79400000 : size != 2 ? LOADS : (e.g.f[id] & graph.FLIP) != 0 ? 0xb9800000 : 0xb9400000, r, at, S1)
+  finish(a, e, id, r)
+}
+
+function twin(e: Emit, id: int): int {
+  const g = e.g
+  if ((g.f[id] & 15) != 3 || g.b[id] >= 0 || simplify.outside(g, id) || g.ty[id] == graph.REALS || g.c[id] >= 0 && g.ty[g.c[id]] == graph.REALS) { return -1 }
+  let next = g.next[id]
+  while (next >= 0 && (g.op[next] == graph.HEAP || select.cheap(g.op[next]) && bare(e, next))) { next = g.next[next] }
+  if (next < 0 || g.op[next] != g.op[id] || g.a[next] != g.a[id] || (g.f[next] & 15) != 3 || g.b[next] >= 0 || simplify.outside(g, next)) { return -1 }
+  if (g.ty[next] == graph.REALS || g.c[next] >= 0 && g.ty[g.c[next]] == graph.REALS || g.n[next] != g.n[id] + 8 && g.n[next] != g.n[id] - 8) { return -1 }
+  return next
+}
+
+function paired(mut a: schema.Code, mut e: Emit, id: int, at: Spot): bool {
+  const g = e.g
+  const other = twin(e, id)
+  if (other < 0 || at.base == S0) { return false }
+  const low = g.n[other] < g.n[id] ? at.disp - 8 : at.disp
+  if (low < -512 || low > 504 || (low & 7) != 0) { return false }
+  const value = g.c[id]
+  const next = g.c[other]
+  const r = value < 0 ? ZERO : register(a, e, value, S1)
+  const s = next < 0 ? ZERO : next == value ? r : register(a, e, next, S0)
+  arm64.word(a, 0xa9000000 | (low >> 3 & 127) << 15 | (low == at.disp ? s : r) << 10 | at.base << 5 | (low == at.disp ? r : s))
+  e.done = other
+  return true
+}
+
+function store(mut a: schema.Code, mut e: Emit, id: int) {
+  const g = e.g
+  if (g.at[id] != 0 && simplify.outside(g, id)) { line(a, e, id, 0, 0) }
+  const value = g.c[id]
+  let at = spot(a, e, id)
+  if (at.index < 0 && paired(a, e, id, at)) { return }
+  const size = g.f[id] & 15
+  const held = value < 0 || place(e, value) >= 0 && place(e, value) < STACK
+  if (!held && (at.index >= 0 || at.disp < 0 || at.disp >> size >= 4096)) {
+    if (at.index >= 0) { arm64.word(a, 0x8b000000 | at.index << 16 | at.scale << 10 | at.base << 5 | S0) } else { added(a, S0, at.base, at.disp) }
+    at = { base: S0, index: -1, scale: 0, disp: 0 }
+  }
+  const r = value < 0 ? ZERO : register(a, e, value, g.ty[value] == graph.REALS ? F1 : S1)
+  if (r >= REALS) {
+    const single = size == 2
+    if (single) { arm64.word(a, 0x1e624000 | r - REALS << 5 | F1 - REALS) }
+    access(a, single ? 0xbd000000 : 0xfd000000, (single ? F1 : r) - REALS, at, at.base == S0 ? S1 : S0)
+  } else {
+    access(a, size == 0 ? 0x39000000 : size == 1 ? 0x79000000 : size == 2 ? 0xb9000000 : STORES, r, at, at.base == S0 ? S1 : S0)
+  }
+}
+
+function arithmeticReal(mut a: schema.Code, e: Emit, id: int) {
+  const op = e.g.op[id]
+  const x = register(a, e, e.g.a[id], F0)
+  const y = register(a, e, e.g.b[id], F1)
+  const to = realTarget(e, id)
+  arm64.word(a, (op == graph.FADD ? 0x1e602800 : op == graph.FSUB ? 0x1e603800 : op == graph.FMUL ? 0x1e600800 : 0x1e601800) | y - REALS << 16 | x - REALS << 5 | to - REALS)
+  finish(a, e, id, to)
+}
+
+function converted(mut a: schema.Code, e: Emit, id: int) {
+  const g = e.g
+  const op = g.op[id]
+  const from = g.a[id]
+  if (op == graph.BITS) {
+    const r = target(e, id)
+    carry(a, r, place(e, from))
+    finish(a, e, id, r)
+    return
+  }
+  const to = realTarget(e, id)
+  if (op == graph.REAL && from < 0) {
+    literal(a, to, g.m[id])
+  } else if (op == graph.REAL) {
+    const at = place(e, from)
+    if (at >= 0) { carry(a, to, at) } else { literal(a, to, g.n[from]) }
+  } else if (op == graph.FLOAT) {
+    arm64.word(a, 0x9e620000 | register(a, e, from, S0) << 5 | to - REALS)
+  } else {
+    arm64.word(a, (op == graph.FSQRT ? 0x1e61c000 : 0x1e614000) | register(a, e, from, F0) - REALS << 5 | to - REALS)
+  }
+  finish(a, e, id, to)
+}
+
+function whole(mut a: schema.Code, e: Emit, id: int) {
+  const x = register(a, e, e.g.a[id], F0) - REALS
+  const r = target(e, id)
+  const mode = e.g.n[id]
+  if (mode == 2) {
+    const f = F1 - REALS
+    arm64.word(a, 0x1e654000 | x << 5 | f)
+    arm64.word(a, 0x9e780000 | f << 5 | S1)
+    arm64.word(a, 0x1e603800 | f << 16 | x << 5 | f)
+    arm64.word(a, 0x1e602800 | f << 16 | f << 5 | f)
+    arm64.word(a, 0x9e780000 | f << 5 | S0)
+    arm64.word(a, 0xf100041f | S0 << 5)
+    arm64.word(a, 0x9a80b400 | S1 << 16 | S1 << 5 | r)
+  } else {
+    arm64.word(a, (mode == 1 ? 0x9e700000 : mode == 3 ? 0x9e680000 : 0x9e780000) | x << 5 | r)
+  }
+  finish(a, e, id, r)
+}
+
+function literal(mut a: schema.Code, to: int, n: int) {
+  const top = n >> 54 & 0x1ff
+  if (n == 0) {
+    arm64.word(a, 0x2f00e400 | to - REALS)
+  } else if ((n & 0xffffffffffff) == 0 && (top == 0x100 || top == 0xff)) {
+    arm64.word(a, 0x1e601000 | (n >> 63 & 1) << 20 | (n >> 48 & 0x7f) << 13 | to - REALS)
+  } else {
+    constant(a, S0, n)
+    carry(a, to, S0)
+  }
+}
+
+function small(n: int): bool {
+  return n > -4096 && n < 4096 || (n & 4095) == 0 && n > -0x1000000 && n < 0x1000000
+}
+
+function flags(mut a: schema.Code, e: Emit, id: int, form: int): int {
+  const g = e.g
+  const op = form & 255
+  if (op == graph.FCMP) {
+    const u = register(a, e, g.a[id], F0)
+    const v = register(a, e, g.b[id], F1)
+    arm64.word(a, 0x1e602000 | v - REALS << 16 | u - REALS << 5)
+    return ordered(form >> 8 & 15)
+  }
+  if ((form & graph.CHAIN) != 0) { return further(a, e, id, form) }
+  const x = register(a, e, g.a[id], S0)
+  const fixed = (form & graph.FIXED) != 0
+  const n = g.m[id]
+  if ((form & graph.BOTH) != 0) {
+    if (fixed) { arm64.word(a, 0xf200001f | arm64.bitmask(n) | x << 5) } else { arm64.word(a, 0xea00001f | turned(form) | bend(form) | register(a, e, g.b[id], S1) << 16 | x << 5) }
+    return condition(op)
+  }
+  if (fixed && small(n)) {
+    const size = n < 0 ? 0 - n : n
+    arm64.word(a, (n < 0 ? 0xb100001f : 0xf100001f) | (size < 4096 ? size << 10 : 0x400000 | size >> 12 << 10) | x << 5)
+    return condition(op)
+  }
+  if (fixed) { constant(a, S1, n) }
+  const y = fixed ? S1 : register(a, e, g.b[id], S1)
+  arm64.word(a, 0xeb00001f | bend(form) | y << 16 | x << 5)
+  return condition(op)
+}
+
+function settled(cc: int, holds: bool): int {
+  if (cc == 0 || cc == 1 || cc == 12 || cc == 13) { return (cc == 0 || cc == 13) == holds ? 4 : 0 }
+  if (cc == 10 || cc == 11) { return (cc == 11) == holds ? 8 : 0 }
+  return (cc == 2 || cc == 8) == holds ? 2 : 0
+}
+
+function further(mut a: schema.Code, e: Emit, id: int, form: int): int {
+  const g = e.g
+  const prior = condition(g.f[g.pool[g.x[id] + g.k[id] - 1]] & 255)
+  const either = (form & graph.EITHER) != 0
+  const cc = condition(form & 255)
+  const x = register(a, e, g.a[id], S0)
+  const n = g.m[id]
+  const rest = (either ? prior ^ 1 : prior) << 12 | x << 5 | settled(cc, either)
+  if ((form & graph.FIXED) != 0 && n > -32 && n < 32) {
+    arm64.word(a, (n < 0 ? 0xba400800 | 0 - n << 16 : 0xfa400800 | n << 16) | rest)
+    return cc
+  }
+  if ((form & graph.FIXED) != 0) { constant(a, S1, n) }
+  const y = (form & graph.FIXED) != 0 ? S1 : register(a, e, g.b[id], S1)
+  arm64.word(a, 0xfa400000 | y << 16 | rest)
+  return cc
+}
+
+function bit(n: int): int {
+  return n < 0 ? n << 1 == 0 ? 63 : -1 : simplify.power(n)
+}
+
+function hop(mut a: schema.Code, e: Emit, id: int, form: int, label: int, when: bool, near: bool) {
+  const g = e.g
+  const op = form & 255
+  const n = g.m[id]
+  if (op != graph.FCMP && (form & (graph.FIXED | graph.BOTH | graph.CHAIN)) == graph.FIXED && n == 0) {
+    if (op == graph.EQ || op == graph.NE || op == graph.ULE || op == graph.UGT) {
+      const zero = (op == graph.EQ || op == graph.ULE) == when
+      const x = register(a, e, g.a[id], S0)
+      arm64.fixup(a, assembly.BRANCH19, label, (zero ? 0xb4000000 : 0xb5000000) | x)
+      return
+    }
+    if (near && (op == graph.LT || op == graph.GE)) {
+      const x = register(a, e, g.a[id], S0)
+      arm64.fixup(a, assembly.BRANCH14, label, ((op == graph.LT) == when ? 0xb7f80000 : 0xb6f80000) | x)
+      return
+    }
+  }
+  if (op != graph.FCMP && near && (form & (graph.FIXED | graph.BOTH | graph.CHAIN)) == (graph.FIXED | graph.BOTH) && bit(n) >= 0) {
+    const k = bit(n)
+    const x = register(a, e, g.a[id], S0)
+    arm64.fixup(a, assembly.BRANCH14, label, ((op == graph.NE) == when ? 0x37000000 : 0x36000000) | k >> 5 << 31 | (k & 31) << 19 | x)
+    return
+  }
+  const cc = flags(a, e, id, form)
+  arm64.fixup(a, assembly.BRANCH19, label, 0x54000000 | (when ? cc : cc ^ 1))
+}
+
+function compared(mut a: schema.Code, e: Emit, id: int) {
+  const op = e.g.op[id]
+  const r = target(e, id)
+  const cc = flags(a, e, id, op == graph.FCMP ? op | e.g.n[id] << 8 : op | e.g.f[id] & 0x3fffff00)
+  arm64.word(a, 0x9a9f07e0 | (cc ^ 1) << 12 | r)
+  finish(a, e, id, r)
+}
+
+function chosen(mut a: schema.Code, e: Emit, id: int) {
+  const g = e.g
+  const yes = g.c[id]
+  const no = g.pool[g.x[id]]
+  const cc = flags(a, e, id, g.f[id])
+  if (g.ty[id] == graph.REALS) {
+    const u = register(a, e, yes, F0)
+    const v = register(a, e, no, F1)
+    const to = realTarget(e, id)
+    arm64.word(a, 0x1e600c00 | v - REALS << 16 | cc << 12 | u - REALS << 5 | to - REALS)
+    finish(a, e, id, to)
+    return
+  }
+  const r = target(e, id)
+  const kind = g.n[id] & 3
+  const turned = (g.n[id] & 4) != 0
+  const x = valued(a, e, turned ? no : yes, S0)
+  const y = valued(a, e, turned ? yes : no, S1)
+  arm64.word(a, 0x9a800000 | kind >> 1 << 30 | (kind & 1) << 10 | y << 16 | (turned ? cc ^ 1 : cc) << 12 | x << 5 | r)
+  finish(a, e, id, r)
+}
+
+function line(mut a: schema.Code, mut e: Emit, id: int, back: int, up: int) {
+  const at = e.g.at[id]
+  if (at == 0) {
+    if (!e.lined) { dwarf.frame(a, back, up) }
+    return
+  }
+  const path = e.g.paths[at]
+  const known = a.places.get(path)
+  let file = a.sources.length
+  if (known == null) {
+    a.places.set(path, file)
+    a.sources.push(path)
+  } else {
+    file = known
+  }
+  const last = a.rows.length
+  if (last > e.row && a.rows[last - 2] == file && a.rows[last - 1] == e.g.rows[at]) { return }
+  a.rows.push(a.size + a.stage.length)
+  a.rows.push(file)
+  a.rows.push(e.g.rows[at])
+}
+
+function linked(e: Emit): bool {
+  return !e.bare && e.saves.length > 0 && e.saves[0] == LINK
+}
+
+function depth(e: Emit): int { return e.bare ? 0 : e.size }
+
+function argument(e: Emit, id: int, to: int): Move {
+  return { to: to, from: made(e, id) ? -1 : place(e, id), id: id }
+}
+
+function last(a: schema.Code, g: graph.Graph, id: int): int {
+  if (g.rows.length > 1 || g.framed || g.argc > 8 || g.k[id] > 8) { return -1 }
+  let next = g.next[id]
+  while (next >= 0 && select.cheap(g.op[next])) { next = g.next[next] }
+  if (next < 0 || g.op[next] != graph.RETURN || g.a[next] != id) { return -1 }
+  if (g.op[id] == graph.CALL && (a.checked.has("") || a.checked.has(g.name)) && !a.checked.has("") && !a.checked.has(g.names[g.n[id]])) { return -1 }
+  return next
+}
+
+function call(mut a: schema.Code, mut e: Emit, id: int) {
+  const g = e.g
+  const invoke = g.op[id] == graph.INVOKE
+  if (!invoke && g.names[g.n[id]].startsWith(nativeAbi.PREFIX)) {
+    nativeAbi.armMade(a, e, id)
+    return
+  }
+  const first = g.x[id] + (invoke ? 1 : 0)
+  const count = g.k[id] - (invoke ? 1 : 0)
+  const end = last(a, g, id)
+  if (end >= 0 && !x64call.sited(g.names[g.n[id]])) {
+    if (invoke) { into(a, e, g.pool[g.x[id]], S0) }
+    let moves: Move[] = []
+    for (let k = 0; k < count; k += 1) { moves.push(argument(e, g.pool[first + k], k)) }
+    shuffle(a, e, moves)
+    restore(a, e)
+    if (invoke) { arm64.word(a, 0xd61f0000 | S0 << 5) } else { leap(a, assembly.named(a, g.names[g.n[id]])) }
+    e.done = end
+    return
+  }
+  const keep = saved(e, id)
+  const area = shelve(a, keep)
+  a.depth = area
+  deepen(e, area + (count > 8 ? 16 * count : 0))
+  if (invoke) { into(a, e, g.pool[g.x[id]], S0) }
+  if (count > 8) {
+    arm64.stack(a, 0xd1000000, 16 * count)
+    a.depth += 16 * count
+    for (let k = 0; k < count; k += 1) { memory(a, STORES, valued(a, e, g.pool[first + k], S1), SP, 16 * (count - 1 - k), S0) }
+  } else {
+    let moves: Move[] = []
+    for (let k = 0; k < count; k += 1) { moves.push(argument(e, g.pool[first + k], k)) }
+    shuffle(a, e, moves)
+  }
+  const back = linked(e) ? a.depth : a.depth - area
+  const up = linked(e) ? e.size : area + depth(e)
+  if (invoke) {
+    line(a, e, id, back, up)
+    arm64.word(a, 0xd63f0000 | S0 << 5)
+  } else {
+    const name = g.names[g.n[id]]
+    if (x64call.sited(name)) {
+      arm64.word(a, 0x10000000 | S0)
+      memory(a, STORES, S0, HEAP, layout.SITE, S1)
+    }
+    line(a, e, id, back, up)
+    arm64.call(a, name)
+  }
+  a.depth = area
+  if (!bare(e, id)) { carry(a, place(e, id), 0) }
+  unshelve(a, keep, area)
+  a.depth = 0
+}
+
+function deepen(mut e: Emit, by: int) {
+  if (by > e.most) { e.most = by }
+}
+
+function shelve(mut a: schema.Code, kept: int[]): int {
+  const area = 8 * (kept.length + 1 & -2)
+  if (area == 0) { return 0 }
+  if (kept.length == 1 && kept[0] < REALS) {
+    arm64.push(a, kept[0])
+  } else {
+    const joined = kept.length > 1 && kept[0] >= REALS == kept[1] >= REALS && area <= 504
+    if (joined) { arm64.word(a, pair(kept, 0) | 0x800000 | (0 - area >> 3 & 127) << 15) } else { arm64.stack(a, 0xd1000000, area) }
+    pairs(a, kept, joined ? 2 : 0, true)
+  }
+  return area
+}
+
+function unshelve(mut a: schema.Code, kept: int[], area: int) {
+  if (area == 0) { return }
+  if (kept.length == 1 && kept[0] < REALS) {
+    arm64.pop(a, kept[0])
+    return
+  }
+  const joined = kept.length > 1 && kept[0] >= REALS == kept[1] >= REALS && area <= 504
+  pairs(a, kept, joined ? 2 : 0, false)
+  if (joined) { arm64.word(a, pair(kept, 0) - 0x1000000 | 0xc00000 | area >> 3 << 15) } else { arm64.stack(a, 0x91000000, area) }
+}
+
+function pair(kept: int[], k: int): int {
+  const r = kept[k]
+  const other = kept[k + 1]
+  return r >= REALS ? 0x6d000000 | other - REALS << 10 | SP << 5 | r - REALS : 0xa9000000 | other << 10 | SP << 5 | r
+}
+
+function pairs(mut a: schema.Code, kept: int[], from: int, out: bool) {
+  let k = from
+  while (k < kept.length) {
+    const r = kept[k]
+    if (k + 1 < kept.length && kept[k + 1] >= REALS == r >= REALS) {
+      arm64.word(a, pair(kept, k) | (out ? 0 : 0x400000) | k << 15)
+      k += 2
+    } else {
+      memory(a, (r >= REALS ? 0xfd000000 : STORES) | (out ? 0 : 0x400000), r >= REALS ? r - REALS : r, SP, 8 * k, S0)
+      k += 1
+    }
+  }
+}
+
+function saved(e: Emit, id: int): int[] {
+  let out: int[] = linked(e) ? [] : [LINK]
+  const at = e.plan.spot[id] + 1
+  for (let r = 0; r < F0; r += 1) {
+    if (loose(r) && r != e.plan.reg[id] && registers.held(e.plan, r, at)) { out.push(r) }
+  }
+  for (const from of e.bare ? e.passed : []) {
+    if (out.indexOf(e.g.n[from]) < 0) { out.push(e.g.n[from]) }
+  }
+  return out
+}
+
+function later(mut a: schema.Code, mut e: Emit, id: int): int {
+  const label = assembly.fresh(a, 2)
+  e.stubs.push(id)
+  e.labels.push(label)
+  return label
+}
+
+function leap(mut a: schema.Code, label: int) {
+  arm64.fixup(a, assembly.BRANCH26, label, 0x14000000)
+}
+
+function alike(e: Emit, x: int, y: int): bool {
+  const g = e.g
+  if (g.op[y] != graph.COLD || g.c[y] >= 0 || g.n[x] != g.n[y] || g.k[x] != g.k[y] || e.lined && g.at[x] != g.at[y]) { return false }
+  for (let i = 0; i < g.k[x]; i += 1) {
+    const one = g.pool[g.x[x] + i]
+    const two = g.pool[g.x[y] + i]
+    if (one != two && (made(e, one) || made(e, two) || place(e, one) != place(e, two))) { return false }
+  }
+  return true
+}
+
+function trapped(mut a: schema.Code, mut e: Emit, id: int): int {
+  for (let k = e.stubs.length - 1; k >= 0 && k >= e.stubs.length - 12; k -= 1) {
+    if (alike(e, id, e.stubs[k])) { return e.labels[k] }
+  }
+  return later(a, e, id)
+}
+
+function cold(mut a: schema.Code, mut e: Emit, id: int) {
+  const g = e.g
+  const label = g.c[id] < 0 ? trapped(a, e, id) : later(a, e, id)
+  hop(a, e, id, g.f[id], label, true, false)
+  const other = g.c[id]
+  if (other < 0) { return }
+  const to = place(e, id)
+  if (to >= 0) {
+    if (made(e, other)) {
+      const r = to < STACK ? to : S0
+      make(a, e, other, r)
+      carry(a, to, r)
+    } else {
+      carry(a, to, place(e, other))
+    }
+  }
+  assembly.place(a, label + 1)
+}
+
+function counted(mut a: schema.Code, mut e: Emit, id: int) {
+  const g = e.g
+  const op = g.op[id]
+  if (op == graph.LOSE && !a.counts) {
+    const slow = later(a, e, id)
+    leap(a, slow)
+    assembly.place(a, slow + 1)
+    return
+  }
+  const r = register(a, e, g.a[id], S0)
+  const t = r == S0 ? S1 : S0
+  if (op == graph.LOSE) {
+    const keep = e.waits && linked(e) && g.depth[g.home[id]] == 0 ? kept(e, id) : -1
+    if (keep >= 0) {
+      const code = arm64fast.site(arm64fast.LOSES, r, 0, keep, 0, 0)
+      deepen(e, LENT)
+      line(a, e, id, 0, depth(e))
+      arm64.call(a, arm64fast.titled(code))
+      e.codes.push(code)
+      return
+    }
+    const label = later(a, e, id)
+    arm64.fixup(a, assembly.BRANCH19, label + 1, 0xb4000000 | r)
+    memory(a, 0xb9400000, t, r, layout.SHARED, t)
+    arm64.word(a, 0x71000400 | t << 5 | t)
+    arm64.fixup(a, assembly.BRANCH19, label, 0x5400000b)
+    memory(a, 0xb9000000, t, r, layout.SHARED, t)
+    assembly.place(a, label + 1)
+    return
+  }
+  const out = assembly.fresh(a, 1)
+  arm64.fixup(a, assembly.BRANCH19, out, 0xb4000000 | r)
+  if (op == graph.MARK) {
+    memory(a, LOADS, t, r, layout.SHAPE, t)
+    arm64.fixup(a, assembly.BRANCH19, out, 0xb5000000 | t)
+    arm64.word(a, 0x52800000 | layout.STRING_SHAPE << 5 | t)
+    memory(a, 0xb9000000, t, r, layout.SHAPE, t)
+  } else {
+    memory(a, 0xb9400000, t, r, layout.SHARED, t)
+    arm64.word(a, 0x37f80060 | t)
+    arm64.word(a, 0x11000400 | t << 5 | t)
+    memory(a, 0xb9000000, t, r, layout.SHARED, t)
+  }
+  assembly.place(a, out)
+}
+
+function push(mut a: schema.Code, mut e: Emit, id: int) {
+  const g = e.g
+  const label = later(a, e, id)
+  const list = place(e, g.a[id])
+  const item = g.b[id]
+  const known = g.c[id]
+  if (list >= STACK) {
+    leap(a, label)
+    assembly.place(a, label + 1)
+    return
+  }
+  let count = S0
+  if (known >= 0) { count = register(a, e, known, S0) } else { memory(a, LOADS, S0, list, layout.LENGTH, S0) }
+  memory(a, LOADS, S1, list, layout.CAPACITY, S1)
+  arm64.word(a, 0xeb00001f | S1 << 16 | count << 5)
+  arm64.fixup(a, assembly.BRANCH19, label, 0x54000000)
+  memory(a, LOADS, S1, list, layout.DATA, S1)
+  const byte = g.n[id] == 1
+  const at = place(e, item)
+  const zero = g.op[item] == graph.CONST && g.n[item] == 0
+  const after = known >= 0 ? target(e, id) : S0
+  if (zero || at >= 0 && at < REALS) {
+    arm64.word(a, (byte ? 0x38206800 : 0xf8207800) | count << 16 | S1 << 5 | (zero ? ZERO : at))
+    arm64.word(a, 0x91000400 | count << 5 | after)
+    memory(a, STORES, after, list, layout.LENGTH, S1)
+  } else {
+    arm64.word(a, (byte ? 0x8b000000 : 0x8b000c00) | count << 16 | S1 << 5 | S1)
+    arm64.word(a, 0x91000400 | count << 5 | S0)
+    memory(a, STORES, S0, list, layout.LENGTH, S0)
+    if (after != S0) { carry(a, after, S0) } else if (known >= 0) { finish(a, e, id, S0) }
+    if (g.ty[item] == graph.REALS) {
+      memory(a, 0xfd000000, register(a, e, item, F1) - REALS, S1, 0, S0)
+    } else {
+      into(a, e, item, S0)
+      if (byte) { arm64.word(a, 0x39000000 | S1 << 5 | S0) } else { memory(a, STORES, S0, S1, 0, S0) }
+    }
+    assembly.place(a, label + 1)
+    return
+  }
+  if (known >= 0) { finish(a, e, id, after) }
+  assembly.place(a, label + 1)
+}
+
+function counting(mut a: schema.Code, e: Emit, id: int) {
+  if (e.g.op[id] != graph.PUSH || e.g.c[id] < 0) { return }
+  const r = target(e, id)
+  memory(a, LOADS, r, register(a, e, e.g.a[id], S1), layout.LENGTH, S0)
+  finish(a, e, id, r)
+}
+
+function kept(e: Emit, id: int): int {
+  const at = e.plan.spot[id] + 1
+  let low = 0
+  let high = 0
+  for (let r = 0; r < F0; r += 1) {
+    if (!loose(r) || r == e.plan.reg[id] || !registers.held(e.plan, r, at)) { continue }
+    if (r >= REALS) { return -1 }
+    if (r < 8) { low = r + 1 } else { high = r - 7 }
+  }
+  for (const from of e.bare ? e.passed : []) {
+    if (e.g.n[from] >= low) { low = e.g.n[from] + 1 }
+  }
+  return (low == 0 ? 0 : low < 3 ? 2 : low < 5 ? 4 : 8) | (high == 0 ? 0 : high < 3 ? 2 : high < 5 ? 4 : 8) << 4
+}
+
+function lent(mut a: schema.Code, mut e: Emit, id: int, label: int): bool {
+  const g = e.g
+  const op = g.op[id]
+  const own = op == graph.COLD && g.names[g.n[id]] == "rt_share.own"
+  if (op == graph.COLD && !own && g.names[g.n[id]] != "rt_share.unique" || op == graph.LOSE && !a.counts) { return false }
+  const keep = kept(e, id)
+  if (keep < 0) { return false }
+  let code = arm64fast.site(arm64fast.ADDS, op == graph.PUSH ? g.n[id] : 0, 0, keep, 0, 0)
+  if (op == graph.LOSE) {
+    const at = place(e, g.a[id])
+    if (at < 0 || at >= STACK) { return false }
+    code = arm64fast.site(arm64fast.DROPS, at, 0, keep, 0, 0)
+  } else if (op == graph.PUSH) {
+    into(a, e, g.a[id], S0)
+    into(a, e, g.b[id], S1)
+  } else {
+    into(a, e, g.pool[g.x[id] + 1], S0)
+    code = arm64fast.site(arm64fast.OWNS, own ? 1 : 0, 0, keep, 0, 0)
+  }
+  deepen(e, LENT)
+  if (!linked(e)) {
+    arm64.push(a, LINK)
+    line(a, e, id, 0, 16 + depth(e))
+  } else {
+    line(a, e, id, 0, e.size)
+  }
+  arm64.call(a, arm64fast.titled(code))
+  if (!linked(e)) { arm64.pop(a, LINK) }
+  const slot = watching.saved(g, id)
+  if (slot >= 0) { memory(a, STORES, S0, SP, placeOf(e, slot), S1) }
+  if (op == graph.COLD && !bare(e, id)) { carry(a, place(e, id), S0) }
+  counting(a, e, id)
+  e.codes.push(code)
+  leap(a, label + 1)
+  return true
+}
+
+function stub(mut a: schema.Code, mut e: Emit, id: int, label: int) {
+  const g = e.g
+  const op = g.op[id]
+  const trap = op == graph.COLD && g.c[id] < 0
+  assembly.place(a, label)
+  a.depth = 0
+  if (op == graph.LOSE && a.counts) {
+    const at = place(e, g.a[id])
+    arm64.word(a, 0x3100041f | (at >= 0 && at < STACK ? S0 : S1) << 5)
+    arm64.fixup(a, assembly.BRANCH19, label + 1, 0x54000001)
+  }
+  if (!trap && lent(a, e, id, label)) { return }
+  const keep = !trap ? saved(e, id) : e.lined || linked(e) ? [] : [LINK]
+  const area = shelve(a, keep)
+  a.depth = area
+  deepen(e, area)
+  let moves: Move[] = []
+  if (op == graph.COLD) {
+    for (let k = 0; k < g.k[id]; k += 1) { moves.push(argument(e, g.pool[g.x[id] + k], k)) }
+  } else if (op == graph.LOSE) {
+    moves.push(argument(e, g.a[id], 1))
+  } else {
+    moves.push(argument(e, g.a[id], 0))
+    moves.push(argument(e, g.b[id], 1))
+  }
+  shuffle(a, e, moves)
+  if (op == graph.LOSE) { carry(a, 0, HEAP) }
+  if (op == graph.PUSH) { carry(a, 2, HEAP) }
+  if (linked(e)) { line(a, e, id, area, e.size) } else { line(a, e, id, 0, area + depth(e)) }
+  arm64.call(a, op == graph.COLD ? g.names[g.n[id]] : op == graph.LOSE ? "rt_share.lose" : g.n[id] == 1 ? "rt_flags.add" : "rt_list.add")
+  if (trap) {
+    a.depth = 0
+    return
+  }
+  const slot = watching.saved(g, id)
+  if (slot >= 0) { memory(a, STORES, 0, SP, placeOf(e, slot) + area, S1) }
+  if (op == graph.COLD && !bare(e, id)) { carry(a, place(e, id), 0) }
+  unshelve(a, keep, area)
+  a.depth = 0
+  counting(a, e, id)
+  leap(a, label + 1)
+}
+
+function shuffle(mut a: schema.Code, e: Emit, moves: Move[]) {
+  let rest: Move[] = []
+  for (const m of moves) {
+    if (m.from >= 0 && m.from != m.to) { rest.push(m) }
+  }
+  while (rest.length > 0) {
+    let free = -1
+    for (let i = 0; i < rest.length && free < 0; i += 1) {
+      free = i
+      for (let j = 0; j < rest.length && free >= 0; j += 1) {
+        if (j != i && rest[j].from == rest[i].to) { free = -1 }
+      }
+    }
+    if (free < 0) {
+      const old = rest[0].from
+      const real = old >= REALS && old < STACK || e.g.ty[rest[0].id] == graph.REALS
+      const held = real ? F1 : S1
+      carry(a, held, old)
+      for (let i = 0; i < rest.length; i += 1) {
+        if (rest[i].from == old) { rest[i].from = held }
+      }
+      continue
+    }
+    carry(a, rest[free].to, rest[free].from)
+    let next: Move[] = []
+    for (let i = 0; i < rest.length; i += 1) {
+      if (i != free) { next.push(rest[i]) }
+    }
+    rest = next
+  }
+  for (const m of moves) {
+    if (m.from >= 0) { continue }
+    if (m.to < STACK) {
+      make(a, e, m.id, m.to)
+    } else if (e.g.op[m.id] == graph.CONST && e.g.n[m.id] == 0) {
+      keep(a, ZERO, m.to - STACK)
+    } else {
+      make(a, e, m.id, S1)
+      keep(a, S1, m.to - STACK)
+    }
+  }
+}
+
+function moves(e: Emit, from: int, to: int): Move[] {
+  const g = e.g
+  let out: Move[] = []
+  const way = g.preds[to].indexOf(from)
+  for (let id = g.first[to]; id >= 0 && g.op[id] == graph.PHI; id = g.next[id]) {
+    const at = place(e, id)
+    if (at < 0) { continue }
+    const m = argument(e, g.pool[g.x[id] + way], at)
+    if (m.from != at) { out.push(m) }
+  }
+  return out
+}
+
+function passes(e: Emit, b: int): bool {
+  const last = e.g.last[b]
+  if (b == 0 || !graph.forwards(e.g, b) || e.lean.length > 0 && e.starts[b]) { return false }
+  for (let id = e.g.first[b]; id != last; id = e.g.next[id]) {
+    if (!select.cheap(e.g.op[id]) || !bare(e, id)) { return false }
+  }
+  return moves(e, b, e.g.s0[b]).length == 0
+}
+
+function through(e: Emit, b: int): int {
+  let at = b
+  while (passes(e, at)) { at = e.g.s0[at] }
+  return at
+}
+
+function away(e: Emit, to: int): bool {
+  return e.bare && !e.lean[to] && !e.starts[to]
+}
+
+function soft(e: Emit, id: int): bool { return lean.soft(e.plan, FREE, id) }
+
+function closing(e: Emit, b: int): bool {
+  const g = e.g
+  for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+    const op = g.op[id]
+    if (op == graph.RETURN || op == graph.RAISE) { return id == g.last[b] }
+    if (op == graph.PHI ? !soft(e, id) : !(select.cheap(op) && op != graph.SLOT && bare(e, id))) { return false }
+  }
+  return false
+}
+
+function plain(a: schema.Code, e: Emit, id: int): bool {
+  const g = e.g
+  const op = g.op[id]
+  if (op == graph.CALL || op == graph.INVOKE) { return last(a, g, id) >= 0 && (op == graph.INVOKE || !x64call.sited(g.names[g.n[id]]) && !g.names[g.n[id]].startsWith(nativeAbi.PREFIX)) }
+  if (op == graph.NOP || op == graph.HEAP || op == graph.PARAM || op == graph.RETURN || op == graph.RAISE || select.cheap(op) && op != graph.SLOT && bare(e, id)) { return true }
+  if (op == graph.SLOT || op == graph.LANES || op == graph.SYSTEM || op == graph.FAILED || !soft(e, id)) { return false }
+  return true
+}
+
+function slim(a: schema.Code, mut e: Emit) {
+  let light: bool[] = []
+  let tails: bool[] = []
+  for (let b = 0; b < e.g.first.length; b += 1) {
+    light.push(false)
+    tails.push(false)
+  }
+  for (const b of e.plan.line) {
+    let all = true
+    for (let id = e.g.first[b]; id >= 0 && all; id = e.g.next[id]) { all = plain(a, e, id) }
+    light[b] = all
+    tails[b] = closing(e, b)
+  }
+  const w = lean.ways(e.g, e.plan, FREE, PASSED, light, tails)
+  e.lean = w.lean
+  e.starts = w.starts
+  e.passed = w.kept
+  e.homes = w.homes
+  for (let b = 0; b < w.lean.length; b += 1) { e.twins.push(-1) }
+}
+
+function housed(mut a: schema.Code, mut e: Emit, without: bool) {
+  e.bare = without
+  if (!e.lined) { a.frame = depth(e) }
+  for (let k = 0; k < e.passed.length; k += 1) {
+    const id = e.passed[k]
+    e.plan.reg[id] = without ? e.g.n[id] : e.homes[2 * k]
+    e.plan.slot[id] = without ? -1 : e.homes[2 * k + 1]
+  }
+}
+
+function ended(mut a: schema.Code, e: Emit, b: int) {
+  const id = e.g.last[b]
+  into(a, e, e.g.a[id], e.g.op[id] == graph.RETURN ? 0 : 1)
+  if (e.g.op[id] == graph.RETURN && e.clears) { arm64.word(a, 0xaa1f03e1) }
+  arm64.word(a, 0xd65f03c0)
+}
+
+function aim(mut a: schema.Code, mut e: Emit, to: int): int {
+  if (!away(e, to)) { return assembly.local(a, to) }
+  if (e.twins[to] < 0) { e.twins[to] = assembly.fresh(a, 1) }
+  return e.twins[to]
+}
+
+function falls(e: Emit, to: int): bool {
+  if (away(e, to)) { return false }
+  let at = e.next
+  while (at < e.plan.line.length) {
+    const b = e.plan.line[at]
+    if (b == to) { return true }
+    if (!passes(e, b)) { return false }
+    at += 1
+  }
+  return false
+}
+
+function jump(mut a: schema.Code, mut e: Emit, id: int) {
+  const b = e.g.home[id]
+  const prior = e.g.prev[id]
+  shuffle(a, e, moves(e, b, e.g.s0[b]))
+  if (prior >= 0 && e.g.op[prior] == graph.LANES) { armLanes.emit(a, e, e.g.packs[e.g.n[prior]]) }
+  const to = through(e, e.g.s0[b])
+  if (away(e, to)) {
+    ended(a, e, to)
+  } else if (!falls(e, to)) {
+    leap(a, assembly.local(a, to))
+  }
+}
+
+function split(mut a: schema.Code, mut e: Emit, id: int) {
+  const b = e.g.home[id]
+  const yes = through(e, e.g.s0[b])
+  const no = through(e, e.g.s1[b])
+  const form = e.g.f[id]
+  if (falls(e, no)) {
+    hop(a, e, id, form, aim(a, e, yes), true, e.near)
+  } else {
+    hop(a, e, id, form, aim(a, e, no), false, e.near)
+    if (!falls(e, yes)) { leap(a, aim(a, e, yes)) }
+  }
+}
+
+function node(mut a: schema.Code, mut e: Emit, id: int) {
+  const g = e.g
+  const op = g.op[id]
+  if (id == e.done) { return }
+  if (op == graph.HEAP || op == graph.PHI || op == graph.LANES || op == graph.NOP) { return }
+  if (select.cheap(op)) {
+    if (bare(e, id)) { return }
+    const r = target(e, id)
+    make(a, e, id, r)
+    finish(a, e, id, r)
+  } else if (op == graph.PARAM) {
+    if (g.argc <= 8 || e.plan.slot[id] < -1) { return }
+    carry(a, place(e, id), STACK + shelf(e, -2 - g.n[id]))
+  } else if (op >= graph.ADD && op <= graph.XOR) {
+    arithmetic(a, e, id)
+  } else if (op >= graph.SHL && op <= graph.ROTL) {
+    shift(a, e, id)
+  } else if (op == graph.NEG || op == graph.NOT) {
+    const r = target(e, id)
+    const x = register(a, e, g.a[id], S0)
+    arm64.word(a, (op == graph.NEG ? 0xcb0003e0 : 0xaa2003e0) | x << 16 | r)
+    finish(a, e, id, r)
+  } else if (op == graph.MADD || op == graph.MSUB) {
+    fused(a, e, id)
+  } else if (op == graph.FIELD) {
+    field(a, e, id)
+  } else if (op == graph.FLAGS) {
+    flags(a, e, id, g.f[id])
+  } else if (op >= graph.DIV && op <= graph.SHIGH) {
+    divide(a, e, id)
+  } else if (op >= graph.EQ && op <= graph.UGT || op == graph.FCMP) {
+    compared(a, e, id)
+  } else if (op == graph.PICK) {
+    chosen(a, e, id)
+  } else if (op >= graph.FADD && op <= graph.FDIV) {
+    arithmeticReal(a, e, id)
+  } else if (op == graph.TRUNC) {
+    whole(a, e, id)
+  } else if (op >= graph.FSQRT && op <= graph.REAL) {
+    converted(a, e, id)
+  } else if (op == graph.LOAD) {
+    load(a, e, id)
+  } else if (op == graph.STORE) {
+    store(a, e, id)
+  } else if (op == graph.CALL || op == graph.INVOKE) {
+    call(a, e, id)
+  } else if (op == graph.FAILED) {
+    if (!bare(e, id)) { carry(a, place(e, id), 1) }
+  } else if (op == graph.COLD) {
+    cold(a, e, id)
+  } else if (op == graph.GAIN || op == graph.LOSE || op == graph.MARK) {
+    counted(a, e, id)
+  } else if (op == graph.PUSH) {
+    push(a, e, id)
+  } else if (op == graph.JUMP) {
+    jump(a, e, id)
+  } else if (op == graph.BRANCH) {
+    split(a, e, id)
+  } else if (op == graph.RETURN || op == graph.RAISE) {
+    into(a, e, g.a[id], op == graph.RETURN ? 0 : 1)
+    if (op == graph.RETURN && e.clears) { arm64.word(a, 0xaa1f03e1) }
+    leave(a, e)
+  } else if (a.error == "") {
+    a.error = `arm64: unknown node ${op} in ${g.name}`
+  }
+}
+
+function opened(e: Emit, size: int): int {
+  const count = e.saves.length
+  if (count > 1 && e.saves[0] >= REALS == e.saves[1] >= REALS && size <= 504) { return 2 }
+  return count > 0 && e.saves[0] < REALS && size <= 240 ? 1 : 0
+}
+
+function open(mut a: schema.Code, e: Emit, probe: bool) {
+  if (e.size == 0) { return }
+  const from = opened(e, e.size)
+  if (from == 2) {
+    arm64.word(a, pair(e.saves, 0) | 0x800000 | (0 - e.size >> 3 & 127) << 15)
+  } else if (from == 1) {
+    arm64.word(a, 0xf8000c00 | (0 - e.size & 511) << 12 | SP << 5 | e.saves[0])
+  } else {
+    if (probe && e.size >= 4096) { arm64.windowsFrame(a, e.size) } else { arm64.stack(a, 0xd1000000, e.size) }
+    if (probe) { memory(a, STORES, ZERO, SP, 0, S0) }
+  }
+  pairs(a, e.saves, from, true)
+}
+
+function restore(mut a: schema.Code, e: Emit) {
+  if (e.bare) { return }
+  const size = e.size + (e.g.argc > 8 ? 16 * e.g.argc : 0)
+  const from = opened(e, size)
+  pairs(a, e.saves, from, false)
+  if (from == 2) {
+    arm64.word(a, pair(e.saves, 0) - 0x1000000 | 0xc00000 | size >> 3 << 15)
+  } else if (from == 1) {
+    arm64.word(a, 0xf8400400 | size << 12 | SP << 5 | e.saves[0])
+  } else {
+    arm64.stack(a, 0x91000000, size)
+  }
+}
+
+function leave(mut a: schema.Code, e: Emit) {
+  restore(a, e)
+  arm64.word(a, 0xd65f03c0)
+}
+
+function quiet(name: string): bool {
+  return name.startsWith("rt_") && !name.endsWith(".sort") && name.indexOf(orders.MARK) < 0 && QUIET.indexOf(name.slice(0, name.indexOf(".") + 1)) >= 0
+}
+
+type Weight = { calls: int, outer: bool, most: int, size: int }
+
+function weight(a: schema.Code, g: graph.Graph, plan: registers.Plan): Weight {
+  let calls = 0
+  let outer = false
+  let most = 0
+  let steps = 0
+  let stubs = 0
+  let held = 1
+  for (let r = 0; r < F0; r += 1) {
+    if (loose(r) && (plan.used >> r & 1) != 0) { held += 1 }
+  }
+  for (const b of g.order) {
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      const op = g.op[id]
+      steps += op == graph.PHI ? 2 * g.k[id] : op == graph.LANES ? 600 : 6
+      if (op == graph.CALL || op == graph.INVOKE) {
+        if (last(a, g, id) < 0) {
+          calls += plan.heat[b]
+          outer = outer || op == graph.INVOKE || !quiet(g.names[g.n[id]])
+        }
+        steps += g.k[id] + held
+        if (g.k[id] > most) { most = g.k[id] }
+      }
+      if (op == graph.COLD || op == graph.LOSE || op == graph.PUSH) { stubs += 1 }
+    }
+  }
+  return { calls: calls, outer: outer, most: LENT + 8 * held + (most > 8 ? 16 * most : 0), size: 4 * (steps + stubs * (16 + held * 2)) }
+}
+
+function checked(mut a: schema.Code, over: int) {
+  memory(a, LOADS, S0, HEAP, layout.STACK_LOW, S0)
+  arm64.word(a, 0xeb3063ff)
+  arm64.fixup(a, assembly.BRANCH19, over, 0x54000003)
+}
+
+function farther(mut a: schema.Code, need: int, over: int) {
+  memory(a, LOADS, S0, HEAP, layout.STACK_LOW, S0)
+  arm64.word(a, 0xd14003f1 | (need + 4095 >> 12) << 10)
+  arm64.word(a, 0xeb00001f | S0 << 16 | S1 << 5)
+  arm64.fixup(a, assembly.BRANCH19, over, 0x54000003)
+}
+
+function probed(mut a: schema.Code, need: int, over: int) {
+  if (need > 0) { farther(a, need, over) } else { checked(a, over) }
+}
+
+function vast(a: schema.Code, g: graph.Graph, plan: registers.Plan): bool {
+  return 8 * plan.slots + 16 * (g.framed ? g.slots : 0) + weight(a, g, plan).most > 32000
+}
+
+function run(mut a: schema.Code, g: graph.Graph, plan: registers.Plan, p: schema.Piece, target: schema.Target, mut codes: int[]) {
+  const rows = a.rows.length
+  const facts = weight(a, g, plan)
+  const all = bank()
+  let kept: int[] = []
+  for (const r of all.late) {
+    if ((plan.used >> r & 1) != 0) { kept.push(r) }
+  }
+  for (const r of all.deep) {
+    if ((plan.used >> r & 1) != 0) { kept.push(r) }
+  }
+  const spare = (kept.length + plan.slots & 1) != 0
+  let saves: int[] = []
+  if (facts.calls >= (spare ? registers.FULL / 4 : registers.FULL)) { saves.push(LINK) }
+  for (const r of kept) { saves.push(r) }
+  let e: Emit = { g: g, plan: plan, saves: saves, size: 0, row: rows, lined: dwarf.lines(p), clears: a.checked.has("") || a.checked.has(p.name), near: facts.size < REACH, stubs: [], labels: [], codes: [], most: 0, done: -1, next: 0, waits: p.name.endsWith("#"), lean: [], starts: [], bare: false, passed: [], homes: [], twins: [] }
+  e.size = 16 * ((e.saves.length + plan.slots + 1 >> 1) + (g.framed ? p.slots - (p.argc > 8 ? p.argc : 0) : 0))
+  if (a.rare.from >= 0 && a.size - a.rare.from + a.rare.size - assembly.RARE + facts.size > assembly.FAR) { assembly.gather(a) }
+  assembly.enter(a, p.name, g.first.length)
+  a.far = facts.size > assembly.FAR
+  a.frame = e.lined ? -1 : e.size
+  a.depth = 0
+  const over = assembly.fresh(a, 1)
+  const user = !p.name.startsWith("rt_")
+  const wide = e.size + facts.most > NEAR
+  const guarded = user && (facts.outer || wide)
+  const probe = target.system == "windows" && e.size + facts.most >= 4096
+  if (!e.waits && !g.framed && !a.far && g.argc <= 8 && (e.size > 0 || guarded)) { slim(a, e) }
+  if (e.lean.length > 0) {
+    housed(a, e, true)
+  } else {
+    if (guarded) { probed(a, wide ? e.size + facts.most : 0, over) }
+    open(a, e, probe)
+  }
+  arrive(a, e)
+  for (let i = 0; i < plan.line.length; i += 1) {
+    const b = plan.line[i]
+    e.next = i + 1
+    assembly.place(a, assembly.local(a, b))
+    if (e.lean.length > 0) { housed(a, e, e.lean[b]) }
+    if (e.lean.length > 0 && e.starts[b]) {
+      if (guarded) { probed(a, wide ? e.size + facts.most : 0, over) }
+      open(a, e, probe)
+      let moves: Move[] = []
+      for (const from of e.passed) { moves.push({ to: place(e, from), from: g.n[from], id: from }) }
+      shuffle(a, e, moves)
+    }
+    if (passes(e, b)) { continue }
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) { node(a, e, id) }
+  }
+  for (let b = 0; b < e.twins.length; b += 1) {
+    if (e.twins[b] < 0) { continue }
+    assembly.place(a, e.twins[b])
+    housed(a, e, true)
+    ended(a, e, b)
+  }
+  places.close(a, rows)
+  const split = !a.trace.active && (guarded || e.stubs.length > 0)
+  if (split) { assembly.aside(a) }
+  e.row = a.rows.length
+  for (let k = 0; k < e.stubs.length; k += 1) {
+    if (e.lean.length > 0) { housed(a, e, e.lean[g.home[e.stubs[k]]]) }
+    stub(a, e, e.stubs[k], e.labels[k])
+  }
+  for (const code of e.codes) { codes.push(code) }
+  if (guarded) {
+    assembly.place(a, over)
+    leap(a, assembly.named(a, "rt_fault.overflow"))
+  }
+  places.close(a, e.row)
+  if (split) { assembly.aside(a) }
+  if (user) { stackUse.frame(a, p.name, e.size + e.most) } else { a.frameBytes.set(p.name, e.size + e.most) }
+}
+
+function arrive(mut a: schema.Code, e: Emit) {
+  if (e.g.argc > 8) { return }
+  let moves: Move[] = []
+  for (let id = e.g.first[0]; id >= 0; id = e.g.next[id]) {
+    if (e.g.op[id] == graph.PARAM && !bare(e, id)) { moves.push({ to: place(e, id), from: e.g.n[id], id: id }) }
+  }
+  shuffle(a, e, moves)
+}

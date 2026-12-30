@@ -52,7 +52,7 @@ function keepIn(record: string, place: int, line: string, fold?: foldResult.Fold
     const sentence = storeHealth.describeTranscriptStoreFailure(record, receipt.fault)
     storeHealth.setStoreHealth({ failing: true, sentence })
     chat.say(sentence)
-    return receipt.held && line.split("\n").some(partOfTurn)
+    return receipt.held && line.split("\n").some(note => partOfTurn(note) || endsTurn(note) && !processState.getIsSessionOneShotHeadless())
   }
   storeHealth.setStoreHealth({ failing: false, sentence: null })
   return true
@@ -66,8 +66,16 @@ function partOfTurn(note: string): bool {
   return note.startsWith(`{"kind":"part",`)
 }
 
+function endsTurn(note: string): bool {
+  return note.startsWith(`{"kind":"end",`)
+}
+
+function beginsTurn(note: string): bool {
+  return note.startsWith(`{"kind":"begin",`)
+}
+
 function appendOnly(note: string): bool {
-  return partOfTurn(note) || note.startsWith(`{"kind":"queue",`) || note.startsWith(`{"kind":"fileHistory",`) || note.startsWith(`{"kind":"fileUndo",`) || note.startsWith(`{"kind":"mode",`) || note.startsWith(`{"kind":"grants",`) || note.startsWith(`{"kind":"tabs",`) || note.startsWith(`{"kind":"begin",`) || note.startsWith(`{"kind":"spend",`)
+  return partOfTurn(note) || beginsTurn(note) || note.startsWith(`{"kind":"queue",`) || note.startsWith(`{"kind":"fileHistory",`) || note.startsWith(`{"kind":"fileUndo",`) || note.startsWith(`{"kind":"mode",`) || note.startsWith(`{"kind":"grants",`) || note.startsWith(`{"kind":"tabs",`) || note.startsWith(`{"kind":"spend",`)
 }
 
 door function takeTail(record: string): TailAt | null {
@@ -138,6 +146,10 @@ function landHeld(record: string): bool uses files, clock {
   return true
 }
 
+function caughtUp(record: string): bool uses files, clock {
+  return heldRows(record).length == 0 || oneAtATime.inOrder(record, () => heldRows(record).length == 0 || landHeld(record))
+}
+
 function landed(record: string, rows: string[]): bool uses files, clock {
   diskFlush.note(record, rows.join("\n")) catch {
     files.NotFound => return false
@@ -147,14 +159,25 @@ function landed(record: string, rows: string[]): bool uses files, clock {
 }
 
 function fault(record: string, place: int, line: string, fold?: foldResult.FoldResult): AppendReceipt uses files, shell, clock, random {
-  return oneAtATime.reached(record, place, () => processState.isSessionPersistenceDisabled() || retentionSweep.transcriptWritingOff() ? unheld(heldNotes(record, line, fold)) : writeNotes(record, line, fold))
+  return oneAtATime.reached(record, place, () => {
+    if (crewFollows.gave(record)) return unheld(crewFollows.hands(record, line))
+    if (processState.isSessionPersistenceDisabled() || retentionSweep.transcriptWritingOff()) return unheld(heldNotes(record, line, fold))
+    const before = takeTail(record)
+    const receipt = writeNotes(record, line, before, fold)
+    if (receipt.fault != "" && !receipt.held && before != null) keepTail(record, before.at, before.tail)
+    return receipt
+  })
+}
+
+function settled(record: string) uses clock {
+  oneAtATime.inOrder(record, () => true)
 }
 
 function heldNotes(record: string, line: string, fold?: foldResult.FoldResult): string uses files, shell, clock, random {
   for (const note of line.split("\n")) {
     if (note == "") continue
     heldRecords.textOf(record)
-    let tail = tailOf(record)
+    let tail = tailOf(record) catch { return "permission denied" }
     const written = recordsOf(tail, record, note, fold) catch {
       return "the record is damaged"
     }
@@ -163,20 +186,21 @@ function heldNotes(record: string, line: string, fold?: foldResult.FoldResult): 
   return ""
 }
 
-function writeNotes(record: string, line: string, fold?: foldResult.FoldResult): AppendReceipt uses files, shell, clock, random {
+function writeNotes(record: string, line: string, priorTail: TailAt | null, fold?: foldResult.FoldResult): AppendReceipt uses files, shell, clock, random {
   const notes = line.split("\n")
   const multiple = notes.length > 1
   const part = !notes.some(note => !appendOnly(note))
-  const closing = !multiple && line.startsWith(`{"kind":"end",`)
-  const priorTail = takeTail(record)
+  const closing = !multiple && endsTurn(line)
+  const holds = !notes.some(beginsTurn)
   const held = part || closing || fold != null ? priorTail : null
   const current = held != null && held.at == standing(record) ? held.tail : null
   const fault = current == null ? unreadable(record) : ""
   if (fault != "") {
     return unheld(fault)
   }
+  const known = current ?? tailOf(record) catch { return unheld("permission denied") }
   if ((part && (current != null || multiple)) || (closing && current != null && current.asksClear)) {
-    let tail = current ?? tailOf(record)
+    let tail = known
     let written: string[] = []
     for (const note of notes) {
       const rows = recordsOf(tail, null, note) catch {
@@ -185,19 +209,19 @@ function writeNotes(record: string, line: string, fold?: foldResult.FoldResult):
       written = written.concat(rows)
     }
     if (!written.some(each => sealPart.isFoldBoundary(each) != null)) {
-      const receipt = appended(record, written, true)
+      const receipt = appended(record, written, true, holds, closing)
       keepTail(record, receipt.at, tail)
       return receipt
     }
   }
-  let tail = current ?? tailOf(record)
+  let tail = known
   let first = true
   for (const note of notes) {
     if (note == "") {
       continue
     }
     if (!first) {
-      tail = tailOf(record)
+      tail = tailOf(record) catch { return unheld("permission denied") }
     }
     first = false
     const prepared = preparing(record, fold)
@@ -232,13 +256,20 @@ function writeNotes(record: string, line: string, fold?: foldResult.FoldResult):
       }
       batch.push(each)
     }
-    const receipt = appended(record, batch, part || closing)
+    const receipt = appended(record, batch, part || closing, holds, closing)
+    keepTail(record, receipt.at, tail)
     if (receipt.fault != "") {
       return receipt
     }
-    keepTail(record, receipt.at, tail)
   }
+  if (!part && !closing) tailSeen(record)
   return unheld("")
+}
+
+function tailSeen(record: string) uses files, shell, random, clock {
+  const at = standing(record)
+  const tail = tailOf(record) catch { return }
+  keepTail(record, at, tail)
 }
 
 function standing(record: string): string uses files {
@@ -254,7 +285,7 @@ function unheld(fault: string): AppendReceipt {
   return { fault, held: false, at: "" }
 }
 
-function appended(record: string, rows: string[], trackTail: bool): AppendReceipt uses files, clock {
+function appended(record: string, rows: string[], trackTail: bool, holds: bool = true, closing: bool = false): AppendReceipt uses files, shell, clock {
   const waiting = heldRows(record)
   const all = waiting.length == 0 ? rows : waiting.concat(rows)
   if (all.length == 0) {
@@ -262,18 +293,27 @@ function appended(record: string, rows: string[], trackTail: bool): AppendReceip
   }
   cutTail.look(record)
   diskFlush.note(record, all.join("\n")) catch (e) {
-    return queued(record, all, diskRoom.words(e.kind == "Denied" ? e.code : "ENOENT"))
+    const fault = diskRoom.words(e.kind == "Denied" ? e.code : "ENOENT")
+    return holds ? queued(record, all, fault, trackTail) : unheld(fault)
   }
   if (waiting.length > 0) {
     landedRows(record)
   }
   const at = trackTail ? standing(record) : ""
+  if (closing && files.system() == "windows") {
+    for (let i = all.length - 1; i >= 0; i -= 1) {
+      const used = sessionIndex.parseConversationActivityLine(all[i])
+      if (used == null) continue
+      sessionIndex.rememberLastTurn(record, at, used)
+      break
+    }
+  }
   return { fault: "", held: false, at }
 }
 
-function queued(record: string, rows: string[], fault: string): AppendReceipt uses files, clock {
+function queued(record: string, rows: string[], fault: string, trackTail: bool): AppendReceipt uses files, clock {
   holdRows(record, rows)
-  return { fault, held: heldRows(record).length > 0, at: "" }
+  return { fault, held: heldRows(record).length > 0, at: trackTail ? standing(record) : "" }
 }
 
 function migrated(record: string): bool uses files, shell, screen, clock, random {
@@ -403,7 +443,7 @@ function tailLine(mut look: TailLook, raw: string): bool {
   return look.tail.ordinal != "" && look.parent && look.source && look.turn && look.tail.setting != ""
 }
 
-function tailOf(record: string): Tail uses files, shell, random, clock {
+function tailOf(record: string): Tail uses files, shell, random, clock fails files.Denied {
   let look: TailLook = { tail: { asksClear: !askSeen(record), ordinal: "", parent: "", source: "", turnId: "", setting: "", line: "", sessionId: transcriptsPaths.sessionIdOf(record) ?? processState.getSessionId(), place: null }, parent: false, source: false, turn: false }
   for (const row of heldRows(record).reverse()) {
     if (tailLine(look, row)) {
@@ -416,7 +456,7 @@ function tailOf(record: string): Tail uses files, shell, random, clock {
         break
       }
     }
-  } catch (e: files.NotFound | files.Denied) {
+  } catch (e: files.NotFound) {
     return look.tail
   }
   return look.tail

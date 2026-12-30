@@ -1,8 +1,9 @@
 const PENDING_WITHDRAW_WAIT_MS = 10000
 const UNCONFIRMED_LINE = "Delivery is not confirmed. Sending the same draft again checks the original message."
+const CONFIRMED: connectorTypes.SendReceiptV1 = { state: "accepted" }
 const ADMISSION_POLL_MS = 50
 
-type Options = { blocks: json.Value[], meta: string | null, named: string | null, notes: bool, pastes?: Map<int, configSchema.PastedContent> }
+type Options = { blocks: json.Value[], meta: string | null, named: string | null, notes: bool, pastes?: Map<int, configSchema.PastedContent>, again?: string }
 
 function imageBlocksOf(pastes: Map<int, configSchema.PastedContent>): json.Value[] uses files, shell, clock, random, screen {
   let ids: int[] = []
@@ -88,7 +89,10 @@ function deliver(id: string, input: operatorInput.Input, opts: Options, now: int
   const mode = input.mode
   const draftKey = draftKeyOf(input, opts)
   const meta = opts.meta != null
-  const begun = daemonConnector.sendBegun(id, draftKey, opts.named, prepared, input, pastes, meta, uuid.randomUUID(), processRuns(id), now)
+  const begun = daemonConnector.sendBegun(id, draftKey, opts.named, prepared, input, pastes, meta, uuid.randomUUID(), processRuns(id), now, opts.again)
+  if (opts.again != null && begun.clientMessageId == "") {
+    return CONFIRMED
+  }
   const answering: string | null = meta || opts.named != null || begun.clientMessageId != begun.provisionalId ? null : openQuestion(id)
   if (diskRoom.fullForPrompt(settings.home() ?? "")) {
     return settle(id, begun, draftKey, "failed", `${diskRoom.FULL}, so the session cannot be saved \u{2014} make room on it, then \u{21b5} again retries`, opts.notes, clock.now())
@@ -170,7 +174,7 @@ function sendAgain(id: string, now: int) uses files, shell, network, clock, rand
     if (source == null) {
       continue
     }
-    const opts: Options = { blocks: [], meta: null, named: send.draftKey == `line:${send.clientMessageId}` ? send.clientMessageId : null, notes: true, pastes: source.pastedContents }
+    const opts: Options = { blocks: [], meta: null, named: send.draftKey == `line:${send.clientMessageId}` ? send.clientMessageId : null, notes: true, pastes: source.pastedContents, again: send.clientMessageId }
     if (draftKeyOf(source.input, opts) != send.draftKey) {
       continue
     }

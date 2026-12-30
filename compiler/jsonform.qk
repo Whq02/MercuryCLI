@@ -1,11 +1,12 @@
 const VALUE = "json.Value|null"
+const VALUES = "(json.Value|null)[]"
 const HEX = "0123456789abcdef"
 const BETWEEN = "\x1f"
 const ARMS = "\x1e"
 const HOLDS = "\x1d"
 const ENTRIES = "\x1b"
 
-type Make = { base: int, way: string, holders: Map<string, string>, names: Map<string, string>, pending: string[], lines: string[], shapes: string[], others: string[] }
+type Make = { base: int, way: string, direct: string, holders: Map<string, string>, names: Map<string, string>, pending: string[], lines: string[], shapes: string[], others: string[] }
 
 function raw(ty: string): bool {
   return ty == VALUE || ty == "json.Value"
@@ -83,11 +84,7 @@ function prepare(mut t: schema.Tree, id: int) {
   if (mixed) { own(t, id) }
   if (kind == tag.LIST_LIT || kind == tag.RECORD_LIT && t.nodes[id].text == "" && !mixed) {
     for (const kid of kids) {
-      if (kind == tag.RECORD_LIT) {
-        prepare(t, t.nodes[kid].kids[0])
-      } else if (t.nodes[kid].tag != tag.ENTRY) {
-        prepare(t, kid)
-      }
+      prepare(t, kind == tag.RECORD_LIT || t.nodes[kid].tag == tag.ENTRY ? t.nodes[kid].kids[0] : kid)
     }
   } else if (kind == tag.TERNARY) {
     prepare(t, kids[1])
@@ -122,17 +119,8 @@ function write(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
   let to = found
   const json = typekey.id(t, b, VALUE)
   if (!expressions.fit(t, b, value, inferred, json)) {
-    const wrong = b.error
-    b.error = ""
-    to = form(t, b, ty, item ? "give" : "render")
-    if (to < 0) {
-      const why = blamed(t, b, ty, "", 0)
-      if (b.error == "" && why != "") {
-        diag.reject(t, b, value, `json.stringify cannot write ${why}: make it a record, a list or a map with string keys of what json writes`)
-      }
-      b.error = b.error == "" ? wrong : b.error
-      return ""
-    }
+    to = writer(t, b, value, ty, item ? "give" : "render")
+    if (to < 0) { return "" }
   }
   if (item) {
     if (to == found) {
@@ -150,6 +138,43 @@ function write(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
   t.nodes[id].target = t.nodes[to].target
   t.nodes[id].ref = to
   return b.error == "" ? item ? VALUE : syntax.STRING : ""
+}
+
+function writer(mut t: schema.Tree, mut b: schema.Table, id: int, ty: string, way: string): int {
+  const wrong = b.error
+  b.error = ""
+  const to = form(t, b, ty, way)
+  if (to < 0) {
+    const why = blamed(t, b, ty, "", 0)
+    if (b.error == "" && why != "") {
+      diag.reject(t, b, id, `json.stringify cannot write ${why}: make it a record, a list or a map with string keys of what json writes`)
+    }
+    b.error = b.error == "" ? wrong : b.error
+  }
+  return to
+}
+
+function spread(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): int {
+  const values = typekey.id(t, b, VALUES)
+  const given = expressions.keys(t, b, s, t.nodes[id].kids[0], id, 0)
+  t.nodes[id] = t.nodes[t.nodes[id].kids[0]]
+  if (b.error != "") { return given }
+  if (!expressions.fit(t, b, id, given, values)) {
+    if (t.forms[given] != typekey.LIST || writer(t, b, id, t.types[given], "give") < 0) { return given }
+    wrap(t, b, id, bindings.found(b, `json.give<${t.types[given]}>`), typekey.id(t, b, VALUE))
+    wrap(t, b, id, opened(t, b), values)
+  }
+  return values
+}
+
+function opened(mut t: schema.Tree, mut b: schema.Table): int {
+  const known = bindings.found(b, "json.opened")
+  if (known >= 0) { return known }
+  source(t, b, "function opened(v: Value): Value[] {\nreturn v != null && v.kind == \"list\" ? v.list : []\n}")
+  const made = t.roots[t.roots.length - 1]
+  bindings.note(t, b)
+  typekey.settle(t, b)
+  return made
 }
 
 function at(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, key: int): string {
@@ -333,6 +358,10 @@ function rowReader(t: schema.Tree, b: schema.Table, field: int): string {
   if (t.nodes[t.nodes[field].kids[0]].tag == tag.KIND_TYPE || syntax.quoted(base) || b.labels.has(base)) {
     return "rowText"
   }
+  return scalarReader(base)
+}
+
+function scalarReader(base: string): string {
   return base == syntax.STRING ? "rowSharedText" : base == syntax.INT ? "rowInt" : base == syntax.BOOL ? "rowBool" : base == syntax.FLOAT ? "rowFloat" : ""
 }
 
@@ -458,9 +487,26 @@ function wrappedRows(t: schema.Tree, b: schema.Table, mut m: Make, root: string,
   const row = spot(m, root)
   helpers.push(recordReader(t, b, m, id, fields, readers, row, "", 1))
   m.lines.push([`function r${id}(text: string): ${top} fails BadJson | Mismatch {`,
-    "let at = 0\nnext(text, at)", `const result = row${id}(text, at) catch (e: Misfit) { return u${id}(parse(text)) }`,
+    m.direct + "let at = 0\nnext(text, at)", `const result = row${id}(text, at) catch (e: Misfit) { return u${id}(parse(text)) }`,
     "if (next(text, at) >= 0) { fail BadJson { at: at } }\nreturn result\n}"].join("\n"))
   return helpers.join("\n")
+}
+
+function scalarKind(reader: string, ty: string): string {
+  const code = reader == "rowInt" ? "i" : reader == "rowBool" ? "b" : reader == "rowFloat" ? "f" : "s"
+  return ty == syntax.base(ty) ? code : String.fromCharCode(code.charCodeAt(0) - 32)
+}
+
+function listKind(list: string): string {
+  let element = syntax.element(list)
+  let plan = ""
+  while (syntax.form(syntax.base(element)) == syntax.LIST) {
+    if (plan.length == 16) { return "" }
+    plan = plan + (element == syntax.base(element) ? "l" : "L")
+    element = syntax.element(syntax.base(element))
+  }
+  const reader = scalarReader(syntax.base(element))
+  return reader == "" || element == syntax.BOOL ? "" : plan + scalarKind(reader, element)
 }
 
 function flatRows(t: schema.Tree, b: schema.Table, mut m: Make, ty: string, top: string): string {
@@ -501,6 +547,7 @@ function flatRows(t: schema.Tree, b: schema.Table, mut m: Make, ty: string, top:
   const prior = share ? ", prior: " + spot(m, syntax.optional(item)) : ""
   const count = item != element && simple ? "let nulls = 0\n" : ""
   m.lines.push([`function r${id}(text: string): ${top} fails BadJson | Mismatch from json {`,
+    m.direct,
     `let at = 0\nif (next(text, at) != 91) { return u${id}(rowNonList(text, at)) }\nat += 1`, count + `let items: ${items} = []`,
     "if (next(text, at) != 93) {\nwhile (true) {", rowLoop(id, share, item != element, steps, ref),
     "if (next(text, at) != 44) { break }\nat += 1\nnext(text, at)\n}",
@@ -550,16 +597,20 @@ function form(mut t: schema.Tree, mut b: schema.Table, ty: string, way: string):
   if (bindings.found(b, key) >= 0) {
     return bindings.found(b, key)
   }
-  let m: Make = { base: t.files.length, way: way, holders: new Map(), names: new Map(), pending: [], lines: [], shapes: [], others: [] }
+  let m: Make = { base: t.files.length, way: way, direct: "", holders: new Map(), names: new Map(), pending: [], lines: [], shapes: [], others: [] }
   const top = spot(m, ty)
   const worded = way == "take" && !raw(ty)
+  const root = syntax.base(ty)
+  if (worded && jsonplan.fits(t, b, typekey.id(t, b, root))) {
+    m.direct = `const direct: ${spot(m, syntax.optional(root))} = readRows(text)\nif (direct != null) { return direct }\n`
+  }
   const whole = worded ? take(t, b, m, ty, "v") : ""
   const rows = worded ? flatRows(t, b, m, ty, top) : ""
   if (way == "render") {
     const body = renderValue(t, b, m, ty, "x")
     m.lines.push("function r" + String(m.base) + "(x: " + top + "): string {\nlet out = \"\"\n" + body + "\nreturn out\n}")
   } else if (rows == "") {
-    m.lines.push("function r" + String(m.base) + (way == "take" ? "(text: string): " + top + " fails BadJson | Mismatch {\nreturn " + (worded ? "u" + String(m.base) + "(parse(text))" : "parse(text)") : "(x: " + top + "): string {\nreturn stringify(" + take(t, b, m, ty, "x") + ")") + "\n}")
+    m.lines.push("function r" + String(m.base) + (way == "take" ? "(text: string): " + top + " fails BadJson | Mismatch {\n" + m.direct + "return " + (worded ? "u" + String(m.base) + "(parse(text))" : "parse(text)") : "(x: " + top + "): string {\nreturn stringify(" + take(t, b, m, ty, "x") + ")") + "\n}")
   }
   for (let i = 0; i < m.pending.length; i += 1) {
     const name = "t" + String(m.base) + "x" + String(i)
@@ -827,12 +878,50 @@ function renderValue(t: schema.Tree, b: schema.Table, mut m: Make, ty: string, v
   return named(t, b, m, ty) + "(" + value + ", out)"
 }
 
+function writePlan(t: schema.Tree, b: schema.Table, ty: string): string {
+  const list = syntax.base(ty)
+  if (syntax.form(list) != syntax.LIST) { return "" }
+  const kinds = listKind(list)
+  if (kinds != "") { return "v" + kinds }
+  const element = syntax.element(list)
+  const arm = recordArm(t, b, syntax.base(element))
+  if (arm < 0) { return "" }
+  const fields = t.nodes[arm].kids
+  let plan = ""
+  let count = 0
+  let lead = "{"
+  for (let i = 0; i < fields.length; i += 1) {
+    const field = t.nodes[fields[i]]
+    const omitted = field.target == typekey.OMITTED
+    if (i > 127 || omitted && lead != "") { return "" }
+    lead = lead + (i == 0 ? "" : ",") + renderQuoted(field.text) + ":"
+    if (t.nodes[field.kids[0]].tag == tag.KIND_TYPE) {
+      if (omitted) { return "" }
+      lead = lead + renderQuoted(t.nodes[field.kids[0]].text)
+      continue
+    }
+    const kind = t.types[field.ty]
+    const base = syntax.base(kind)
+    const reader = rowReader(t, b, fields[i])
+    const inner = reader == "" && syntax.form(base) == syntax.LIST ? listKind(base) : ""
+    if (reader == "" && inner == "" || lead.length > 127) { return "" }
+    const letter = reader != "" ? scalarKind(reader, kind) : kind == base ? "l" : "L"
+    plan = plan + letter + String.fromCharCode(i) + (omitted ? "\x01" : "\0") + String.fromCharCode(lead.length) + String.fromCharCode(inner.length) + lead + inner
+    lead = ""
+    count += 1
+  }
+  if (count == 0 || lead.length > 126) { return "" }
+  return (element == syntax.base(element) ? "p" : "P") + String.fromCharCode(count) + plan + String.fromCharCode(lead.length + 1) + lead + "}\0\0\0\0\0\0\0\0"
+}
+
 function render(t: schema.Tree, b: schema.Table, mut m: Make, ty: string, name: string): bool {
   const shape = syntax.form(ty)
   let lines = ["function " + name + "(x: " + spot(m, ty) + ", mut out: string) {"]
   if (shape == syntax.OPTIONAL) {
     lines.push("if (x == null) {\nout += \"null\"\nreturn\n}")
     lines.push(renderValue(t, b, m, syntax.base(ty), "x"))
+  } else if (shape == syntax.LIST && syntax.element(ty) == syntax.INT) {
+    lines.push("out += \"[\"\nout += x.join(\",\")\nout += \"]\"")
   } else if (shape == syntax.LIST || shape == syntax.MAP && syntax.key(ty) == syntax.STRING) {
     const list = shape == syntax.LIST
     lines.push(list ? "out += \"[\"" : "out += \"{\"")
@@ -874,15 +963,23 @@ function render(t: schema.Tree, b: schema.Table, mut m: Make, ty: string, name: 
         lines.push(renderValue(t, b, m, t.types[variant], "x") + "\nreturn\n}")
         continue
       }
-      lines.push("out += \"{\"")
       let always = false
       let first = true
+      let parts: string[] = []
       for (const each of t.nodes[arm].kids) {
         const part = t.nodes[each]
         const kid = part.kids[0]
         const omitted = part.target == typekey.OMITTED
+        const kind = t.nodes[kid].tag == tag.KIND_TYPE
+        const fieldType = t.types[part.ty]
+        const scalar = fieldType == syntax.INT || fieldType == syntax.BOOL
+        const quote = !kind && !scalar && !raw(fieldType) && bare(b, fieldType)
+        if ((omitted || !always && !first || parts.length >= 16) && parts.length > 0) {
+          lines.push("out += " + parts.join(" + "))
+          parts = []
+        }
         if (first && omitted) {
-          lines.push("const start = out.length")
+          lines.push("out += \"{\"\nconst start = out.length")
         }
         if (omitted) {
           lines.push("if (x." + part.text + " != null) {")
@@ -890,11 +987,17 @@ function render(t: schema.Tree, b: schema.Table, mut m: Make, ty: string, name: 
         if (!always && !first) {
           lines.push("if (out.length != start) {\nout += \",\"\n}")
         }
-        const kind = t.nodes[kid].tag == tag.KIND_TYPE
-        const key = (always ? "," : "") + renderQuoted(part.text) + ":"
-        lines.push("out += " + literal(kind ? key + renderQuoted(t.nodes[kid].text) : key))
-        if (!kind) {
-          lines.push(renderValue(t, b, m, t.types[part.ty], "x." + part.text))
+        const key = (first && !omitted ? "{" : always ? "," : "") + renderQuoted(part.text) + ":"
+        parts.push(literal(kind ? key + renderQuoted(t.nodes[kid].text) : key))
+        if (!kind && (scalar || quote)) {
+          parts.push((quote ? "quoteToken(x." : "String(x.") + part.text + ")")
+        }
+        if (omitted || !kind && !scalar && !quote) {
+          lines.push("out += " + parts.join(" + "))
+          parts = []
+          if (!kind && !scalar && !quote) {
+            lines.push(renderValue(t, b, m, fieldType, "x." + part.text))
+          }
         }
         if (omitted) {
           lines.push("}")
@@ -902,7 +1005,8 @@ function render(t: schema.Tree, b: schema.Table, mut m: Make, ty: string, name: 
         always = always || !omitted
         first = false
       }
-      lines.push("out += \"}\"")
+      parts.push(first ? "\"{}\"" : "\"}\"")
+      lines.push("out += " + parts.join(" + "))
       if (!last) {
         lines.push("return\n}")
       }

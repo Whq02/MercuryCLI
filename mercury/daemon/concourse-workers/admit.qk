@@ -69,8 +69,8 @@ function modelRefusalWords(refusal: workerModels.WorkerModelValidation): string 
   return dashJoined(clauses)
 }
 
-function coldRunnerIdOf(records: Map<string, concourseRecord.ConcourseWorkerRecordV1>): string | null uses clock {
-  return roster.freeName(records.values().filter(r => r.endedAt == null).map(r => r.runnerId))
+function coldRunnerIdOf(records: Map<string, concourseRecord.ConcourseWorkerRecordV1>): string | null uses clock, files, shell {
+  return roster.freeName(records.values().filter(r => r.endedAt == null || workerIdentity.workerPidAlive(r)).map(r => r.runnerId))
 }
 
 function mintWorktreeBranchName(seed: string, records: Map<string, concourseRecord.ConcourseWorkerRecordV1>): string uses clock {
@@ -386,6 +386,7 @@ function admitNow(req: ConcourseAdmitRequest): ConcourseAdmitResult uses files, 
     return refused("not-ready", `no session was started: ${e.words}`)
   }
   if (resumeSessionId != null) {
+    failedStart.clear(sessionId)
     sessionKit.noteRecordlessResumeKit(workspaceId, sessionId, kit, carriedKit != null ? "carried" : "derived", "daemon:admit")
   }
   daemonLogStamp.say(`[daemon] concourse worker admitted: ${runnerId} (pid ${reg.pid ?? 0}) \u{2014} ${built.model}@${built.effort}, cwd ${built.cwd}`)

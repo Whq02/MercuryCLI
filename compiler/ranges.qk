@@ -1,0 +1,1329 @@
+const TOP = 0x7fffffffffffffff
+const BOTTOM = -0x7fffffffffffffff - 1
+const LONGEST = 0x7fffffffffff
+const LIMIT = 16
+const COPIED = 160
+const SMALL = 0x7fffffff
+const VAST = 0x3fffffffffffffff
+const NATURAL = 1
+const SMALLER = 2
+const ONCE = 3
+const UNSIGNED32 = 4
+const SIGNED32 = 5
+const ORDINARY = 6
+
+type Facts = {
+  low: int[],
+  high: int[],
+  tail: int[],
+  begin: int[],
+  sums: int[],
+  prior: int[],
+  left: int[],
+  right: int[],
+  test: int[]
+}
+
+function record(mut r: Facts, block: int, test: int, x: int, y: int) {
+  r.prior.push(r.tail[block])
+  r.tail[block] = r.test.length
+  r.test.push(test)
+  r.left.push(x)
+  r.right.push(y)
+}
+
+function enter(g: graph.Graph, mut r: Facts, b: int) {
+  if (b == 0) { return }
+  const p = g.idom[b]
+  r.tail[b] = r.tail[p]
+  r.sums[b] = r.sums[p]
+  const stop = g.last[p]
+  if (g.op[stop] != graph.BRANCH || g.preds[b].length != 1) { return }
+  const id = g.a[stop]
+  const op = g.op[id]
+  if (simplify.comparing(op)) { record(r, b, g.s0[p] == b ? op : simplify.opposite(op), g.a[id], g.b[id]) }
+}
+
+function lower(r: Facts, b: int, x: int): int { return lowest(r, r.tail[b], x) }
+
+function lowest(r: Facts, from: int, x: int): int {
+  return r.low[x] >= 0 ? r.low[x] : raised(r, from, x)
+}
+
+function raised(r: Facts, from: int, x: int): int {
+  let n = r.low[x]
+  let at = from
+  for (let i = 0; at >= 0 && i < LIMIT; i += 1) {
+    const a = r.left[at]
+    const c = r.right[at]
+    if (x == a || x == c) {
+      const test = x == a ? r.test[at] : simplify.turned(r.test[at])
+      const y = x == a ? c : a
+      if ((test == graph.ULT || test == graph.ULE) && r.low[y] >= 0 && n < 0) { n = 0 }
+      if (test == graph.GE || test == graph.GT || test == graph.EQ) {
+        const bound = test == graph.GT && r.low[y] < TOP ? r.low[y] + 1 : r.low[y]
+        if (bound > n) { n = bound }
+      }
+    }
+    at = r.prior[at]
+  }
+  return n
+}
+
+function upper(r: Facts, b: int, x: int): int {
+  let n = r.high[x]
+  let at = r.tail[b]
+  for (let i = 0; at >= 0 && i < LIMIT; i += 1) {
+    const a = r.left[at]
+    const c = r.right[at]
+    if (x == a || x == c) {
+      const test = x == a ? r.test[at] : simplify.turned(r.test[at])
+      const y = x == a ? c : a
+      const less = test == graph.LT || test == graph.ULT && r.low[y] >= 0
+      if (less || test == graph.LE || test == graph.ULE && r.low[y] >= 0 || test == graph.EQ) {
+        const bound = less && r.high[y] > BOTTOM ? r.high[y] - 1 : r.high[y]
+        if (bound < n) { n = bound }
+      }
+    }
+    at = r.prior[at]
+  }
+  return n
+}
+
+function below(r: Facts, b: int, x: int, y: int, strict: bool, depth: int): bool {
+  if (x == y) { return !strict }
+  if (r.high[x] < r.low[y] || !strict && r.high[x] == r.low[y]) { return true }
+  let at = r.tail[b]
+  for (let i = 0; at >= 0 && i < LIMIT; i += 1) {
+    const a = r.left[at]
+    const c = r.right[at]
+    if (x == a || x == c) {
+      const test = x == a ? r.test[at] : simplify.turned(r.test[at])
+      const z = x == a ? c : a
+      const less = test == graph.LT || test == graph.ULT && r.low[z] >= 0
+      if (less || test == graph.LE || test == graph.EQ) {
+        if (z == y && (less || !strict)) { return true }
+        if (depth > 0 && z != x && below(r, b, z, y, strict && !less, depth - 1)) { return true }
+      }
+    }
+    at = r.prior[at]
+  }
+  for (let sum = r.sums[b]; depth > 0 && sum >= 0; sum = r.prior[sum]) {
+    if (r.left[sum] == x && below(r, b, r.right[sum], y, strict, 0)) { return true }
+  }
+  return false
+}
+
+function added(g: graph.Graph, id: int, base: int): int {
+  if (id == base) { return 0 }
+  if (g.op[id] != graph.ADD || g.a[id] != base || !simplify.fixed(g, g.b[id])) { return -1 }
+  const n = g.n[g.b[id]]
+  return n <= 0x7fffffff ? n : -1
+}
+
+function ahead(g: graph.Graph, r: Facts, b: int, x: int, y: int): bool {
+  const base = g.op[x] == graph.ADD && simplify.fixed(g, g.b[x]) ? g.a[x] : x
+  const near = added(g, x, base)
+  if (near < 0) { return false }
+  let at = r.tail[b]
+  for (let i = 0; at >= 0 && i < LIMIT; i += 1) {
+    const turn = r.left[at] == y
+    if (turn || r.right[at] == y) {
+      const test = turn ? simplify.turned(r.test[at]) : r.test[at]
+      const far = added(g, turn ? r.right[at] : r.left[at], base)
+      const less = test == graph.LT || test == graph.ULT
+      if ((less && far >= near || test == graph.LE && far > near) && r.high[base] <= TOP - far) { return true }
+    }
+    at = r.prior[at]
+  }
+  return false
+}
+
+function safe(g: graph.Graph, r: Facts, b: int, x: int, y: int): bool {
+  if (r.low[y] < 0) { return false }
+  if (g.op[x] == graph.PHI && g.head[g.home[x]] != g.home[x] && g.k[x] <= 4) {
+    let all = true
+    for (let i = 0; i < g.k[x] && all; i += 1) {
+      const value = g.pool[g.x[x] + i]
+      all = g.op[value] != graph.PHI && graph.above(g, g.home[value], b) && safe(g, r, b, value, y) || value != x && g.op[value] == graph.PHI && g.head[g.home[value]] == g.home[value] && safe(g, r, b, value, y)
+    }
+    if (all) { return true }
+  }
+  if (lower(r, b, x) >= 0 && ahead(g, r, b, x, y)) { return true }
+  if (lower(r, b, x) >= 0 && below(r, b, x, y, true, 1)) { return true }
+  if (bounded(g, r, b, x, y)) { return true }
+  if (g.op[x] == graph.ADD && simplify.fixed(g, g.b[x])) {
+    const delta = g.n[g.b[x]]
+    const base = g.a[x]
+    return delta < 0 && delta != BOTTOM && lower(r, b, base) >= 0 - delta && below(r, b, base, y, false, 1)
+  }
+  return g.op[x] == graph.REM && g.b[x] == y && lower(r, b, g.a[x]) >= 0
+}
+
+function bounded(g: graph.Graph, r: Facts, b: int, x: int, y: int): bool {
+  const moved = g.op[x] == graph.ADD && simplify.fixed(g, g.b[x])
+  const base = moved ? g.a[x] : x
+  const delta = moved ? g.n[g.b[x]] : 0
+  const most = upper(r, b, base)
+  return delta >= 0 && delta <= SMALL && most <= VAST && lower(r, b, base) >= 0 && most + delta < raised(r, r.tail[b], y)
+}
+
+function length(g: graph.Graph, id: int): bool {
+  if (g.op[id] != graph.LOAD || g.n[id] != layout.LENGTH || g.b[id] >= 0) { return false }
+  const kind = g.f[id] >> graph.CLASS & 255
+  return kind == graph.HEAD || kind == graph.BYTE && (g.f[id] & 15) == 3
+}
+
+function keptLength(g: graph.Graph, loads: int[], id: int): int {
+  const base = g.a[id]
+  if (g.op[base] != graph.COLD || !length(g, id) || g.home[base] != g.home[id] || g.ty[id] != graph.INT) { return -1 }
+  const name = g.names[g.n[base]]
+  if (name != "rt_share.unique" && name != "rt_share.own") { return -1 }
+  let holder = g.c[base]
+  let first = base
+  if (g.op[holder] == graph.LOAD && g.home[holder] == g.home[id] && g.b[holder] < 0 && g.n[holder] == 0 && (g.f[holder] >> graph.CLASS & 255) == graph.PLACE) {
+    let at = g.prev[holder]
+    for (let i = 0; at >= 0 && i < LIMIT; i += 1) {
+      if (g.op[at] == graph.COLD && g.names[g.n[at]] == "rt_share.own" && g.pool[g.x[at] + 1] == g.a[holder]) {
+        holder = g.c[at]
+        first = at
+        break
+      }
+      if (simplify.writes(g.op[at]) && simplify.spoils(g, at, holder)) { break }
+      at = g.prev[at]
+    }
+  }
+  for (const old of loads) {
+    if (g.a[old] != holder || !length(g, old) || g.f[old] != g.f[id] || g.ty[old] != graph.INT) { continue }
+    if (g.home[old] != g.home[id]) { return old }
+    let at = g.prev[first]
+    for (let i = 0; at >= 0 && i < LIMIT; i += 1) {
+      if (at == old) { return old }
+      at = g.prev[at]
+    }
+  }
+  return -1
+}
+
+function induction(g: graph.Graph, mut r: Facts, b: int, id: int) {
+  if (g.k[id] != 2 || g.head[b] != b || g.s1[b] < 0) { return }
+  const way = graph.above(g, b, g.preds[b][0]) ? 0 : 1
+  const back = g.preds[b][way]
+  const entry = g.preds[b][1 - way]
+  if (graph.above(g, b, entry) || !graph.above(g, b, back)) { return }
+  const start = g.pool[g.x[id] + 1 - way]
+  const next = g.pool[g.x[id] + way]
+  if (g.op[next] != graph.ADD || g.a[next] != id) { return }
+  const step = g.b[next]
+  const small = simplify.fixed(g, step) ? g.n[step] : r.low[step]
+  const large = simplify.fixed(g, step) ? g.n[step] : r.high[step]
+  if (small <= 0) { return }
+  const test = g.a[g.last[b]]
+  if (!simplify.comparing(g.op[test])) { return }
+  const left = g.a[test]
+  const right = g.b[test]
+  const straight = added(g, left, id) >= 0
+  const bound = straight ? right : left
+  const gap = added(g, straight ? left : right, id)
+  if (gap < 0) { return }
+  let op = straight ? g.op[test] : simplify.turned(g.op[test])
+  if (!graph.above(g, g.s0[b], back)) {
+    if (!graph.above(g, g.s1[b], back)) { return }
+    op = simplify.opposite(op)
+  }
+  if (op != graph.LT && op != graph.LE) { return }
+  let high = simplify.fixed(g, bound) ? g.n[bound] : length(g, bound) ? LONGEST : r.high[bound]
+  if (op == graph.LT && high > BOTTOM) { high -= 1 }
+  if (high > TOP - large) { return }
+  if (gap > 0) {
+    if (high < 0 || r.high[start] > TOP - gap) { return }
+    high -= gap
+  }
+  const low = lower(r, entry, start)
+  if (low > r.low[id]) { r.low[id] = low }
+  r.high[id] = high + large > r.high[start] ? high + large : r.high[start]
+}
+
+function merged(g: graph.Graph, mut r: Facts, b: int, id: int) {
+  let low = TOP
+  let high = BOTTOM
+  for (let i = 0; i < g.k[id]; i += 1) {
+    const from = g.preds[b][i]
+    const value = g.pool[g.x[id] + i]
+    const least = lower(r, from, value)
+    const most = upper(r, from, value)
+    if (least < low) { low = least }
+    if (most > high) { high = most }
+    if (low == BOTTOM && high == TOP) { return }
+  }
+  r.low[id] = low
+  r.high[id] = high
+}
+
+function shifted(g: graph.Graph, id: int): int {
+  const op = g.op[id]
+  if (op == graph.ADD) { return g.a[id] == g.b[id] ? 1 : 0 }
+  if (op != graph.SHL && op != graph.MUL || !simplify.fixed(g, g.b[id])) { return 0 }
+  const n = g.n[g.b[id]]
+  const by = op == graph.SHL ? n : simplify.power(n)
+  return by > 0 && by < 32 ? by : 0
+}
+
+function infer(g: graph.Graph, mut r: Facts, b: int, id: int) {
+  const op = g.op[id]
+  const x = g.a[id]
+  const y = g.b[id]
+  if (op == graph.CONST) {
+    r.low[id] = g.n[id]
+    r.high[id] = g.n[id]
+  } else if (op == graph.PHI) {
+    if (g.head[b] == b) { induction(g, r, b, id) } else { merged(g, r, b, id) }
+  } else if (op == graph.LOAD) {
+    const size = g.f[id] & 15
+    if ((g.f[id] & graph.FLIP) != 0) {
+      r.low[id] = -0x80000000
+      r.high[id] = 0x7fffffff
+    } else if (size < 3 || length(g, id)) {
+      r.low[id] = 0
+      if (size == 3) { r.low[id] = built(g, id) }
+      r.high[id] = size == 3 ? LONGEST : (1 << (8 << size)) - 1
+    }
+  } else if (simplify.comparing(op)) {
+    r.low[id] = 0
+    r.high[id] = 1
+  } else if (op == graph.AND && r.low[y] >= 0) {
+    r.low[id] = 0
+    r.high[id] = r.high[y]
+  } else if ((op == graph.USHR || op == graph.SHR) && simplify.fixed(g, y)) {
+    const shift = g.n[y] & 63
+    if (op == graph.SHR || r.low[x] >= 0) {
+      r.low[id] = r.low[x] >> shift
+      r.high[id] = r.high[x] >> shift
+    } else if (shift != 0) {
+      r.low[id] = 0
+      r.high[id] = TOP >> (shift - 1)
+    }
+  } else if (op == graph.REM && r.low[y] > 0) {
+    r.low[id] = r.low[x] >= 0 ? 0 : 1 - r.high[y]
+    r.high[id] = r.high[y] - 1
+  } else if (op == graph.ADD) {
+    const least = lower(r, b, y)
+    const most = upper(r, b, y)
+    const from = lower(r, b, x)
+    const to = upper(r, b, x)
+    const lo = from + least
+    const hi = to + most
+    if ((least >= 0 || lo < from) && (most <= 0 || hi > to)) {
+      r.low[id] = lo
+      r.high[id] = hi
+      if (r.low[x] >= 0 && least >= 0 && shifted(g, x) > 0) {
+        r.prior.push(r.sums[b])
+        r.sums[b] = r.test.length
+        r.test.push(graph.LE)
+        r.left.push(g.a[x])
+        r.right.push(id)
+      }
+    }
+  } else if (op == graph.SHL && shifted(g, id) > 0) {
+    const by = shifted(g, id)
+    const from = lower(r, b, x)
+    const to = upper(r, b, x)
+    if (from >= 0 && to <= TOP >> by) {
+      r.low[id] = from << by
+      r.high[id] = to << by
+    }
+  } else if (op == graph.MUL && r.low[x] >= 0 && r.low[y] >= 0 && r.high[x] <= 0x7fffffff && r.high[y] <= 0x7fffffff) {
+    r.low[id] = r.low[x] * r.low[y]
+    r.high[id] = r.high[x] * r.high[y]
+  }
+}
+
+function unbiased(mut g: graph.Graph, r: Facts, b: int, id: int) {
+  const sum = g.a[id]
+  if (g.op[sum] != graph.ADD || g.op[g.b[sum]] != graph.AND) { return }
+  const sign = g.a[g.b[sum]]
+  if (g.op[sign] != graph.SHR || simplify.value(g, g.b[sign]) != 63) { return }
+  const x = g.a[sum]
+  const mask = simplify.value(g, g.b[g.b[sum]])
+  if (g.a[sign] == x && (lower(r, b, x) >= 0 || mask > 0 && simplify.fixed(g, g.b[id]) && mask >> (g.n[g.b[id]] & 63) == 0 && even(g, b, x, mask))) { g.a[id] = x }
+}
+
+function even(mut g: graph.Graph, b: int, x: int, mask: int): bool {
+  if (g.preds[b].length != 1) { return false }
+  const from = g.preds[b][0]
+  const last = g.last[from]
+  if (g.op[last] != graph.BRANCH) { return false }
+  let test = graph.find(g, g.a[last])
+  let zero = g.s1[from] == b
+  if ((g.op[test] == graph.EQ || g.op[test] == graph.NE) && simplify.fixed(g, g.b[test]) && g.n[g.b[test]] == 0) {
+    zero = zero != (g.op[test] == graph.EQ)
+    test = graph.find(g, g.a[test])
+  }
+  return zero && g.op[test] == graph.AND && g.a[test] == x && simplify.fixed(g, g.b[test]) && (g.n[g.b[test]] & mask) == mask
+}
+
+function division(mut g: graph.Graph, r: Facts, b: int, id: int) {
+  const x = g.a[id]
+  const y = g.b[id]
+  const low = lower(r, b, x)
+  if (!simplify.fixed(g, y)) {
+    const least = lower(r, b, y)
+    const excludesMinusOne = least >= 0 || r.high[y] < -1
+    if (low >= 0 && least >= 0 && r.high[x] <= 0xffffffff && r.high[y] <= 0xffffffff) {
+      g.f[id] = UNSIGNED32
+    } else if (low >= -2147483648 && r.high[x] <= 2147483647 && least >= -2147483648 && r.high[y] <= 2147483647 && (excludesMinusOne || low > -2147483648)) {
+      g.f[id] = SIGNED32
+    } else if (excludesMinusOne || low > BOTTOM) {
+      g.f[id] = ORDINARY
+    }
+    return
+  }
+  if (low < 0) { return }
+  const d = g.n[y] < 0 ? 0 - g.n[y] : g.n[y]
+  if (d == BOTTOM || r.high[x] < d) {
+    g.f[id] = SMALLER
+  } else if (r.high[x] - d < d) {
+    g.f[id] = ONCE
+  } else {
+    g.f[id] = NATURAL
+  }
+}
+
+const NATURE = -1
+const LENGTHS = -2
+
+type Claim = { phi: int, top: int }
+
+function lasting(g: graph.Graph, h: int, id: int): bool {
+  if (!graph.inside(g, g.home[id], h)) { return graph.above(g, g.home[id], h) }
+  if (!length(g, id) || graph.inside(g, g.home[g.a[id]], h)) { return false }
+  if ((g.f[id] >> graph.CLASS & 255) == graph.BYTE) { return true }
+  for (const b of g.order) {
+    if (!graph.inside(g, b, h)) { continue }
+    for (let by = g.first[b]; by >= 0; by = g.next[by]) {
+      if (simplify.writes(g.op[by]) && simplify.spoils(g, by, id)) { return false }
+    }
+  }
+  return true
+}
+
+function claims(g: graph.Graph): Claim[] {
+  let found: Claim[] = []
+  for (const h of g.order) {
+    if (g.head[h] != h) { continue }
+    for (let id = g.first[h]; id >= 0 && g.op[id] == graph.PHI; id = g.next[id]) {
+      if (g.ty[id] != graph.INT) { continue }
+      found.push({ phi: id, top: NATURE })
+      found.push({ phi: id, top: LENGTHS })
+    }
+  }
+  if (found.length == 0) { return found }
+  for (const b of g.order) {
+    const test = g.a[g.last[b]]
+    if (g.depth[b] == 0 || g.op[g.last[b]] != graph.BRANCH || !simplify.comparing(g.op[test])) { continue }
+    for (const phi of [g.a[test], g.b[test]]) {
+      const top = phi == g.a[test] ? g.b[test] : g.a[test]
+      if (g.op[phi] != graph.PHI || g.head[g.home[phi]] != g.home[phi]) { continue }
+      let known = false
+      for (const claim of found) {
+        if (claim.phi == phi && claim.top == top) { known = true }
+      }
+      if (!known && lasting(g, g.home[phi], top)) { found.push({ phi: phi, top: top }) }
+    }
+  }
+  return found
+}
+
+function blank(g: graph.Graph, held: Claim[]): Facts {
+  let r: Facts = { low: [], high: [], tail: [], begin: [], sums: [], prior: [], left: [], right: [], test: [] }
+  for (let i = 0; i < g.op.length; i += 1) {
+    r.low.push(BOTTOM)
+    r.high.push(TOP)
+  }
+  for (let b = 0; b < g.first.length; b += 1) {
+    r.tail.push(-1)
+    r.begin.push(-1)
+    r.sums.push(-1)
+  }
+  for (const claim of held) {
+    if (claim.top == NATURE) { r.low[claim.phi] = 0 }
+    if (claim.top == LENGTHS) { r.high[claim.phi] = LONGEST }
+  }
+  return r
+}
+
+function assume(g: graph.Graph, mut r: Facts, b: int, held: Claim[]) {
+  for (const claim of held) {
+    if (claim.top >= 0 && g.home[claim.phi] == b) { record(r, b, graph.LE, claim.phi, claim.top) }
+  }
+  r.begin[b] = r.tail[b]
+}
+
+function within(g: graph.Graph, r: Facts, b: int, x: int, top: int, depth: int): bool {
+  if (below(r, b, x, top, false, 1)) { return true }
+  if (g.op[x] == graph.ADD && simplify.fixed(g, g.b[x])) {
+    const by = g.n[g.b[x]]
+    if (by == 1) { return below(r, b, g.a[x], top, true, 1) }
+    return by < 0 && by > -SMALL && lower(r, b, g.a[x]) >= 0 && within(g, r, b, g.a[x], top, depth)
+  }
+  const at = g.home[x]
+  if (depth == 0 || g.op[x] != graph.PHI || g.head[at] == at) { return false }
+  for (let i = 0; i < g.k[x]; i += 1) {
+    if (!within(g, r, g.preds[at][i], g.pool[g.x[x] + i], top, depth - 1)) { return false }
+  }
+  return true
+}
+
+function standing(g: graph.Graph, r: Facts, held: Claim[]): Claim[] {
+  let kept: Claim[] = []
+  for (const claim of held) {
+    const h = g.home[claim.phi]
+    let holds = true
+    for (let i = 0; i < g.k[claim.phi] && holds; i += 1) {
+      const from = g.preds[h][i]
+      const value = g.pool[g.x[claim.phi] + i]
+      holds = claim.top == NATURE ? lower(r, from, value) >= 0 : claim.top == LENGTHS ? upper(r, from, value) <= LONGEST : within(g, r, from, value, claim.top, 2)
+    }
+    if (holds) { kept.push(claim) }
+  }
+  return kept
+}
+
+function survey(g: graph.Graph, mut r: Facts, held: Claim[]) {
+  for (const b of g.order) {
+    enter(g, r, b)
+    assume(g, r, b, held)
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      if (g.ty[id] == graph.INT) { infer(g, r, b, id) } else if (simplify.trap(g, id) && (g.f[id] & 255) == graph.UGE) { record(r, b, graph.ULT, g.a[id], g.b[id]) }
+    }
+  }
+}
+
+function proved(g: graph.Graph): Claim[] {
+  let held = claims(g)
+  while (held.length > 0) {
+    let r = blank(g, held)
+    survey(g, r, held)
+    const kept = standing(g, r, held)
+    if (kept.length == held.length) { break }
+    held = kept
+  }
+  return held
+}
+
+function sides(test: int): int {
+  switch (test >= graph.ULT ? test - graph.ULT + graph.LT : test) {
+    case graph.LT:
+      return 1
+    case graph.EQ:
+      return 2
+    case graph.LE:
+      return 3
+    case graph.GT:
+      return 4
+    case graph.NE:
+      return 5
+  }
+  return 6
+}
+
+function said(r: Facts, b: int, test: int, x: int, y: int): int {
+  const wanted = sides(test)
+  let at = r.tail[b]
+  for (let i = 0; at >= 0 && i < LIMIT; i += 1) {
+    const straight = r.left[at] == x && r.right[at] == y
+    if (straight || r.left[at] == y && r.right[at] == x) {
+      const known = straight ? r.test[at] : simplify.turned(r.test[at])
+      const alike = known < graph.LT || test < graph.LT || known >= graph.ULT == test >= graph.ULT
+      const held = sides(known)
+      if (alike && (held & wanted) == held) { return 1 }
+      if (alike && (held & wanted) == 0) { return 0 }
+    }
+    at = r.prior[at]
+  }
+  return -1
+}
+
+function certain(r: Facts, b: int, test: int, x: int, y: int): int {
+  const same = said(r, b, test, x, y)
+  if (same >= 0) { return same }
+  const natural = lower(r, b, x) >= 0 && lower(r, b, y) >= 0
+  if (test >= graph.ULT && !natural) { return -1 }
+  const op = test >= graph.ULT ? test - graph.ULT + graph.LT : test
+  if (op == graph.LT || op == graph.GE) {
+    const holds = below(r, b, x, y, true, 1) ? 1 : below(r, b, y, x, false, 1) ? 0 : -1
+    return holds < 0 || op == graph.LT ? holds : 1 - holds
+  }
+  if (op == graph.LE || op == graph.GT) {
+    const holds = below(r, b, x, y, false, 1) ? 1 : below(r, b, y, x, true, 1) ? 0 : -1
+    return holds < 0 || op == graph.LE ? holds : 1 - holds
+  }
+  if (!below(r, b, x, y, true, 1) && !below(r, b, y, x, true, 1)) { return -1 }
+  return op == graph.NE ? 1 : 0
+}
+
+function smaller(mut g: graph.Graph, mut r: Facts, id: int): bool {
+  const x = g.a[id]
+  const y = g.b[id]
+  const by = shifted(g, x)
+  const op = g.op[id]
+  if (by == 0 || op < graph.LT || op > graph.GT || !simplify.fixed(g, y)) { return false }
+  const base = g.a[x]
+  if (r.low[base] < 0 || r.high[base] > TOP >> by) { return false }
+  const n = g.n[y]
+  const up = op == graph.LT || op == graph.GE
+  if (up && n > TOP - (1 << by)) { return false }
+  const bound = up ? n + (1 << by) - 1 >> by : n >> by
+  g.a[id] = base
+  g.b[id] = number(g, r, id, bound)
+  return true
+}
+
+function handed(mut g: graph.Graph, mut r: Facts, b: int): bool {
+  const to = g.s0[b]
+  if (to < 0 || g.s1[b] >= 0 || g.op[g.first[to]] != graph.PHI) { return false }
+  const way = g.preds[to].indexOf(b)
+  let changed = false
+  for (let id = g.first[to]; id >= 0 && g.op[id] == graph.PHI; id = g.next[id]) {
+    const value = g.pool[g.x[id] + way]
+    if (!simplify.comparing(g.op[value])) { continue }
+    const known = certain(r, b, g.op[value], g.a[value], g.b[value])
+    if (known < 0) { continue }
+    g.pool[g.x[id] + way] = number(g, r, g.last[b], known)
+    changed = true
+  }
+  return changed
+}
+
+function number(mut g: graph.Graph, mut r: Facts, spot: int, n: int): int {
+  const id = simplify.constant(g, spot, n)
+  r.low.push(n)
+  r.high.push(n)
+  return id
+}
+
+function run(mut g: graph.Graph): bool {
+  if (g.op.indexOf(graph.COLD) < 0 && g.op.indexOf(graph.DIV) < 0 && g.op.indexOf(graph.REM) < 0 && g.op.indexOf(graph.SHR) < 0 && g.op.indexOf(graph.SHL) < 0) { return false }
+  const grows = monotone(g)
+  const held = proved(g)
+  let r = blank(g, held)
+  let changed = false
+  for (const b of g.order) {
+    enter(g, r, b)
+    assume(g, r, b, held)
+    let id = g.first[b]
+    while (id >= 0) {
+      const next = g.next[id]
+      if (g.ty[id] == graph.INT) {
+        if (g.op[id] == graph.SHR) { unbiased(g, r, b, id) }
+        if (simplify.comparing(g.op[id])) {
+          if (smaller(g, r, id)) { changed = true }
+          const known = certain(r, b, g.op[id], g.a[id], g.b[id])
+          if (known >= 0) {
+            g.op[id] = graph.CONST
+            g.a[id] = -1
+            g.b[id] = -1
+            g.n[id] = known
+            changed = true
+          }
+        }
+        infer(g, r, b, id)
+        if (g.op[id] == graph.DIV || g.op[id] == graph.REM) { division(g, r, b, id) }
+      } else if (simplify.trap(g, id) && (g.f[id] & 255) == graph.UGE) {
+        const x = g.a[id]
+        const y = g.b[id]
+        if (safe(g, r, b, x, y) || grows && filled(g, r, b, x, y)) { graph.remove(g, id) }
+        record(r, b, graph.ULT, x, y)
+      }
+      id = next
+    }
+    if (handed(g, r, b)) { changed = true }
+  }
+  let copies = 0
+  for (const head of g.order) {
+    if (!specialize(g, r, head)) { continue }
+    graph.shape(g)
+    copies += 1
+    if (copies == 4) { break }
+  }
+  return changed
+}
+
+type Copy = { old: int[], made: int[] }
+
+function copied(c: Copy, id: int): int {
+  if (id < 0) { return id }
+  const i = c.old.indexOf(id)
+  return i < 0 ? id : c.made[i]
+}
+
+type Region = { head: int, latch: int, back: int, blocks: int[], writes: int[], count: int }
+
+type Trial = { spot: int, early: bool, key: int[], low: int[], high: int[], top: int[], made: int[], atoms: int[], small: int[], lengths: int[], tops: int[] }
+
+type Bound = { value: int, gap: int }
+
+function ring(g: graph.Graph, head: int): Region {
+  let loop: Region = { head: head, latch: -1, back: 0, blocks: [], writes: [], count: -1 }
+  if (g.head[head] != head || g.preds[head].length != 2) { return loop }
+  const back = graph.above(g, head, g.preds[head][0]) ? 0 : 1
+  const latch = g.preds[head][back]
+  if (graph.above(g, head, g.preds[head][1 - back]) || !graph.above(g, head, latch) || g.s1[latch] >= 0) { return loop }
+  let blocks: int[] = [head]
+  let size = 0
+  let dirty = false
+  for (let i = 0; i < blocks.length; i += 1) {
+    const b = blocks[i]
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      const op = g.op[id]
+      size += 1
+      if (size > COPIED || op == graph.INVOKE || op == graph.SYSTEM || op == graph.LANES || op == graph.CALL && !g.pure[g.n[id]] || op == graph.STORE && g.f[id] >> graph.CLASS == graph.ANY) { return loop }
+      if (!simplify.writes(op) || op == graph.CALL || simplify.trap(g, id)) { continue }
+      loop.writes.push(id)
+      dirty = true
+    }
+    for (const to of [g.s0[b], g.s1[b]]) {
+      if (to < 0 || to == head) { continue }
+      if (g.head[to] != head) {
+        if (dirty || graph.inside(g, to, head)) { return loop }
+        continue
+      }
+      if (blocks.indexOf(to) >= 0) { continue }
+      if (g.rank[to] <= g.rank[b] || blocks.length >= LIMIT) { return loop }
+      let at = blocks.length
+      blocks.push(to)
+      while (g.rank[blocks[at - 1]] > g.rank[to]) {
+        blocks[at] = blocks[at - 1]
+        at -= 1
+      }
+      blocks[at] = to
+    }
+  }
+  loop.latch = latch
+  loop.back = back
+  loop.blocks = blocks
+  loop.count = counter(g, loop)
+  return loop
+}
+
+function outside(g: graph.Graph, loop: Region, id: int): bool {
+  return g.head[g.home[id]] != loop.head
+}
+
+function steady(g: graph.Graph, loop: Region, id: int): bool {
+  return settled(g, loop, id, 0)
+}
+
+function settled(g: graph.Graph, loop: Region, id: int, depth: int): bool {
+  const op = g.op[id]
+  if (op == graph.CONST || outside(g, loop, id)) { return true }
+  return depth < 4 && op >= graph.ADD && op <= graph.NOT && settled(g, loop, g.a[id], depth + 1) && (g.b[id] < 0 || settled(g, loop, g.b[id], depth + 1))
+}
+
+function kept(g: graph.Graph, loop: Region, id: int, grows: bool): bool {
+  if (simplify.outside(g, id) || !outside(g, loop, g.a[id]) || g.b[id] >= 0 && !outside(g, loop, g.b[id]) || !graph.above(g, g.home[id], loop.latch)) { return false }
+  for (const by of loop.writes) {
+    if (!(grows && g.op[by] == graph.PUSH) && simplify.spoils(g, by, id)) { return false }
+  }
+  return true
+}
+
+function counter(g: graph.Graph, loop: Region): int {
+  const stop = g.last[loop.head]
+  if (g.op[stop] != graph.BRANCH || loop.blocks.indexOf(g.s0[loop.head]) < 0) { return -1 }
+  const test = g.a[stop]
+  if (g.op[test] != graph.LT && g.op[test] != graph.LE) { return -1 }
+  const end = g.b[test]
+  const x = g.a[test]
+  if (g.op[x] != graph.PHI || g.home[x] != loop.head || !steady(g, loop, end) && !(g.op[end] == graph.LOAD && kept(g, loop, end, false))) { return -1 }
+  const next = g.pool[g.x[x] + loop.back]
+  return g.op[next] == graph.ADD && g.a[next] == x && simplify.value(g, g.b[next]) == 1 ? x : -1
+}
+
+function early(g: graph.Graph, loop: Region, id: int): bool {
+  const home = g.home[id]
+  if (outside(g, loop, id)) { return true }
+  if (home != loop.head && home != g.s0[loop.head]) { return false }
+  for (const b of [loop.head, home]) {
+    for (let at = g.first[b]; at >= 0; at = g.next[at]) {
+      if (at == id) { return true }
+      if (simplify.trap(g, at) && (g.f[at] & 255) != graph.UGE) { return false }
+    }
+  }
+  return true
+}
+
+function brought(mut g: graph.Graph, loop: Region, mut t: Trial, id: int): int {
+  if (g.op[id] == graph.CONST) { return shared(g, t, graph.CONST, -1, -1, g.n[id]) }
+  if (outside(g, loop, id) || !t.early && (id == loop.count || g.op[id] == graph.LOAD)) { return id }
+  if (id == loop.count) { return g.pool[g.x[id] + 1 - loop.back] }
+  const a = brought(g, loop, t, g.a[id])
+  const b = g.b[id] < 0 ? -1 : brought(g, loop, t, g.b[id])
+  if (g.op[id] != graph.LOAD) { return together(g, t, g.op[id], a, b) }
+  const made = shared(g, t, graph.LOAD, a, b, g.n[id])
+  g.f[made] = g.f[id]
+  return made
+}
+
+function together(mut g: graph.Graph, mut t: Trial, op: int, a: int, b: int): int {
+  if (simplify.fixed(g, a) && simplify.fixed(g, b)) { return shared(g, t, graph.CONST, -1, -1, simplify.folded(op, g.n[a], g.n[b])) }
+  if (simplify.fixed(g, b) && g.n[b] == 0) { return a }
+  if (op == graph.ADD && simplify.fixed(g, a) && g.n[a] == 0) { return b }
+  return shared(g, t, op, a, b, 0)
+}
+
+function natural(g: graph.Graph, r: Facts, id: int): bool {
+  return simplify.fixed(g, id) ? g.n[id] >= 0 : id < r.low.length && r.low[id] >= 0
+}
+
+function follows(g: graph.Graph, loop: Region, index: int): bool {
+  const count = loop.count
+  let id = index
+  for (let k = 0; k < 6 && id != count; k += 1) {
+    const op = g.op[id]
+    if (op != graph.ADD && op != graph.SUB) { return false }
+    if (steady(g, loop, g.b[id])) {
+      id = g.a[id]
+    } else if (op == graph.ADD && steady(g, loop, g.a[id])) {
+      id = g.b[id]
+    } else {
+      return false
+    }
+  }
+  return id == count
+}
+
+function limit(g: graph.Graph, loop: Region, b: int, x: int): Bound {
+  let child = b
+  while (child != loop.head) {
+    const p = g.idom[child]
+    const test = g.a[g.last[p]]
+    if (g.op[g.last[p]] == graph.BRANCH && g.preds[child].length == 1 && simplify.comparing(g.op[test]) && (g.a[test] == x || g.b[test] == x)) {
+      const op = g.s0[p] == child ? g.op[test] : simplify.opposite(g.op[test])
+      const way = g.a[test] == x ? op : simplify.turned(op)
+      const other = g.a[test] == x ? g.b[test] : g.a[test]
+      if ((way == graph.LT || way == graph.LE) && (steady(g, loop, other) || g.op[other] == graph.PHI && falls(g, loop, other))) { return { value: other, gap: way == graph.LT ? -1 : 0 } }
+    }
+    child = p
+  }
+  return { value: -1, gap: 0 }
+}
+
+function shared(mut g: graph.Graph, mut t: Trial, op: int, a: int, b: int, n: int): int {
+  for (const id of t.made) {
+    if (g.op[id] == op && g.a[id] == a && g.b[id] == b && g.n[id] == n) { return id }
+  }
+  const id = graph.node(g, op, graph.INT, a, b, n, g.at[t.spot])
+  graph.before(g, t.spot, id)
+  t.made.push(id)
+  return id
+}
+
+function moved(mut g: graph.Graph, mut t: Trial, id: int, by: int): int {
+  return together(g, t, graph.ADD, id, shared(g, t, graph.CONST, -1, -1, by))
+}
+
+function noted(mut t: Trial, key: int, low: int, high: int, top: int): int {
+  if (low < 0 - VAST || high > VAST) { return -1 }
+  t.key.push(key)
+  t.low.push(low)
+  t.high.push(high)
+  t.top.push(top)
+  return t.key.length - 1
+}
+
+function falls(g: graph.Graph, loop: Region, id: int): bool {
+  if (g.home[id] != loop.head || g.k[id] != 2) { return false }
+  const next = g.pool[g.x[id] + loop.back]
+  return g.op[next] == graph.ADD && g.a[next] == id && simplify.fixed(g, g.b[next]) && g.n[g.b[next]] < 0 && g.n[g.b[next]] > -SMALL
+}
+
+function reach(mut g: graph.Graph, r: Facts, loop: Region, mut t: Trial, b: int, id: int, depth: int): int {
+  const key = id << 24 | b
+  const old = t.key.indexOf(key)
+  if (old >= 0) { return old }
+  if (depth > 6) { return -1 }
+  const op = g.op[id]
+  if (op == graph.CONST) { return noted(t, key, g.n[id], g.n[id], shared(g, t, graph.CONST, -1, -1, g.n[id])) }
+  if (outside(g, loop, id)) {
+    let least = lower(r, t.early ? g.preds[loop.head][1 - loop.back] : loop.latch, id)
+    const test = g.a[g.last[loop.head]]
+    if (loop.count >= 0 && g.b[test] == id && r.low[loop.count] >= least) { least = r.low[loop.count] + (g.op[test] == graph.LT ? 1 : 0) }
+    if (least >= 0 && r.high[id] <= SMALL) { return noted(t, key, least, r.high[id], id) }
+    if (t.atoms.indexOf(id) < 0) { t.atoms.push(id) }
+    return noted(t, key, least > 0 ? least : 0, SMALL, id)
+  }
+  if (r.low[id] >= 0 && r.high[id] <= SMALL) { return noted(t, key, r.low[id], r.high[id], shared(g, t, graph.CONST, -1, -1, r.high[id])) }
+  const most = limit(g, loop, b, id)
+  if (most.value >= 0 && r.low[id] > BOTTOM) {
+    const end = reach(g, r, loop, t, b, most.value, depth + 1)
+    return end < 0 ? -1 : noted(t, key, r.low[id], t.high[end] + most.gap, moved(g, t, t.top[end], most.gap))
+  }
+  if (op == graph.PHI && falls(g, loop, id)) {
+    const from = g.pool[g.x[id] + 1 - loop.back]
+    const low = lowest(r, r.begin[b], id)
+    if (low < 0 || !outside(g, loop, from)) { return -1 }
+    if (t.atoms.indexOf(from) < 0) { t.atoms.push(from) }
+    return noted(t, key, low, SMALL, from)
+  }
+  if (op != graph.ADD && op != graph.MUL && op != graph.SHL && op != graph.REM) { return -1 }
+  const x = reach(g, r, loop, t, b, g.a[id], depth + 1)
+  const y = x < 0 ? -1 : reach(g, r, loop, t, b, g.b[id], depth + 1)
+  if (y < 0) { return -1 }
+  if (op == graph.ADD) {
+    return noted(t, key, t.low[x] + t.low[y], t.high[x] + t.high[y], together(g, t, graph.ADD, t.top[x], t.top[y]))
+  }
+  if (t.low[x] < 0 || t.low[y] < 0) { return -1 }
+  if (op == graph.REM) {
+    if (t.low[y] == 0) { return -1 }
+    if (t.high[x] <= 0xffffffff && t.high[y] <= 0xffffffff) { t.small.push(id) }
+    return noted(t, key, 0, t.high[y] - 1, moved(g, t, t.top[y], -1))
+  }
+  if (op == graph.SHL) {
+    if (!simplify.fixed(g, g.b[id]) || t.high[y] > 30 || t.high[x] > SMALL) { return -1 }
+    return noted(t, key, t.low[x] << t.low[y], t.high[x] << t.low[y], together(g, t, graph.SHL, t.top[x], t.top[y]))
+  }
+  if (t.high[x] > SMALL || t.high[y] > SMALL) { return -1 }
+  return noted(t, key, t.low[x] * t.low[y], t.high[x] * t.high[y], together(g, t, graph.MUL, t.top[x], t.top[y]))
+}
+
+function behind(g: graph.Graph, t: Trial, x: int, y: int): bool {
+  return g.op[x] == graph.ADD && g.a[x] == y && simplify.fixed(g, g.b[x]) && g.n[g.b[x]] < 0 && t.atoms.indexOf(y) >= 0
+}
+
+function promised(g: graph.Graph, mut t: Trial, len: int, top: int) {
+  for (let i = 0; i < t.tops.length; i += 1) {
+    if (t.lengths[i] != len) { continue }
+    if (t.tops[i] == top || behind(g, t, top, t.tops[i])) { return }
+    if (behind(g, t, t.tops[i], top)) {
+      t.tops[i] = top
+      return
+    }
+    if (g.op[top] == graph.CONST && g.op[t.tops[i]] == graph.CONST) {
+      if (g.n[top] > g.n[t.tops[i]]) { t.tops[i] = top }
+      return
+    }
+  }
+  t.lengths.push(len)
+  t.tops.push(top)
+}
+
+function trial(spot: int, early: bool): Trial {
+  return { spot: spot, early: early, key: [], low: [], high: [], top: [], made: [], atoms: [], small: [], lengths: [], tops: [] }
+}
+
+function checked(g: graph.Graph, loop: Region, id: int): bool {
+  if (!simplify.trap(g, id) || (g.f[id] & 255) != graph.UGE) { return false }
+  const len = g.b[id]
+  return length(g, len) && (outside(g, loop, len) || kept(g, loop, len, true))
+}
+
+function covered(g: graph.Graph, t: Trial, len: int, high: int): bool {
+  for (let i = 0; i < t.tops.length; i += 1) {
+    if (t.lengths[i] == len && simplify.fixed(g, t.tops[i]) && g.n[t.tops[i]] >= high) { return true }
+  }
+  return false
+}
+
+function shorter(g: graph.Graph, end: int, last: int): bool {
+  const top = g.op[end] == graph.SHR || g.op[end] == graph.USHR ? g.a[end] : end
+  return top == last || g.op[top] == graph.ADD && g.a[top] == last && simplify.value(g, g.b[top]) == 1
+}
+
+function specialize(mut g: graph.Graph, r: Facts, head: int): bool {
+  const loop = ring(g, head)
+  if (loop.latch < 0) { return false }
+  let found: int[] = []
+  let first = loop.count >= 0 && early(g, loop, g.b[g.a[g.last[head]]])
+  for (const b of loop.blocks) {
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      if (!checked(g, loop, id)) { continue }
+      found.push(id)
+      first = first && early(g, loop, g.b[id])
+    }
+  }
+  if (found.length == 0) { return false }
+  const fence = g.op.length
+  let into = loop.latch
+  if (first) {
+    into = graph.block(g)
+    graph.put(g, into, graph.JUMP, graph.VOID, -1, -1, 0, g.at[g.last[head]])
+  }
+  let t = trial(g.last[into], first)
+  let checks: int[] = []
+  let goods: int[] = []
+  const test = g.a[g.last[head]]
+  const start = loop.count < 0 ? -1 : brought(g, loop, t, loop.count)
+  const end = start < 0 ? -1 : brought(g, loop, t, g.b[test])
+  const span = start < 0 ? -1 : together(g, t, graph.SUB, end, start)
+  let affine: int[] = []
+  let spans: int[] = []
+  for (const id of found) {
+    const len = g.b[id]
+    const index = g.a[id]
+    if (start >= 0 && (outside(g, loop, len) || kept(g, loop, len, false))) {
+      if (follows(g, loop, index)) {
+        affine.push(id)
+        continue
+      }
+      if (first && g.op[test] == graph.LT && g.op[index] == graph.SUB && g.b[index] == loop.count && steady(g, loop, g.a[index])) {
+        const from = brought(g, loop, t, index)
+        const size = brought(g, loop, t, len)
+        const inside = shared(g, t, graph.ULT, from, size, 0)
+        if (goods.indexOf(inside) < 0) { goods.push(inside) }
+        if (!shorter(g, span, from)) {
+          const enough = shared(g, t, graph.UGE, moved(g, t, from, 1), span, 0)
+          if (goods.indexOf(enough) < 0) { goods.push(enough) }
+        }
+        if (simplify.fixed(g, start) && g.n[start] == 0) { spans.push(size) }
+        checks.push(id)
+        continue
+      }
+    }
+    const at = reach(g, r, loop, t, g.home[id], g.a[id], 0)
+    if (at < 0 || t.low[at] < 0) { continue }
+    promised(g, t, brought(g, loop, t, len), t.top[at])
+    checks.push(id)
+  }
+  for (const id of affine) {
+    checks.push(id)
+    const index = g.a[id]
+    const size = brought(g, loop, t, g.b[id])
+    if (r.low[index] >= 0 && covered(g, t, size, r.high[index])) { continue }
+    const from = brought(g, loop, t, index)
+    const sure = first && natural(g, r, from) && natural(g, r, start)
+    if (sure && index == loop.count) {
+      if (spans.indexOf(size) >= 0) { continue }
+      const enough = shared(g, t, g.op[test] == graph.LT ? graph.GE : graph.GT, size, end, 0)
+      if (goods.indexOf(enough) < 0) { goods.push(enough) }
+      spans.push(size)
+      continue
+    }
+    const room = together(g, t, graph.SUB, size, from)
+    if (!sure && (first || !graph.above(g, g.home[id], loop.latch))) {
+      const within = shared(g, t, graph.ULT, from, size, 0)
+      if (goods.indexOf(within) < 0) { goods.push(within) }
+    }
+    const strict = g.op[test] == graph.LT
+    const enough = shared(g, t, sure ? strict ? graph.GE : graph.GT : strict ? graph.UGE : graph.UGT, room, span, 0)
+    if (goods.indexOf(enough) < 0) { goods.push(enough) }
+  }
+  if (checks.length == 0) { return false }
+  for (const atom of t.atoms) { goods.push(shared(g, t, graph.ULE, atom, shared(g, t, graph.CONST, -1, -1, SMALL), 0)) }
+  for (let i = 0; i < t.tops.length; i += 1) {
+    const top = t.tops[i]
+    if (spans.indexOf(t.lengths[i]) >= 0 && top < r.high.length) {
+      const gap = added(g, start, top)
+      if (gap >= 0 && r.high[top] <= TOP - gap) { continue }
+    }
+    goods.push(shared(g, t, graph.GT, t.lengths[i], top, 0))
+  }
+  duplicate(g, loop, checks, t, goods, fence)
+  return true
+}
+
+function gate(mut g: graph.Graph, from: int, to: int): int {
+  const b = graph.block(g)
+  graph.put(g, b, graph.JUMP, graph.VOID, -1, -1, 0, g.at[g.last[from]])
+  g.preds[b].push(from)
+  g.s0[b] = to
+  return b
+}
+
+function carried(mut g: graph.Graph, t: Trial, enter: int, id: int): int {
+  for (const at of t.made) {
+    if (g.op[at] == graph.LOAD && g.a[at] == g.a[id] && g.b[at] == g.b[id] && g.n[at] == g.n[id] && g.f[at] == g.f[id]) { return at }
+  }
+  const spot = g.last[enter]
+  const load = graph.node(g, graph.LOAD, g.ty[id], g.a[id], g.b[id], g.n[id], g.at[id])
+  g.f[load] = g.f[id]
+  graph.before(g, spot, load)
+  return load
+}
+
+function duplicate(mut g: graph.Graph, loop: Region, checks: int[], t: Trial, goods: int[], fence: int) {
+  let to: Copy = { old: loop.blocks, made: [] }
+  for (const b of loop.blocks) {
+    const copy = graph.block(g)
+    g.cold[copy] = g.cold[b]
+    to.made.push(copy)
+  }
+  const h = to.made[0]
+  const head = loop.head
+  const latch = loop.latch
+  let from = g.home[t.spot]
+  const enter = gate(g, from, h)
+  let c: Copy = { old: [], made: [] }
+  let exits = 0
+  for (let i = 0; i < loop.blocks.length; i += 1) {
+    const b = loop.blocks[i]
+    const copy = to.made[i]
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      if (id >= fence || checks.indexOf(id) >= 0) { continue }
+      if (g.op[id] == graph.LOAD && kept(g, loop, id, false) && (!t.early || early(g, loop, id))) {
+        if (!t.early) { continue }
+        c.old.push(id)
+        c.made.push(carried(g, t, enter, id))
+        continue
+      }
+      clone(g, c, id, copy, b != head || g.op[id] != graph.PHI)
+    }
+    if (b != head) {
+      for (const p of g.preds[b]) { g.preds[copy].push(copied(to, p)) }
+    }
+    for (const way of [g.s0[b], g.s1[b]]) {
+      if (way < 0) { continue }
+      let next = copied(to, way)
+      if (next == way) {
+        next = gate(g, copy, head)
+        g.preds[head].push(next)
+        exits += 1
+      }
+      if (g.s0[copy] < 0) { g.s0[copy] = next } else { g.s1[copy] = next }
+    }
+  }
+  for (const id of t.small) { g.f[copied(c, id)] = UNSIGNED32 }
+  const way = t.early ? 1 - loop.back : loop.back
+  const outer = g.preds[head][way]
+  const first = from
+  let skips = 0
+  for (let i = 0; i < goods.length; i += 1) {
+    const last = g.last[from]
+    g.op[last] = graph.BRANCH
+    g.a[last] = goods[i]
+    const again = gate(g, from, head)
+    g.s1[from] = again
+    if (i == 0) { g.preds[head][way] = again } else {
+      g.preds[head].push(again)
+      skips += 1
+    }
+    if (i + 1 < goods.length) {
+      const next = gate(g, from, h)
+      g.s0[from] = next
+      from = next
+    }
+  }
+  g.s0[from] = enter
+  g.preds[enter] = [from]
+  g.preds[h] = [enter, copied(to, latch)]
+  if (t.early) { skips += begun(g, loop, outer, first) }
+  for (let id = g.first[head]; g.op[id] == graph.PHI; id = g.next[id]) {
+    const copy = copied(c, id)
+    const start = g.x[id]
+    g.x[copy] = g.pool.length
+    g.k[copy] = 2
+    g.pool.push(g.pool[start + way])
+    g.pool.push(copied(c, g.pool[start + loop.back]))
+    g.x[id] = g.pool.length
+    g.k[id] = 2 + exits + skips
+    g.pool.push(g.pool[start])
+    g.pool.push(g.pool[start + 1])
+    for (let i = 0; i < exits; i += 1) { g.pool.push(copy) }
+    for (let i = 0; i < skips; i += 1) { g.pool.push(g.pool[start + way]) }
+  }
+}
+
+function begun(mut g: graph.Graph, loop: Region, outer: int, from: int): int {
+  const last = g.last[outer]
+  const test = g.a[g.last[loop.head]]
+  const start = g.pool[g.x[loop.count] + 1 - loop.back]
+  g.s0[outer] = from
+  g.preds[from].push(outer)
+  let t = trial(last, true)
+  const end = brought(g, loop, t, g.b[test])
+  if (simplify.fixed(g, start) && simplify.fixed(g, end) && simplify.compared(g.op[test], g.n[start], g.n[end])) { return 0 }
+  g.op[last] = graph.BRANCH
+  g.a[last] = simplify.fresh(g, last, g.op[test], start, end)
+  const skip = gate(g, outer, loop.head)
+  g.s1[outer] = skip
+  g.preds[loop.head].push(skip)
+  return 1
+}
+
+function unique(g: graph.Graph, id: int): bool {
+  return g.op[id] == graph.COLD && g.names[g.n[id]] == "rt_share.unique"
+}
+
+function appended(g: graph.Graph, list: int): int {
+  const head = g.home[list]
+  if (g.depth[head] != 1 || g.head[head] != head || g.preds[head].length != 2 || g.s1[head] < 0) { return 0 }
+  const body = g.s0[head]
+  if (body == head || g.s0[body] != head || g.s1[body] >= 0 || g.preds[body].length != 1) { return 0 }
+  const x = progress(g, list, false)
+  if (x < 0) { return 0 }
+  const test = g.a[g.last[head]]
+  if (!simplify.fixed(g, g.b[test])) { return 0 }
+  const back = g.preds[head].indexOf(body)
+  const start = g.pool[g.x[x] + 1 - back]
+  const first = g.n[start]
+  const last = g.n[g.b[test]]
+  if (first < 0 || last < first || last >= LONGEST) { return 0 }
+  const held = g.pool[g.x[list] + back]
+  let count = 0
+  for (const b of [head, body]) {
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      count += 1
+      if (count > 48) { return 0 }
+      if (!simplify.writes(g.op[id]) || simplify.trap(g, id) || simplify.kept(g, id) || id == held) { continue }
+      if (g.op[id] != graph.PUSH || g.a[id] != held || b != body) { return 0 }
+    }
+  }
+  return last - first + (g.op[test] == graph.LE ? 1 : 0)
+}
+
+function unchanged(g: graph.Graph, id: int, entry: int): bool {
+  let blocks: int[] = [g.home[id]]
+  let count = 0
+  for (let i = 0; i < blocks.length; i += 1) {
+    const b = blocks[i]
+    for (let by = g.first[b]; by >= 0; by = g.next[by]) {
+      count += 1
+      if (count > 128 || simplify.writes(g.op[by]) && simplify.spoils(g, by, id)) { return false }
+    }
+    if (b == entry) { continue }
+    if (g.preds[b].length > LIMIT) { return false }
+    for (const pred of g.preds[b]) {
+      if (blocks.indexOf(pred) < 0) { blocks.push(pred) }
+      if (blocks.length > LIMIT) { return false }
+    }
+  }
+  return true
+}
+
+function built(g: graph.Graph, id: int): int {
+  const base = g.a[id]
+  if (g.op[base] != graph.PHI && !unique(g, base)) { return 0 }
+  let values: int[] = [base]
+  let root = -1
+  let lower = 0
+  for (let i = 0; i < values.length; i += 1) {
+    const value = values[i]
+    if (unique(g, value)) {
+      const from = g.c[value]
+      if (values.indexOf(from) < 0) { values.push(from) }
+    } else if (g.op[value] == graph.PHI && g.k[value] <= LIMIT) {
+      const size = appended(g, value)
+      if (size > 0) {
+        if (root >= 0) { return 0 }
+        root = value
+        lower = size
+      } else {
+        for (let k = 0; k < g.k[value]; k += 1) {
+          const from = g.pool[g.x[value] + k]
+          if (values.indexOf(from) < 0) { values.push(from) }
+        }
+      }
+    } else {
+      return 0
+    }
+    if (values.length > LIMIT) { return 0 }
+  }
+  if (root < 0) { return 0 }
+  const exit = g.s1[g.home[root]]
+  if (g.preds[exit].length != 1 || !graph.above(g, exit, g.home[id])) { return 0 }
+  for (const value of values) {
+    if (value != root && !graph.above(g, exit, g.home[value])) { return 0 }
+  }
+  return unchanged(g, id, exit) ? lower : 0
+}
+
+function made(g: graph.Graph, id: int): bool {
+  return g.op[id] == graph.CALL && known.makes(g.names[g.n[id]])
+}
+
+function initialized(g: graph.Graph, list: int): int {
+  if (!made(g, list)) { return -1 }
+  let at = g.next[list]
+  for (let i = 0; at >= 0 && g.op[at] == graph.CONST && i < LIMIT; i += 1) { at = g.next[at] }
+  if (at < 0 || g.op[at] != graph.STORE || g.a[at] != list || g.b[at] >= 0 || g.n[at] != layout.LENGTH || (g.f[at] & 15) != 3) { return -1 }
+  return at
+}
+
+function monotone(g: graph.Graph): bool {
+  if (g.op.indexOf(graph.PUSH) < 0) { return false }
+  for (const b of g.order) {
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      const op = g.op[id]
+      if (op == graph.CALL && !made(g, id) && !known.pure(g.names[g.n[id]]) && !known.watches(g.names[g.n[id]])) { return false }
+      if (op == graph.INVOKE || op == graph.SYSTEM) { return false }
+      if (op == graph.STORE) {
+        const kind = g.f[id] >> graph.CLASS & 255
+        if (kind == graph.ITEM || kind == graph.OUTSIDE || kind == graph.KEPT || kind == graph.WORD && g.n[id] >= layout.ITEMS) { continue }
+        if (initialized(g, g.a[id]) != id) { return false }
+      }
+    }
+  }
+  return true
+}
+
+function progress(g: graph.Graph, list: int, seeded: bool): int {
+  if (g.op[list] != graph.PHI || g.k[list] != 2) { return -1 }
+  const head = g.home[list]
+  if (g.head[head] != head || g.s1[head] < 0) { return -1 }
+  const test = g.a[g.last[head]]
+  if (g.op[test] != graph.LE && g.op[test] != graph.LT) { return -1 }
+  const x = g.a[test]
+  if (g.op[x] != graph.PHI || g.home[x] != head) { return -1 }
+  const back = graph.above(g, head, g.preds[head][0]) ? 0 : 1
+  const body = g.preds[head][back]
+  const entry = g.preds[head][1 - back]
+  if (!graph.above(g, g.s0[head], body) || graph.above(g, head, entry)) { return -1 }
+  const start = g.pool[g.x[x] + 1 - back]
+  const next = g.pool[g.x[x] + back]
+  if (!simplify.fixed(g, start) || g.op[next] != graph.ADD || g.a[next] != x || simplify.value(g, g.b[next]) != 1) { return -1 }
+  if (seeded && g.n[start] > 0) {
+    const initial = g.pool[g.x[list] + 1 - back]
+    const store = initialized(g, initial)
+    if (store < 0 || !simplify.fixed(g, g.c[store]) || g.n[g.c[store]] < g.n[start]) { return -1 }
+  }
+  const held = g.pool[g.x[list] + back]
+  if (!unique(g, held) || g.c[held] != list || g.home[held] != body) { return -1 }
+  let at = g.next[held]
+  for (let i = 0; at >= 0 && i < LIMIT; i += 1) {
+    if (g.op[at] == graph.PUSH && g.a[at] == held) { return x }
+    at = g.next[at]
+  }
+  return -1
+}
+
+function filled(g: graph.Graph, r: Facts, b: int, x: int, y: int): bool {
+  if (!length(g, y)) { return false }
+  const list = g.a[y]
+  if (g.op[list] != graph.PHI || g.k[list] > LIMIT) { return false }
+  const counter = progress(g, list, true)
+  if (counter >= 0) {
+    if (g.op[x] == graph.ADD && g.a[x] == counter && simplify.fixed(g, g.b[x])) {
+      const delta = g.n[g.b[x]]
+      return delta < 0 && delta != BOTTOM && lower(r, b, counter) >= 0 - delta
+    }
+    return lower(r, b, x) >= 0 && below(r, b, x, counter, true, 1)
+  }
+  if (lower(r, b, x) < 0) { return false }
+  let limit = -1
+  for (let i = 0; i < g.k[list]; i += 1) {
+    const from = g.pool[g.x[list] + i]
+    if (progress(g, from, true) < 0) { return false }
+    const h = g.home[from]
+    const exit = g.s1[h]
+    if (g.preds[exit].length != 1 || !graph.above(g, exit, g.preds[g.home[list]][i])) { return false }
+    const test = g.a[g.last[h]]
+    if (g.op[test] != graph.LE || limit >= 0 && limit != g.b[test]) { return false }
+    limit = g.b[test]
+  }
+  if (limit < 0 || g.home[limit] != 0 && !(length(g, limit) && (g.f[limit] >> graph.CLASS & 255) == graph.BYTE && g.op[g.a[limit]] == graph.PARAM)) { return false }
+  return below(r, b, x, limit, false, 1)
+}
+
+function clone(mut g: graph.Graph, mut c: Copy, id: int, block: int, inputs: bool) {
+  const copy = graph.put(g, block, g.op[id], g.ty[id], copied(c, g.a[id]), copied(c, g.b[id]), g.n[id], g.at[id])
+  g.c[copy] = copied(c, g.c[id])
+  g.f[copy] = g.f[id]
+  g.m[copy] = g.m[id]
+  if (inputs && g.k[id] > 0) {
+    g.x[copy] = g.pool.length
+    g.k[copy] = g.k[id]
+    for (let k = 0; k < g.k[id]; k += 1) { g.pool.push(copied(c, g.pool[g.x[id] + k])) }
+  }
+  c.old.push(id)
+  c.made.push(copy)
+}

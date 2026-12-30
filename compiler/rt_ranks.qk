@@ -1,0 +1,240 @@
+const PLACE = 0xffffffff
+const START = 0x100000000
+const TIED = 0x200000000
+const MORE = 128
+const LEAST = 0x8000000000000000
+const MOST = 0x7fffffffffffffff
+const INFINITY = 0x7ff0000000000000
+const DOWN = 8
+const DIFFERENCE = 0
+const REAL = 2
+const TEXT = 3
+const FEW = 16
+const BITS = 31
+const DIGIT = 11
+const BROKEN = -1
+const WHOLE = 0
+const PARTS = 1
+const TEXTS = 2
+
+function key(_f: int, item: int, _k: number): number {
+  return item
+}
+
+function kinds(): number {
+  return 0
+}
+
+function count(): number {
+  return 1
+}
+
+function step(): number {
+  return 8
+}
+
+function item(data: block, i: number): int {
+  return load(data + i * 8)
+}
+
+function row(data: block, i: number, wide: number): int {
+  return data + i * wide
+}
+
+function real(bits: number): number {
+  const word = bits == LEAST ? 0 : bits
+  return word ^ word >> 63 & MOST
+}
+
+function sort(h: block, ptr: list, f: int, owned: int): int {
+  const size = load(ptr + layout.LENGTH)
+  const data = load(ptr + layout.DATA)
+  let i = 1
+  while (i < size && !rt_sequence.after(f, 0, item(data, i - 1), item(data, i))) { i += 1 }
+  if (i >= size) { return owned == 1 ? ptr : rt_share.gain(ptr) }
+  const out = owned == 1 ? ptr : rt_share.part(h, ptr, 0, size)
+  const items = load(out + layout.DATA)
+  const words = rt_heap.spare(h, size * (8 + (step() < 16 ? 16 : step())))
+  const other = words + size * 8
+  const state = ranked(f, items, words, other, size)
+  if (state != BROKEN) {
+    for (let k = 0; k < size; k += 1) { rt_rows.moved(other + k * step(), items + (load(words + k * 8) & PLACE) * step(), step() / 8) }
+    rt_bytes.copy(items, other, size * step())
+  }
+  let low = state == WHOLE ? size : 0
+  while (low < size) {
+    let high = state == BROKEN ? size : next(words, low, size)
+    if (state == BROKEN || high > low + 1 && (load(words + low * 8) & TIED) != 0) { rest(h, items + low * step(), high - low, f, 0) }
+    low = high
+  }
+  rt_heap.free(h, words)
+  return out
+}
+
+function rest(h: block, items: block, size: number, f: int, skip: number) {
+  rt_sequence.order(h, items, size, f, skip)
+}
+
+function next(words: block, low: number, size: number): number {
+  let high = low + 1
+  while (high < size && (load(words + high * 8) & START) == 0) { high += 1 }
+  return high
+}
+
+function ranked(f: int, items: block, words: block, other: block, size: number): number {
+  for (let i = 0; i < size; i += 1) { store(words + i * 8, i) }
+  let found = WHOLE
+  for (let k = 0; k < count(); k += 1) {
+    let part = 0
+    let left = true
+    while (left) {
+      left = false
+      let low = 0
+      while (low < size) {
+        const high = k + part == 0 ? size : next(words, low, size)
+        if (high > low + 1 && (load(words + low * 8) & TIED) == 0) {
+          const from = words + low * 8
+          const state = high - low <= FEW ? few(f, items, from, other, high - low, k) : many(f, items, from, other, other + size * 8, high - low, k, high - low == size)
+          if (state == BROKEN) { return BROKEN }
+          left = left || (state & PARTS) != 0
+          found = found | state & TEXTS
+        }
+        low = high
+      }
+      part += 1
+    }
+  }
+  return found
+}
+
+function broken(kind: number, least: number, most: number): bool {
+  return kind == DIFFERENCE && most - least < 0 || kind == REAL && (most > INFINITY || least < ~INFINITY)
+}
+
+function few(f: int, items: block, words: block, other: block, size: number, k: number): number {
+  const kind = kinds() >> 4 * k & 15
+  const turn = (kind & DOWN) != 0 ? -1 : 0
+  for (let i = 0; i < size; i += 1) {
+    const place = load(words + i * 8) & PLACE
+    const word = key(f, item(items, place), k) ^ turn
+    let at = i
+    while (at > 0 && load(other + at * 8 - 8) > word) {
+      store(other + at * 8, load(other + at * 8 - 8))
+      store(words + at * 8, load(words + at * 8 - 8))
+      at -= 1
+    }
+    store(other + at * 8, word)
+    store(words + at * 8, place)
+  }
+  if (broken(kind & 7, load(other), load(other + size * 8 - 8))) { return BROKEN }
+  let found = WHOLE
+  for (let i = 0; i < size; i += 1) {
+    const word = load(other + i * 8)
+    const more = (kind & 7) >= TEXT && ((word ^ turn) & MORE) != 0
+    const start = i == 0 || word != load(other + i * 8 - 8)
+    store(words + i * 8, load(words + i * 8) | (start ? START : 0) | (more ? TIED : 0))
+    if (more) { found = TEXTS }
+  }
+  return found
+}
+
+function many(f: int, items: block, words: block, other: block, room: block, size: number, k: number, entire: bool): number {
+  const kind = kinds() >> 4 * k & 15
+  const turn = (kind & DOWN) != 0 ? -1 : 0
+  const text = (kind & 7) >= TEXT
+  let least = MOST
+  let most = LEAST
+  let any = 0
+  let all = -1
+  for (let i = 0; i < size; i += 1) {
+    const word = key(f, item(items, load(words + i * 8) & PLACE), k) ^ turn
+    store(other + i * 8, word)
+    least = word < least ? word : least
+    most = word > most ? word : most
+    any = any | word
+    all = all & word
+  }
+  if (broken(kind & 7, least, most)) { return BROKEN }
+  if (least == most) {
+    if (!text || ((least ^ turn) & MORE) == 0) { return WHOLE }
+    store(words, load(words) | TIED)
+    return TEXTS
+  }
+  const top = high(most - least)
+  const same = any ^ all
+  const bottom = high(same & 0 - same) - 1
+  const drop = top - bottom <= BITS ? bottom : top - BITS
+  const mask = (1 << top - drop) - 1
+  for (let i = 0; i < size; i += 1) {
+    store(words + i * 8, (load(other + i * 8) - least >> drop & mask) << 32 | load(words + i * 8) & PLACE)
+  }
+  line(words, other, room, size, top - drop)
+  if (entire && drop == bottom && !text && k + 1 == count()) { return WHOLE }
+  let found = drop == bottom ? WHOLE : PARTS
+  let prior = -1
+  for (let i = 0; i < size; i += 1) {
+    const word = load(words + i * 8)
+    const rank = word >> 32
+    const more = text && drop == bottom && (((rank << drop) + least ^ turn) & MORE) != 0
+    store(words + i * 8, word & PLACE | (rank != prior ? START : 0) | (more ? TIED : 0))
+    if (more) { found = TEXTS }
+    prior = rank
+  }
+  return found
+}
+
+function high(word: number): number {
+  if (word < 0) { return 64 }
+  let bits = 1
+  let left = word
+  for (let by = 32; by > 0; by = by >> 1) {
+    if (left >> by != 0) {
+      bits += by
+      left = left >> by
+    }
+  }
+  return bits
+}
+
+function line(words: block, other: block, room: block, size: number, bits: number) {
+  const depth = high(size) - 1
+  const most = depth < DIGIT ? depth : DIGIT
+  const turns = (bits + most - 1) / most
+  const wide = (bits + turns - 1) / turns
+  if (turns * (14 * size + (6 << wide)) > 9 * size * depth) {
+    rt_sequence.runs(0, -1, words, other, size)
+    return
+  }
+  let from = words
+  let into = other
+  for (let shift = 32; shift < 32 + bits; shift += wide) {
+    dealt(from, into, room, size, shift, wide)
+    const was = from
+    from = into
+    into = was
+  }
+  if (from != words) { rt_bytes.copy(words, from, size * 8) }
+}
+
+function dealt(from: block, into: block, room: block, size: number, shift: number, wide: number) {
+  const mask = (8 << wide) - 8
+  const end = from + size * 8
+  for (let at = room; at <= room + mask; at += 8) { store(at, 0) }
+  for (let at = from; at < end; at += 8) {
+    const place = room + (load(at) >> shift - 3 & mask)
+    store(place, load(place) + 8)
+  }
+  let sum = into
+  for (let at = room; at <= room + mask; at += 8) {
+    const many = load(at)
+    store(at, sum)
+    sum += many
+  }
+  for (let at = from; at < end; at += 8) {
+    const word = load(at)
+    const place = room + (word >> shift - 3 & mask)
+    const to = load(place)
+    store(to, word)
+    store(place, to + 8)
+  }
+}

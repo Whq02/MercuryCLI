@@ -1,0 +1,171 @@
+type Term = { base: int, n: int }
+
+const TURNS = 16
+const GROWTH = 256
+const UNKNOWN = -2
+
+function run(mut g: graph.Graph) {
+  boxes.run(g)
+  locals.run(g)
+  for (let turn = 0; turn < 3 && round(g); turn += 1) {
+    graph.shape(g)
+    simplify.run(g)
+    locals.run(g)
+  }
+}
+
+function round(mut g: graph.Graph): bool {
+  let changed = false
+  for (const h of g.order) {
+    if (h != 0 && g.head[h] == h && g.preds[h].length == 2 && open(g, h)) { changed = true }
+  }
+  return changed
+}
+
+function term(g: graph.Graph, h: int, back: int, id: int, turn: int): Term {
+  let at = id
+  let n = 0
+  for (let level = 0; level < 8; level += 1) {
+    const op = g.op[at]
+    if (op == graph.CONST) { return { base: -1, n: n + g.n[at] } }
+    if (op == graph.ADD && simplify.fixed(g, g.b[at])) {
+      n += g.n[g.b[at]]
+      at = g.a[at]
+    } else if (op == graph.PHI && g.home[at] == h) {
+      const step = g.pool[g.x[at] + back]
+      if (g.op[step] != graph.ADD || g.a[step] != at || !simplify.fixed(g, g.b[step])) { return { base: UNKNOWN, n: 0 } }
+      n += turn * g.n[g.b[step]]
+      at = g.pool[g.x[at] + 1 - back]
+    } else {
+      return { base: owning.made(g, at) || simplify.literal(g, at, n) ? at : UNKNOWN, n: n }
+    }
+  }
+  return { base: UNKNOWN, n: 0 }
+}
+
+function count(g: graph.Graph, h: int, back: int, b: int): int {
+  if (g.op[g.last[b]] != graph.BRANCH) { return -1 }
+  const test = g.a[g.last[b]]
+  if (!simplify.comparing(g.op[test])) { return -1 }
+  const out = !graph.inside(g, g.s0[b], h)
+  if (out == !graph.inside(g, g.s1[b], h)) { return -1 }
+  for (let turn = 0; turn <= TURNS; turn += 1) {
+    const x = term(g, h, back, g.a[test], turn)
+    const y = term(g, h, back, g.b[test], turn)
+    if (x.base == UNKNOWN || x.base != y.base) { return -1 }
+    if (simplify.compared(g.op[test], x.n, y.n) == out) { return turn }
+  }
+  return -1
+}
+
+function open(mut g: graph.Graph, h: int): bool {
+  const back = graph.above(g, h, g.preds[h][0]) ? 0 : 1
+  const latch = g.preds[h][back]
+  let from = g.preds[h][1 - back]
+  if (graph.above(g, h, from) || !graph.above(g, h, latch) || g.s1[latch] >= 0) { return false }
+  let end = h
+  let turns = count(g, h, back, end)
+  if (turns < 0) {
+    end = latch
+    while (end != h && g.s1[end] < 0 && g.preds[end].length == 1) { end = g.preds[end][0] }
+    turns = count(g, h, back, end)
+  }
+  if (turns < 0) { return false }
+  const body = blocks(g, h, latch, end, turns)
+  if (body.length == 0) { return false }
+  let values: int[] = []
+  for (let id = g.first[h]; g.op[id] == graph.PHI; id = g.next[id]) { values.push(g.pool[g.x[id] + 1 - back]) }
+  for (let turn = 0; turn < turns; turn += 1) {
+    let to: Map<int, int> = new Map()
+    for (const b of body) {
+      const now = graph.block(g)
+      g.cold[now] = g.cold[b]
+      to.set(b, now)
+    }
+    const first = mapped(to, h)
+    g.s0[from] = first
+    g.preds[first] = [from]
+    from = mapped(to, latch)
+    values = copy(g, body, to, h, back, end, values)
+  }
+  let at = 0
+  for (let id = g.first[h]; g.op[id] == graph.PHI; id = g.next[id]) {
+    g.pool[g.x[id] + 1 - back] = values[at]
+    at += 1
+  }
+  g.preds[h][1 - back] = from
+  const last = g.last[end]
+  g.a[last] = simplify.constant(g, last, graph.inside(g, g.s0[end], h) ? 0 : 1)
+  return true
+}
+
+function blocks(g: graph.Graph, h: int, latch: int, end: int, turns: int): int[] {
+  let ranks: int[] = []
+  let work: int[] = [h, latch]
+  let size = 0
+  while (work.length > 0) {
+    const b = work[work.length - 1]
+    work.pop()
+    if (ranks.indexOf(g.rank[b]) >= 0) { continue }
+    if (g.head[b] != h || ranks.length > 48) { return [] }
+    ranks.push(g.rank[b])
+    if (b != end && (leaves(g, g.s0[b], h) || leaves(g, g.s1[b], h))) { return [] }
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      if (g.op[id] >= graph.ADD && g.op[id] != graph.JUMP) { size += 1 }
+    }
+    if (size * turns > GROWTH) { return [] }
+    if (b == h) { continue }
+    for (const p of g.preds[b]) { work.push(p) }
+  }
+  registers.order(ranks)
+  let line: int[] = []
+  for (const at of ranks) { line.push(g.order[at]) }
+  return line
+}
+
+function leaves(g: graph.Graph, to: int, h: int): bool {
+  return to >= 0 && !graph.inside(g, to, h)
+}
+
+function mapped(map: Map<int, int>, id: int): int {
+  const to = map.get(id)
+  return to == null ? id : to
+}
+
+function copy(mut g: graph.Graph, body: int[], to: Map<int, int>, h: int, back: int, end: int, values: int[]): int[] {
+  let map: Map<int, int> = new Map()
+  let phis: int[] = []
+  for (let id = g.first[h]; g.op[id] == graph.PHI; id = g.next[id]) {
+    map.set(id, values[phis.length])
+    phis.push(id)
+  }
+  for (const b of body) {
+    const now = mapped(to, b)
+    if (b != h) {
+      let ways: int[] = []
+      for (const p of g.preds[b]) { ways.push(mapped(to, p)) }
+      g.preds[now] = ways
+    }
+    const only = b != end ? -1 : graph.inside(g, g.s0[b], h) ? g.s0[b] : g.s1[b]
+    const next = only >= 0 ? only : g.s0[b]
+    g.s0[now] = next == h ? h : mapped(to, next)
+    if (only < 0 && g.s1[b] >= 0) { g.s1[now] = mapped(to, g.s1[b]) }
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      const op = g.op[id]
+      if (b == h && op == graph.PHI) { continue }
+      const close = only >= 0 && op == graph.BRANCH
+      const made = graph.put(g, now, close ? graph.JUMP : op, g.ty[id], close ? -1 : mapped(map, g.a[id]), mapped(map, g.b[id]), g.n[id], g.at[id])
+      map.set(id, made)
+      g.c[made] = mapped(map, g.c[id])
+      g.f[made] = g.f[id]
+      g.m[made] = g.m[id]
+      g.k[made] = g.k[id]
+      if (g.k[id] == 0) { continue }
+      g.x[made] = g.pool.length
+      for (let i = 0; i < g.k[id]; i += 1) { g.pool.push(mapped(map, g.pool[g.x[id] + i])) }
+    }
+  }
+  let after: int[] = []
+  for (const id of phis) { after.push(mapped(map, g.pool[g.x[id] + back])) }
+  return after
+}

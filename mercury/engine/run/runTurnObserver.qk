@@ -60,5 +60,5 @@ function observeTurnEnd(querySource: string | null, seat: string, reason: string
   toolExecution.endTurn(seat)
   runCoordinator.noteTurnEnd(owner, reason, aborted)
   canonicalStream.settleModelTurnExecution(owner, aborted, reason)
-  verificationState.markTreeSuspectAfterTurn()
+  verificationState.markTreeSuspect()
 }

@@ -71,10 +71,12 @@ function expr(mut t: schema.Tree, floor: int): int {
     left = atoms.lambda(t)
   } else {
     const word = t.words[code]
-    if (code >= lex.IF && code <= lex.FUNCTION && start > 0 && syntax.fresh(t)) {
-      diag.bad(t, start, `finish the line above: it ends in ${syntax.at(t, start - 1)}, and ${word} begins a new statement`)
-    } else if (code == lex.RETURN || code == lex.BREAK || code == lex.CONTINUE || code == lex.CONST || code == lex.LET || code == lex.WHILE || code == lex.FOR) {
-      diag.bad(t, start, `write a value here, not ${word}: ${word} begins a statement`)
+    if (code >= lex.IF && code <= lex.FUNCTION) {
+      if (start > 0 && syntax.fresh(t)) {
+        diag.bad(t, start, `finish the line above: it ends in ${syntax.at(t, start - 1)}, and ${word} begins a new statement`)
+      } else if (code == lex.RETURN || code == lex.BREAK || code == lex.CONTINUE || code == lex.CONST || code == lex.LET || code == lex.WHILE || code == lex.FOR) {
+        diag.bad(t, start, `write a value here, not ${word}: ${word} begins a statement`)
+      }
     }
     syntax.advance(t, 1)
     left = word == "Infinity" || word == "NaN" ? atoms.limit(t, start) : ast.put(t, tag.NAME, word, code, site, t.emptyKids)
@@ -88,7 +90,8 @@ function expr(mut t: schema.Tree, floor: int): int {
   let loose = false
   while (t.error == "") {
     const tok = t.cursor
-    const op = (t.tokens[tok] & 16777215)
+    const next = t.tokens[tok]
+    const op = next & 16777215
     const chained = op >= lex.DOT && suffix != 0 && (op <= lex.LB || op == lex.OPTION || op == lex.LT && jsonform.given(t, left))
     if (!chained && (loose || lifts.length > 0)) {
       for (let k = lifts.length - 1; k >= 0; k -= 1) {
@@ -147,7 +150,7 @@ function expr(mut t: schema.Tree, floor: int): int {
       suffix = op
       continue
     }
-    if (floor < 8 && syntax.kind(t) == tokenkind.ID && syntax.at(t, tok) == casts.AS && !syntax.fresh(t)) {
+    if (floor < 8 && ((next >> 24) & 7) == tokenkind.ID && t.words[op] == casts.AS && !syntax.fresh(t)) {
       left = casts.parse(t, left)
       suffix = 0
       continue
@@ -157,7 +160,7 @@ function expr(mut t: schema.Tree, floor: int): int {
       left = ast.at(t, tag.UNARY, casts.AS, tok, [left])
       continue
     }
-    if (floor < 8 && syntax.kind(t) == tokenkind.ID && syntax.at(t, tok) == "is" && !syntax.fresh(t) && ((t.tokens[tok + 1] >> 24) & 7) == tokenkind.ID) {
+    if (floor < 8 && ((next >> 24) & 7) == tokenkind.ID && t.words[op] == "is" && !syntax.fresh(t) && ((t.tokens[tok + 1] >> 24) & 7) == tokenkind.ID) {
       syntax.advance(t, 1)
       const named = t.cursor
       let spelling = syntax.at(t, named)
@@ -198,7 +201,7 @@ function expr(mut t: schema.Tree, floor: int): int {
       }
       const right = op == lex.COALESCE && syntax.sees(t, lex.FAIL) ? stmtparse.failure(t) : expr(t, op == lex.POW ? kind - 1 : kind)
       const word = op == lex.EXACT ? "==" : op == lex.DISTINCT ? "!=" : t.words[op]
-      const asks = (word == "==" || word == "!=") && t.nodes[left].tag == tag.UNARY && t.nodes[left].text == "typeof" && t.nodes[right].tag == tag.STRING_LIT && t.nodes[right].text == "undefined"
+      const asks = op > lex.AND && op <= lex.DISTINCT && t.nodes[left].tag == tag.UNARY && t.nodes[left].text == "typeof" && t.nodes[right].tag == tag.STRING_LIT && t.nodes[right].text == "undefined"
       left = ast.put(t, tag.BINARY, word, -1, (t.tokens[tok] >> 24), asks ? [t.nodes[left].kids[0], ast.at(t, tag.NONE_LIT, "", tok, t.emptyKids)] : [left, right])
     }
   }

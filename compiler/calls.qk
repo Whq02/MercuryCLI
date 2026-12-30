@@ -30,8 +30,15 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     name = module == "models" && !t.files[file].supplied ? asked(t, id, name) : spelled(module, name)
   } else if (module == "json" && name == "quoteToken") {
     return overloads.resolve(t, b, s, id, name, [typekey.STRING], 1, builtin.JSON_TOKEN, typekey.STRING)
+  } else if (module == "json" && !t.files[file].supplied && name == "readDynamic") {
+    const value = typekey.id(t, b, jsonform.VALUE)
+    return overloads.resolve(t, b, s, id, name, [typekey.STRING], 1, builtin.JSON_DYNAMIC, value)
+  } else if (module == "json" && !t.files[file].supplied && name == "readRows" && expected > 0) {
+    return overloads.resolve(t, b, s, id, name, [typekey.STRING], 1, builtin.JSON_ROWS, expected)
   } else if (module == "json" && name == "plainEnd") {
     return overloads.resolve(t, b, s, id, name, [typekey.STRING, typekey.INT], 2, builtin.JSON_PLAIN, typekey.INT)
+  } else if (module == "utf8" && name == "invalidFrom" && bindings.found(b, "utf8.invalidFrom") < 0) {
+    return overloads.resolve(t, b, s, id, name, [typekey.STRING, typekey.INT], 2, builtin.INVALID_FROM, typekey.INT)
   } else if (module == "aesgcm" && name == "cipher") {
     return overloads.resolve(t, b, s, id, name, [typekey.STRING, typekey.STRING, typekey.STRING, typekey.STRING, typekey.INT, typekey.INT, typekey.BOOL], 7, builtin.CIPHER, t.nulls[typekey.STRING])
   } else if (module == "aesgcm" && name == "ciphers") {
@@ -39,6 +46,15 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
   } else if (module == "shash256" && name == "compress") {
     const words = typekey.list(t, typekey.INT)
     return overloads.resolve(t, b, s, id, name, [words, typekey.STRING, typekey.INT, typekey.INT], 4, builtin.DIGEST, words)
+  } else if (module == "zlib" && name == "adler" && bindings.found(b, "zlib.adler") < 0) {
+    return overloads.resolve(t, b, s, id, name, [typekey.STRING], 1, builtin.ADLER, typekey.INT)
+  } else if (module == "zlib" && name == "unpack" && bindings.found(b, "zlib.unpack") < 0) {
+    return overloads.resolve(t, b, s, id, name, [typekey.STRING, typekey.STRING, typekey.BOOL, typekey.INT, typekey.INT], 5, builtin.UNPACK, t.nulls[typekey.STRING])
+  } else if (module == "png" && name == "pixels" && bindings.found(b, "png.pixels") < 0) {
+    return overloads.resolve(t, b, s, id, name, [typekey.STRING, typekey.list(t, typekey.INT), typekey.INT, typekey.INT], 4, builtin.PIXELS, t.nulls[typekey.STRING])
+  } else if (module == "jpeg" && name == "scanned" && bindings.found(b, "jpeg.scanned") < 0) {
+    const words = typekey.list(t, typekey.INT)
+    return overloads.resolve(t, b, s, id, name, [typekey.STRING, words, typekey.list(t, words)], 3, builtin.SCANNED, t.nulls[typekey.STRING])
   } else if (module.startsWith("rt_")) {
     const code = intrinsic(name)
     if (code != "") {
@@ -108,7 +124,7 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
       const name = t.nodes[param].text.startsWith("[") ? "" : t.nodes[param].text + ": "
       spelled.push((t.nodes[param].tag == tag.MUT_PARAM ? "mut " : "") + name + t.types[t.nodes[param].ty])
     }
-    diag.reject(t, b, callee, "pass " + String(count) + (count == 1 ? " argument" : " arguments") + " to " + label + "(" + spelled.join(", ") + ")")
+    diag.local(t, b, callee, "pass " + String(count) + (count == 1 ? " argument" : " arguments") + " to " + label + "(" + spelled.join(", ") + ")", t.signatures.has(decl))
     return 0
   }
   t.nodes[id].ref = decl
@@ -282,22 +298,34 @@ function intrinsic(name: string): string {
       return builtin.LOAD8
     case "store8":
       return builtin.STORE8
+    case "load32":
+      return builtin.LOAD32
+    case "store32":
+      return builtin.STORE32
     case "syscall":
       return builtin.SYSCALL
     case "stackBytes":
       return builtin.STACK_BYTES
+    case "stackSpare":
+      return builtin.STACK_SPARE
     case "literal":
       return builtin.LITERAL
     case "invoke":
       return builtin.INVOKE
     case "heap":
       return builtin.HEAP
+    case "forms":
+      return builtin.FORMS
     case "nativeWatchEvents":
       return callbackAbi.WATCH_EVENTS
     case "nativeWatchTake":
       return callbackAbi.WATCH_TAKE
     case "nativeInputHeard":
       return callbackAbi.INPUT_HEARD
+    case "nativeContained":
+      return callbackAbi.CONTAINED
+    case "nativeCloseHeard":
+      return callbackAbi.CLOSE_HEARD
     case "nativeEventAddress":
       return callbackAbi.EPOCH
     case "nativeConsoleAddress":
@@ -313,14 +341,15 @@ function intrinsic(name: string): string {
 function machine(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, code: string): int {
   const callee = t.nodes[id].kids[0]
   const args = ast.tail(t, id, 1)
-  if (code == builtin.STACK_BYTES) {
+  if (code == builtin.STACK_BYTES || code == builtin.STACK_SPARE) {
+    const name = t.nodes[callee].text
     if (args.length != 1 || t.nodes[args[0]].tag != tag.INTEGER) {
-      diag.reject(t, b, callee, "give stackBytes one positive integer literal, as in stackBytes(256)")
+      diag.reject(t, b, callee, `give ${name} one positive integer literal, as in ${name}(256)`)
       return 0
     }
     const bytes = emitexpr.integer(t.nodes[args[0]].text)
     if (bytes <= 0 || bytes >= layout.STACK_BYTES) {
-      diag.reject(t, b, args[0], "give stackBytes a positive byte count smaller than the native stack; use a heap buffer for larger storage")
+      diag.reject(t, b, args[0], `give ${name} a positive byte count smaller than the native stack; use a heap buffer for larger storage`)
       return 0
     }
     expressions.infer(t, b, s, args[0], typekey.INT)
@@ -337,13 +366,13 @@ function machine(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
     return typekey.INT
   }
   let count = 1
-  if (code == builtin.STORE || code == builtin.STORE8) {
+  if (code == builtin.STORE || code == builtin.STORE8 || code == builtin.STORE32) {
     count = 2
   } else if (code == builtin.SYSCALL) {
     count = args.length > 12 ? 12 : args.length < 7 ? 7 : args.length
   } else if (code == builtin.INVOKE) {
     count = args.length < 2 ? 2 : args.length
-  } else if (code == builtin.HEAP || callbackAbi.observer(code) || callbackAbi.watchEntry(code) || code == callbackAbi.ROOT) {
+  } else if (code == builtin.HEAP || code == builtin.FORMS || callbackAbi.observer(code) || callbackAbi.watchEntry(code) || code == callbackAbi.ROOT) {
     count = 0
   }
   if (args.length != count) {

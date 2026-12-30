@@ -8,7 +8,9 @@ const SAVED_ROOM = 32
 const SAVED_SHELF = 40
 const LARGE = 48
 const SAVED_LOG = 56
-const TABLE = 64
+const SAVED_FRAMES = 64
+const RUNS = 72
+const TABLE = 80
 const BACK = 16
 const MOVED = 1
 
@@ -23,14 +25,47 @@ function region(h: block, total: number): int {
   store(r + NEWEST, chunk)
   const at = chunk + HEAD
   jump(h, at, at + total)
+  store(h + rt_heap.WET, load(chunk + rt_heap.REGION_HIGH))
   store(h + layout.LIMIT, chunk + load(chunk + rt_heap.REGION_SIZE))
   store(at, total | load(h + layout.ROOM))
   return at + 8
 }
 
+function extent(total: number): number {
+  return (total + HEAD + 0xffff) & -0x10000
+}
+
+function regrow(h: block, ptr: block, total: number): block {
+  const origin = load(h + layout.ROOM)
+  const before = rt_heap.word(ptr) - origin
+  if (before <= rt_heap.REGION - HEAD || before >= rt_heap.WIDE || load(h + layout.ARENA) == 0) return 0
+  if (total <= before) return ptr
+  const chunk = ptr - 8 - HEAD
+  const old = load(chunk + rt_heap.REGION_SIZE)
+  const size = extent(total)
+  if (size > load(h + layout.CAP) - load(h + layout.HELD)) return 0
+  const got = old == size ? chunk : rt_os.growPages(chunk, old, size)
+  if (got == 0) return 0
+  if (got != chunk) {
+    store(load(got + BACK), got)
+    const next = load(got + LINK)
+    if (next != 0) store(next + BACK, got + LINK)
+  }
+  store(got + rt_heap.REGION_SIZE, size)
+  store(got + HEAD, total | origin)
+  store(h + layout.HELD, load(h + layout.HELD) + size - old)
+  store(h + layout.SPENT, load(h + layout.SPENT) + total)
+  store(h + layout.FREED, load(h + layout.FREED) + before)
+  if (load(h + layout.CENSUS) > rt_segment.OFF) {
+    rt_segment.spanClosed(h, chunk)
+    rt_segment.spanOpened(h, got, size, 1)
+  }
+  return got + HEAD + 8
+}
+
 function alone(h: block, head: block, total: number): int {
-  const size = (total + HEAD + 0xffff) & -0x10000
-  const chunk = rt_heap.fresh(h, size)
+  const size = extent(total)
+  const chunk = rt_heap.dedicated(h, size)
   const next = load(head)
   store(chunk + LINK, next)
   store(chunk + rt_heap.REGION_SIZE, size)
@@ -50,10 +85,11 @@ function returned(h: block, chunk: block): int {
   if (load(h + layout.CENSUS) > rt_segment.OFF) rt_segment.spanClosed(h, chunk)
   const size = load(chunk + rt_heap.REGION_SIZE)
   store(h + layout.HELD, load(h + layout.HELD) - size)
-  return rt_os.unreserve(chunk, size)
+  return rt_os.unreserve(chunk, rt_os.OVERHANG ? rt_heap.reservation(size) : size)
 }
 
 function jump(h: block, from: int, next: int): int {
+  rt_heap.dried(h)
   store(h + layout.SPENT, load(h + layout.SPENT) + load(h + layout.NEXT) - from)
   store(h + layout.NEXT, next)
   return 0
@@ -62,6 +98,7 @@ function jump(h: block, from: int, next: int): int {
 function begin(maker: block): int {
   const h = rt_heap.started(rt_heap.ROOMED)
   rt_heap.room(maker)
+  store(h + rt_heap.ROOT, load(maker + rt_heap.ROOT))
   store(h + layout.CAP, load(maker + layout.CAP))
   store(h + rt_heap.FRESH, rt_os.fresh(maker))
   open(h)
@@ -80,11 +117,14 @@ function open(h: block): int {
   store(r + SAVED_ROOM, load(h + layout.ROOM))
   store(r + SAVED_SHELF, load(h + layout.SHELF))
   store(r + SAVED_LOG, load(h + layout.SCRATCHED))
+  store(r + SAVED_FRAMES, load(h + rt_heap.FRAMES))
+  store(h + rt_heap.FRAMES, 0)
   store(h + layout.SCRATCHED, 0)
   store(h + layout.ROOM, load(h + layout.ROOM) + rt_heap.WIDE)
-  store(h + layout.SHELF, r + TABLE)
+  store(h + layout.SHELF, r + TABLE + 8)
   store(h + layout.ARENA, r)
   jump(h, r + size, r + size)
+  store(h + rt_heap.WET, load(chunk + rt_heap.REGION_HIGH))
   store(h + layout.LIMIT, chunk + load(chunk + rt_heap.REGION_SIZE))
   return 0
 }
@@ -101,17 +141,19 @@ function close(h: block, value: int, refs: block): int {
   store(h + layout.ROOM, load(r + SAVED_ROOM))
   store(h + layout.SHELF, load(r + SAVED_SHELF))
   store(h + layout.SCRATCHED, load(r + SAVED_LOG))
+  store(h + rt_heap.FRAMES, load(r + SAVED_FRAMES))
   const kept = refs != 0 && inside(origin, value) ? move(h, origin, value) : value
   while (load(r + LARGE) != 0) {
     returned(h, load(r + LARGE))
   }
+  rt_heap.endRuns(h, load(r + RUNS))
   rt_heap.retire(h, chain, r - HEAD)
   return kept
 }
 
 function parted(h: block, origin: block) {
   const kept = load(h + layout.WORKSPACE)
-  if (kept != 0 && (load(kept - 8) & -rt_heap.WIDE) == origin) {
+  if (kept != 0 && (rt_heap.word(kept) & -rt_heap.WIDE) == origin) {
     rt_ospath.releaseIdle(h)
     store(h + layout.WORKSPACE, 0)
   }
@@ -135,8 +177,9 @@ function take(h: block, need: number): int {
   if (chunk != 0 && load(chunk + rt_heap.REGION_SIZE) <= rt_heap.REGION && load(chunk + rt_heap.REGION_SIZE) - HEAD >= need) {
     store(h + rt_heap.EMPTY_REGIONS, load(chunk + LINK))
     rt_heap.lowered(h)
-    clear(chunk + HEAD, load(chunk + rt_heap.REGION_HIGH))
-    store(chunk + rt_heap.REGION_HIGH, chunk + HEAD)
+    const high = load(chunk + rt_heap.REGION_HIGH)
+    const end = chunk + HEAD + need
+    clear(chunk + HEAD, high < end ? high : end)
     store(chunk + LINK, 0)
     if (load(h + layout.CENSUS) > rt_segment.OFF) rt_segment.spanOpened(h, chunk, load(chunk + rt_heap.REGION_SIZE), 1)
     return chunk
@@ -170,7 +213,9 @@ function clear(at: block, end: number): int {
 }
 
 function inside(origin: block, value: int): bool {
-  return value != 0 && load(value + layout.SHARED) >= 0 && (load(value - 8) & -rt_heap.WIDE) == origin
+  if (value == 0) return false
+  const head = load(value)
+  return (head >= 0 || head >> 32 == layout.FULL || (head & MOVED) != 0) && (rt_heap.word(value) & -rt_heap.WIDE) == origin
 }
 
 function move(h: block, origin: block, value: int): int {
@@ -186,38 +231,38 @@ function move(h: block, origin: block, value: int): int {
 }
 
 function forward(h: block, s: list, origin: block, v: int): int {
-  const shape = load(v)
-  if (shape == MOVED) {
-    return load(v + layout.SHARED)
+  const head = load(v)
+  if ((head & MOVED) != 0) {
+    return head - MOVED
   }
-  const text = shape == 0 || shape == h + layout.STRING_SHAPE
+  const code = head & 0xffffffff
+  const shape = forms() + code
+  const text = code == 0 || code == layout.STRING_SHAPE
   const kind = text ? 0 : load(shape)
   if (kind < 0 && kind != layout.BOX_TAG) {
     return copied(h, s, v, shape, kind)
   }
-  const q = relocated(h, v, shape, text, kind)
+  const q = relocated(h, v, text, kind)
   if (kind > 0) {
     fields(h, s, origin, q, shape, kind)
   }
   return q
 }
 
-function relocated(h: block, v: int, shape: block, text: bool, kind: number): block {
+function relocated(h: block, v: int, text: bool, kind: number): block {
   const size = text ? layout.TEXT + load(v + layout.LENGTH) + 1 : kind < 0 ? layout.FIELDS + 8 : layout.FIELDS + kind * 8
   const q = rt_heap.spare(h, size)
   if (size > 64) {
     rt_bytes.copy(q, v, size)
   } else {
-    store(q + 8, load(v + 8))
-    let i = 16
+    let i = 0
     while (i < size) {
       store(q + i, load(v + i))
       i += 8
     }
   }
-  store(q, text ? h + layout.STRING_SHAPE : shape)
-  store(v, MOVED)
-  store(v + layout.SHARED, q)
+  if (text) store32(q + layout.SHAPE, layout.STRING_SHAPE)
+  store(v, q | MOVED)
   return q
 }
 
@@ -227,10 +272,10 @@ function fields(h: block, s: list, origin: block, q: int, shape: block, kind: nu
     const v = load(shape + 16 + i * 16) != 0 ? load(q + layout.FIELDS + i * 8) : 0
     if (inside(origin, v)) {
       const mark = load(v)
-      if (mark == MOVED) {
-        store(q + layout.FIELDS + i * 8, load(v + layout.SHARED))
-      } else if (mark == 0 || mark == h + layout.STRING_SHAPE) {
-        store(q + layout.FIELDS + i * 8, relocated(h, v, mark, true, 0))
+      if ((mark & MOVED) != 0) {
+        store(q + layout.FIELDS + i * 8, mark - MOVED)
+      } else if ((mark & 0xffffffff) == 0 || (mark & 0xffffffff) == layout.STRING_SHAPE) {
+        store(q + layout.FIELDS + i * 8, relocated(h, v, true, 0))
       } else {
         later = true
       }
@@ -256,7 +301,7 @@ function slots(h: block, s: list, origin: block, at: block, count: number): int 
 }
 
 function scan(h: block, s: list, origin: block, q: int): int {
-  const shape = load(q)
+  const shape = forms() + load32(q + layout.SHAPE)
   const kind = load(shape)
   if (kind > 0) {
     for (let i = 0; i < kind; i += 1) {
@@ -266,6 +311,12 @@ function scan(h: block, s: list, origin: block, q: int): int {
     }
   } else if (kind == layout.REFS_TAG) {
     slots(h, s, origin, load(q + layout.DATA), load(q + layout.LENGTH))
+  } else if (kind == layout.ROWS_TAG) {
+    const size = rt_rows.width(q)
+    const end = load(q + layout.DATA) + load(q + layout.LENGTH) * size
+    for (let ref = rt_rows.refs(shape + 8); load(ref) != 0; ref += 8) {
+      for (let at = load(q + layout.DATA) + load(ref) - layout.FIELDS; at < end; at += size) { slots(h, s, origin, at, 1) }
+    }
   } else if (kind == layout.MAP_INTS_TAG || kind == layout.MAP_REFS_TAG) {
     if (load(q + layout.STRING_KEYS) != 0) {
       slots(h, s, origin, load(q + layout.DATA), load(q + layout.LENGTH) + load(q + layout.HOLES))
@@ -279,25 +330,31 @@ function scan(h: block, s: list, origin: block, q: int): int {
 
 function copied(h: block, s: list, v: int, shape: block, kind: number): int {
   let q = 0
-  if (kind == layout.INTS_TAG || kind == layout.REFS_TAG) {
+  if (kind == layout.BYTES_TAG) {
+    const length = load(v + layout.LENGTH)
+    q = rt_flags.filled(h, load(v + layout.DATA), length, length)
+    store32(q + layout.SHARED, load32(v + layout.SHARED))
+  } else if (kind == layout.ROWS_TAG) {
+    q = rt_rows.twin(h, v)
+    store32(q + layout.SHARED, load32(v + layout.SHARED))
+  } else if (kind == layout.INTS_TAG || kind == layout.REFS_TAG) {
     const length = load(v + layout.LENGTH)
     q = rt_heap.alloc(h, layout.DATA + 8 + length * 8)
-    store(q, shape)
-    store(q + layout.SHARED, load(v + layout.SHARED))
+    store32(q + layout.SHAPE, shape - forms())
+    store32(q + layout.SHARED, load32(v + layout.SHARED))
     store(q + layout.LENGTH, length)
     store(q + layout.CAPACITY, length)
     store(q + layout.DATA, q + layout.DATA + 8)
     rt_bytes.copy(q + layout.DATA + 8, load(v + layout.DATA), length * 8)
   } else if (kind == layout.MAP_INTS_TAG || kind == layout.MAP_REFS_TAG) {
     q = rt_map.clone(h, v)
-    store(q + layout.SHARED, load(v + layout.SHARED))
+    store32(q + layout.SHARED, load32(v + layout.SHARED))
   } else {
     rt_fail.say(0x75203a616e657261, 0x6b206e776f6e6b6e, 0xa646e69, 20)
     return rt_segment.exit(70)
   }
   rt_list.push(h, s, q)
-  store(v, MOVED)
-  store(v + layout.SHARED, q)
+  store(v, q | MOVED)
   return q
 }
 
@@ -346,7 +403,7 @@ function below(h: block, r: block): int {
   return outer != 0 && team && load(outer + PARENT) == 0 ? 0 : outer
 }
 
-const TEAM = 4088
+const TEAM = layout.TURN_TEAM
 const PRIVATE = 0x1000000000000000
 const THREAD = 40
 const FAILURE = 48
@@ -358,6 +415,8 @@ const SERVED = 192
 const DONE = 200
 const FROM = 208
 const SPAN = 216
+const HALT = layout.TURN_HALT
+const AHEAD = 232
 const SLOT = 256
 const MEMBER = 768
 const GIVE = 0
@@ -384,10 +443,15 @@ const WHAT = 176
 const WHERE = 184
 const RESTED = 192
 const CHECKED = 200
+const QUICKEST = 208
+const WON = 216
 const LEFT = 256
+const COSTS = 272
+const PLACES_KNOWN = 7
 const PAST = 384
 const MEMBERS = 512
 const STEPS = 32
+const WORTH = 20000
 const WAVE = 0x10000
 const HOARD = 0x4000000
 const SPARED = 64
@@ -397,15 +461,20 @@ const HELD = 1
 const LENT = 2
 const READS = 4
 const SHARES = 8
+const TURNS = 16
 
 function borrowed(h: block, value: int): bool {
-  return load(h + TEAM) > 0 && value != 0 && (load(value + layout.SHARED) < 0 || (load(value - 8) & PRIVATE) == 0)
+  return load(h + TEAM) > 0 && value != 0 && (load32(value + layout.SHARED) < 0 || (rt_heap.word(value) & PRIVATE) == 0)
 }
 
 function claim(cell: slot, delta: number): int {
   const held = load(cell)
   store(cell, held + delta)
   return held
+}
+
+function rest(cell: slot, value: int): int {
+  return load(cell) - value
 }
 
 function place(cell: slot, value: int): int {
@@ -417,12 +486,15 @@ function run(data: block): int {
   const h = heap()
   const room = load(data + LOW) != 0 ? 0 : rt_os.guarded(h)
   store(h + layout.FLOOR, rt_fault.sp())
-  rt_fault.stack(h, 0x80000)
+  const numeric = load(data + SPAN) > 0 && load(data + CREW) != 0 && load(load(data + CREW) + KIND) == TURNS
+  rt_fault.stack(h, numeric ? layout.TURN_STACK : 0x80000)
   if (load(data + LOW) > load(h + layout.STACK_LOW)) {
     store(h + layout.STACK_LOW, load(data + LOW))
   }
   const crew = load(data + CREW)
-  if (load(data + SPAN) == 0) {
+  if (rt_job.roams() && crew == 0) {
+    rove(h, data)
+  } else if (load(data + SPAN) == 0) {
     serve(h, crew, data + SLOT)
   } else if ((load(crew + KIND) & SHARES) != 0) {
     rt_files.took(h, load(crew + ITEMS) + load(data + FROM) * rt_job.PARTS_BYTES)
@@ -450,12 +522,15 @@ function serve(h: block, crew: block, data: block) {
 
 function took(h: block, crew: block, data: block): number {
   const each = load(crew + EACH)
+  store(data + HALT, 0)
+  store(data + AHEAD, STOPPED)
   const left = claim(crew + LEFT, -each)
   if (left <= 0) {
     return 0
   }
   const count = load(crew + COUNT)
   const from = count - left
+  store(data + AHEAD, from)
   const span = left < each ? left : each
   const kind = load(crew + KIND)
   if (load(data + SERVED) != load(crew + ROUND) || (kind & (READS | SHARES)) == READS) {
@@ -478,14 +553,22 @@ function took(h: block, crew: block, data: block): number {
   let mark = span
   if (load(data + FAILURE) != 0) {
     const rest = claim(crew + LEFT, -STOPPED)
+    halted(crew, data, from)
     past += rest > 0 ? rest : 0
     mark = -1 - load(data + DONE)
-    store(load(crew + KEPT) + (from + load(data + DONE)) * 8, data)
+    if (kind != TURNS) { store(load(crew + KEPT) + (from + load(data + DONE)) * 8, data) }
   }
   if (load(crew + MARKS) != 0) {
     claim(load(crew + MARKS) + from * 8, mark)
   }
   return claim(crew + PAST, past) + past == count ? 2 : 1
+}
+
+function halted(crew: block, data: block, from: number) {
+  for (let j = 0; j <= load(crew + HELPERS); j += 1) {
+    const other = crew + MEMBERS + j * MEMBER + SLOT
+    if (other != data && load(other + AHEAD) > from) { store(other + HALT, 1) }
+  }
 }
 
 function sent(h: block, crew: block, data: block, from: number, span: number) {
@@ -502,6 +585,17 @@ function calls(h: block, crew: block, data: block) {
   const refs = load(crew + KIND) & HELD
   const reads = load(crew + KIND) & READS
   store(h + TEAM, data)
+  store(h + rt_heap.FRAMES, 0)
+  if (load(crew + KIND) == TURNS) {
+    store(h + layout.TURN_WORKER, 1)
+    store(data + DONE, 0)
+    if (rt_fault.arm(data + ESCAPE) == 0) {
+      store(data + 24, load(data + FROM))
+      invoke(load(data + 8), data)
+    }
+    store(h + layout.TURN_WORKER, 0)
+    return
+  }
   if (rt_fault.arm(data + ESCAPE) == 0) {
     if (load(h + layout.ARENA) == 0) {
       open(h)
@@ -554,10 +648,12 @@ function renewed(maker: block, h: block): int {
   }
   const spare = load(h + rt_heap.EMPTY_REGIONS)
   const held = load(h + layout.HELD)
+  rt_heap.dried(h)
   clear(h, end)
   rt_heap.laid(h, rt_heap.ROOMED)
   store(h + rt_heap.EMPTY_REGIONS, spare)
   store(h + layout.HELD, held)
+  store(h + rt_heap.ROOT, load(maker + rt_heap.ROOT))
   store(h + layout.CAP, load(maker + layout.CAP))
   return h
 }
@@ -578,6 +674,7 @@ function emptied(h: block, keep: number) {
 
 function child(h: block): int {
   const made = rt_heap.started(rt_heap.ROOMED)
+  store(made + rt_heap.ROOT, load(h + rt_heap.ROOT))
   store(made + layout.CAP, load(h + layout.CAP))
   return made
 }
@@ -749,7 +846,8 @@ function dispose(chain: int): int {
   let chunk = chain
   while (chunk != 0) {
     const next = load(chunk + LINK)
-    rt_os.unreserve(chunk, load(chunk + rt_heap.REGION_SIZE))
+    const size = load(chunk + rt_heap.REGION_SIZE)
+    rt_os.unreserve(chunk, rt_os.OVERHANG && size > rt_heap.REGION ? rt_heap.reservation(size) : size)
     chunk = next
   }
   return 0
@@ -777,8 +875,13 @@ function apart(h: block): int {
 function batch(h: block, output: list, input: int, jobs: int, work: int, entry: block, refs: block): int {
   const count = load(jobs + layout.LENGTH)
   if (count == 0) { return 0 }
-  const items = load(jobs + layout.DATA)
   const saved = load(h + TEAM)
+  const kind = load(forms() + load32(jobs + layout.SHAPE))
+  const short = (refs & READS) == 0 && (kind == layout.INTS_TAG || kind == layout.REFS_TAG) && (saved != 0 || brief(h, work, count))
+  let base = short ? single(h, output, input, load(jobs + layout.DATA), work, refs, count) : 0
+  if (base == count) { return 0 }
+  const words = spelled(h, jobs)
+  const items = load(words + layout.DATA)
   const crew = saved == 0 ? crewed(h, entry) : manned(rt_heap.alloc(h, MEMBERS + MEMBER), entry, 1)
   const cores = load(crew + CORES)
   const most = cores < count ? cores : count
@@ -793,7 +896,7 @@ function batch(h: block, output: list, input: int, jobs: int, work: int, entry: 
   if ((refs & LENT) != 0) {
     freeze(h, frozen, input)
   }
-  for (let j = 0; load(load(jobs + layout.SHAPE)) == layout.REFS_TAG && j < count; j += 1) {
+  for (let j = 0; load32(words + layout.SHAPE) == layout.REFS_SHAPE && j < count; j += 1) {
     freeze(h, frozen, load(items + j * 8))
   }
   store(crew + WORK, work)
@@ -801,7 +904,7 @@ function batch(h: block, output: list, input: int, jobs: int, work: int, entry: 
   store(crew + KEPT, cells)
   store(crew + MARKS, cells + widest * 8)
   store(crew + WHAT, 0)
-  let base = 0
+  store(crew + QUICKEST, 0)
   let wave = most * STEPS
   while (base < count && load(crew + WHAT) == 0) {
     const span = wave < count - base ? wave : count - base
@@ -815,8 +918,10 @@ function batch(h: block, output: list, input: int, jobs: int, work: int, entry: 
     wave = widened(crew, span, widest)
   }
   rested(h, crew)
+  if (load(crew + QUICKEST) != 0) { costed(crew, work, load(crew + QUICKEST)) }
   thaw(h, frozen)
   rt_heap.free(h, cells)
+  rt_share.lose(h, words)
   const what = load(crew + WHAT)
   const where = load(crew + WHERE)
   if (saved != 0) {
@@ -828,6 +933,66 @@ function batch(h: block, output: list, input: int, jobs: int, work: int, entry: 
     rt_heap.free(h, crew)
   }
   return what == 0 ? 0 : rt_fault.thrown(h, what, where)
+}
+
+function cost(crew: block, work: int): block {
+  return crew + COSTS + (work >> 4) % PLACES_KNOWN * 16
+}
+
+function costed(crew: block, work: int, spent: number) {
+  store(cost(crew, work), work)
+  store(cost(crew, work) + 8, spent)
+}
+
+function brief(h: block, work: int, count: number): bool {
+  const crew = load(h + rt_heap.CREW)
+  return crew != 0 && load(cost(crew, work)) == work && load(cost(crew, work) + 8) * count < WORTH
+}
+
+function single(h: block, output: list, input: int, items: int, work: int, refs: block, count: number): number {
+  const data = stackBytes(32)
+  const nested = load(h + TEAM) != 0
+  const start = nested ? 0 : rt_os.steady(h)
+  let done = 0
+  let next = 1
+  let spent = 0
+  store(data + 16, input)
+  while (done < count && spent < WORTH) {
+    open(h)
+    store(data + 24, load(items + done * 8))
+    added(h, output, close(h, invoke(work, data), refs & HELD))
+    done += 1
+    if (!nested && (done == next || done == count)) {
+      spent = rt_os.steady(h) - start
+      next += done
+    }
+  }
+  if (!nested) { costed(load(h + rt_heap.CREW), work, spent / done + 1) }
+  return done
+}
+
+function turns(h: block, from: number, end: number): list {
+  const count = end > from ? end - from : 0
+  const out = rt_native.blank(h, count)
+  const data = load(out + layout.DATA)
+  for (let i = 0; i < count; i += 1) { store(data + i * 8, from + i) }
+  return out
+}
+
+function spelled(h: block, jobs: list): list {
+  const kind = load(forms() + load32(jobs + layout.SHAPE))
+  return kind == layout.BYTES_TAG ? rt_flags.words(h, jobs) : kind == layout.ROWS_TAG ? rt_rows.words(h, jobs) : rt_share.gain(jobs)
+}
+
+function added(h: block, output: list, value: int) {
+  const kind = load(forms() + load32(output + layout.SHAPE))
+  if (kind == layout.BYTES_TAG) {
+    rt_flags.add(output, value, h)
+  } else if (kind == layout.ROWS_TAG) {
+    rt_rows.add(output, value, h)
+  } else {
+    rt_list.add(output, value, h)
+  }
 }
 
 function merged(h: block, crew: block, output: list, saved: int) {
@@ -843,7 +1008,7 @@ function merged(h: block, crew: block, output: list, saved: int) {
       const good = mark < 0 ? -1 - mark : mark
       store(h + TEAM, -1)
       for (let k = done; k < done + good; k += 1) {
-        rt_list.push(h, output, refs == 0 ? load(kept + k * 8) : rt_own.keep(load(kept + k * 8)))
+        added(h, output, refs == 0 ? load(kept + k * 8) : rt_own.keep(load(kept + k * 8)))
       }
       done += good
       if (mark < 0) {
@@ -853,7 +1018,10 @@ function merged(h: block, crew: block, output: list, saved: int) {
       }
       store(h + TEAM, saved)
     } else if (got == 1) {
+      const start = rt_os.steady(h)
       got = took(h, crew, crew + MEMBERS + SLOT)
+      const spent = got == 0 ? 0 : (rt_os.steady(h) - start) / load(crew + MEMBERS + SLOT + SPAN) + 1
+      if (spent != 0 && (load(crew + QUICKEST) == 0 || spent < load(crew + QUICKEST))) { store(crew + QUICKEST, spent) }
     } else if (got == 0) {
       got = heard(crew)
     } else {
@@ -883,51 +1051,70 @@ function widened(crew: block, span: number, widest: number): number {
   return wave < least ? least : wave < widest ? wave : widest
 }
 
-const BORROWED_JOB = -0x4000000000000000
+const BORROWED_JOB = -0x40000000
 
-function freeze(h: block, frozen: list, root: int): int {
-  const todo = rt_list.make(h, 0, 16)
-  rt_list.push(h, todo, root)
-  while (load(todo + layout.LENGTH) > 0) {
-    const v = rt_list.pop(h, todo, 0)
-    if (v != 0 && load(v + layout.SHARED) >= 0) {
-      rt_list.push(h, frozen, v)
-      rt_list.push(h, frozen, load(v + layout.SHARED))
-      const shape = load(v + layout.SHAPE)
-      const kind = shape == 0 ? layout.STRING_TAG : load(shape)
-      store(v + layout.SHARED, kind == layout.JOB_TAG ? BORROWED_JOB : layout.PINNED)
-      if (kind > 0) {
-        for (let i = 0; i < kind; i += 1) {
-          if (load(shape + 16 + i * 16) != 0) {
-            rt_list.push(h, todo, load(v + layout.FIELDS + i * 8))
-          }
-        }
-      } else if (kind == layout.REFS_TAG) {
-        children(h, todo, load(v + layout.DATA), load(v + layout.LENGTH))
-      } else if ((kind == layout.MAP_INTS_TAG || kind == layout.MAP_REFS_TAG) && load(v + layout.DATA) != 0) {
-        const count = load(v + layout.LENGTH) + load(v + layout.HOLES)
-        if (load(v + layout.STRING_KEYS) != 0) {
-          children(h, todo, load(v + layout.DATA), count)
-        }
-        if (kind == layout.MAP_REFS_TAG) {
-          children(h, todo, load(v + layout.VALUES), count)
-        }
-      } else if (kind == layout.JOB_TAG) {
-        if (load(v + rt_job.GIVES) != 0) {
-          rt_list.push(h, todo, load(v + rt_job.VALUE))
-        }
-        rt_list.push(h, todo, load(v + rt_job.FAULT))
-        rt_list.push(h, todo, load(v + rt_job.OWNER))
-        rt_list.push(h, todo, load(v + rt_job.PROMPT))
-      }
-    }
-  }
-  return scrap(h, todo)
+function pin(h: block, frozen: list, v: block): int {
+  if (v == 0) { return 0 }
+  const shared = load32(v + layout.SHARED)
+  if (shared < 0 && shared != layout.LENT && shared != layout.FULL) { return 0 }
+  const n = load(frozen + layout.LENGTH)
+  const data = n + 2 <= load(frozen + layout.CAPACITY) ? load(frozen + layout.DATA) : rt_list.room(h, frozen, n + 2)
+  store(data + n * 8, v)
+  store(data + n * 8 + 8, shared)
+  store(frozen + layout.LENGTH, n + 2)
+  store32(v + layout.SHARED, load32(v + layout.SHAPE) == layout.JOB_SHAPE ? BORROWED_JOB : layout.PINNED)
+  return 0
 }
 
-function children(h: block, todo: list, at: block, count: number): int {
+function freeze(h: block, frozen: list, root: int): int {
+  const start = load(frozen + layout.LENGTH)
+  pin(h, frozen, root)
+  for (let i = start; i < load(frozen + layout.LENGTH); i += 2) {
+    const v = load(load(frozen + layout.DATA) + i * 8)
+    const shape = forms() + load32(v + layout.SHAPE)
+    if (shape != forms()) { descend(h, frozen, v, shape) }
+  }
+  return 0
+}
+
+function descend(h: block, frozen: list, v: block, shape: block): int {
+  const kind = load(shape)
+  if (kind > 0) {
+    for (let i = 0; i < kind; i += 1) {
+      if (load(shape + 16 + i * 16) != 0) {
+        pin(h, frozen, load(v + layout.FIELDS + i * 8))
+      }
+    }
+  } else if (kind == layout.REFS_TAG) {
+    children(h, frozen, load(v + layout.DATA), load(v + layout.LENGTH))
+  } else if (kind == layout.ROWS_TAG) {
+    const size = load(shape + 8) * 8
+    const end = load(v + layout.DATA) + load(v + layout.LENGTH) * size
+    for (let ref = rt_rows.refs(shape + 8); load(ref) != 0; ref += 8) {
+      for (let at = load(v + layout.DATA) + load(ref) - layout.FIELDS; at < end; at += size) { pin(h, frozen, load(at)) }
+    }
+  } else if ((kind == layout.MAP_INTS_TAG || kind == layout.MAP_REFS_TAG) && load(v + layout.DATA) != 0) {
+    const count = load(v + layout.LENGTH) + load(v + layout.HOLES)
+    if (load(v + layout.STRING_KEYS) != 0) {
+      children(h, frozen, load(v + layout.DATA), count)
+    }
+    if (kind == layout.MAP_REFS_TAG) {
+      children(h, frozen, load(v + layout.VALUES), count)
+    }
+  } else if (kind == layout.JOB_TAG) {
+    if (load(v + rt_job.GIVES) != 0) {
+      pin(h, frozen, load(v + rt_job.VALUE))
+    }
+    pin(h, frozen, load(v + rt_job.FAULT))
+    pin(h, frozen, load(v + rt_job.OWNER))
+    pin(h, frozen, load(v + rt_job.PROMPT))
+  }
+  return 0
+}
+
+function children(h: block, frozen: list, at: block, count: number): int {
   for (let k = 0; k < count; k += 1) {
-    rt_list.push(h, todo, load(at + k * 8))
+    pin(h, frozen, load(at + k * 8))
   }
   return 0
 }
@@ -935,10 +1122,12 @@ function children(h: block, todo: list, at: block, count: number): int {
 function thaw(h: block, frozen: list): int {
   const at = load(frozen + layout.DATA)
   for (let k = 0; k + 1 < load(frozen + layout.LENGTH); k += 2) {
-    const cell = load(at + k * 8) + layout.SHARED
-    const shared = load(cell)
+    const value = load(at + k * 8)
+    const shared = load32(value + layout.SHARED)
     const gained = shared < layout.PINNED ? shared - BORROWED_JOB : 0
-    store(cell, load(at + k * 8 + 8) + gained)
+    const saved = load(at + k * 8 + 8)
+    const count = saved + gained
+    store32(value + layout.SHARED, saved == layout.FULL || count >= 0x80000000 ? layout.FULL : count)
   }
   return scrap(h, frozen)
 }
@@ -949,4 +1138,623 @@ function scrap(h: block, list: list): int {
     rt_heap.free(h, data)
   }
   return rt_heap.freed(h, list, 0)
+}
+
+const HEAPS = 24
+const TASK = 32
+const HOME = 40
+const AFTER = 168
+const FAILED = 192
+const ANSWER = 200
+const TOLD = 208
+const SPENT = 216
+const BUDGET = 224
+const LINED = 232
+const BEFORE = 240
+const GOOD = 248
+const HAND = 256
+const DEAD = 264
+const WHOLE = 272
+const GIVEN = 280
+const HAND_ROAMS = 136
+const HAND_SPARE = 144
+const HAND_STOP = 152
+const HAND_KEPT = 160
+const PLACES = 1024
+const KNOWN = 128
+const POOL_CORES = 24
+const POOL_LAST = 32
+const POOL_OUT = 40
+const POOL_SEEN = 48
+const POOL_HANDS = 56
+const POOL_BEGAN = 64
+const POOL_BRIEF = 72
+const POOL_CLOCK = 16
+const POOL_RESTED = 80
+const POOL_FIRST = 88
+const POOL_NEWEST = 96
+const POOL_PRICED = 104
+const POOL_LENT = 112
+const POOL_ENTRY = 120
+const POOL_WAITS = 128
+const POOL_ROOM = 136
+const POOL_FROM = 256
+const POOL_ENDS = 384
+const POOL_COSTS = 512
+const POOL_LINE = POOL_COSTS + KNOWN * 8
+const POOL_TEAM = POOL_LINE + PLACES * 8
+const BRIEF_NS = 20000
+const LEAST = 0x100000
+const SMALL = 0x400000
+const DOUBT = 1
+
+function roamed(f: block): bool {
+  return load(f + rt_job.PC) == 0 && load(f + rt_job.STACK) != f + rt_job.LOCALS + rt_job.frameSize(f)
+}
+
+function offer(h: block, f: block, work: block, entry: block, asked: number): int {
+  if (load(f + rt_job.PARENT) != 0) { return 0 }
+  const state = load(h + rt_job.STATE)
+  const known = load(state + rt_job.POOL)
+  if (known != 0) {
+    if (load(known + POOL_OUT) != 0 && roamed(f)) { return reached(h, state, known, load(f + rt_job.STACK)) }
+    if (load(known + POOL_BEGAN) != 0) {
+      store(known + POOL_BEGAN, 0)
+      store(load(known + POOL_PRICED), 0)
+    }
+    const cell = priced(known, f)
+    const cost = load(cell)
+    if (cost != 0 && cost < BRIEF_NS || claim(berth(known, load(known + POOL_LAST)), 0) != 0) {
+      store(known + POOL_PRICED, cell)
+      if (cost == DOUBT) { store(known + POOL_CLOCK, rt_os.labour(h)) }
+      store(known + POOL_BEGAN, rt_segment.tick())
+      return 0
+    }
+  }
+  const pool = known != 0 ? known : pooled(h, state, entry)
+  const task = load(state + rt_job.CURRENT)
+  const room = rt_heap.room(h)
+  place(pool + POOL_ROOM, room)
+  const left = (room - claim(pool + POOL_LENT, 0)) / load(pool + POOL_CORES)
+  const here = load(h + rt_job.JOURNAL) != 0 || load8(task + rt_job.ATOMIC) != 0 || (load(state + rt_job.SIMULATION) | load(state + rt_job.OPEN)) != 0 || load(h + layout.SEGMENTS) > rt_segment.OFF || left < LEAST || load(pool + POOL_CORES) < 2
+  const job = listed(h, state, pool, task, f, work, asked, !here ? 0 : left < LEAST ? wrung(h) : room)
+  store(job + WHOLE, here ? 1 : 0)
+  if (here || !pushed(h, state, pool, job)) {
+    served(h, pool, 0, job)
+    landed(h, state, pool, job)
+  }
+  return 1
+}
+
+function wrung(h: block): int {
+  while (rt_heap.squeeze(h) != 0) {}
+  return rt_heap.room(h)
+}
+
+function priced(pool: block, f: block): slot {
+  return pool + POOL_COSTS + (load(f) & (KNOWN - 1)) * 8
+}
+
+function learned(cell: slot, spent: number) {
+  const known = load(cell)
+  const kept = known - known / 64
+  const cost = spent > kept ? spent : kept
+  store(cell, cost > DOUBT ? cost : DOUBT + 1)
+}
+
+function complete(h: block, f: block, value: int): int {
+  measured(h)
+  return rt_job.complete(h, f, value)
+}
+
+function handed(h: block, f: block, value: int): int {
+  measured(h)
+  return rt_job.handed(h, f, value)
+}
+
+function raise(h: block, f: block, failure: int): int {
+  measured(h)
+  return rt_job.raise(h, f, failure)
+}
+
+function measured(h: block) {
+  const pool = load(load(h + rt_job.STATE) + rt_job.POOL)
+  if (pool != 0 && load(pool + POOL_BEGAN) != 0) {
+    const spent = rt_segment.tick() - load(pool + POOL_BEGAN)
+    store(pool + POOL_BEGAN, 0)
+    const cell = load(pool + POOL_PRICED)
+    if (load(cell) == DOUBT) {
+      learned(cell, rt_os.labour(h) - load(pool + POOL_CLOCK))
+    } else if (spent >= load(pool + POOL_BRIEF)) {
+      store(cell, DOUBT)
+    }
+  }
+}
+
+function pooled(h: block, state: block, entry: block): block {
+  const group = stackBytes(24)
+  const cores = rt_job.alarmed(h, state) ? rt_os.matrixCores(h, group) : 1
+  const pool = rt_heap.alloc(h, POOL_TEAM + cores * 8)
+  store(pool + POOL_CORES, cores)
+  store(pool + POOL_ENTRY, entry)
+  const spent = rt_os.steady(h) - load(state + rt_job.BEGUN)
+  store(pool + POOL_BRIEF, (rt_segment.tick() - load(state + rt_job.SINCE)) * 1000 / (spent / 1000 + 1) * BRIEF_NS / 1000000)
+  store(state + rt_job.POOL, pool)
+  return pool
+}
+
+function listed(h: block, state: block, pool: block, task: block, f: block, work: block, asked: number, left: number): block {
+  const count = asked & 255
+  const job = rt_heap.alloc(h, GIVEN + count * 16)
+  const heaps = load(task + rt_job.HEAPS)
+  store(job + 8, work)
+  store(job + 16, count)
+  store(job + HEAPS, heaps)
+  store(job + TASK, rt_share.gain(task))
+  store(job + HOME, f)
+  store(job + BUDGET, left)
+  for (let i = 0; i < count; i += 1) {
+    const value = load(f + rt_job.LOCALS + i * 8)
+    store(job + GIVEN + i * 8, value)
+    store(job + GIVEN + (count + i) * 8, value)
+    if ((heaps >> i & 1) != 0) {
+      rt_share.gain(value)
+      if ((asked >> 8 + i & 1) != 0) { smoothed(h, value) }
+    }
+  }
+  const last = load(pool + POOL_NEWEST)
+  store(job + BEFORE, last)
+  store(last == 0 ? pool + POOL_FIRST : last + AFTER, job)
+  store(pool + POOL_NEWEST, job)
+  store(f + rt_job.STACK, job)
+  store(pool + POOL_OUT, load(pool + POOL_OUT) + 1)
+  store(state + rt_job.OUT, load(state + rt_job.OUT) + 1)
+  return job
+}
+
+function smoothed(h: block, value: int) {
+  const frozen = rt_list.make(h, 0, 64)
+  freeze(h, frozen, value)
+  const at = load(frozen + layout.DATA)
+  for (let k = 0; k < load(frozen + layout.LENGTH); k += 2) {
+    const v = load(at + k * 8)
+    if (mapped(v)) { rt_map.settle(v) }
+  }
+  thaw(h, frozen)
+}
+
+function mapped(v: block): bool {
+  const shape = forms() + load32(v + layout.SHAPE)
+  const kind = load(shape)
+  return kind == layout.MAP_INTS_TAG || kind == layout.MAP_REFS_TAG
+}
+
+function pushed(h: block, state: block, pool: block, job: block): bool {
+  const last = load(pool + POOL_LAST)
+  store(pool + POOL_LAST, last + 1)
+  place(berth(pool, last), job)
+  claim(pool + POOL_WAITS, 1)
+  const hands = load(pool + POOL_HANDS)
+  for (let i = 0; i < hands; i += 1) {
+    const hand = load(pool + POOL_TEAM + i * 8)
+    if (claim(hand + rt_job.HAND_CALLS, 0) < 0) {
+      rt_job.ring(hand)
+      return true
+    }
+  }
+  if (hands < load(pool + POOL_OUT) && hands < load(pool + POOL_CORES) - 1) { hire(h, state, pool) }
+  return load(pool + POOL_HANDS) != 0 || drawn(pool) == 0
+}
+
+function hire(h: block, state: block, pool: block) {
+  const hand = rt_heap.alloc(h, rt_job.HAND_BYTES)
+  store(hand + rt_job.PRIVATE_HEAP, child(h))
+  store(hand + rt_job.HAND_STATE, state)
+  store(hand + HAND_ROAMS, 1)
+  if (!rt_os.startHand(h, hand, load(state + rt_job.SYNC_ENTRY))) {
+    discard(load(hand + rt_job.PRIVATE_HEAP))
+    rt_heap.free(h, hand)
+    return
+  }
+  store(pool + POOL_TEAM + load(pool + POOL_HANDS) * 8, hand)
+  store(pool + POOL_HANDS, load(pool + POOL_HANDS) + 1)
+}
+
+function lined(state: block, job: block) {
+  store(job + LINED, 1)
+  rt_job.ready(state, load(job + TASK))
+}
+
+function drawn(pool: block): block {
+  if (claim(pool + POOL_WAITS, 0) <= 0) { return 0 }
+  if (claim(pool + POOL_WAITS, -1) <= 0) {
+    claim(pool + POOL_WAITS, 1)
+    return 0
+  }
+  const cell = berth(pool, claim(pool + POOL_FROM, 1))
+  const job = claim(cell, 0)
+  place(cell, 0)
+  return job
+}
+
+function berth(pool: block, at: number): slot {
+  return pool + POOL_LINE + (at & (PLACES - 1)) * 8
+}
+
+function shift(hand: block) {
+  const h = load(hand + rt_job.PRIVATE_HEAP)
+  const room = rt_os.guarded(h)
+  store(h + layout.FLOOR, rt_fault.sp())
+  rt_fault.stack(h, 0x80000)
+  rt_os.modest(h)
+  const state = load(hand + rt_job.HAND_STATE)
+  const pool = load(state + rt_job.POOL)
+  while (claim(hand + HAND_STOP, 0) == 0) {
+    const job = drawn(pool)
+    if (job != 0) {
+      served(h, pool, hand, job)
+      rt_job.rung(state)
+    } else if (claim(hand + rt_job.HAND_CALLS, -1) == 0 && (claim(pool + POOL_WAITS, 0) <= 0 || claim(hand + rt_job.HAND_CALLS, 1) >= 0)) {
+      while (claim(hand + rt_job.HAND_CALLS, 0) < 0) { rt_os.listen(hand) }
+    }
+  }
+  rt_os.unguarded(room)
+}
+
+function served(h: block, pool: block, hand: block, job: block) {
+  if (claim(job + DEAD, 0) == 0) { worked(h, pool, hand, job) }
+  place(job + TOLD, 1)
+  claim(pool + POOL_ENDS, 1)
+}
+
+function borrowedRoom(pool: block, job: block): bool {
+  const room = claim(pool + POOL_ROOM, 0)
+  const share = (room - claim(pool + POOL_LENT, 0)) / load(pool + POOL_CORES)
+  if (share < LEAST) { return false }
+  if (claim(pool + POOL_LENT, share) > room - share) {
+    claim(pool + POOL_LENT, 0 - share)
+    return false
+  }
+  store(job + BUDGET, share)
+  return true
+}
+
+function repaid(pool: block, job: block) {
+  if (load(job + WHOLE) == 0 && load(job + BUDGET) != 0) {
+    claim(pool + POOL_LENT, 0 - load(job + BUDGET))
+    store(job + BUDGET, 0)
+  }
+}
+
+function worked(h: block, pool: block, hand: block, job: block) {
+  if (load(job + WHOLE) == 0 && !borrowedRoom(pool, job)) { return }
+  const kept = hand == 0 ? 0 : load(hand + HAND_KEPT)
+  const spare = hand == 0 || kept != 0 ? kept : claim(hand + HAND_SPARE, 0)
+  const made = spare == 0 ? child(h) : renewed(h, spare)
+  if (kept != 0) {
+    place(hand + HAND_KEPT, 0)
+  } else if (spare != 0) {
+    place(hand + HAND_SPARE, 0)
+  }
+  store(made + layout.CAP, load(job + BUDGET))
+  store(made + layout.ROOM, PRIVATE)
+  open(made)
+  store(made + layout.COUNTED, 1)
+  place(job, made)
+  store(job + LOW, load(h + layout.STACK_LOW))
+  store(job + HAND, hand)
+  const frame = stackBytes(224)
+  store(frame, job)
+  const from = rt_os.labour(h)
+  rt_native.call(h, load(pool + POOL_ENTRY), frame)
+  store(job + SPENT, rt_os.labour(h) - from)
+  if (load(job + GOOD) == 0) {
+    if (load(job + WHOLE) != 0 || !starved(job)) { return }
+  } else if (load(job + FAILED) != 0 || needed(load(job + TASK))) {
+    return
+  }
+  if (claim(job + DEAD, 2) != 0) { return }
+  if (hand != 0 && load(made + layout.CAP) == load(job + BUDGET) && load(made + layout.HELD) <= SMALL && claim(hand + HAND_SPARE, 0) == 0) {
+    place(hand + HAND_KEPT, made)
+  } else {
+    discard(made)
+  }
+  repaid(pool, job)
+  place(job, 0)
+}
+
+function rove(h: block, job: block) {
+  store(h + layout.WORKER, job + ESCAPE)
+  store(h + rt_heap.FRAMES, 0)
+  if (rt_fault.arm(job + ESCAPE) == 0) {
+    store(h + TEAM, -1)
+    const todo = rt_list.make(h, 0, 16)
+    const met = rt_map.make(h, 0, 0)
+    const count = load(job + 16)
+    for (let i = 0; i < count; i += 1) {
+      if ((load(job + HEAPS) >> i & 1) != 0) {
+        const at = job + GIVEN + i * 8
+        carried(h, todo, met, at)
+        while (load(todo + layout.LENGTH) != 0) { walked(h, todo, met, rt_list.pop(h, todo, 0)) }
+        rt_share.gain(load(at))
+      }
+    }
+    rt_own.dropped(h, todo)
+    rt_share.lose(h, met)
+    store(h + TEAM, job)
+    store(h + layout.WORKER, 0)
+    store(job + ANSWER, invoke(load(job + 8), job))
+    store(job + GOOD, 1)
+  } else if (load(job + FAILURE) == 0) {
+    store(job + FAILURE, load(h + layout.WORKER))
+    store(job + PLACE, literal(""))
+  }
+}
+
+function carried(h: block, todo: list, met: map, at: slot) {
+  const from = load(at)
+  const held = from == 0 ? layout.STATIC : load32(from + layout.SHARED)
+  if (held == layout.STATIC) { return }
+  const cell = held == 0 ? 0 : rt_map.cell(h, met, from, 0)
+  const known = cell == 0 ? 0 : load(cell)
+  if (known != 0) {
+    store(at, rt_share.gain(known))
+    return
+  }
+  const made = mapped(from) && load(from + layout.HOLES) != 0 ? rt_map.settle(rt_map.clone(h, from)) : rt_own.twin(h, from)
+  if (cell != 0) { store(cell, made) }
+  store(at, made)
+  if (rt_own.nests(made)) { rt_list.push(h, todo, made) }
+}
+
+function walked(h: block, todo: list, met: map, v: block) {
+  const shape = forms() + load32(v + layout.SHAPE)
+  const kind = load(shape)
+  if (kind > 0) {
+    for (let i = 0; i < kind; i += 1) {
+      if (load(shape + 16 + i * 16) != 0) { carried(h, todo, met, v + layout.FIELDS + i * 8) }
+    }
+    return
+  }
+  if (kind == layout.ROWS_TAG) {
+    const size = load(shape + 8) * 8
+    const last = load(v + layout.DATA) + load(v + layout.LENGTH) * size
+    for (let ref = rt_rows.refs(shape + 8); load(ref) != 0; ref += 8) {
+      for (let at = load(v + layout.DATA) + load(ref) - layout.FIELDS; at < last; at += size) { carried(h, todo, met, at) }
+    }
+    return
+  }
+  const end = load(v + layout.LENGTH) * 8
+  for (let i = 0; i < end; i += 8) {
+    if (kind == layout.REFS_TAG || load(v + layout.STRING_KEYS) != 0) { carried(h, todo, met, load(v + layout.DATA) + i) }
+    if (kind == layout.MAP_REFS_TAG) { carried(h, todo, met, load(v + layout.VALUES) + i) }
+  }
+}
+
+function awaited(h: block, state: block, pool: block, job: block) {
+  while (claim(job + TOLD, 0) == 0) {
+    const other = drawn(pool)
+    if (other != 0) {
+      served(h, pool, 0, other)
+    } else {
+      rt_job.overBy(h, job + TOLD, layout.NO_DEADLINE)
+    }
+  }
+}
+
+function reached(h: block, state: block, pool: block, job: block): int {
+  store(job + LINED, 0)
+  if (claim(job + TOLD, 0) == 0) {
+    if (pressed(state)) { return 1 }
+    awaited(h, state, pool, job)
+  }
+  const last = load(state + rt_job.TAIL)
+  landed(h, state, pool, job)
+  if (last != 0) { turned(state, last) }
+  return 1
+}
+
+function pressed(state: block): bool {
+  let task = load(state + rt_job.POLLING)
+  while (task != 0 && load(load(task + rt_job.PARK)) == rt_job.PRINT) { task = load(task + rt_job.NEXT) }
+  return task != 0 || (load(state + rt_job.TIMERS) | load(state + rt_job.BACKGROUND) | load(state + rt_job.READERS)) != 0
+}
+
+function turned(state: block, last: block) {
+  const first = load(last + rt_job.NEXT)
+  if (first == 0) { return }
+  store(load(state + rt_job.TAIL) + rt_job.NEXT, load(state + rt_job.HEAD))
+  store(state + rt_job.HEAD, first)
+  store(state + rt_job.TAIL, last)
+  store(last + rt_job.NEXT, 0)
+  store(state + rt_job.BEFORE_ROOT, 0)
+}
+
+function needed(task: block): bool {
+  return load(task + rt_job.GIVES) != 0 && !forsaken(task)
+}
+
+function lost(h: block, job: block): bool {
+  if (load(job) == 0) { return load(job + GOOD) == 0 || needed(load(job + TASK)) }
+  if (load(load(job) + layout.CAP) != load(job + BUDGET)) { return true }
+  if (load(job + GOOD) != 0) { return load(load(job) + layout.HELD) > rt_heap.room(h) }
+  return starved(job)
+}
+
+function starved(job: block): bool {
+  const what = load(job + FAILURE)
+  return what != 0 && (rt_text.alike(what, literal("out of memory")) != 0 || rt_text.alike(what, literal("stack overflow")) != 0)
+}
+
+function forsaken(task: block): bool {
+  return load32(task + layout.SHARED) == 1 && load(task + rt_job.WAITING) == 0 && load8(task + rt_job.SEEN) == 0 && !rt_job.apart(task)
+}
+
+function landed(h: block, state: block, pool: block, job: block) {
+  if (load(job + WHOLE) == 0 && lost(h, job)) { repeated(h, pool, job) }
+  learned(priced(pool, load(job + HOME)), load(job + SPENT))
+  if (load(job + GOOD) == 0) {
+    fallen(h, state, pool, job)
+    return
+  }
+  const task = load(job + TASK)
+  const f = load(job + HOME)
+  store(h + TEAM, -1)
+  const failure = rt_own.keep(load(job + FAILED))
+  const kept = load(task + rt_job.GIVES) != 0
+  const value = failure != 0 || !kept ? load(job + ANSWER) : forsaken(task) ? 0 : rt_own.keep(load(job + ANSWER))
+  store(h + TEAM, 0)
+  dropped(h, state, pool, job)
+  rt_job.recycle(h, f)
+  store(task + rt_job.FAULT, failure)
+  rt_job.settle(h, state, task, value)
+}
+
+function repeated(h: block, pool: block, job: block) {
+  if (load(job) != 0) { discard(load(job)) }
+  const count = load(job + 16)
+  rt_bytes.copy(job + GIVEN, job + GIVEN + count * 8, count * 8)
+  store(job + FAILURE, 0)
+  store(job + FAILED, 0)
+  store(job + GOOD, 0)
+  const left = wrung(h)
+  repaid(pool, job)
+  store(job + BUDGET, left)
+  store(job + WHOLE, 1)
+  worked(h, pool, 0, job)
+}
+
+function fallen(h: block, state: block, pool: block, job: block) {
+  const task = load(job + TASK)
+  store(h + TEAM, -1)
+  const what = rt_own.keep(load(job + FAILURE))
+  const where = rt_own.keep(load(job + PLACE))
+  store(h + TEAM, 0)
+  dropped(h, state, pool, job)
+  if (load(state + rt_job.FAULTS) == 0) { rt_fault.ended(h, what, where) }
+  rt_job.fell(h, state, task, what, where)
+}
+
+function dropped(h: block, state: block, pool: block, job: block) {
+  const after = load(job + AFTER)
+  const before = load(job + BEFORE)
+  store(before == 0 ? pool + POOL_FIRST : before + AFTER, after)
+  store(after == 0 ? pool + POOL_NEWEST : after + BEFORE, before)
+  store(pool + POOL_OUT, load(pool + POOL_OUT) - 1)
+  repaid(pool, job)
+  store(state + rt_job.OUT, load(state + rt_job.OUT) - 1)
+  store(pool + POOL_RESTED, rt_segment.tick())
+  const count = load(job + 16)
+  rt_job.disown(h, job + GIVEN + count * 8, count, load(job + HEAPS))
+  rt_share.lose(h, load(job + TASK))
+  const made = load(job)
+  const hand = load(job + HAND)
+  if (made == 0) {
+    rt_heap.free(h, job)
+    return
+  }
+  if (hand != 0 && load(made + layout.HELD) <= SMALL && (claim(hand + HAND_SPARE, 0) | claim(hand + HAND_KEPT, 0)) == 0) {
+    place(hand + HAND_SPARE, made)
+  } else {
+    discard(made)
+  }
+  rt_heap.free(h, job)
+}
+
+function gone(job: block): bool {
+  return load(load(job + TASK) + rt_job.FRAME) != load(job + HOME)
+}
+
+function landing(h: block, state: block) {
+  const pool = load(state + rt_job.POOL)
+  if (pool != 0 && load(pool + POOL_ENDS) != load(pool + POOL_SEEN)) { swept(h, state, pool) }
+}
+
+function swept(h: block, state: block, pool: block): bool {
+  store(pool + POOL_SEEN, claim(pool + POOL_ENDS, 0))
+  let found = false
+  let job = load(pool + POOL_FIRST)
+  while (job != 0) {
+    const rest = load(job + AFTER)
+    if (claim(job + TOLD, 0) != 0) {
+      if (gone(job)) {
+        dropped(h, state, pool, job)
+      } else if (load(job + LINED) == 0 && !rt_job.barred(state, load(job + TASK))) {
+        lined(state, job)
+        found = true
+      }
+    } else if (gone(job) && claim(job + DEAD, 0) == 0 && claim(job + DEAD, 1) == 0) {
+      const made = claim(job, 0)
+      if (made != 0) { place(made + layout.CAP, 1) }
+    }
+    job = rest
+  }
+  return found
+}
+
+function ready(state: block, task: block): bool {
+  const home = load(task + rt_job.FRAME)
+  return load(state + rt_job.OUT) != 0 && roamed(home) && claim(load(home + rt_job.STACK) + TOLD, 0) != 0
+}
+
+function away(state: block): block {
+  const pool = load(state + rt_job.POOL)
+  let job = pool == 0 ? 0 : load(pool + POOL_FIRST)
+  while (job != 0 && (gone(job) || load(job + LINED) != 0 || rt_job.barred(state, load(job + TASK)))) { job = load(job + AFTER) }
+  return job
+}
+
+function recalled(state: block): bool {
+  const job = away(state)
+  if (job != 0) { lined(state, job) }
+  return job != 0
+}
+
+function told(h: block, state: block, all: list) {
+  const pool = load(state + rt_job.POOL)
+  let job = pool == 0 ? 0 : load(pool + POOL_FIRST)
+  while (job != 0) {
+    if (!gone(job) && load(job + LINED) == 0) { rt_list.push(h, all, load(job + TASK)) }
+    job = load(job + AFTER)
+  }
+}
+
+function join(h: block, f: block, source: block, path: int, line: int, allowed: int, pc: int): int {
+  const state = load(h + rt_job.STATE)
+  if (load(state + rt_job.OUT) == 0) { return rt_job.join(h, f, source, path, line, allowed, pc) }
+  const pool = load(state + rt_job.POOL)
+  const home = load(source + rt_job.FRAME)
+  const job = pool != 0 && home != 0 && roamed(home) ? load(home + rt_job.STACK) : 0
+  const at = job != 0 && (load(state + rt_job.HOLD) | load(state + rt_job.OPEN) | load(source + rt_job.WAITING)) != 0
+  if (at) { awaited(h, state, pool, job) }
+  if (job != 0 && load(job + LINED) != 0) { rt_job.withdraw(state, source) }
+  if (at) { landed(h, state, pool, job) }
+  const joined = rt_job.join(h, f, source, path, line, allowed, pc)
+  if (job != 0 && !at) { lined(state, job) }
+  return joined
+}
+
+function resting(h: block, state: block, wait: number): number {
+  const pool = load(state + rt_job.POOL)
+  if (pool == 0 || load(pool + POOL_OUT) != 0) { return wait }
+  const quantum = load(state + rt_job.QUANTUM)
+  const spent = quantum == 0 ? 0 : (rt_segment.tick() - load(pool + POOL_RESTED)) / quantum
+  if (spent < rt_job.LINGER) { return wait < rt_job.LINGER - spent ? wait : rt_job.LINGER - spent }
+  const hands = load(pool + POOL_HANDS)
+  for (let i = 0; i < hands; i += 1) {
+    const hand = load(pool + POOL_TEAM + i * 8)
+    place(hand + HAND_STOP, 1)
+    rt_job.ring(hand)
+  }
+  for (let i = 0; i < hands; i += 1) {
+    const hand = load(pool + POOL_TEAM + i * 8)
+    rt_os.endHand(h, hand)
+    discard(load(hand + rt_job.PRIVATE_HEAP))
+    if (load(hand + HAND_SPARE) != 0) { discard(load(hand + HAND_SPARE)) }
+    if (load(hand + HAND_KEPT) != 0) { discard(load(hand + HAND_KEPT)) }
+    rt_heap.free(h, hand)
+  }
+  store(state + rt_job.POOL, 0)
+  rt_heap.free(h, pool)
+  return wait
 }

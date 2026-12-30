@@ -426,6 +426,9 @@ function settle(name: string, agent: crew.Agent, status: int, history: dialog.Tu
   } else {
     crew.writeSeatMeta(name)
   }
+  if (crewFollows.on() && crew.leftBy(name) != null) {
+    return
+  }
   boardSeam.settled(agent.id, name, settledOutcome.status, report, agent.description)
   boardSeam.saved()
   leaseDoor.finished(agent.id, status == 130)

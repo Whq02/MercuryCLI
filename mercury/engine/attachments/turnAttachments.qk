@@ -175,7 +175,7 @@ function workingSet(request: dialog.Request, seat: string, input: string | null)
   if (!opening(request.history)) {
     return []
   }
-  verificationState.markTreeSuspectAfterTurn()
+  verificationState.markTreeSuspect()
   return contextCapsule.getContextCapsuleAttachment(input, request.history, seat)
 }
 

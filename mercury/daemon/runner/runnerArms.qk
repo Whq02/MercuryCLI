@@ -209,6 +209,77 @@ function pauseGateArm(params: json.Value): json.Value uses files, shell, screen,
   return { kind: "map", map: { paused: { kind: "bool", bool: gate.paused }, parked: jsonvalue.number(gate.parked), changed: { kind: "bool", bool: changed } } }
 }
 
+function freesTheLead(mover: int): int uses shell, clock {
+  while (pauseGate.leadHolder() == mover) {
+    if (!pidAlive.pidAlive(mover)) {
+      pauseGate.freeLead()
+      return 0
+    }
+    clock.sleep(MOVER_LOOK_MS)
+  }
+  return 0
+}
+
+const LEAVES_LOOK_MS = 5000
+
+door function watchTheLead(mover: int) uses shell, clock {
+  jobs.kept(spawn freesTheLead(mover))
+}
+
+function crewFollowsArm(params: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
+  if (!(params is wireMethods.CrewFollowsParams)) {
+    const refusal = wireErrors.invalidParams("session/crew_follows", { kind: "list", list: [] })
+    fail refusal
+  }
+  if (processState.isSessionPersistenceDisabled()) {
+    const refusal = wireErrors.methodNotFound("session/crew_follows")
+    fail refusal
+  }
+  const live = runnerPorts.state()
+  if (live.record == "" || live.awaitingClaim || live.settling) {
+    const refusal = wireErrors.refused("this chat starts or ends now", "quiesce", new Map())
+    fail refusal
+  }
+  if (params.lets == true) {
+    pauseGate.freeLead()
+    return leadSays(false, false)
+  }
+  if (crewFollows.isAsked()) {
+    return leadSays(true, leftSoon())
+  }
+  const stands = !live.inFlight || pauseGate.leadStands()
+  if (!stands && !pauseGate.holdsLead()) {
+    pauseGate.holdLead(params.mover)
+    watchTheLead(params.mover)
+  }
+  if (!stands) {
+    crew.handOverForegroundCrewmates("moved")
+    return leadSays(false, false)
+  }
+  if (!transcriptsWriter.caughtUp(live.record)) {
+    return leadSays(false, false)
+  }
+  if (params.now != true) {
+    return leadSays(true, false)
+  }
+  crewFollows.asks()
+  runnerPorts.endWith(0, shell.here())
+  runnerPorts.interrupt(turnCut.MERCURY_MOVED.words)
+  return leadSays(true, leftSoon())
+}
+
+function leadSays(stands: bool, left: bool): json.Value {
+  return { kind: "map", map: { stands: jsonvalue.flag(stands), left: jsonvalue.flag(left) } }
+}
+
+function leftSoon(): bool uses clock {
+  const until = clock.awake() + LEAVES_LOOK_MS
+  while (!crewFollows.on() && clock.awake() < until) {
+    pace.beat(10, "the turn of the chat ends between two of its steps")
+  }
+  return crewFollows.on()
+}
+
 function leave(): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
   const live = runnerPorts.state()
   if (live.inFlight || live.record == "") {
@@ -389,6 +460,7 @@ function arm(method: string, asked: peer.Asked): json.Value uses files, shell, s
     case "shell/background": return backgroundShell()
     case "session/send_now": return sendNowArm()
     case "session/pause_gate": return pauseGateArm(asked.params)
+    case "session/crew_follows": return crewFollowsArm(asked.params)
     case "session/leave": return leave()
     case "session/quiesce": return quiesce(asked.params)
     case "session/rewind": return controlHandlers.handleRewindSession(asked.params)
@@ -405,4 +477,4 @@ function arm(method: string, asked: peer.Asked): json.Value uses files, shell, s
   fail refusal
 }
 
-const ARMED = ["initialize", "session/claim", "queue/check", "queue/add", "queue/withdraw", "turn/interrupt", "session/facts", "session/record", "schedule/roster", "session/set_model", "session/take_back_grant", "session/set_effort", "session/set_mode", "session/set_kit", "mcp/action", "mcp/tools", "shell/background", "session/send_now", "session/pause_gate", "session/leave", "session/quiesce", "session/rewind", "session/file_restore", "project/query", "session/board_post", "session/side_question", "agent/stop", "agent/compact", "agent/set_model", "agent/set_effort", "agent/resume"]
+const ARMED = ["initialize", "session/claim", "queue/check", "queue/add", "queue/withdraw", "turn/interrupt", "session/facts", "session/record", "schedule/roster", "session/set_model", "session/take_back_grant", "session/set_effort", "session/set_mode", "session/set_kit", "mcp/action", "mcp/tools", "shell/background", "session/send_now", "session/pause_gate", "session/crew_follows", "session/leave", "session/quiesce", "session/rewind", "session/file_restore", "project/query", "session/board_post", "session/side_question", "agent/stop", "agent/compact", "agent/set_model", "agent/set_effort", "agent/resume"]

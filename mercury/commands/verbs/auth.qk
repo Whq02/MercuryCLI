@@ -7,7 +7,7 @@ const GROUP: subcommands.Group = {
     {
       name: "login",
       args: "[family]",
-      words: "Sign in to a provider. Without a name, sign in to Anthropic",
+      words: "Sign in to a provider. Without a name, sign in to OpenAI",
       options: [
         { flags: "--email <email>", words: "The email address of the account" },
         { flags: "--sso", words: "Use single sign-on" },
@@ -162,7 +162,7 @@ function keyLogin(raw: string, family: string, key: string, coding: bool): int u
 
 function loginAction(operands: string[], given: Map<string, string[]>): int uses files, shell, screen, network, clock, random, secrets {
   const raw = operands.at(0) ?? ""
-  const family = raw.trim() == "" ? "anthropic" : normalizeTerminalAuthFamily(raw)
+  const family = raw.trim() == "" ? "openai" : normalizeTerminalAuthFamily(raw)
   if (family == null) {
     screen.error(unknownAuthFamilyMessage(raw))
     return 1
@@ -368,7 +368,7 @@ function statusAction(operands: string[], given: Map<string, string[]>): int use
       }
     }
     if (!loggedIn) {
-      lines.push(present.length > 0 ? `No Anthropic credential \u{2014} ${present.join(", ")} signed in; run: ${product.binaryName()} auth login to add Anthropic` : `Not signed in \u{2014} run: ${product.binaryName()} auth login`)
+      lines.push(present.length > 0 ? `No Anthropic credential \u{2014} ${present.join(", ")} signed in; run: ${product.binaryName()} auth login anthropic to add Anthropic` : `Not signed in \u{2014} run: ${product.binaryName()} auth login`)
     }
     for (const line of lines) {
       screen.print(line)

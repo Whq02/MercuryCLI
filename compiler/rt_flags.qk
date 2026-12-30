@@ -1,0 +1,194 @@
+function make(h: block, capacity: number): list {
+  const ptr: list = rt_heap.spare(h, layout.ITEMS + capacity)
+  store(ptr, layout.BYTES_SHAPE | layout.BORN << 32)
+  store(ptr + layout.LENGTH, 0)
+  store(ptr + layout.CAPACITY, capacity)
+  store(ptr + layout.DATA, ptr + layout.ITEMS)
+  return ptr
+}
+
+function get(ptr: list, index: number): int {
+  return load8(spot(ptr, index))
+}
+
+function spot(ptr: list, index: number): block {
+  if (index < 0 || index >= load(ptr + layout.LENGTH)) {
+    return rt_fail.bounds(index, load(ptr + layout.LENGTH))
+  }
+  return load(ptr + layout.DATA) + index
+}
+
+function push(h: block, ptr: list, value: int): int {
+  return add(ptr, value, h)
+}
+
+function add(ptr: list, value: int, h: block): int {
+  const length = load(ptr + layout.LENGTH)
+  if (length == load(ptr + layout.CAPACITY)) { ahead(h, ptr, 1) }
+  store8(load(ptr + layout.DATA) + length, value)
+  store(ptr + layout.LENGTH, length + 1)
+  return 0
+}
+
+function grow(h: block, ptr: list, capacity: number) {
+  store(ptr + layout.DATA, rt_heap.regrow(h, ptr, load(ptr + layout.CAPACITY), capacity))
+  store(ptr + layout.CAPACITY, capacity)
+}
+
+function room(h: block, ptr: list, need: number): block {
+  const capacity = load(ptr + layout.CAPACITY)
+  if (need > capacity) {
+    const doubled = capacity * 2 + 8
+    grow(h, ptr, need > doubled ? need : doubled)
+  }
+  return load(ptr + layout.DATA)
+}
+
+function ahead(h: block, ptr: list, more: number): block {
+  const length = load(ptr + layout.LENGTH)
+  if (more < 0 || more > rt_heap.WIDE - length) { return rt_heap.full(h, rt_heap.WIDE) }
+  return room(h, ptr, length + more)
+}
+
+function kept(ptr: list, value: int, h: block, limit: number): int {
+  const length = load(ptr + layout.LENGTH)
+  if (length < limit) { return add(ptr, value, h) }
+  const data = load(ptr + layout.DATA)
+  rt_bytes.copy(data, data + 1, length - 1)
+  store8(data + length - 1, value)
+  return 0
+}
+
+function keptAll(h: block, ptr: list, from: list, limit: number): int {
+  const count = load(from + layout.LENGTH)
+  const take = count > limit ? limit : count
+  const length = load(ptr + layout.LENGTH)
+  const keep = length > limit - take ? limit - take : length
+  if (ptr == from && keep == 0) { return 0 }
+  const src = ptr == from ? copy(h, from) : from
+  if (keep < length) {
+    const data = load(ptr + layout.DATA)
+    rt_bytes.copy(data, data + length - keep, keep)
+    store(ptr + layout.LENGTH, keep)
+  }
+  const at = room(h, ptr, keep + take) + keep
+  rt_bytes.copy(at, load(src + layout.DATA) + count - take, take)
+  store(ptr + layout.LENGTH, keep + take)
+  if (src != from) { rt_share.lose(h, src) }
+  return 0
+}
+
+function pop(h: block, ptr: list, scalar: int): int {
+  const length = load(ptr + layout.LENGTH)
+  if (length == 0) { return 0 }
+  const value = load8(load(ptr + layout.DATA) + length - 1)
+  store(ptr + layout.LENGTH, length - 1)
+  return scalar != 0 ? rt_heap.box(h, value) : value
+}
+
+function copy(h: block, ptr: list): list {
+  const capacity = load(ptr + layout.CAPACITY)
+  return filled(h, load(ptr + layout.DATA), load(ptr + layout.LENGTH), capacity > 8 ? capacity : 8)
+}
+
+function filled(h: block, from: block, count: number, capacity: number): list {
+  const out = make(h, capacity)
+  rt_bytes.copy(load(out + layout.DATA), from, count)
+  store(out + layout.LENGTH, count)
+  return out
+}
+
+function slice(h: block, ptr: list, start: number, end: number): list {
+  const size = load(ptr + layout.LENGTH)
+  const low = rt_text.clip(start, size)
+  const high = rt_text.clip(end, size)
+  const count = high > low ? high - low : 0
+  return filled(h, load(ptr + layout.DATA) + low, count, count)
+}
+
+function extend(h: block, ptr: list, from: list): int {
+  const length = load(ptr + layout.LENGTH)
+  const count = load(from + layout.LENGTH)
+  const at = room(h, ptr, length + count) + length
+  rt_bytes.copy(at, load(from + layout.DATA), count)
+  store(ptr + layout.LENGTH, length + count)
+  return 0
+}
+
+function spread(h: block, ptr: list, from: list): int {
+  const need = load(ptr + layout.LENGTH) + load(from + layout.LENGTH)
+  if (need > load(ptr + layout.CAPACITY)) { grow(h, ptr, need) }
+  return extend(h, ptr, from)
+}
+
+function find(ptr: list, value: int, from: int): int {
+  const length = load(ptr + layout.LENGTH)
+  const data = load(ptr + layout.DATA)
+  let i = from >= 0 ? from : length + from > 0 ? length + from : 0
+  while (i < length) {
+    if (load8(data + i) == value) { return i }
+    i += 1
+  }
+  return -1
+}
+
+function until(a: list, b: list): int {
+  const left = load(a + layout.LENGTH)
+  const right = load(b + layout.LENGTH)
+  const most = left < right ? left : right
+  const first = load(a + layout.DATA)
+  const second = load(b + layout.DATA)
+  let i = 0
+  while (i < most && load8(first + i) == load8(second + i)) { i += 1 }
+  return i
+}
+
+function values(h: block, ptr: map): list {
+  const settled = rt_map.settle(ptr)
+  return narrowed(h, load(settled + layout.VALUES), load(settled + layout.LENGTH))
+}
+
+function narrowed(h: block, words: block, count: number): list {
+  const out = make(h, count)
+  narrow(load(out + layout.DATA), words, count)
+  store(out + layout.LENGTH, count)
+  return out
+}
+
+function narrow(data: block, words: block, count: number) {
+  for (let i = 0; i < count; i += 1) { store8(data + i, load(words + i * 8)) }
+}
+
+function widen(words: block, data: block, count: number) {
+  for (let i = 0; i < count; i += 1) { store(words + i * 8, load8(data + i)) }
+}
+
+function words(h: block, ptr: list): list {
+  const count = load(ptr + layout.LENGTH)
+  const out = rt_list.make(h, 0, count)
+  widen(load(out + layout.DATA), load(ptr + layout.DATA), count)
+  store(out + layout.LENGTH, count)
+  return out
+}
+
+function sort(h: block, ptr: list, f: int, owned: int): int {
+  const size = load(ptr + layout.LENGTH)
+  const from = load(ptr + layout.DATA)
+  let i = 1
+  while (i < size && !rt_sequence.after(f, -1, load8(from + i - 1), load8(from + i))) { i += 1 }
+  if (i >= size) { return owned == 1 ? ptr : rt_share.gain(ptr) }
+  const out = owned == 1 ? ptr : slice(h, ptr, 0, size)
+  const data = load(out + layout.DATA)
+  if (f == 0) {
+    let set = 0
+    for (let k = 0; k < size; k += 1) { set += load8(data + k) }
+    for (let k = 0; k < size; k += 1) { store8(data + k, k < size - set ? 0 : 1) }
+    return out
+  }
+  const words = rt_heap.spare(h, size * 8)
+  widen(words, data, size)
+  rt_sequence.order(h, words, size, f, -1)
+  narrow(data, words, size)
+  rt_heap.free(h, words)
+  return out
+}

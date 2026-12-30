@@ -27,7 +27,49 @@ door function dot(a: int, b: int, n: int): float uses shell {
   return system.dot(a, b, n)
 }
 
+door function multiply(a: int, b: int, out: int, n: int) uses shell {
+  system.mulf32(a, b, out, n)
+}
+
+door function scale(x: int, factor: float, out: int, n: int) uses shell {
+  for (let i = 0; i < n; i += 1) { system.setReal(out + 4 * i, 4, system.real(x + 4 * i, 4) * factor) }
+}
+
+door function subtract(a: int, b: int, out: int, n: int) uses shell {
+  for (let i = 0; i < n; i += 1) { system.setReal(out + 4 * i, 4, system.real(a + 4 * i, 4) - system.real(b + 4 * i, 4)) }
+}
+
+door function smaller(a: int, b: int, out: int, n: int) uses shell {
+  for (let i = 0; i < n; i += 1) { system.setReal(out + 4 * i, 4, Math.min(system.real(a + 4 * i, 4), system.real(b + 4 * i, 4))) }
+}
+
+door function larger(a: int, b: int, out: int, n: int) uses shell {
+  for (let i = 0; i < n; i += 1) { system.setReal(out + 4 * i, 4, Math.max(system.real(a + 4 * i, 4), system.real(b + 4 * i, 4))) }
+}
+
+door function clamp(x: int, low: float, high: float, out: int, n: int) uses shell {
+  for (let i = 0; i < n; i += 1) { system.setReal(out + 4 * i, 4, Math.min(Math.max(system.real(x + 4 * i, 4), low), high)) }
+}
+
+door function smallest(x: int, n: int): float uses shell {
+  return system.minf32(x, n)
+}
+
+door function largest(x: int, n: int): float uses shell {
+  return system.maxf32(x, n)
+}
+
+door function bytes(x: int, out: int, n: int) uses shell {
+  system.clampf32(x, out, n)
+}
+
+const FEW = 100
+
 door function gemm(a: int, b: int, out: int, m: int, n: int, k: int, lda: int, ldb: int, ldc: int, transposeB: bool, alpha: float) uses files, shell {
+  if (m * n * k <= FEW) {
+    little(a, b, out, m, n, k, lda, ldb, ldc, transposeB, alpha)
+    return
+  }
   const blas = accelerate("cblas_sgemm")
   if (blas != 0) {
     system.call(blas, "ppppppfppppfpp>v", [101, 111, transposeB ? 112 : 111, m, n, k, a, lda, b, ldb, out, ldc], [alpha, 0.0])
@@ -36,8 +78,84 @@ door function gemm(a: int, b: int, out: int, m: int, n: int, k: int, lda: int, l
   system.gemm(a, b, out, m, n, k, lda, ldb, ldc, transposeB, alpha)
 }
 
+door function little(a: int, b: int, out: int, m: int, n: int, k: int, lda: int, ldb: int, ldc: int, transposeB: bool, alpha: float) uses shell {
+  const step = transposeB ? 4 : 4 * ldb
+  const next = transposeB ? 4 * ldb : 4
+  for (let row = 0; row < m; row += 1) {
+    const from = a + 4 * lda * row
+    if (k == 4) {
+      const to = out + 4 * ldc * row
+      const x = system.real(from, 4) * alpha
+      const y = system.real(from + 4, 4) * alpha
+      const z = system.real(from + 8, 4) * alpha
+      const w = system.real(from + 12, 4) * alpha
+      for (let col = 0; col < n; col += 1) {
+        const with = b + next * col
+        system.setReal(to + 4 * col, 4, x * system.real(with, 4) + y * system.real(with + step, 4) + z * system.real(with + 2 * step, 4) + w * system.real(with + 3 * step, 4))
+      }
+      continue
+    }
+    for (let col = 0; col < n; col += 1) {
+      const with = b + next * col
+      let sum = 0.0
+      for (let i = 0; i < k; i += 1) { sum += system.real(from + 4 * i, 4) * system.real(with + step * i, 4) }
+      system.setReal(out + 4 * (ldc * row + col), 4, sum * alpha)
+    }
+  }
+}
+
 door function matmul(a: int, b: int, out: int, m: int, n: int, k: int) uses files, shell {
   gemm(a, b, out, m, n, k, k, k, n, true, 1.0)
+}
+
+const HALF_TILE = 8
+const MAX_BYTES = 9223372036854775807
+
+function halfBytes(rows: int, depth: int): int {
+  if (rows <= 0 || depth <= 0) { return 0 }
+  if (rows > MAX_BYTES / 4 / depth - HALF_TILE) { return MAX_BYTES }
+  return 4 * (rows + HALF_TILE) * depth
+}
+
+door function matmulHalf(x: int, weights: int, out: int, rows: int, cols: int, depth: int, work: int) uses shell {
+  halfProduct(x, weights, out, rows, cols, depth, work, false)
+}
+
+door function matmulHalfNative(x: int, weights: int, out: int, rows: int, cols: int, depth: int, work: int) uses shell {
+  halfProduct(x, weights, out, rows, cols, depth, work, true)
+}
+
+door function halfProduct(x: int, weights: int, out: int, rows: int, cols: int, depth: int, work: int, native: bool) uses shell {
+  if (rows <= 0 || cols <= 0 || depth < 0 || cols > MAX_BYTES / 4 / rows) { return }
+  if (depth == 0) {
+    for (let i = 0; i < rows * cols; i += 1) {
+      system.setReal(out + 4 * i, 4, 0.0)
+    }
+    return
+  }
+  if (halfBytes(rows, depth) == MAX_BYTES || cols > MAX_BYTES / 2 / depth) { return }
+  if (native && system.gemmHalf(x, weights, out, rows, cols, depth, work)) { return }
+  const tile = work + 4 * rows * depth
+  for (let i = 0; i < rows * depth; i += 1) {
+    system.setReal(work + 4 * i, 4, f16(system.real(x + 4 * i, 4)))
+  }
+  for (let c = 0; c < cols; c += HALF_TILE) {
+    const left = cols - c
+    const first = native && rows >= 4 && c > 0 && left < HALF_TILE ? c - left % 2 : c
+    const count = left < HALF_TILE ? cols - first : HALF_TILE
+    system.expandHalf(weights + 2 * first * depth, tile, count * depth)
+    if (native) {
+      system.gemm(work, tile, out + 4 * first, rows, count, depth, depth, depth, cols, true, 1.0)
+    } else if (rows < count) {
+      for (let r = 0; r < rows; r += 1) {
+        system.gemm(tile, work + 4 * r * depth, out + 4 * (r * cols + first), count, 1, depth, depth, 1, 1, false, 1.0)
+      }
+    } else {
+      for (let j = 0; j < count; j += 1) {
+        system.gemm(work, tile + 4 * j * depth, out + 4 * (first + j), rows, 1, depth, depth, 1, cols, false, 1.0)
+      }
+    }
+  }
 }
 
 door function add(a: int, b: int, out: int, n: int) uses shell {

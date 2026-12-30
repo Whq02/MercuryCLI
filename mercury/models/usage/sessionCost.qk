@@ -117,7 +117,10 @@ function recordAttempt(requested: string, reply: dialog.Reply, startedAtMs: int,
   const current: modelOverrides.Snapshot | null = read.ok ? read.value : null
   const pricedAs = pricingModel(requested, reply.served, current)
   const model = routeLaw.declaredRouteOf(pricedAs) == routeLaw.declaredRouteOf(requested) ? pricedAs : requested
-  const stated = statedCostUSD(told.statedCost ?? "")
+  return charge(credential, pricedAs, model, usage, statedCostUSD(told.statedCost ?? ""), workload, current)
+}
+
+function charge(credential: string | null, pricedAs: string, model: string, usage: modelCost.UsageLike, stated: float | null, workload: string | null, current: modelOverrides.Snapshot | null): ReplyCharge uses files, shell, screen, clock, random, secrets {
   const price = catch billedPrice(credential, pricedAs, usage, stated, current)
   if (price.ok) {
     const settled = catch addToTotalSessionCost(price.value.costUSD, usage, model, price.value.basis, credential, workload, current)
@@ -198,6 +201,7 @@ function restoreCostStateForSession(sessionId: string, transcriptPath: string | 
   let rebuilt: usageRollup.TranscriptUsageRollup | null = null
   if (path != null) {
     const rollup = usageRollup.rollupSessionUsage(usageRollup.sources(path, sessionId), spent)
+    usageRollup.keepSeats(rollup.seats ?? new Map())
     if (rollup.responses > 0) {
       rebuilt = rollup
     }

@@ -111,7 +111,7 @@ Memory has no server. The files stay on your computer, and Mercury searches them
 
 - the names of the topics and all rules, when each chat starts
 - the facts that match your first prompt, up to 4,000 characters
-- the title and the last request of the previous chat in this project
+- the title and the last request of the previous chat in this project, if its file is available
 - each fact that the model finds when it searches during the chat
 
 If a text must not leave your computer, use a [local model](LLM-HOST.md) or do not save it.

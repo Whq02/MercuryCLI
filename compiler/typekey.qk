@@ -453,7 +453,7 @@ function qualify(mut t: schema.Tree, mut b: schema.Table, node: int, module: str
     diag.reject(t, b, node, `write a type here: ${qualified} is not one`)
     return 0
   }
-  b.unnamed.delete(decl)
+  reachProof.use(t, b, decl, node, module)
   let made = 0
   if (t.nodes[decl].target == ALIAS) {
     if (node >= 0 && t.recordPaths.has(decl)) { t.recordPaths.set(node, decl) }
@@ -668,7 +668,7 @@ function settle(mut t: schema.Tree, mut b: schema.Table) {
       const site = t.nodes[id].kids[kind == tag.FN ? 1 : 0]
       const text = t.nodes[site].text
       const decl = b.symbols.get(text)
-      if (decl != null) { b.unnamed.delete(decl) }
+      if (decl != null) { reachProof.use(t, b, decl, site, module) }
       const made = decl != null && t.nodes[decl].tag == tag.TYPE_DECL && !ast.typeDeclNullable(t, decl) && t.nodes[decl].target != ALIAS ? t.nodes[decl].ty : qualify(t, b, site, module, text)
       t.nodes[id].ty = made
     }

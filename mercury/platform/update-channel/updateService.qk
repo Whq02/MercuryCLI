@@ -147,7 +147,8 @@ function acquireAndActivate(roots: installLayout.LayoutRoots, progress: Progress
   try {
     return activate(roots, progress, check, allowUnsigned, quiet, staging)
   } catch (e: files.NotFound | files.Denied) {
-    return refused("staging", prompts.adapterNotWritten(e.path, e.kind == "Denied" ? e.code : ""), `${NOTHING_ACTIVATED_WORDS}; free disk space and rerun \`${rerun()}\``, true)
+    const code = e.kind == "Denied" ? e.code : ""
+    return refused("staging", prompts.adapterNotWritten(e.path, code), `${NOTHING_ACTIVATED_WORDS}; ${installLayout.writeRemedy(roots, e.path, code)} and rerun \`${rerun()}\``, true)
   } finally {
     folders.remove(staging) catch {}
     installLayout.releaseUpdateLock(lock.lock)
@@ -211,7 +212,7 @@ function activate(roots: installLayout.LayoutRoots, progress: Progress, check: C
       return refused("staged-smoke", `staged smoke failed: ${installed.note}`, `${NOTHING_ACTIVATED_WORDS}; report this build`, false)
     }
     if (installed.stage == "staging") {
-      return refused("staging", `staging into the versions directory failed: ${installed.note}`, `${NOTHING_ACTIVATED_WORDS}; free disk space and rerun \`${rerun()}\``, false)
+      return refused("staging", `staging into the versions directory failed: ${installed.note}`, `${NOTHING_ACTIVATED_WORDS}; ${installed.remedy} and rerun \`${rerun()}\``, false)
     }
     if (installed.stage == "pointer") {
       return refused("pointer", `pointer selection failed: ${installed.note}`, installed.held != "" ? installLayout.pointerHeldRemedy(rerun()) : `the active installation is unchanged; rerun \`${rerun()}\``, true)

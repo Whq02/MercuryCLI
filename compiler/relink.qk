@@ -27,6 +27,14 @@ function saved(p: schema.Piece, flags: int, mut pool: Map<string, int>): string 
   return arena shelf.bytesText(out)
 }
 
+function start(a: schema.Code, name: string): int {
+  const outer = a.names.get(name)
+  const inner = a.names.get(intelCall.entry(name))
+  const first = outer == null ? -1 : a.labels[outer]
+  const second = inner == null ? -1 : a.labels[inner]
+  return second < 0 || first >= 0 && first < second ? first : second
+}
+
 function expressions(mut object: ObjectFile, a: schema.Code, program: schema.Program) {
   let pool: Map<string, int> = new Map()
   for (const text of object.literals) { shelf.intern(pool, text) }
@@ -38,9 +46,8 @@ function expressions(mut object: ObjectFile, a: schema.Code, program: schema.Pro
     for (const word of p.ops) {
       if ((word & 127) != opcode.BINARY || word >> 32 == 0) { continue }
       if (index < 0) {
-        const label = a.names.get(p.name)
-        if (label == null || a.labels[label] < 0) { break }
-        at = a.labels[label]
+        at = start(a, p.name)
+        if (at < 0) { break }
         const flags = common | (a.checked.has("") || a.checked.has(p.name) ? 4 : 0)
         const data = saved(p, flags, pool)
         index = shelf.intern(pool, data)
@@ -85,7 +92,7 @@ function emitted(object: ObjectFile, index: int, changes: Map<int, string>, prio
   let checked: Map<string, bool> = new Map()
   if ((flags & 4) != 0) { checked.set(name, true) }
   const program: schema.Program = { functions: [p], shapes: [], scheduled: false, own: false, views: dwarfvalues.table() }
-  const input: assemblyBatch.Input = { program: program, target: target, checked: checked, counts: (flags & 1) != 0, workers: (flags & 2) != 0, trace: true, stamp: object.stamp }
+  const input: assemblyBatch.Input = { bodies: inline.empty(), program: program, target: target, checked: checked, counts: (flags & 1) != 0, workers: (flags & 2) != 0, trace: true, stamp: object.stamp, spoils: new Map() }
   return assemblyBatch.part(input, { first: 0, end: 1 })
 }
 

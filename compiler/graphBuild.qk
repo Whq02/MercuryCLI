@@ -1,0 +1,682 @@
+type Plan = { from: int[], to: int[], falls: int[], spot: int[], fails: int, taken: bool[], held: bool[] }
+
+type State = { cur: int[], undo: int[], ends: int[][], slotPhis: int[][], stackPhis: int[][], opened: bool[], zero: int, flagged: int, at: int, raw: bool }
+
+const OUT = "rt_fault.arm"
+const HANDMADE = ["rt_num.widen", "rt_num.whole", "rt_arena.claim", "rt_arena.rest", "rt_arena.place", "rt_segment.tick", "rt_heap.clear", "rt_bytes.copy", parallel.START]
+
+function closed(name: string): bool {
+  if (!name.startsWith("rt_")) { return name.startsWith("@callback") || nativeAbi.handmade(name) || name == jobs.STEP || name == "math.sqrt" }
+  if (name.startsWith("rt_fault.") && !known.watches(name) || name.startsWith("rt_vector.") || name.startsWith("rt_native.") || name.startsWith("rt_os.")) { return true }
+  return HANDMADE.indexOf(name) >= 0
+}
+
+function able(p: schema.Piece): bool {
+  return barrier(p) == ""
+}
+
+function barrier(p: schema.Piece): string {
+  if (closed(p.name)) { return "a part of the runtime that is written by hand" }
+  for (let i = 0; i < p.ops.length; i += 1) {
+    const code = p.ops[i] & 127
+    if (code == opcode.CALL) {
+      const text = ilist.text(p, p.ops[i])
+      if (text == OUT) { return "it catches a Fault" }
+      if (text.startsWith("rt_vector.")) { return `it calls ${text}` }
+    } else if (code == opcode.INTR) {
+      const text = ilist.text(p, p.ops[i])
+      if (text == "syscall" || text == "carry" || text == "borrow" || text == "adds" || text == "adc" || text == "adcs" || text == "subs" || text == "sbc" || text == "sbcs" || text == "carried" || text == "borrowed") { return `it uses ${text}` }
+    } else if (code == opcode.STACK) {
+      return "it reads the stack"
+    } else if (code == opcode.HOLD) {
+      return "it holds a place for a job"
+    } else if (code == opcode.SPAWN) {
+      return "it spawns"
+    } else if (code == opcode.NAMED) {
+      return "it calls a function by its name"
+    } else if (code == opcode.AWAIT) {
+      return "it awaits"
+    } else if (code == opcode.CHECK) {
+      const prior = i == 0 ? 0 : p.ops[i - 1] & 127
+      if (prior != opcode.CALL && prior != opcode.INTR && prior != opcode.FLAG) { return "a check that follows no call" }
+    } else if (code == opcode.FLAG && (i + 1 == p.ops.length || (p.ops[i + 1] & 127) != opcode.CHECK)) {
+      return "a flag that no check follows"
+    }
+  }
+  return ""
+}
+
+function plan(mut g: graph.Graph, p: schema.Piece): Plan {
+  let out: Plan = { from: [0], to: [-1], falls: [-1], spot: graph.blanks(g, p.labels), fails: -1, taken: [], held: [] }
+  for (let k = 0; k < p.slots; k += 1) {
+    out.taken.push(false)
+    out.held.push(false)
+  }
+  for (const slot of holds.watched(p)) { out.held[slot] = true }
+  let now = 0
+  let live = true
+  let bare = false
+  for (let i = 0; i < p.ops.length; i += 1) {
+    const code = p.ops[i] & 127
+    const n = p.ops[i] >> 32
+    if (code == opcode.LABEL) {
+      if (!live || !bare) {
+        const fresh = out.from.length
+        if (live) {
+          out.to[now] = i
+          out.falls[now] = fresh
+        }
+        out.from.push(i + 1)
+        out.to.push(-1)
+        out.falls.push(-1)
+        now = fresh
+        live = true
+        bare = true
+      }
+      out.spot[n] = now
+      continue
+    }
+    if (!live) { continue }
+    if (code == opcode.LINE) { continue }
+    bare = false
+    if (code == opcode.ADDR) { out.taken[n] = true }
+    if (code == opcode.JUMP || code == opcode.RETURN || code == opcode.RAISE || leaves(p, p.ops[i])) {
+      out.to[now] = i + 1
+      live = false
+    } else if (code == opcode.ZERO || code == opcode.CHECK) {
+      const fresh = out.from.length
+      out.to[now] = i + 1
+      out.falls[now] = fresh
+      out.from.push(i + 1)
+      out.to.push(-1)
+      out.falls.push(-1)
+      now = fresh
+      bare = true
+      if (code == opcode.CHECK && n < 0) { out.fails = 0 }
+    }
+  }
+  if (live) { out.to[now] = p.ops.length }
+  if (out.fails == 0) {
+    out.fails = out.from.length
+    out.from.push(-1)
+    out.to.push(-1)
+    out.falls.push(-1)
+  }
+  return out
+}
+
+function leaves(p: schema.Piece, word: int): bool {
+  return (word & 127) == opcode.CALL && ilist.text(p, word) == "rt_fault.thrown"
+}
+
+function connect(mut g: graph.Graph, p: schema.Piece, plan: Plan) {
+  const size = plan.from.length
+  g.first = graph.blanks(g, size)
+  g.last = graph.blanks(g, size)
+  g.s0 = graph.blanks(g, size)
+  g.s1 = graph.blanks(g, size)
+  for (let b = 0; b < size; b += 1) {
+    g.preds.push([])
+    g.cold.push(false)
+  }
+  for (let b = 0; b < plan.from.length; b += 1) {
+    if (b == plan.fails) {
+      g.cold[b] = true
+      continue
+    }
+    const last = plan.to[b] > plan.from[b] ? p.ops[plan.to[b] - 1] : opcode.CONST
+    const code = last & 127
+    const n = last >> 32
+    if (code == opcode.JUMP) {
+      g.s0[b] = plan.spot[n]
+    } else if (code == opcode.ZERO) {
+      g.s0[b] = plan.falls[b]
+      if (plan.spot[n] != plan.falls[b]) { g.s1[b] = plan.spot[n] }
+    } else if (code == opcode.CHECK) {
+      g.s0[b] = n < 0 ? plan.fails : plan.spot[n]
+      g.s1[b] = plan.falls[b]
+      if (g.s0[b] == g.s1[b]) { g.error = "a failure and a result meet in one place" }
+    } else if (code != opcode.RETURN && code != opcode.RAISE && !leaves(p, last)) {
+      g.s0[b] = plan.falls[b]
+      if (plan.falls[b] < 0) { g.error = "the last step falls out of the function" }
+    }
+  }
+  graph.walk(g)
+  for (const b of g.order) {
+    if (g.s0[b] >= 0) { g.preds[g.s0[b]].push(b) }
+    if (g.s1[b] >= 0) { g.preds[g.s1[b]].push(b) }
+  }
+  const count = g.first.length
+  if (p.turns.length > 0) {
+    for (let h = 0; h < count; h += 1) {
+      if (g.rank[h] >= 0 && g.preds[h].length > 2) { met(g, h) }
+    }
+  }
+  for (let b = 0; b < count; b += 1) {
+    if (g.rank[b] < 0 || g.s1[b] < 0) { continue }
+    if (g.preds[g.s0[b]].length > 1) { g.s0[b] = between(g, b, g.s0[b]) }
+    if (g.preds[g.s1[b]].length > 1) { g.s1[b] = between(g, b, g.s1[b]) }
+  }
+}
+
+function met(mut g: graph.Graph, h: int) {
+  let ways = 0
+  for (const p of g.preds[h]) {
+    if (g.rank[p] < g.rank[h]) { ways += 1 }
+  }
+  if (ways < 2 || ways == g.preds[h].length) { return }
+  const before = graph.block(g)
+  g.s0[before] = h
+  let turns: int[] = []
+  for (const p of g.preds[h]) {
+    if (g.rank[p] >= g.rank[h]) {
+      turns.push(p)
+      continue
+    }
+    if (g.s0[p] == h) { g.s0[p] = before }
+    if (g.s1[p] == h) { g.s1[p] = before }
+    g.preds[before].push(p)
+  }
+  turns.push(before)
+  g.preds[h] = turns
+}
+
+function rare(mut g: graph.Graph, b: int) {
+  g.cold[b] = true
+  for (const to of [g.s0[b], g.s1[b]]) {
+    if (to >= 0 && g.preds[to].length == 1) { g.cold[to] = true }
+  }
+}
+
+function between(mut g: graph.Graph, from: int, to: int): int {
+  const id = graph.block(g)
+  g.s0[id] = to
+  g.preds[id].push(from)
+  g.cold[id] = g.cold[to]
+  const at = g.preds[to].indexOf(from)
+  g.preds[to][at] = id
+  return id
+}
+
+function frontier(g: graph.Graph): int[][] {
+  let edges: int[][] = []
+  for (let b = 0; b < g.first.length; b += 1) { edges.push([]) }
+  for (const b of g.order) {
+    if (g.preds[b].length < 2) { continue }
+    for (const p of g.preds[b]) {
+      let at = p
+      while (at != g.idom[b]) {
+        const have = edges[at].length
+        if (have == 0 || edges[at][have - 1] != b) { edges[at].push(b) }
+        at = g.idom[at]
+      }
+    }
+  }
+  return edges
+}
+
+function place(mut g: graph.Graph, p: schema.Piece, plan: Plan, mut s: State) {
+  const count = g.first.length
+  let joins = false
+  for (let b = 0; b < count; b += 1) {
+    s.slotPhis.push([])
+    s.stackPhis.push([])
+    s.opened.push(false)
+    s.ends.push([])
+    if (g.preds[b].length > 1) { joins = true }
+  }
+  if (!joins) { return }
+  let useHead = graph.blanks(g, p.slots)
+  let defHead = graph.blanks(g, p.slots)
+  let lastDef = graph.blanks(g, p.slots)
+  let lastUse = graph.blanks(g, p.slots)
+  let link: int[] = []
+  let where: int[] = []
+  for (const b of g.order) {
+    if (b >= plan.from.length || b == plan.fails) { continue }
+    for (let i = plan.from[b]; i < plan.to[b]; i += 1) {
+      const code = p.ops[i] & 127
+      const n = p.ops[i] >> 32
+      if (code == opcode.LOAD && !plan.taken[n] && lastDef[n] != b && lastUse[n] != b) {
+        lastUse[n] = b
+        link.push(useHead[n])
+        where.push(b)
+        useHead[n] = where.length - 1
+      } else if (code == opcode.SAVE && !plan.taken[n] && lastDef[n] != b) {
+        lastDef[n] = b
+        link.push(defHead[n])
+        where.push(b)
+        defHead[n] = where.length - 1
+      }
+    }
+  }
+  const edges = frontier(g)
+  let live = graph.blanks(g, count)
+  let defined = graph.blanks(g, count)
+  let placed = graph.blanks(g, count)
+  for (let k = 0; k < p.slots; k += 1) {
+    if (defHead[k] < 0 || useHead[k] < 0) { continue }
+    let work: int[] = []
+    for (let at = defHead[k]; at >= 0; at = link[at]) {
+      defined[where[at]] = k
+      work.push(where[at])
+    }
+    let reach: int[] = []
+    for (let at = useHead[k]; at >= 0; at = link[at]) { reach.push(where[at]) }
+    while (reach.length > 0) {
+      const b = reach[reach.length - 1]
+      reach.pop()
+      if (live[b] == k) { continue }
+      live[b] = k
+      for (const from of g.preds[b]) {
+        if (live[from] != k && defined[from] != k) { reach.push(from) }
+      }
+    }
+    while (work.length > 0) {
+      const b = work[work.length - 1]
+      work.pop()
+      for (const to of edges[b]) {
+        if (placed[to] == k || live[to] != k) { continue }
+        placed[to] = k
+        s.slotPhis[to].push(phi(g, g.preds[to].length, k))
+        work.push(to)
+      }
+    }
+  }
+}
+
+function phi(mut g: graph.Graph, ways: int, slot: int): int {
+  const id = graph.node(g, graph.PHI, graph.INT, -1, -1, slot, 0)
+  g.x[id] = g.pool.length
+  g.k[id] = ways
+  for (let i = 0; i < ways; i += 1) { g.pool.push(-1) }
+  return id
+}
+
+function change(mut s: State, slot: int, value: int) {
+  s.undo.push(slot)
+  s.undo.push(s.cur[slot])
+  s.cur[slot] = value
+}
+
+function give(mut g: graph.Graph, mut s: State, b: int, to: int, stack: int[]) {
+  if (to < 0) { return }
+  if (g.preds[to].length < 2) {
+    s.ends[b] = stack
+    return
+  }
+  if (!s.opened[to]) {
+    s.opened[to] = true
+    for (let i = 0; i < stack.length; i += 1) { s.stackPhis[to].push(phi(g, g.preds[to].length, -1)) }
+  }
+  if (s.stackPhis[to].length != stack.length) {
+    g.error = "two ways to one place hold a different number of values"
+    return
+  }
+  const way = g.preds[to].indexOf(b)
+  for (let i = 0; i < stack.length; i += 1) { g.pool[g.x[s.stackPhis[to][i]] + way] = stack[i] }
+  for (const id of s.slotPhis[to]) {
+    const value = s.cur[g.n[id]]
+    g.pool[g.x[id] + way] = value < 0 ? s.zero : value
+  }
+}
+
+function made(p: schema.Piece): graph.Graph {
+  return prepared(p, { zeros: [], missing: [] })
+}
+
+function prepared(p: schema.Piece, buffers: graph.Buffers): graph.Graph {
+  let g = graph.empty(p.name, p.argc, p.slots)
+  g.buffers = buffers
+  graph.reserve(g, p.ops.length)
+  const lay = plan(g, p)
+  connect(g, p, lay)
+  if (g.error != "") { return g }
+  if (g.first.length != g.rank.length) { graph.walk(g) }
+  const preorder = graph.dominate(g)
+  graph.loops(g)
+  let s: State = { cur: graph.blanks(g, p.slots), undo: [], ends: [], slotPhis: [], stackPhis: [], opened: [], zero: -1, flagged: -1, at: 0, raw: p.name.startsWith("rt_") }
+  g.paths.push("")
+  g.rows.push(0)
+  place(g, p, lay, s)
+  s.zero = graph.put(g, 0, graph.CONST, graph.INT, -1, -1, 0, 0)
+  g.held = holds.watched(p)
+  for (let k = 0; k < p.slots; k += 1) {
+    if (lay.taken[k]) { g.framed = true }
+  }
+  for (let k = 0; k < p.argc; k += 1) {
+    if (!lay.taken[k]) { s.cur[k] = graph.put(g, 0, graph.PARAM, graph.INT, -1, -1, k, 0) }
+  }
+  let undone: int[] = []
+  let prior = 0
+  for (const b of preorder) {
+    while (prior != g.idom[b]) {
+      const limit = undone[undone.length - 1]
+      while (s.undo.length > limit) {
+        const last = s.undo.length
+        s.cur[s.undo[last - 2]] = s.undo[last - 1]
+        s.undo.pop()
+        s.undo.pop()
+      }
+      undone.pop()
+      prior = g.idom[prior]
+    }
+    undone.push(s.undo.length)
+    fill(g, p, lay, s, b)
+    if (g.error != "") { break }
+    prior = b
+  }
+  return g
+}
+
+function mark(mut g: graph.Graph, p: schema.Piece, word: int): int {
+  const path = ilist.text(p, word)
+  const row = ilist.value(p, word)
+  const last = g.rows.length - 1
+  if (g.rows[last] == row && g.paths[last] == path) { return last }
+  g.paths.push(path)
+  g.rows.push(row)
+  return last + 1
+}
+
+function fill(mut g: graph.Graph, p: schema.Piece, plan: Plan, mut s: State, b: int) {
+  let stack: int[] = []
+  for (const id of s.slotPhis[b]) {
+    graph.append(g, b, id)
+    change(s, g.n[id], id)
+  }
+  if (g.preds[b].length > 1) {
+    for (const id of s.stackPhis[b]) {
+      graph.append(g, b, id)
+      stack.push(id)
+    }
+  } else if (g.preds[b].length == 1) {
+    stack = s.ends[g.preds[b][0]]
+    const from = g.preds[b][0]
+    if (from < plan.from.length && from != plan.fails && (p.ops[plan.to[from] - 1] & 127) == opcode.CHECK && plan.to[from] > plan.from[from] && g.s0[from] == b) {
+      stack = [g.a[g.last[from]]]
+    }
+  }
+  if (b == plan.fails) {
+    graph.put(g, b, graph.RAISE, graph.VOID, stack[0], -1, 0, 0)
+    return
+  }
+  if (b >= plan.from.length) {
+    graph.put(g, b, graph.JUMP, graph.VOID, -1, -1, 0, 0)
+    give(g, s, b, g.s0[b], stack)
+    return
+  }
+  let closed = false
+  for (let i = plan.from[b]; i < plan.to[b] && g.error == ""; i += 1) {
+    const word = p.ops[i]
+    const code = word & 127
+    if (code == opcode.LINE) {
+      s.at = mark(g, p, word)
+      continue
+    }
+    if (code == opcode.LABEL) { continue }
+    const n = ilist.value(p, word)
+    const at = s.at
+    switch (code) {
+      case opcode.CONST:
+        stack.push(known.number(g, b, n, at))
+      case opcode.HEAP:
+        stack.push(graph.put(g, b, graph.HEAP, graph.INT, -1, -1, 0, at))
+      case opcode.DATA:
+        const words = graph.put(g, b, graph.DATA, graph.INT, -1, -1, graph.name(g, ilist.text(p, word)), at)
+        g.m[words] = n
+        stack.push(words)
+      case opcode.SHAPE:
+        const shape = graph.put(g, b, graph.SHAPE, graph.INT, -1, -1, n, at)
+        if (ilist.text(p, word) == "flat") { g.f[shape] = owning.FLAT }
+        stack.push(shape)
+      case opcode.FUNC:
+        stack.push(graph.put(g, b, graph.FUNC, graph.INT, -1, -1, graph.name(g, ilist.text(p, word)), at))
+      case opcode.ADDR:
+        stack.push(graph.put(g, b, graph.SLOT, graph.INT, -1, -1, n, at))
+      case opcode.LOAD:
+        if (plan.taken[n]) {
+          stack.push(known.load(g, b, graph.put(g, b, graph.SLOT, graph.INT, -1, -1, n, at), -1, 0, 3, at))
+        } else {
+          stack.push(s.cur[n] < 0 ? s.zero : s.cur[n])
+        }
+      case opcode.SAVE:
+        const kept = popped(g, stack)
+        if (plan.taken[n]) {
+          stored(g, b, graph.put(g, b, graph.SLOT, graph.INT, -1, -1, n, at), 0, kept, 3, at)
+        } else {
+          change(s, n, kept)
+          if (plan.held[n]) { stored(g, b, graph.put(g, b, graph.SLOT, graph.INT, -1, -1, n, at), 0, kept, 3 | graph.KEPT << graph.CLASS, at) }
+        }
+      case opcode.READ:
+        const from = popped(g, stack)
+        const tag = ilist.text(p, word)
+        const kind = s.raw ? graph.ANY : tag == ilist.ROW ? graph.ROW + n / 8 : tag == ilist.LAID ? graph.PLACE : tag == "text-length" ? graph.BYTE : tag != "" ? graph.HEAD : n >= layout.FIELDS ? graph.WORD : graph.PLACE
+        stack.push(known.load(g, b, from, -1, n, 3 | kind << graph.CLASS, at))
+      case opcode.PUT:
+        const value = popped(g, stack)
+        const place = popped(g, stack)
+        stored(g, b, place, 0, value, 3 | (s.raw ? graph.ANY : n > 0 ? graph.ROW + n - 1 : n == -2 ? graph.PLACE : n < 0 ? graph.HEAD : kindOf(g, place)) << graph.CLASS, at)
+      case opcode.DUP:
+        const top = popped(g, stack)
+        stack.push(top)
+        stack.push(top)
+      case opcode.DROP:
+        popped(g, stack)
+      case opcode.SWAP:
+        const upper = popped(g, stack)
+        const lower = popped(g, stack)
+        stack.push(upper)
+        stack.push(lower)
+      case opcode.UNARY:
+        unary(g, b, stack, ilist.text(p, word), at)
+      case opcode.BINARY:
+        binary(g, b, stack, ilist.text(p, word), at)
+        if (p.jobBytes > 0 && stack.length > 0) { based(g, p, stack[stack.length - 1]) }
+      case opcode.CALL:
+        let args = taken(g, stack, n)
+        const callee = ilist.text(p, word)
+        if (callee.startsWith(nativeAbi.PREFIX)) { nativeAbi.typed(g, b, args, callee, at) }
+        if (callee == holds.WATCH && args.length == 3) { tabled(g, args[1], args[2]) }
+        if (callee.startsWith(allcores.REST)) { rare(g, b) }
+        const failing = i + 1 < p.ops.length && (p.ops[i + 1] & 127) == opcode.CHECK
+        const quick = failing ? known.NONE : known.expand(g, b, callee, args, at)
+        const made = quick >= 0 ? quick : called(g, b, graph.CALL, graph.name(g, callee), args, at)
+        if (quick < 0 && known.watches(callee)) { g.f[made] = graph.CALM }
+        if (callee == "rt_arena.close" && p.closed == true) { g.f[made] = graph.CLOSED }
+        stack.push(made)
+        if (leaves(p, word)) {
+          graph.put(g, b, graph.RETURN, graph.VOID, popped(g, stack), -1, 0, at)
+          closed = true
+        }
+      case opcode.INTR:
+        intrinsic(g, b, stack, ilist.text(p, word), n, s.raw, at)
+      case opcode.FLAG:
+        s.flagged = popped(g, stack)
+      case opcode.CHECK:
+        const prior = p.ops[i - 1] & 127
+        const failed = prior == opcode.FLAG ? s.flagged : graph.put(g, b, graph.FAILED, graph.INT, g.last[b], -1, 0, at)
+        graph.put(g, b, graph.BRANCH, graph.VOID, failed, -1, 0, at)
+        closed = true
+      case opcode.ZERO:
+        const test = popped(g, stack)
+        graph.put(g, b, g.s1[b] < 0 ? graph.JUMP : graph.BRANCH, graph.VOID, g.s1[b] < 0 ? -1 : test, -1, 0, at)
+        closed = true
+      case opcode.JUMP:
+        graph.put(g, b, graph.JUMP, graph.VOID, -1, -1, 0, at)
+        closed = true
+      case opcode.RETURN:
+        graph.put(g, b, graph.RETURN, graph.VOID, popped(g, stack), -1, 0, at)
+        closed = true
+      case opcode.RAISE:
+        graph.put(g, b, graph.RAISE, graph.VOID, popped(g, stack), -1, 0, at)
+        closed = true
+      default:
+        g.error = `an unknown step ${code}`
+    }
+  }
+  if (!closed) { graph.put(g, b, graph.JUMP, graph.VOID, -1, -1, 0, s.at) }
+  s.ends[b] = stack
+  if (g.s1[b] >= 0 && g.preds[g.s0[b]].length > 1 || g.s1[b] >= 0 && g.preds[g.s1[b]].length > 1) {
+    g.error = "a place with two ways out leads to one with two ways in"
+  }
+  if (g.s1[b] < 0) { give(g, s, b, g.s0[b], stack) }
+}
+
+function based(mut g: graph.Graph, p: schema.Piece, id: int) {
+  if (g.op[id] == graph.ADD && g.op[g.a[id]] == graph.PARAM && g.op[g.b[id]] == graph.CONST && p.regions.has(g.n[g.b[id]])) { g.f[id] = graph.BASE }
+}
+
+function popped(mut g: graph.Graph, mut stack: int[]): int {
+  const count = stack.length
+  if (count == 0) {
+    g.error = "a step takes a value that is not there"
+    return 0
+  }
+  const top = stack[count - 1]
+  stack.pop()
+  return top
+}
+
+function taken(mut g: graph.Graph, mut stack: int[], count: int): int[] {
+  const from = stack.length - count
+  if (from < 0) {
+    g.error = "a call takes more values than there are"
+    return []
+  }
+  const args = stack.slice(from, stack.length)
+  for (let i = 0; i < count; i += 1) { stack.pop() }
+  return args
+}
+
+function called(mut g: graph.Graph, b: int, op: int, name: int, args: int[], at: int): int {
+  const id = graph.put(g, b, op, graph.INT, -1, -1, name, at)
+  g.x[id] = g.pool.length
+  g.k[id] = args.length
+  for (const arg of args) { g.pool.push(arg) }
+  return id
+}
+
+function tabled(mut g: graph.Graph, frame: int, table: int) {
+  g.frame = g.n[frame]
+  g.watch = g.names.length
+  g.names.push("the held places")
+  g.pure.push(false)
+  g.n[table] = g.watch
+}
+
+function stored(mut g: graph.Graph, b: int, place: int, offset: int, value: int, form: int, at: int) {
+  const id = graph.put(g, b, graph.STORE, graph.VOID, place, -1, offset, at)
+  g.c[id] = value
+  g.f[id] = form
+}
+
+function kindOf(g: graph.Graph, place: int): int {
+  if (g.op[place] != graph.ADD) { return graph.PLACE }
+  if (g.f[place] != 0) { return graph.ITEM }
+  const by = g.b[place]
+  return g.op[by] == graph.CONST && g.n[by] >= layout.FIELDS ? graph.WORD : graph.PLACE
+}
+
+function unary(mut g: graph.Graph, b: int, mut stack: int[], operator: string, at: int) {
+  const x = popped(g, stack)
+  if (operator == "+") {
+    stack.push(x)
+  } else if (operator == "-") {
+    stack.push(graph.put(g, b, graph.NEG, graph.INT, x, -1, 0, at))
+  } else if (operator == "!") {
+    stack.push(graph.put(g, b, graph.EQ, graph.INT, x, known.number(g, b, 0, at), 0, at))
+  } else {
+    g.error = `an unknown operator ${operator}`
+  }
+}
+
+function coded(operator: string): int {
+  switch (operator) {
+    case "+":
+      return graph.ADD
+    case "-":
+      return graph.SUB
+    case "*":
+      return graph.MUL
+    case "&":
+      return graph.AND
+    case "|":
+      return graph.OR
+    case "^":
+      return graph.XOR
+    case "<<":
+      return graph.SHL
+    case ">>":
+      return graph.SHR
+    case "/":
+      return graph.DIV
+    case "%":
+      return graph.REM
+    case "==":
+      return graph.EQ
+    case "!=":
+      return graph.NE
+    case "<":
+      return graph.LT
+    case "<=":
+      return graph.LE
+    case ">":
+      return graph.GT
+    case ">=":
+      return graph.GE
+    case "rotl":
+      return graph.ROTL
+  }
+  return -1
+}
+
+function binary(mut g: graph.Graph, b: int, mut stack: int[], operator: string, at: int) {
+  let right = popped(g, stack)
+  let left = popped(g, stack)
+  let sign = operator
+  if (operator.length == 2 && operator.startsWith("~")) {
+    left = graph.put(g, b, graph.NOT, graph.INT, left, -1, 0, at)
+    sign = operator.slice(1, 2)
+  } else if (operator.length == 2 && operator.endsWith("~")) {
+    right = graph.put(g, b, graph.NOT, graph.INT, right, -1, 0, at)
+    sign = operator.slice(0, 1)
+  }
+  const op = coded(sign)
+  if (op < 0) {
+    g.error = `an unknown operator ${operator}`
+    return
+  }
+  stack.push(graph.put(g, b, op, graph.INT, left, right, 0, at))
+}
+
+function byteOf(g: graph.Graph, place: int, raw: bool): int {
+  return !raw && kindOf(g, place) == graph.ITEM ? graph.ITEM << graph.CLASS : 0
+}
+
+function intrinsic(mut g: graph.Graph, b: int, mut stack: int[], text: string, count: int, raw: bool, at: int) {
+  const args = taken(g, stack, count)
+  if (g.error != "") { return }
+  const apart = known.watches(g.name) ? graph.OUTSIDE << graph.CLASS : 0
+  if (text == "load" || text == "load8") {
+    stack.push(known.load(g, b, args[0], -1, 0, text == "load" ? 3 | apart : byteOf(g, args[0], raw), at))
+  } else if (text == "store" || text == "store8") {
+    stored(g, b, args[0], 0, args[1], text == "store" ? 3 | apart : byteOf(g, args[0], raw), at)
+    stack.push(known.number(g, b, 0, at))
+  } else if (text == "load32") {
+    stack.push(known.load(g, b, args[0], -1, 0, 2 | graph.FLIP | (raw ? apart : graph.HEAD << graph.CLASS), at))
+  } else if (text == "store32") {
+    stored(g, b, args[0], 0, args[1], 2 | (raw ? apart : graph.HEAD << graph.CLASS), at)
+    stack.push(known.number(g, b, 0, at))
+  } else if (text == "invoke") {
+    stack.push(called(g, b, graph.INVOKE, 0, args, at))
+  } else if (text == "umulh") {
+    stack.push(graph.put(g, b, graph.HIGH, graph.INT, args[0], args[1], 0, at))
+  } else if (text == "f+" || text == "f-" || text == "f*" || text == "f/") {
+    const op = text == "f+" ? graph.FADD : text == "f-" ? graph.FSUB : text == "f*" ? graph.FMUL : graph.FDIV
+    const value = graph.put(g, b, op, graph.REALS, known.real(g, b, args[0], at), known.real(g, b, args[1], at), 0, at)
+    stack.push(graph.put(g, b, graph.BITS, graph.INT, value, -1, 0, at))
+  } else {
+    g.error = `an unknown step ${text}`
+  }
+}

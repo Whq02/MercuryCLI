@@ -279,13 +279,10 @@ function quotedList(items: string[]): string {
   return `[${items.map(item => json.stringify(item)).join(",")}]`
 }
 
-function readOpeningProject(workspace: string) uses files, shell, clock, random, screen {
-  projectSnapshot.getProjectSnapshot(workspace, SNAPSHOT_FRESH_MS)
-}
-
-door function prepareOpeningProject() uses files, shell, clock, random, screen {
+function prepareOpeningProject() uses files, shell {
   if (projectIntelContracts.projectIntelEnabled()) {
-    jobs.kept(spawn readOpeningProject(filesCwd.getOriginalCwd()))
+    const workspace = filesCwd.getOriginalCwd()
+    projectSnapshot.build(executionOwner.projectOwner(workspace), workspace)
   }
 }
 
@@ -313,9 +310,9 @@ function getContextCapsuleAttachment(input: string | null, history: dialog.Turn[
   const seen = visibleCapsule(history)
   const prior: Prior | null = seen == null ? null : { ...seen, digest: seen.baseDigest ?? seen.digest }
   const unchanged = prior != null && prior.semDigest != null && prior.semDigest == semDigest
-  const snapshotRead = projectSnapshot.getProjectSnapshot(workspace, unchanged ? projectSnapshot.FOREVER : SNAPSHOT_FRESH_MS)
-  const assembled = capsule.assembleContextCapsule({ workspace, task, goal, activeTaskSubjects: [], zonePaths: [], recentFiles, pins: [], drops: [], maxItems: null, maxBytes: null, snapshotMaxStaleMs: null, snapshotRead, snapshotGiven: true })
-  if (assembled == null || !assembled.items.some(item => item.tier >= 2 && item.tier <= 4)) {
+  const map = projectSnapshot.projectMap(workspace, unchanged ? projectSnapshot.FOREVER : SNAPSHOT_FRESH_MS)
+  const assembled = capsule.assembleContextCapsule({ workspace, task, goal, activeTaskSubjects: [], zonePaths: [], recentFiles, pins: [], drops: [], maxItems: null, maxBytes: null, map, changed: [] })
+  if (!assembled.items.some(item => item.tier >= 2 && item.tier <= 4)) {
     return []
   }
   const refs = assembled.items.map(item => item.ref)

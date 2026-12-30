@@ -1,0 +1,44 @@
+const HELD = 32
+
+function hides(g: graph.Graph, by: int, id: int): bool {
+  return g.a[by] == g.a[id] && g.b[by] == g.b[id] && (g.f[by] >> graph.SCALE & 15) == (g.f[id] >> graph.SCALE & 15) && g.n[by] == g.n[id] && (g.f[by] & 15) >= (g.f[id] & 15)
+}
+
+function block(mut g: graph.Graph, b: int): bool {
+  let later: int[] = []
+  let changed = false
+  let id = g.last[b]
+  while (id >= 0) {
+    const prior = g.prev[id]
+    const op = g.op[id]
+    if (op == graph.STORE && !simplify.outside(g, id)) {
+      let hidden = false
+      for (const by of later) { hidden = hidden || hides(g, by, id) }
+      if (hidden) {
+        graph.remove(g, id)
+        changed = true
+      } else if (later.length < HELD) {
+        later.push(id)
+      }
+    } else if (op == graph.LOAD && !simplify.outside(g, id)) {
+      let kept: int[] = []
+      for (const by of later) {
+        const echo = g.c[by] >= 0 && apart.current(g, g.c[by]) == id
+        if (!echo && !simplify.spoils(g, by, id)) { kept.push(by) }
+      }
+      later = kept
+    } else if (op >= graph.LOAD) {
+      later = []
+    }
+    id = prior
+  }
+  return changed
+}
+
+function run(mut g: graph.Graph): bool {
+  let changed = false
+  for (const b of g.order) {
+    if (block(g, b)) { changed = true }
+  }
+  return changed
+}

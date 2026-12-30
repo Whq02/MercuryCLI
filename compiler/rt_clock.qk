@@ -61,7 +61,7 @@ function adopt(h: block, state: block, ticket: text) {
   if (record != 0 && load(record + rt_job.KIND) != 0 && (load(record + rt_job.CALL) & layout.OPERATION) == 104) { return }
   store(task + rt_job.TICKET, load(owner + rt_job.TICKET))
   store(owner + rt_job.TICKET, 0)
-  rt_job.hearing(state, task, load(owner + rt_job.ASKING))
+  rt_job.hearing(state, task, load8(owner + rt_job.ASKING))
   rt_job.hearing(state, owner, 0)
   rt_map.set(h, signals, ticket, task)
 }
@@ -80,8 +80,7 @@ function wake(h: block, ticket: text): int {
   rt_job.hearing(state, task, 0)
   const record = load(task + rt_job.PARK)
   if (record != 0 && load(record + rt_job.KIND) != 0 && (load(record + rt_job.CALL) & layout.OPERATION) == 104 && load(record + rt_job.FIRST) == ticket) {
-    store(record + rt_job.END, 0)
-    rt_job.stir(state)
+    rt_job.wakeTimer(state, task)
   }
   return 1
 }

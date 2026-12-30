@@ -1,0 +1,235 @@
+type Ends = { tails: int[][], blocks: int[], depth: int[], owner: int[] }
+
+type Parts = { givers: int[], given: int[][], lone: int[] }
+
+const LEAST = 1
+
+function fit(g: graph.Graph, id: int): bool {
+  const op = g.op[id]
+  if (op == graph.LOAD || op == graph.STORE) { return !simplify.outside(g, id) }
+  if (op == graph.CALL) { return g.next[id] < 0 || g.op[g.next[id]] != graph.FAILED }
+  if (op == graph.GAIN || op == graph.LOSE || op == graph.RETURN) { return true }
+  return op < graph.LOAD && op != graph.PHI && op != graph.PARAM && op != graph.FLAGS
+}
+
+function count(g: graph.Graph, id: int): int {
+  return 3 + g.k[id]
+}
+
+function taken(g: graph.Graph, id: int, slot: int): int {
+  const x = slot == 0 ? g.a[id] : slot == 1 ? g.b[id] : slot == 2 ? g.c[id] : g.pool[g.x[id] + slot - 3]
+  return x < 0 ? -1 : apart.current(g, x)
+}
+
+function put(mut g: graph.Graph, id: int, slot: int, x: int) {
+  if (slot == 0) {
+    g.a[id] = x
+  } else if (slot == 1) {
+    g.b[id] = x
+  } else if (slot == 2) {
+    g.c[id] = x
+  } else {
+    g.pool[g.x[id] + slot - 3] = x
+  }
+}
+
+function key(g: graph.Graph, id: int): string {
+  let out = String(g.op[id]) + ":" + String(g.ty[id]) + ":" + String(g.f[id]) + ":" + String(g.n[id]) + ":" + String(g.m[id]) + ":" + String(g.k[id])
+  for (let slot = 0; slot < count(g, id); slot += 1) {
+    const x = taken(g, id, slot)
+    out = out + (x < 0 ? ",-" : select.cheap(g.op[x]) ? ",c" + String(g.op[x]) + ":" + String(g.n[x]) : ",x" + String(g.ty[x]))
+  }
+  return g.op[id] == graph.CALL && !g.names[g.n[id]].startsWith("rt_") ? out + "@" + String(g.at[id]) : out
+}
+
+function inside(e: Ends, member: int, x: int, from: int, end: int): int {
+  return x >= 0 && e.owner[x] == member && e.depth[x] >= from && e.depth[x] < end ? e.depth[x] : -1
+}
+
+function agreed(g: graph.Graph, e: Ends, members: int[], from: int, end: int, asks: int[]): int {
+  let top = end
+  let moved = true
+  while (moved) {
+    moved = false
+    for (const ask of asks) {
+      const far = inside(e, members[0], taken(g, e.tails[members[0]][ask >> 16], ask & 65535), from, top)
+      for (const m of members) {
+        const other = inside(e, m, taken(g, e.tails[m][ask >> 16], ask & 65535), from, top)
+        if (other != far) {
+          const low = other < 0 || far >= 0 && far < other ? far : other
+          top = low < top ? low : top
+          moved = true
+        }
+      }
+    }
+    for (let d = from; d < top && !moved; d += 1) {
+      const id = e.tails[members[0]][d]
+      for (let slot = 0; slot < count(g, id) && !moved; slot += 1) {
+        const x = taken(g, id, slot)
+        if (x < 0 || select.cheap(g.op[x])) { continue }
+        const far = inside(e, members[0], x, d + 1, top)
+        for (const m of members) {
+          if (inside(e, m, taken(g, e.tails[m][d], slot), d + 1, top) != far) { moved = true }
+        }
+      }
+      if (moved) { top = d }
+    }
+  }
+  return top
+}
+
+function add(mut groups: Map<string, int[]>, k: string, member: int) {
+  const had = groups.get(k)
+  let group: int[] = []
+  if (had != null) { group = had }
+  group.push(member)
+  groups.set(k, group)
+}
+
+function worth(g: graph.Graph, tail: int[], from: int, end: int): int {
+  let found = 0
+  for (let d = from; d < end; d += 1) {
+    if (g.op[tail[d]] == graph.LOSE || g.op[tail[d]] == graph.CALL) { found += 1 }
+  }
+  return found
+}
+
+function split(mut g: graph.Graph, e: Ends, members: int[], at: int, from: int, onto: int, asks: int[], mut up: Parts): bool {
+  let groups: Map<string, int[]> = new Map()
+  for (const m of members) {
+    if (e.tails[m].length <= at) { up.lone.push(m) } else { add(groups, key(g, e.tails[m][at]), m) }
+  }
+  let changed = false
+  for (const k of groups.keys()) {
+    const group = groups[k]
+    if (group.length < 2) {
+      up.lone.push(group[0])
+    } else if (joined(g, e, group, from, onto, asks, up)) {
+      changed = true
+    }
+  }
+  return changed
+}
+
+function joined(mut g: graph.Graph, e: Ends, members: int[], from: int, onto: int, asks: int[], mut up: Parts): bool {
+  let end = from
+  let same = true
+  while (same) {
+    for (const m of members) { same = same && e.tails[m].length > end }
+    if (same) {
+      const first = key(g, e.tails[members[0]][end])
+      for (const m of members) { same = same && key(g, e.tails[m][end]) == first }
+    }
+    if (same) { end += 1 }
+  }
+  const whole = end
+  const lead = members[0]
+  const tail = e.tails[lead]
+  end = agreed(g, e, members, from, end, asks)
+  if (worth(g, tail, from, end) < LEAST) {
+    if (end == whole) { return split(g, e, members, whole, from, onto, asks, up) }
+    for (const m of members) { up.lone.push(m) }
+    return false
+  }
+  let wants = asks
+  for (let d = from; d < end; d += 1) {
+    for (let slot = 0; slot < count(g, tail[d]); slot += 1) {
+      const x = taken(g, tail[d], slot)
+      if (x >= 0 && !select.cheap(g.op[x]) && inside(e, lead, x, d + 1, end) < 0) { wants.push(d << 16 | slot) }
+    }
+  }
+  const shared = graph.block(g)
+  let mine: Parts = { givers: [], given: [], lone: [] }
+  if (end < whole) { mine.lone = members } else { split(g, e, members, end, end, shared, wants, mine) }
+  for (const m of mine.lone) {
+    const b = e.blocks[m]
+    let row: int[] = []
+    for (const want of wants) { row.push(taken(g, e.tails[m][want >> 16], want & 65535)) }
+    graph.put(g, b, graph.JUMP, graph.VOID, -1, -1, 0, g.at[tail[from]])
+    graph.edge(g, b, shared)
+    mine.givers.push(b)
+    mine.given.push(row)
+  }
+  let values: int[] = []
+  for (let at = 0; at < wants.length; at += 1) {
+    const own = taken(g, tail[wants[at] >> 16], wants[at] & 65535)
+    let one = mine.given[0][at]
+    if (inside(e, lead, own, from, end) >= 0) {
+      one = own
+    } else {
+      let alike = true
+      for (const row of mine.given) { alike = alike && row[at] == one }
+      if (!alike) {
+        one = graph.node(g, graph.PHI, g.ty[one], -1, -1, 0, g.at[tail[from]])
+        g.x[one] = g.pool.length
+        g.k[one] = mine.givers.length
+        for (const b of g.preds[shared]) { g.pool.push(mine.given[mine.givers.indexOf(b)][at]) }
+        graph.append(g, shared, one)
+      }
+    }
+    values.push(one)
+  }
+  for (let d = end - 1; d >= from; d -= 1) {
+    const id = tail[d]
+    graph.remove(g, id)
+    for (let slot = 0; slot < count(g, id); slot += 1) {
+      const x = taken(g, id, slot)
+      if (x < 0) { continue }
+      if (select.cheap(g.op[x])) {
+        if (g.home[x] != shared) {
+          const copy = graph.node(g, g.op[x], g.ty[x], -1, -1, g.n[x], g.at[x])
+          g.f[copy] = g.f[x]
+          graph.append(g, shared, copy)
+          put(g, id, slot, copy)
+        }
+      } else if (inside(e, lead, x, d + 1, end) < 0) {
+        put(g, id, slot, values[wants.indexOf(d << 16 | slot)])
+      }
+    }
+    graph.append(g, shared, id)
+  }
+  for (let i = 1; i < members.length; i += 1) {
+    for (let d = from; d < end; d += 1) { graph.remove(g, e.tails[members[i]][d]) }
+  }
+  if (onto >= 0) {
+    graph.put(g, shared, graph.JUMP, graph.VOID, -1, -1, 0, g.at[tail[from]])
+    graph.edge(g, shared, onto)
+  }
+  let asked: int[] = []
+  for (let at = 0; at < asks.length; at += 1) { asked.push(values[at]) }
+  up.givers.push(shared)
+  up.given.push(asked)
+  return true
+}
+
+function run(mut g: graph.Graph): bool {
+  let e: Ends = { tails: [], blocks: [], depth: [], owner: [] }
+  for (const b of g.order) {
+    const last = g.last[b]
+    if (last < 0 || g.op[last] != graph.RETURN || g.cold[b]) { continue }
+    let tail: int[] = []
+    for (let id = last; id >= 0 && fit(g, id); id = g.prev[id]) {
+      graph.resolve(g, id)
+      tail.push(id)
+    }
+    e.tails.push(tail)
+    e.blocks.push(b)
+  }
+  if (e.blocks.length < 2) { return false }
+  e.depth = graph.blanks(g, g.op.length)
+  e.owner = graph.blanks(g, g.op.length)
+  let groups: Map<string, int[]> = new Map()
+  for (let m = 0; m < e.tails.length; m += 1) {
+    for (let d = 0; d < e.tails[m].length; d += 1) {
+      e.depth[e.tails[m][d]] = d
+      e.owner[e.tails[m][d]] = m
+    }
+    add(groups, key(g, e.tails[m][0]), m)
+  }
+  let changed = false
+  let top: Parts = { givers: [], given: [], lone: [] }
+  for (const k of groups.keys()) {
+    if (groups[k].length > 1 && joined(g, e, groups[k], 0, -1, [], top)) { changed = true }
+  }
+  return changed
+}

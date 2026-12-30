@@ -16,7 +16,9 @@ type RepositoryConsent = { repository: string, paths: Map<string, PathConsent> }
 
 type Repository = { key: string, top: string }
 
-type Folders = { home: string, first: string, store: string }
+type Folders = { home: string, first: string, store: string, reached?: Reached }
+
+type Reached = { folder: string, own: Repository, git: bool }
 
 type Place = { path: string, file: string, repository: Repository, at: string, store?: string }
 
@@ -178,15 +180,35 @@ function commonDirOf(dotGit: string): string uses files {
   return canonical(git.resolved(own, pointer.trim()))
 }
 
+function repositoryAt(folder: string): Repository | null uses files {
+  const dotGit = paths.join(filesPath.style(), folder, ".git")
+  const facts = files.stat(dotGit) catch {
+    return null
+  }
+  return { key: facts.kind == "folder" ? canonical(dotGit) : commonDirOf(dotGit), top: folder }
+}
+
+function scannedInto(roots: Folders, folder: string): Folders uses files {
+  const start = resolve(folder)
+  const above = roots.reached
+  const own = repositoryAt(start)
+  if (own != null) {
+    return { ...roots, reached: { folder: start, own, git: true } }
+  }
+  if (above != null && above.folder == paths.dirname(filesPath.style(), start)) {
+    return { ...roots, reached: { folder: start, own: above.git ? above.own : { key: canonical(start), top: start }, git: above.git } }
+  }
+  const found = repositoryOf(start)
+  return { ...roots, reached: { folder: start, own: found, git: found.top != start } }
+}
+
 function repositoryOf(folder: string): Repository uses files {
   const start = resolve(folder)
   let current = start
   while (true) {
-    const dotGit = paths.join(filesPath.style(), current, ".git")
-    try {
-      const facts = files.stat(dotGit)
-      return { key: facts.kind == "folder" ? canonical(dotGit) : commonDirOf(dotGit), top: current }
-    } catch (e: NotFound | Denied) {
+    const found = repositoryAt(current)
+    if (found != null) {
+      return found
     }
     const parent = paths.dirname(filesPath.style(), current)
     if (parent == current) {
@@ -201,6 +223,11 @@ function placeOf(path: string, scope: "held" | "all"): Place | null uses files, 
   return placeWithSibling(path, scope, null)
 }
 
+function reachedAt(roots: Folders | null, root: string): Repository | null uses files {
+  const reached = roots?.reached
+  return reached != null && reached.folder == resolve(root) ? reached.own : null
+}
+
 function placeWithSibling(path: string, scope: "held" | "all", previous: Place | null, roots?: Folders): Place | null uses files, shell {
   const file = consentFileOf(path, roots)
   if (file == null) {
@@ -211,7 +238,7 @@ function placeWithSibling(path: string, scope: "held" | "all", previous: Place |
   if (scope == "held" && !heldUnderConsent(root)) {
     return null
   }
-  const repository = previous != null && paths.dirname(filesPath.style(), previous.path) == folder ? previous.repository : repositoryOf(root)
+  const repository = previous != null && paths.dirname(filesPath.style(), previous.path) == folder ? previous.repository : reachedAt(roots, root) ?? repositoryOf(root)
   const rel = paths.relative(filesPath.style(), repository.top, resolve(path)) ?? resolve(path)
   return { path, file, repository, store: roots?.store, at: hostPaths.foldCaseInsensitivePath(rel.split("\\").join("/")) }
 }

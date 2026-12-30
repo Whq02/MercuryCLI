@@ -1,5 +1,6 @@
 function finish(mut t: schema.Tree, mut b: schema.Table, build: bool) {
   typekey.settle(t, b)
+  braces.globals(t, b)
   let memories = 1
   for (const id of constants.ordered(t, b)) {
     if (b.error != "") {
@@ -101,7 +102,7 @@ function literal(mut t: schema.Tree, b: schema.Table, unit: int, id: int, fixed:
       if (wrong >= 0) {
         return wrong
       }
-    } else if (callee < 0 || constants.reaching(t, callee) != "" || !fixed && needs.failures(t, callee).length > 0) {
+    } else if (callee < 0 ? !fixed || !constants.plain(t, said, on) : constants.reaching(t, callee) != "" || !fixed && needs.failures(t, callee).length > 0) {
       return id
     }
     first = 1

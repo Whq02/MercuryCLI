@@ -222,8 +222,16 @@ function absorbFile(digest: hash.Sha1State, path: string, size: int): hash.Sha1S
   return state
 }
 
+function statusText(root: string): string | null uses files, shell {
+  if (gitRoot.outside(root)) {
+    noteProbeFailure(null)
+    return null
+  }
+  return tryGit(root, statusArgs(root))
+}
+
 function gitChanges(root: string): ChangesRead uses files, shell {
-  const raw = tryGit(root, statusArgs(root))
+  const raw = statusText(root)
   if (raw == null) {
     return { status: null, unavailable: notARepo() }
   }
@@ -232,7 +240,7 @@ function gitChanges(root: string): ChangesRead uses files, shell {
 }
 
 function gitStatus(root: string): StatusRead uses files, shell {
-  const raw = tryGit(root, statusArgs(root))
+  const raw = statusText(root)
   if (raw == null) {
     return { status: null, unavailable: notARepo() }
   }

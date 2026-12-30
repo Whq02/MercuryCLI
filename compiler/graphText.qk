@@ -1,0 +1,90 @@
+const NAMES = "nop const param heap data shape func slot phi ? add sub mul and or xor shl shr ushr rotl neg not div rem high shigh lea madd msub pick eq ne lt ge le gt ult uge ule ugt fadd fsub fmul fdiv fsqrt fneg fcmp float trunc bits real field flags ? ? ? ? ? ? ? load store call failed invoke system cold gain lose mark push lanes ? ? ? ? ? ? ? ? jump branch return raise stop"
+
+function named(op: int): string {
+  return NAMES.split(" ")[op]
+}
+
+function shown(g: graph.Graph, id: int): string {
+  const op = g.op[id]
+  let line = `  %${id} = ${named(op)}`
+  if (g.ty[id] == graph.REALS) { line = line + ".f" }
+  if (g.a[id] >= 0) { line = line + ` %${g.a[id]}` }
+  if (g.b[id] >= 0) { line = line + ` %${g.b[id]}` }
+  if (g.c[id] >= 0) { line = line + ` value %${g.c[id]}` }
+  if ((g.f[id] & graph.FIXED) != 0) { line = line + ` #${g.m[id]}` }
+  if (op == graph.CONST || op == graph.PARAM || op == graph.SLOT || op == graph.SHAPE || op == graph.LEA || op == graph.FCMP) { line = line + ` ${g.n[id]}` }
+  if (op == graph.LOAD || op == graph.STORE) { line = line + ` +${g.n[id]} size ${1 << (g.f[id] & 15)} scale ${g.f[id] >> graph.SCALE & 15} class ${g.f[id] >> graph.CLASS & 255}` }
+  if (op == graph.CALL || op == graph.COLD || op == graph.DATA || op == graph.FUNC) { line = line + ` ${g.names[g.n[id]].slice(0, 40)}` }
+  if (op == graph.COLD || op == graph.BRANCH || op == graph.PICK || op == graph.FLAGS) { line = line + ` if ${(g.f[id] & graph.MASK) != 0 ? "and " : ""}${named(g.f[id] & 255)}` }
+  if ((g.f[id] & graph.CHAIN) != 0 && op != graph.LOAD && op != graph.STORE) { line = line + ((g.f[id] & graph.EITHER) != 0 ? " or" : " and") + ` %${g.pool[g.x[id] + g.k[id] - 1]}` }
+  if (graph.listed(op)) {
+    line = line + " ("
+    for (let i = g.x[id]; i < g.x[id] + g.k[id]; i += 1) { line = line + ` %${g.pool[i]}` }
+    line = line + " )"
+  }
+  return line
+}
+
+function show(g: graph.Graph): string {
+  let lines: string[] = [`== ${g.name} argc=${g.argc} slots=${g.slots}`]
+  for (const b of g.order) {
+    let from: string[] = []
+    for (const p of g.preds[b]) { from.push(String(p)) }
+    const deep = b < g.depth.length ? g.depth[b] : 0
+    lines.push(`${b}: from ${from.join(",")} to ${g.s0[b]} ${g.s1[b]} depth ${deep}${g.cold[b] ? " cold" : ""}`)
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) { lines.push(shown(g, id)) }
+  }
+  return lines.join("\n")
+}
+
+function wants(op: int): int {
+  if (op >= graph.ADD && op <= graph.ROTL || op >= graph.DIV && op <= graph.SHIGH || op >= graph.EQ && op <= graph.FDIV || op == graph.FCMP || op == graph.PUSH || op == graph.PICK || op == graph.FLAGS) { return 2 }
+  return op == graph.NEG || op == graph.NOT || op == graph.LEA || op >= graph.FSQRT && op <= graph.REAL || op == graph.LOAD || op == graph.STORE || op == graph.FAILED || op == graph.GAIN || op == graph.LOSE || op == graph.MARK || op == graph.BRANCH || op == graph.RETURN || op == graph.RAISE || op == graph.COLD ? 1 : 0
+}
+
+function fault(mut g: graph.Graph): string {
+  let place: int[] = []
+  for (let id = 0; id < g.op.length; id += 1) { place.push(-1) }
+  let at = 0
+  for (const b of g.order) {
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      if (g.home[id] != b) { return `${shown(g, id)}: stands in block ${b} and names ${g.home[id]}` }
+      place[id] = at
+      at += 1
+    }
+  }
+  for (const b of g.order) {
+    if (g.last[b] < 0 || !graph.closing(g.op[g.last[b]])) { return `block ${b} has no end` }
+    for (const to of [g.s0[b], g.s1[b]]) {
+      if (to >= 0 && g.preds[to].indexOf(b) < 0) { return `block ${b} is no way into ${to}` }
+      if (to >= 0 && g.s1[b] >= 0 && g.preds[to].length > 1) { return `the way from ${b} to ${to} is not split` }
+    }
+    for (const p of g.preds[b]) {
+      if (g.s0[p] != b && g.s1[p] != b) { return `block ${p} does not go to ${b}` }
+    }
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      const op = g.op[id]
+      let from: int[] = []
+      if (wants(op) > 0 && (op != graph.REAL || (g.f[id] & graph.FIXED) == 0)) { from.push(g.a[id]) }
+      if (wants(op) > 1 && (g.f[id] & graph.FIXED) == 0) { from.push(g.b[id]) }
+      if (wants(op) < 2 && g.b[id] >= 0) { from.push(g.b[id]) }
+      if (g.c[id] >= 0) { from.push(g.c[id]) }
+      if (op == graph.PHI && g.k[id] != g.preds[b].length) { return `${shown(g, id)}: has ${g.k[id]} values for ${g.preds[b].length} ways` }
+      if (graph.closing(op) && id != g.last[b]) { return `${shown(g, id)}: is not at the end` }
+      for (const x of from) {
+        if (x < 0) { return `${shown(g, id)}: takes nothing` }
+        if (place[x] < 0) { return `${shown(g, id)}: takes %${x}, which stands nowhere` }
+        if (g.ty[x] == graph.VOID) { return `${shown(g, id)}: takes %${x}, which gives nothing` }
+        if (g.home[x] == b ? place[x] >= place[id] : !graph.above(g, g.home[x], b)) { return `${shown(g, id)}: takes %${x} before it is made` }
+      }
+      for (let i = g.x[id]; graph.listed(op) && i < g.x[id] + g.k[id]; i += 1) {
+        const x = g.pool[i]
+        if (x < 0 || place[x] < 0) { return `${shown(g, id)}: takes %${x}, which stands nowhere` }
+        const user = op == graph.PHI ? g.preds[b][i - g.x[id]] : b
+        if (g.ty[x] != g.ty[id] && op == graph.PHI) { return `${shown(g, id)}: mixes kinds` }
+        if (op == graph.PHI ? !graph.above(g, g.home[x], user) : g.home[x] == b ? place[x] >= place[id] : !graph.above(g, g.home[x], b)) { return `${shown(g, id)}: takes %${x} before it is made` }
+      }
+    }
+  }
+  return ""
+}

@@ -79,40 +79,7 @@ function crc32After(before: int, data: string): int {
 }
 
 function adler32(data: string): int {
-  let a = 1
-  let b = 0
-  let i = 0
-  while (i < data.length) {
-    const end = i + 5552 < data.length ? i + 5552 : data.length
-    while (i < end) {
-      if (i + ZERO_RUN.length <= end && data.startsWith(ZERO_RUN, i)) {
-        b += a * ZERO_RUN.length
-        i += ZERO_RUN.length
-      } else {
-        const stop = min(end, i + ZERO_RUN.length)
-        while (i + 8 <= stop) {
-          const a0 = a + data.charCodeAt(i)
-          const a1 = a0 + data.charCodeAt(i + 1)
-          const a2 = a1 + data.charCodeAt(i + 2)
-          const a3 = a2 + data.charCodeAt(i + 3)
-          const a4 = a3 + data.charCodeAt(i + 4)
-          const a5 = a4 + data.charCodeAt(i + 5)
-          const a6 = a5 + data.charCodeAt(i + 6)
-          a = a6 + data.charCodeAt(i + 7)
-          b += a0 + a1 + a2 + a3 + a4 + a5 + a6 + a
-          i += 8
-        }
-        while (i < stop) {
-          a += data.charCodeAt(i)
-          b += a
-          i += 1
-        }
-      }
-    }
-    a = a % 65521
-    b = b % 65521
-  }
-  return b << 16 | a
+  return adler(data)
 }
 
 function inflate(data: string): string fails BadData {
@@ -123,6 +90,8 @@ function inflateWithin(data: string, limit: int): string | null fails BadData {
   if (data.length < 6 || (data.charCodeAt(0) & 15) != 8 || (data.charCodeAt(0) * 256 + data.charCodeAt(1)) % 31 != 0 || (data.charCodeAt(1) & 32) != 0) {
     fail BadData { at: 0 }
   }
+  const whole = unpack(data, "", true, WINDOW, limit)
+  if (whole != null) return whole
   let r = reader(data, 2)
   r.ceiling = limit
   const out = expand(r)
@@ -138,25 +107,21 @@ function inflateWithin(data: string, limit: int): string | null fails BadData {
 }
 
 function inflateRaw(data: string): string fails BadData {
-  let r = reader(data, 0)
-  const out = expand(r)
-  if (r.bad) {
-    fail BadData { at: r.at }
-  }
-  return out
+  return inflateRawWithin(data, -1) ?? ""
 }
 
 function inflateRawWithin(data: string, limit: int): string | null fails BadData {
-  let r = reader(data, 0)
-  r.ceiling = limit
-  const plain = expand(r)
-  if (r.oversize) return null
-  if (r.bad) fail BadData { at: r.at }
-  return plain
+  return plain(data, "", WINDOW, limit)
 }
 
 function inflateMessage(data: string, history: string, window: int, limit: int): string | null fails BadData {
-  let r = reader(data + String.fromCharCode(...[0, 0, 255, 255, 1, 0, 0, 255, 255]), 0)
+  return plain(data + "\x00\x00\xff\xff\x01\x00\x00\xff\xff", history, window, limit)
+}
+
+function plain(data: string, history: string, window: int, limit: int): string | null fails BadData {
+  const whole = unpack(data, history, false, window, limit)
+  if (whole != null) return whole
+  let r = reader(data, 0)
   r.before = history
   r.reach = window
   r.ceiling = limit

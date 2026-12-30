@@ -1,25 +1,34 @@
-type Receipt = { door: string, files: schema.Source[], starts: int[], links: int[][], faces: Map<string, string>[], observed: string[], bodies: int[], changing: Map<int, bool>, shared: Map<int, bool>, changed: Map<int, bool>, waits: Map<int, bool>, floated: Map<int, int>, inferred: Map<int, string> }
+type Receipt = { door: string, files: schema.Source[], starts: int[], links: int[][], calls: probe.Calls, fieldReaders: Map<string, int[]>, jobUnits: Map<int, bool>, faces: Map<string, string>[], observed: string[], bodies: int[], changing: Map<int, bool>, shared: Map<int, bool>, changed: Map<int, bool>, waits: Map<int, bool>, floated: Map<int, int>, inferred: Map<int, string>, provided?: bool, reach: reachProof.Proof, guardUnits: int[], generated?: inputs.Generated }
 
 type Sources = { before: schema.Source[], now: schema.Source[] }
 
 type Job = { start: int, end: int }
 
 function bodies(t: schema.Tree, parsed: int, count: int): int[] {
-  let openings: Map<int, bool> = new Map()
-  for (const root of t.roots) {
-    if (root < parsed && t.nodes[root].tag == tag.FN) {
-      const body = t.nodes[root].kids[3]
-      if (body >= 0) { openings.set(t.nodes[body].tok >> 3, true) }
-    }
-  }
+  const declared = receiptRows.declarations(t, parsed)
+  let root = 0
   let result: int[] = []
   for (let i = 0; i < count && i < t.kept.length; i += 1) {
+    if (t.currentFiles.has(i)) { continue }
+    if (i > 0 && t.currentFiles.has(i - 1)) { root = receiptRows.boundary(t, i, declared) }
     let depth = 0
+    let opening = -1
     let begin = -1
     for (const token of t.kept[i]) {
       const id = token & 16777215
       if (id == lex.LC) {
-        if (depth == 0 && openings.has(token >> 27)) { begin = token >> 27 }
+        if (depth == 0) {
+          const at = token >> 27
+          while (opening < at && root < declared && (t.nodes[t.roots[root]].tok >> 3) < at) {
+            const fn = t.roots[root]
+            root += 1
+            if (t.nodes[fn].tag == tag.FN) {
+              const body = t.nodes[fn].kids[3]
+              if (body >= 0) { opening = t.nodes[body].tok >> 3 }
+            }
+          }
+          if (opening == at) { begin = at }
+        }
         depth += 1
       } else if (id == lex.RC) {
         depth -= 1
@@ -32,7 +41,7 @@ function bodies(t: schema.Tree, parsed: int, count: int): int[] {
       }
     }
   }
-  return result
+  return t.priorBodies.length == 0 ? result : receiptRows.mergeBodies(t, count, result)
 }
 
 function retained(t: schema.Tree, fn: int): bool {
@@ -84,22 +93,27 @@ function observes(text: string, types: string, module: string, name: string): bo
 
 function surface(t: schema.Tree, parsed: int, count: int): Map<string, string>[] {
   let faces: Map<string, string>[] = []
-  for (let unit = 0; unit < count; unit += 1) { faces.push(new Map()) }
-  for (const id of t.roots) {
-    if (id < parsed && t.signatures.has(id)) {
-      const unit = syntax.unit(t, t.nodes[id].tok)
-      if (unit < count) {
-        let head = contract(t, id, t.signatures[id], unit, faces)
-        if (t.nodes[id].tag == tag.FN) {
-          let flags = ""
-          for (const parameter of t.nodes[t.nodes[id].kids[0]].kids) {
-            flags = flags + (t.nodes[parameter].tag == tag.MUT_PARAM ? "m" : "v") + (closures.shared(t, parameter) ? "c" : "-")
+  for (let unit = 0; unit < count; unit += 1) {
+    faces.push(t.currentFiles.has(unit) ? t.priorFaces[unit] : new Map())
+  }
+  for (const span of receiptRows.ranges(t, count, parsed, t.roots.length, true)) {
+    for (let k = span.start; k < span.end; k += 1) {
+      const id = t.roots[k]
+      if (id < parsed && t.signatures.has(id)) {
+        const unit = syntax.unit(t, t.nodes[id].tok)
+        if (unit < count && !t.currentFiles.has(unit)) {
+          let head = contract(t, id, t.signatures[id], unit, faces)
+          if (t.nodes[id].tag == tag.FN) {
+            let flags = ""
+            for (const parameter of t.nodes[t.nodes[id].kids[0]].kids) {
+              flags = flags + (t.nodes[parameter].tag == tag.MUT_PARAM ? "m" : "v") + (closures.shared(t, parameter) ? "c" : "-")
+            }
+            head += `;${flags}:${needs.failures(t, id).join("|")}`
           }
-          head += `;${flags}:${needs.failures(t, id).join("|")}`
+          const name = t.nodes[id].text
+          const old = faces[unit].get(name)
+          faces[unit].set(name, (old == null ? "" : old) + `${head.length}:${head}`)
         }
-        const name = t.nodes[id].text
-        const old = faces[unit].get(name)
-        faces[unit].set(name, (old == null ? "" : old) + `${head.length}:${head}`)
       }
     }
   }
@@ -108,15 +122,18 @@ function surface(t: schema.Tree, parsed: int, count: int): Map<string, string>[]
 
 function observed(t: schema.Tree, parsed: int, count: int): string[] {
   let types: Map<int, bool>[] = []
-  for (let i = 0; i < count; i += 1) { types.push(new Map()) }
+  const unused: Map<int, bool> = new Map()
+  for (let i = 0; i < count; i += 1) { types.push(t.currentFiles.has(i) ? unused : new Map()) }
   let unit = 0
-  for (let id = 0; id < parsed; id += 1) {
-    const ty = t.nodes[id].ty
-    if (ty > 0 && ty < t.types.length && t.nodes[id].tok >= 0) {
-      const at = t.nodes[id].tok >> 3
-      while (unit + 1 < count && t.starts[unit + 1] <= at) { unit += 1 }
-      if (t.starts[unit] > at) { unit = syntax.unit(t, t.nodes[id].tok) }
-      if (!t.currentFiles.has(unit) && !types[unit].has(ty)) { types[unit].set(ty, true) }
+  for (const span of receiptRows.ranges(t, count, parsed, parsed, false)) {
+    for (let id = span.start; id < span.end; id += 1) {
+      const ty = t.nodes[id].ty
+      if (ty > 0 && ty < t.types.length && t.nodes[id].tok >= 0) {
+        const at = t.nodes[id].tok >> 3
+        while (unit + 1 < count && t.starts[unit + 1] <= at) { unit += 1 }
+        if (t.starts[unit] > at) { unit = syntax.unit(t, t.nodes[id].tok) }
+        if (!t.currentFiles.has(unit) && !types[unit].has(ty)) { types[unit].set(ty, true) }
+      }
     }
   }
   let result: string[] = []
@@ -134,7 +151,9 @@ function observed(t: schema.Tree, parsed: int, count: int): string[] {
 
 function record(t: schema.Tree, b: schema.Table, parsed: int, sourceCount: int): Receipt {
   const spans = bodies(t, parsed, sourceCount)
-  return { door: "", files: t.files.slice(0, sourceCount), starts: t.starts, links: probe.links(t, b, parsed, sourceCount), faces: surface(t, parsed, sourceCount), observed: observed(t, parsed, sourceCount), bodies: spans, changing: t.changing, shared: t.shared, changed: t.changed, waits: t.waits, floated: t.floated, inferred: t.inferred }
+  const faces = surface(t, parsed, sourceCount)
+  const refs = probe.links(t, b, parsed, sourceCount, faces)
+  return { door: "", files: t.files.slice(0, sourceCount), starts: t.starts, links: refs.links, calls: refs.calls, fieldReaders: t.fieldReaders, jobUnits: t.jobUnits, faces: faces, observed: observed(t, parsed, sourceCount), bodies: spans, changing: t.changing, shared: t.shared, changed: t.changed, waits: t.waits, floated: t.floated, inferred: t.inferred, provided: doorProviders.active(b), reach: reachProof.record(t, b, faces), guardUnits: headerFacts.guards(t, sourceCount) }
 }
 
 function batch(tree: Sources, job: Job): int[] {
@@ -182,18 +201,23 @@ function mentioned(text: string, wanted: string): bool {
   return false
 }
 
-function invalidated(old: Receipt, fresh: Receipt, mut dirty: Map<int, bool>): bool {
+const FEW = 24
+
+function ahead(t: schema.Tree, old: Receipt, dirty: Map<int, bool>): Map<int, bool> {
   let changed: Map<int, string[]> = new Map()
   for (const unit of dirty.keys()) {
-    let names: string[] = []
-    for (const name of old.faces[unit].keys()) {
-      const head = fresh.faces[unit].get(name)
-      if (head == null || head != old.faces[unit][name]) { names.push(name) }
-    }
+    if (!t.files[unit].supplied || t.files[unit].text == old.files[unit].text) { continue }
+    const names = arena callAhead.altered(t, old, unit)
+    if (names == null) { return dirty }
     if (names.length > 0) { changed.set(unit, names) }
   }
-  if (changed.size == 0) { return false }
-  const before = dirty.size
+  let wider = dirty
+  follow(old, changed, wider)
+  callAhead.instances(t, old, changed, wider)
+  return wider
+}
+
+function follow(old: Receipt, changed: Map<int, string[]>, mut dirty: Map<int, bool>) {
   for (let user = 0; user < old.links.length; user += 1) {
     const links = old.links[user]
     for (let at = 0; at < links.length && !dirty.has(user); at += 2) {
@@ -213,17 +237,34 @@ function invalidated(old: Receipt, fresh: Receipt, mut dirty: Map<int, bool>): b
       }
     }
   }
+}
+
+function invalidated(t: schema.Tree, old: Receipt, fresh: Receipt, mut dirty: Map<int, bool>): bool {
+  const before = dirty.size
+  let changed: Map<int, string[]> = new Map()
+  for (const unit of dirty.keys()) {
+    let names: string[] = []
+    for (const name of old.faces[unit].keys()) {
+      const head = fresh.faces[unit].get(name)
+      if (head == null || head != old.faces[unit][name]) { names.push(name) }
+    }
+    if (names.length > 0) { changed.set(unit, names) }
+    for (const name of fresh.faces[unit].keys()) {
+      if (name.indexOf(".") >= 0 || old.faces[unit].has(name)) { continue }
+      const change: callAhead.Change = { unit: unit, name: name, typed: false, door: "" }
+      for (let other = 0; other < old.files.length; other += 1) {
+        if (dirty.has(other) || !old.faces[other].has(old.files[unit].name)) { continue }
+        if (callAhead.follows(t, old.files[other].text, change, false, false)) { dirty.set(other, true) }
+      }
+    }
+  }
+  follow(old, changed, dirty)
   return dirty.size > before
 }
 
 function shift(site: int, previous: int[], offsets: int[]): int {
   if (site < 0) { return -1 }
-  let a = 0
-  let b = previous.length
-  while (a + 1 < b) {
-    const mid = (a + b) >> 1
-    if (previous[mid] <= (site >> 3)) { a = mid } else { b = mid }
-  }
+  const a = receiptRows.owner(previous, site)
   return a >= offsets.length || offsets[a] < 0 ? -1 : site + ((offsets[a] - previous[a]) << 3)
 }
 
@@ -236,26 +277,46 @@ function translated(facts: Map<int, bool>, previous: int[], offsets: int[]): Map
   return kept
 }
 
-function apply(mut t: schema.Tree, old: Receipt, dirty: Map<int, bool>) {
+function apply(mut t: schema.Tree, old: Receipt, dirty: Map<int, bool>, viewed: Map<int, bool>, readers: Map<int, int[]>) {
   t.priorUses = old.observed
+  t.priorFaces = old.faces
+  t.priorBodies = old.bodies
   let offsets: int[] = []
   let start = 0
   for (let i = 0; i < t.files.length; i += 1) {
     offsets.push(start)
     start += t.files[i].text.length + 1
   }
-  for (const unit of dirty.keys()) { offsets[unit] = -1 }
   for (let i = 0; i < old.bodies.length; i += 3) {
     const unit = old.bodies[i]
-    if (!dirty.has(unit)) {
+    if (!dirty.has(unit) || !callAhead.visits(readers, unit, old.bodies[i + 1])) {
       const base = offsets[unit]
       t.verified.set(base + old.bodies[i + 1], base + old.bodies[i + 2])
     }
   }
   for (let i = 0; i < t.files.length; i += 1) {
     if (!dirty.has(i)) { t.currentFiles.set(i, true) }
+    else if (t.files[i].text != old.files[i].text) { t.edited.set(i, true) }
+  }
+  for (const unit of dirty.keys()) {
+    if (!viewed.has(unit)) { offsets[unit] = -1 }
   }
   t.retainedLinks = old.links
+  t.retainedCalls = old.calls
+  t.witness = old.reach.guarded
+  for (const unit of old.jobUnits.keys()) {
+    if (t.currentFiles.has(unit)) { t.jobUnits.set(unit, true) }
+  }
+  t.spawning = t.jobUnits.size > 0
+  t.fieldReaders = old.fieldReaders
+  for (const field of old.fieldReaders.keys()) {
+    let clean: int[] = []
+    for (const unit of old.fieldReaders[field]) {
+      if (!dirty.has(unit)) { clean.push(unit) }
+    }
+    if (clean.length == 0) { t.fieldReaders.delete(field) }
+    else if (clean.length != old.fieldReaders[field].length) { t.fieldReaders.set(field, clean) }
+  }
   t.changing = translated(old.changing, old.starts, offsets)
   t.waits = translated(old.waits, old.starts, offsets)
   t.changed = translated(old.changed, old.starts, offsets)
@@ -265,39 +326,269 @@ function apply(mut t: schema.Tree, old: Receipt, dirty: Map<int, bool>) {
     const cause = shift(old.floated[site], old.starts, offsets)
     if (at >= 0 && cause >= 0) { t.floated.set(at, cause) }
   }
+  t.priorFloats = t.floated
   for (const site of old.inferred.keys()) {
     const at = shift(site, old.starts, offsets)
     if (at >= 0) { t.inferred.set(at, old.inferred[site]) }
   }
 }
 
+function open(units: int[], mut dirty: Map<int, bool>, mut viewed: Map<int, bool>): bool {
+  const before = dirty.size
+  for (const unit of units) {
+    if (!dirty.has(unit)) { viewed.set(unit, true) }
+    dirty.set(unit, true)
+  }
+  return dirty.size > before
+}
+
+function everything(t: schema.Tree, mut dirty: Map<int, bool>) {
+  for (let i = 0; i < t.files.length; i += 1) { dirty.set(i, true) }
+}
+
+function outdated(t: schema.Tree, old: Receipt, fresh: Receipt, mut dirty: Map<int, bool>, mut viewed: Map<int, bool>): bool {
+  let judged = dirty
+  for (const unit of viewed.keys()) { judged.delete(unit) }
+  if (!invalidated(t, old, fresh, judged)) { return false }
+  for (const unit of judged.keys()) {
+    dirty.set(unit, true)
+    viewed.delete(unit)
+  }
+  return true
+}
+
+function template(face: string): bool {
+  const angle = face.indexOf("<")
+  const open = face.indexOf("(")
+  return angle >= 0 && (open < 0 || angle < open) && face.endsWith("}")
+}
+
+function rejoin(mut calls: probe.Calls, mut links: int[][], old: Receipt, fresh: Receipt, unit: int) {
+  const sites = old.calls.sites[unit]
+  const names = fresh.calls.names.keys()
+  let mine: int[] = []
+  const given = fresh.calls.sites[unit]
+  for (let i = 0; i < given.length; i += 2) {
+    mine.push(probe.named(calls, probe.home(given[i]), names[given[i] >> probe.HOME]))
+    mine.push(given[i + 1])
+  }
+  calls.sites[unit] = mine
+  const before = old.faces[unit].keys()
+  const after = fresh.faces[unit].keys()
+  let slots: Map<int, int> = new Map()
+  let shifts: Map<int, int> = new Map()
+  for (let slot = 0; slot < before.length; slot += 1) {
+    const face = old.faces[unit][before[slot]]
+    if (!template(face) || fresh.faces[unit].get(before[slot]) != face) { continue }
+    const text = face.slice(face.indexOf(":") + 1, face.length)
+    slots.set(slot, after.indexOf(before[slot]))
+    shifts.set(slot, fresh.files[unit].text.indexOf(text) - old.files[unit].text.indexOf(text))
+  }
+  if (slots.size == 0) { return }
+  let seen: Map<int, bool> = new Map()
+  for (let i = 1; i < mine.length; i += 2) { seen.set(probe.slot(mine[i]), true) }
+  for (let i = 0; i < sites.length; i += 2) {
+    const slot = probe.slot(sites[i + 1])
+    const place = slots.get(slot)
+    if (place == null || seen.has(place)) { continue }
+    const home = probe.home(sites[i])
+    calls.sites[unit].push(sites[i])
+    calls.sites[unit].push(sites[i + 1] + (shifts[slot] << probe.PLACE) + ((place - slot) << probe.SLOT))
+    let linked = home == unit
+    for (let k = 0; k < links[unit].length; k += 2) { linked = linked || links[unit][k] == home }
+    if (linked) { continue }
+    links[unit].push(home)
+    links[unit].push((sites[i + 1] >> probe.PLACE) + shifts[slot])
+  }
+}
+
+function rewritten(t: schema.Tree, old: Receipt, edited: Map<int, bool>): Map<string, bool> {
+  let names: Map<string, bool> = new Map()
+  for (const unit of edited.keys()) {
+    const module = old.files[unit].name
+    const before = old.files[unit].supplied ? arena callAhead.headers(old.files[unit], t) : null
+    const now = before == null ? null : arena callAhead.headers(t.files[unit], t)
+    let texts: string[] = []
+    for (const name of old.faces[unit].keys()) {
+      const was = before == null ? null : before.get(name)
+      const is = now == null ? null : now.get(name)
+      const text = was == null ? "" : old.files[unit].text.slice(was.start, was.end)
+      const next = is == null ? "" : t.files[unit].text.slice(is.start, is.end)
+      if (text != "" && text == next) { continue }
+      names.set(syntax.named(module, name), true)
+      texts.push(text)
+      texts.push(next)
+    }
+    if (before == null || now == null) { continue }
+    for (const name of now.keys()) {
+      if (!before.has(name)) { texts.push(t.files[unit].text.slice(now[name].start, now[name].end)) }
+    }
+    const written = texts.join("\n")
+    for (const name of before.keys()) {
+      if (before[name].held && mentioned(written, name)) { names.set(syntax.named(module, name), true) }
+    }
+  }
+  return names
+}
+
+function guards(t: schema.Tree, old: Receipt, edited: Map<int, bool>): int[] {
+  const names = rewritten(t, old, edited)
+  let units: int[] = []
+  const grown = old.reach.guarded.grown
+  for (const key of grown.keys()) {
+    let touched = false
+    for (const name of grown[key].by) { touched = touched || names.has(name) }
+    if (!touched) { continue }
+    for (const name of grown[key].by) { units.push(callAhead.home(t, name)) }
+  }
+  return units
+}
+
 function examine(t: schema.Tree, prior: Receipt, timing: times.Meter, ask: probe.Ask): front.Front uses clock {
-  let dirty = edits({ before: prior.files, now: t.files })
+  const edited = edits({ before: prior.files, now: t.files })
+  let dirty = edited
   for (let i = 0; i < t.files.length; i += 1) {
     if (ask.uses.indexOf(t.files[i].path) >= 0) { dirty.set(i, true) }
   }
-  if (dirty.size == 0) {
-    const nothing: schema.Program = { functions: [], shapes: [], scheduled: false, own: false, views: dwarfvalues.table() }
-    return { program: nothing, error: "", lacks: "", claims: false, meter: timing, doors: [], receipt: prior }
+  for (const unit of edited.keys()) {
+    if (prior.files[unit].text != "") { continue }
+    for (let i = 0; i < t.files.length; i += 1) {
+      if (!dirty.has(i) && mentioned(t.files[i].text, t.files[unit].name)) { dirty.set(i, true) }
+    }
   }
-  while (true) {
+  if (dirty.size == 0) { return still(prior, timing) }
+  if (doorProviders.recheck(t, prior, dirty)) { return front.examine(t, true, false, timing, ask) }
+  const single = dirty.size == 1 && ask.uses.length == 0
+  let wider = dirty
+  if (single) { callAhead.include(t, prior, dirty.keys()[0], wider) }
+  wider = ahead(t, prior, wider)
+  const near = ask.uses.length > 0 ? null : arena drawbridge.kin(t, prior, edited)
+  let viewed: Map<int, bool> = new Map()
+  const brief = ask.brief == true && wider.size > FEW
+  if (!brief && wider.size > dirty.size + FEW) {
     let next = t
-    apply(next, prior, dirty)
-    const checked = front.examine(next, true, false, timing, ask)
-    if (checked.partial == true) { return front.examine(t, true, false, timing, ask) }
-    const fresh = checked.receipt
-    if (checked.error != "" || fresh == null || !invalidated(prior, fresh, dirty)) { return checked }
+    apply(next, prior, dirty, viewed, new Map())
+    let request = ask
+    request.glance = true
+    const checked = near == null ? front.examine(next, true, false, timing, request) : drawbridge.review(next, prior, dirty, near, timing, request)
+    if (checked.error != "" && checked.debt == null && checked.traceUnits == null) { return checked }
   }
+  dirty = wider
+  if (!brief) { open(guards(t, prior, edited), dirty, viewed) }
+  let covered: Map<string, bool> = new Map()
+  let focus: Map<int, int[]> = new Map()
+  let widened = false
+  let looked = false
+  while (!brief || !looked) {
+    looked = true
+    let next = t
+    apply(next, prior, dirty, viewed, focus)
+    let request = ask
+    if (widened) { request.ripple = focus }
+    const checked = near == null ? front.examine(next, true, false, timing, request) : drawbridge.review(next, prior, dirty, near, timing, request)
+    const traces = checked.traceUnits
+    if (traces != null) {
+      open(traces, dirty, viewed)
+      continue
+    }
+    if (checked.inspection == true) {
+      everything(t, dirty)
+      viewed = new Map()
+      continue
+    }
+    const debt = checked.debt
+    if (debt != null && checked.error != "") {
+      const before = dirty.size
+      let remaining: callAhead.Change[] = []
+      for (const change of debt) {
+        const key = syntax.named(prior.files[change.unit].name, change.name) + ":" + change.door
+        if (!covered.has(key)) { remaining.push(change) }
+      }
+      if (remaining.length == 0) { return checked }
+      const affected = arena callAhead.users(t, prior, remaining)
+      for (const key of affected.seen.keys()) { covered.set(key, true) }
+      if (!widened) {
+        focus = affected.readers
+        for (const unit of dirty.keys()) { focus.delete(unit) }
+      } else {
+        focus = new Map()
+      }
+      for (const unit of affected.units) { dirty.set(unit, true) }
+      if (before == dirty.size && !widened) { return checked }
+      widened = true
+      continue
+    }
+    if (widened && checked.error == "") {
+      focus = new Map()
+      widened = false
+      continue
+    }
+    const fresh = checked.receipt
+    if (checked.error != "" || fresh == null || !fresh.reach.partial) { return checked }
+    if (outdated(t, prior, fresh, dirty, viewed)) { continue }
+    const size = dirty.size
+    if (receiptRows.promotions(next, prior, fresh)) {
+      for (const unit of dirty.keys()) {
+        if (prior.files[unit].text != t.files[unit].text && callAhead.infers(prior, unit)) {
+          callAhead.include(t, prior, unit, dirty)
+        }
+      }
+    }
+    for (const field of prior.fieldReaders.keys()) {
+      if (fresh.fieldReaders.has(field)) { continue }
+      const owner = bindings.unit(t, field.slice(0, field.indexOf(".")))
+      if (owner >= 0) { dirty.set(owner, true) }
+    }
+    if (dirty.size > size) { continue }
+    let errors: string[] = []
+    let review: Map<int, bool> = new Map()
+    const proof = prior.reach.partial ? null : reachProof.preserve(t, prior, fresh, dirty, review, errors)
+    if (open(review.keys(), dirty, viewed)) { continue }
+    if (proof == null && fresh.reach.guarded.unsure) {
+      everything(t, dirty)
+      viewed = new Map()
+      continue
+    }
+    if (proof == null && errors.length == 0) {
+      const idle = reachProof.isolated(t, prior, fresh, dirty, review)
+      if (open(review.keys(), dirty, viewed)) { continue }
+      if (idle != "") { errors.push(idle) }
+    }
+    if (errors.length > 0) {
+      let refused = checked
+      refused.error = errors[0]
+      refused.receipt = null
+      return refused
+    }
+    let accepted = fresh
+    let calls = prior.calls
+    let links = fresh.links
+    for (const unit of dirty.keys()) { rejoin(calls, links, prior, fresh, unit) }
+    accepted.links = links
+    accepted.calls = calls
+    if (proof != null) { accepted.reach = proof }
+    accepted.reach.guarded = growth.joined(prior.reach.guarded, fresh.reach.guarded)
+    let answer = checked
+    answer.receipt = accepted
+    return answer
+  }
+  return still(prior, timing)
+}
+
+function still(prior: Receipt, timing: times.Meter): front.Front {
+  const nothing: schema.Program = { functions: [], shapes: [], scheduled: false, own: false, views: dwarfvalues.table() }
+  return { program: nothing, error: "", lacks: "", claims: false, meter: timing, doors: [], receipt: prior }
 }
 
 function review(t: schema.Tree, prior: Receipt | null, timing: times.Meter, wanted: string[]): front.Front uses clock {
   const ask: probe.Ask = { uses: wanted, review: true, seat: false }
-  if (prior != null && prior.files.length == t.files.length && prior.starts.length >= t.files.length) {
-    let matches = true
-    for (let i = 0; i < t.files.length && matches; i += 1) {
-      matches = prior.files[i].path == t.files[i].path && prior.files[i].supplied == t.files[i].supplied
-    }
-    if (matches) { return examine(t, prior, timing, ask) }
+  const known = prior == null ? null : newFiles.adopted(prior, t.files)
+  if (prior != null && known != null) {
+    if (prior.files.length == t.files.length) { return examine(t, known, timing, ask) }
+    let first = ask
+    first.brief = true
+    const answer = arena examine(t, known, timing, first)
+    if (answer.error != "") { return answer }
   }
   return front.examine(t, true, false, timing, ask)
 }

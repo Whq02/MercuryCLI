@@ -144,7 +144,7 @@ function installTransaction(roots: installLayout.LayoutRoots, command: string, p
       return refusedInstall("pointer", `pointer selection failed: ${installed.note}`, installed.held != "" ? installLayout.pointerHeldRemedy(cmd) : `the active installation is unchanged; rerun \`${cmd}\``)
     }
     if (installed.stage == "staging") {
-      return refusedInstall("staging", `staging into the versions directory failed: ${installed.note}`, `${updateService.NOTHING_ACTIVATED_WORDS}; free disk space and rerun \`${cmd}\``)
+      return refusedInstall("staging", `staging into the versions directory failed: ${installed.note}`, `${updateService.NOTHING_ACTIVATED_WORDS}; ${installed.remedy} and rerun \`${cmd}\``)
     }
     if (installed.stage == "post-switch-smoke") {
       return refusedInstall("", `post-activation smoke failed: ${installed.note}`, "the previous pointer was restored")

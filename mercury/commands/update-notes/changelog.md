@@ -1,5 +1,86 @@
 # Mercury changelog
 
+## 2.0.5
+- If a program changes the order of the lines in a large file, your chat no longer waits for a long time.
+- If Mercury cannot download its language tools, a chat that works on code does not use a processor core all the time.
+- On Windows, `catch` and `finally` also run after an error in a C function when the program has no `spawn`.
+- In `/cloud`, `Enter` always opens the row that you selected.
+- Each list in `/cloud` opens with a selected row.
+- When the daemon stops, each open window shows after approximately 3 seconds that the crewmates stopped.
+- If the daemon does not answer in time, a chat at work does not show that its turn ended.
+- `Math.min` and `Math.max` give `NaN` for `NaN`, `JSON.stringify([...xs, n])` builds, and on Windows a program starts from a path with `/`.
+- If `{ ...row, tags: [prices[0]] }` changes the type of `tags`, `JSON.stringify` now writes the number from `prices`.
+- If you stop the daemon and a new daemon starts immediately, each open window shows that the crewmates stopped.
+- On Windows, Mercury tells you if it cannot start a program in a folder because its path is longer than 258 characters.
+- If the next PowerShell command starts in a different folder, Mercury tells the agent.
+- When `{ ...row, at: { ...user } }` gives `at` a new type, the program keeps each field of `user`.
+- On Windows, a command with `cwd` finds its program in that folder when its path is relative.
+- On Windows, Mercury has more time to save a prompt when you close the window.
+- When Mercury cannot open the file of a chat, each prompt that waits stays in the queue and goes one time when the file opens.
+- If Mercury cannot save an answer immediately, it saves the answer when the file of the chat opens again.
+- On Windows, `mercury update` and `mercury install` tell you to close the windows of a version that still runs.
+- When Mercury cannot open the file of a chat, the report of a crewmate also stays in the queue and goes one time.
+- When Mercury cannot open the file of a chat, your phone does not show an error for a prompt that waits.
+- When you open a chat again, its schedules run again, and a schedule that you paused stays paused.
+- After a late answer, `/rewind` tells you that it can still finish, and its list shows the files that a command changed.
+- After Mercury starts a chat again, a crewmate does not have to read its files again before it changes them.
+- When you update Mercury from this version or a later one, each crewmate continues in the new version after its own step.
+- When you type `/restart` in a chat that does not answer, Mercury starts the chat again and sends each prompt that waited one time.
+- When a different program keeps the file of one chat open, your other chats continue to work.
+- When you open a chat again, the agent answers a prompt that did not reach the model before the chat stopped.
+- The guide tells you what `/restart` does with the prompts that wait.
+- If you stop a chat after you type `/restart`, it stays stopped.
+- When the process of one chat cannot end, your other chats continue to work.
+- `mercury run` starts the shell, Python and `security` only when it needs them.
+- When Mercury starts, it does not read the same file for MCP servers many times.
+- In a folder without a Git repository, `mercury run` does not start `git`.
+- The agent always gets a new list of the changed files, and `mercury run` in a Git repository starts only three `git` programs.
+- When the agent changes files, `/diff` shows the new list and keeps the file that you selected.
+- When the agent reads a saved change and `mercury://workbench/work` together, both show `STALE` if the files changed.
+- On Windows, you can use the window while another program holds the file of your chat.
+- After `/restart`, the chat gets your prompts in the order in which you type them.
+- On Windows, a new window opens while another program holds the file of a different chat.
+- After you save a file, the check takes less time, finds more errors in callers and uses less memory.
+- After you save a file, the check keeps each argument position and reads the characters in file names as text.
+- On Windows, a second build keeps all the file names in a long command.
+- After you delete a key from a `Map`, other jobs can read it while you copy a result.
+- On Windows, a new chat in the same project no longer waits for the file of the last chat.
+- If a `Fault` stops `sort`, the items stay in their original order.
+- If a job that you wait for stops with a `Fault`, a job that waits for keys again keeps its values.
+- A condition on a `float` from a `Map` is false for negative zero and `NaN`.
+- On `macos-arm64`, a C function now gets all ten `float` arguments in order.
+- A change that no code can read is refused, and the text gives the line that works: `groups[k].push(x)`.
+- After a `catch (e: Fault)`, a field that the code did not write is as it was.
+- If the function that you give to `sort` stops, the items stay in their field.
+- A job that stops and then continues gives back the memory of the function that did not finish.
+- A cancelled job that waited for keys gives back the memory of that wait.
+- On Windows, `mercury sessions list` shows the chats while another program holds a chat file.
+- If a job stops in `sort` in its own function, it gives back the memory that `sort` used.
+- With `--own`, each copy of a `Map` has its own values.
+- On Windows, a closed chat can keep its position in `mercury sessions list` when another program holds its file.
+- With `--own`, a `mut` helper can now change a `Map` entry with fields or items when another function adds a key.
+- If you search for a byte after the last character of a text, the result is `-1`.
+- On Windows, `catch` gives the line of the instruction that called a C function that failed.
+- While a chat waits for its file, the window shows your prompts in the order in which you type them.
+- With `--own`, a `mut` helper keeps its changes when another function changes a field or item of the same `Map` entry.
+- On macOS and Linux, when a C function fails, the error gives the line that called it.
+- After you update Mercury, it tells you how to continue a chat if its folder moved.
+- Mercury names a continued chat from its latest prompts and replies.
+- The phone shows why a chat cannot start and follows it to its new folder.
+- On Windows, a chat keeps its last known turn date while another program holds its file.
+- When Mercury opens a box, it leaves the text around the frame in place.
+- Mercury's programs carry the licence texts of the parts inside them.
+- Quicksilver builds programs that can run faster.
+- As in 2.0.4, a `for of` loop over a small record with a `next` function gets the right items.
+- As in 2.0.4, a function that reads an array from a value that another function holds does not copy the whole array.
+- Mac programs can give unused memory back to the system.
+- `mercury auth login` without a name now signs in to OpenAI.
+- The Bash tool keeps the part of a line that a command does not replace.
+- Mercury can use less memory to show a window, and Quicksilver tells you when a name hides a function.
+- Quicksilver tells you to read each field of a `record` by name.
+- If a chat takes a long time to start, Mercury sends your prompts in order.
+- An empty `while (true) {}` loop does not stop.
+
 ## 2.0.4
 - Agents can test changes and keep the project rules for code and tools.
 - When you save the `Auto-compact window`, the chat confirms your choice and updates how many tokens you have before the next summary.

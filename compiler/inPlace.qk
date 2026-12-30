@@ -1,0 +1,236 @@
+type Part = { at: int, item: int, place: int, late: bool }
+
+function plain(t: schema.Tree, id: int): bool {
+  return (t.nodes[id].m & 15) == 0 && t.nodes[id].target == ""
+}
+
+function alike(t: schema.Tree, a: int, b: int, loose: bool): bool {
+  const x = t.nodes[a]
+  const y = t.nodes[b]
+  if (x.tag != y.tag || !plain(t, a) || !plain(t, b)) { return false }
+  if (x.tag == tag.NAME) { return x.ref >= 0 && x.ref == y.ref }
+  if (x.tag == tag.MEMBER) { return x.ref >= 0 && t.nodes[x.ref].tag == tag.FIELD && x.text == y.text && alike(t, x.kids[0], y.kids[0], loose) }
+  return x.tag == tag.INDEX && alike(t, x.kids[0], y.kids[0], loose) && (loose || emitcall.still(t, x.kids[1]) && accumulate.samePlace(t, x.kids[1], y.kids[1]))
+}
+
+function chain(t: schema.Tree, id: int): bool {
+  const node = t.nodes[id]
+  if (!plain(t, id)) { return false }
+  if (node.tag == tag.NAME) { return node.ref >= 0 }
+  return (node.tag == tag.INDEX || node.tag == tag.MEMBER && node.ref >= 0 && t.nodes[node.ref].tag == tag.FIELD) && chain(t, node.kids[0])
+}
+
+function part(t: schema.Tree, id: int, whole: int, name: string): bool {
+  const node = t.nodes[id]
+  return node.tag == tag.MEMBER && plain(t, id) && node.text == name && node.ref >= 0 && t.nodes[node.ref].tag == tag.FIELD && alike(t, node.kids[0], whole, false)
+}
+
+function reads(t: schema.Tree, id: int, whole: int, name: string): bool {
+  if (!chain(t, id)) {
+    for (const kid of t.nodes[id].kids) {
+      if (kid >= 0 && reads(t, kid, whole, name)) { return true }
+    }
+    return false
+  }
+  let over = whole
+  while (true) {
+    if (alike(t, id, over, true)) { return true }
+    if (t.nodes[over].tag == tag.NAME) { break }
+    over = t.nodes[over].kids[0]
+  }
+  let at = id
+  while (t.nodes[at].tag != tag.NAME) {
+    const base = t.nodes[at].kids[0]
+    if (t.nodes[at].tag == tag.INDEX && reads(t, t.nodes[at].kids[1], whole, name)) { return true }
+    if (t.nodes[at].text == name && t.nodes[at].tag == tag.MEMBER && alike(t, base, whole, true)) { return true }
+    at = base
+  }
+  return false
+}
+
+function calm(t: schema.Tree, id: int): bool {
+  const node = t.nodes[id]
+  if (accumulate.safe(t, id, -1)) { return true }
+  if (node.tag != tag.UNARY && node.tag != tag.BINARY && node.tag != tag.TERNARY || node.target != "" || node.text == "/" || node.text == "%" || node.text == "await" || node.text == "spawn" || node.text == arenas.WORD) { return false }
+  for (const kid of node.kids) {
+    if (!calm(t, kid)) { return false }
+  }
+  return true
+}
+
+function single(t: schema.Tree, b: schema.Table, id: int): int {
+  if (typekey.absent(t, t.nodes[id].ty)) { return -1 }
+  const arms = emitexpr.arms(t, b, t.nodes[id].ty)
+  return arms.length == 1 ? arms[0] : -1
+}
+
+function spread(t: schema.Tree, id: int): int {
+  const node = t.nodes[id]
+  if (node.tag == tag.LIST_LIT && node.kids.length > 0 && t.nodes[node.kids[0]].tag == tag.ENTRY) { return t.nodes[node.kids[0]].kids[0] }
+  if (node.tag == tag.RECORD_LIT && node.ref < 0 && node.kids.length > 0 && t.nodes[node.kids[0]].text == "...") { return t.nodes[node.kids[0]].kids[0] }
+  return -1
+}
+
+function start(t: schema.Tree, id: int): int {
+  const from = spread(t, id)
+  if (from < 0 || t.nodes[id].tag != tag.LIST_LIT || t.nodes[from].tag != tag.CALL || t.nodes[from].target != builtin.SLICE || (t.nodes[from].m & 15) != 0) { return from }
+  return emitbuiltin.receiver(t, from)
+}
+
+function replaced(t: schema.Tree, literal: int, target: int): int {
+  const start = spread(t, literal)
+  if (start >= 0) { return start }
+  for (const entry of t.nodes[literal].kids) {
+    const item = t.nodes[entry].kids[0]
+    if (part(t, item, target, t.nodes[entry].text)) { return t.nodes[item].kids[0] }
+  }
+  return -1
+}
+
+function whole(t: schema.Tree, literal: int): int {
+  const start = spread(t, literal)
+  if (start >= 0) { return start }
+  for (const entry of t.nodes[literal].kids) {
+    const item = t.nodes[t.nodes[entry].kids[0]]
+    if (item.tag == tag.MEMBER && item.text == t.nodes[entry].text) { return item.kids[0] }
+  }
+  return -1
+}
+
+function derived(t: schema.Tree, id: int, whole: int, name: string): int {
+  const node = t.nodes[id]
+  if ((node.m & 15) != 0) { return -1 }
+  const from = start(t, id)
+  if (from >= 0) { return part(t, from, whole, name) ? from : -1 }
+  if (node.tag != tag.CALL) { return -1 }
+  if (node.target == builtin.SLICE || node.target == builtin.CONCAT) {
+    const receiver = emitbuiltin.receiver(t, id)
+    return part(t, receiver, whole, name) ? receiver : -1
+  }
+  const made = t.turns.get(id)
+  if (made == null) { return -1 }
+  const arg = node.kids[made & 63]
+  return part(t, arg, whole, name) ? arg : -1
+}
+
+function turn(t: schema.Tree, b: schema.Table, mut p: schema.Piece, target: int, source: int): bool {
+  const made = t.turns.get(source)
+  if (made == null || (t.nodes[source].m & 15) != 0 || !chain(t, target) || !alike(t, t.nodes[source].kids[made & 63], target, false) || !owned(t, b, p, target) || emitcall.writes(t, b, source, emitcall.root(t, b, target))) { return false }
+  emitcall.value(t, b, p, made >> 6, "")
+  ilist.drop(p)
+  return true
+}
+
+function owned(t: schema.Tree, b: schema.Table, p: schema.Piece, target: int): bool {
+  const root = emitcall.root(t, b, target)
+  if (p.handler >= 0 || root < 0 || closures.shared(t, root)) { return false }
+  return t.nodes[root].tag == tag.LET_DECL || t.nodes[root].tag == tag.CONST_DECL ? rowviews.mode(t, root) == 0 : t.freed.has(root)
+}
+
+function grows(t: schema.Tree, b: schema.Table, p: schema.Piece, target: int, source: int): bool {
+  const node = t.nodes[source]
+  const place = t.nodes[target]
+  if (!chain(t, target) || place.tag == tag.NAME && t.nodes[place.ref].tag != tag.MUT_PARAM && !t.freed.has(place.ref)) { return false }
+  const from = node.tag == tag.CALL ? node.target == builtin.CONCAT ? emitbuiltin.receiver(t, source) : -1 : spread(t, source)
+  if (from < 0 || !alike(t, from, target, false)) { return false }
+  if (node.kids.length > 2 && !owned(t, b, p, target)) { return false }
+  for (let i = 2; i < node.kids.length; i += 1) {
+    if (place.tag != tag.MEMBER || reads(t, node.kids[i], place.kids[0], place.text)) { return false }
+  }
+  return true
+}
+
+function parts(t: schema.Tree, b: schema.Table, p: schema.Piece, target: int, source: int): Part[] {
+  const node = t.nodes[source]
+  let found: Part[] = []
+  if (node.tag != tag.RECORD_LIT || (node.m & 15) != 0 || node.text == "await" || !chain(t, target)) { return found }
+  const start = spread(t, source)
+  const arm = start >= 0 ? single(t, b, start) : node.ref
+  if (arm < 0 || start >= 0 && !alike(t, start, target, false) || start < 0 && node.kids.length != t.nodes[arm].kids.length) { return found }
+  const free = owned(t, b, p, target)
+  const root = emitcall.root(t, b, target)
+  if (!accumulate.holder(t, root) && t.nodes[root].tag != tag.CONST_DECL && !t.freed.has(root)) { return found }
+  if (free ? emitcall.writes(t, b, source, root) : emitcall.overtaken(t, b, source, root)) { return found }
+  let kept = start >= 0
+  for (let i = start >= 0 ? 1 : 0; i < node.kids.length; i += 1) {
+    const entry = t.nodes[node.kids[i]]
+    const item = entry.kids[0]
+    if (entry.text == "..." || t.nodes[item].tag == tag.UNARY && (t.nodes[item].text == "await" || t.nodes[item].text == "spawn" || t.nodes[item].text == arenas.WORD)) { return [] }
+    if (part(t, item, target, entry.text) && single(t, b, t.nodes[item].kids[0]) == arm) {
+      kept = true
+      continue
+    }
+    const at = emitexpr.settled(t, [arm], ast.key(t, node.kids[i]))
+    if (at < 0) { return [] }
+    let place = free ? derived(t, item, target, entry.text) : -1
+    let late = true
+    let seen = false
+    for (let k = i + 1; k < node.kids.length && place >= 0; k += 1) {
+      const later = t.nodes[node.kids[k]]
+      if (part(t, later.kids[0], target, later.text)) { continue }
+      if (!calm(t, later.kids[0])) { late = false }
+      if (reads(t, later.kids[0], target, entry.text)) { seen = true }
+    }
+    if (seen && !late) { place = -1 }
+    found.push({ at: at, item: item, place: place, late: late })
+  }
+  return kept ? found : []
+}
+
+function change(t: schema.Tree, b: schema.Table, mut p: schema.Piece, target: int, source: int): bool {
+  return into(t, b, p, target, source, -1)
+}
+
+function into(t: schema.Tree, b: schema.Table, mut p: schema.Piece, target: int, source: int, set: int): bool {
+  const all = parts(t, b, p, target, source)
+  if (all.length == 0) { return false }
+  const arm = t.nodes[source].ref >= 0 ? t.nodes[source].ref : single(t, b, spread(t, source))
+  const taken = emitwrite.moves(t, b, target) || emitwrite.ordered(t, b, target, source) ? emitwrite.first(t, b, p, target) : -1
+  let slots: int[] = []
+  let stored = false
+  for (const one of all) {
+    slots.push(-1)
+    if (one.place >= 0) {
+      if (!one.late) { emitwrite.write(t, b, p, one.place, one.item) }
+      continue
+    }
+    const slot = ilist.temp(p)
+    emitexpr.value(t, b, p, one.item)
+    if (flat.inner(t, t.nodes[arm].kids[one.at]) >= 0 && fresh.owned(t, one.item)) {
+      holds.taken(p)
+      holds.declare(p, slot)
+    } else if (emitexpr.marked(t, arm, one.at)) {
+      holds.keep(t, p, one.item)
+      holds.declare(p, slot)
+    } else {
+      ilist.save(p, slot)
+    }
+    slots[slots.length - 1] = slot
+    stored = true
+  }
+  for (const one of all) {
+    if (one.place >= 0 && one.late) { emitwrite.write(t, b, p, one.place, one.item) }
+  }
+  if (!stored) { return true }
+  const at = ilist.temp(p)
+  if (set < 0) { emitwrite.mutable(t, b, p, replaced(t, source, target), taken) } else { emitbuiltin.observed(t, b, p, set) }
+  ilist.save(p, at)
+  for (let i = 0; i < all.length; i += 1) {
+    if (slots[i] < 0) { continue }
+    const inner = flat.inner(t, t.nodes[arm].kids[all[i].at])
+    if (inner >= 0) {
+      rowviews.lodge(t, b, p, inner, { slot: at, word: flat.slot(t, arm, all[i].at), kind: rowviews.BLOCK }, { given: [], slot: slots[i] })
+      continue
+    }
+    copies.plus(p, at, layout.FIELDS + 8 * flat.slot(t, arm, all[i].at))
+    ilist.load(p, slots[i])
+    if (emitexpr.marked(t, arm, all[i].at)) {
+      holds.put(p)
+      ilist.number(p, 0)
+      ilist.save(p, slots[i])
+    } else {
+      ilist.put(p)
+    }
+  }
+  return true
+}

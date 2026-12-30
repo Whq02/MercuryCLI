@@ -75,6 +75,8 @@ function emit(mut a: schema.Code, program: schema.Program, target: schema.Target
   let stubs: int[] = []
   assemblyBatch.emit(a, program, target, specs, stubs)
   x64call.shared(a, specs)
+  intelCall.drops(a, stubs)
+  intelCall.entries(a, program)
   if (target.slots > 0) { bind(a, target) }
   places.attach(a)
   assembly.link(a, target)
@@ -191,25 +193,7 @@ function routes(mut a: schema.Code, entries: string[], done: int, low: int, end:
 }
 
 function buffer(mut a: schema.Code, zero: bool) {
-  if (zero) {
-    for (const step of [
-      0x11024448b48, 0x108244c8b48, 0x1d231, 0x101e98348, 0x15b7e, 0x1c08949, 0x108c1f6,
-      0x10774, 0x1108949, 0x108c08349, 0x1c0ef0f66, 0x110c1f6, 0x10974, 0x1007f0f41f3,
-      0x110c08349, 0x120c1f6, 0x10f74, 0x1007f0f41f3, 0x110407f0f41f3, 0x120c08349, 0x106e9c148,
-      0x12074, 0x1007f0f41f3, 0x110407f0f41f3, 0x120407f0f41f3, 0x130407f0f41f3, 0x140c08349, 0x1c9ff48,
-      0x1e075, 0x10010c2
-    ]) { out(a, step) }
-  } else {
-    for (const step of [
-      0x11824448b48, 0x11024548b48, 0x108244c8b48, 0x1c08949, 0x108f98348, 0x1627c, 0x108e98348,
-      0x10a1c8b4c, 0x120f98348, 0x1327c, 0x1d02949, 0x120f88349, 0x1c08949, 0x12672,
-      0x1026f0ff3, 0x1104a6f0ff3, 0x1007f0f41f3, 0x110487f0f41f3, 0x120c28348, 0x120c08349, 0x120e98348,
-      0x120f98348, 0x1da73, 0x1c98548, 0x11774, 0x1027e0ff3, 0x100d60f4166, 0x108c28348,
-      0x108c08349, 0x108e98348, 0x1e97f, 0x1081c894d, 0x117eb, 0x1c98548, 0x1127e,
-      0x11ab60f44, 0x1188845, 0x1c2ff48, 0x1c0ff49, 0x1c9ff48, 0x1ee75, 0x1d231,
-      0x10018c2
-    ]) { out(a, step) }
-  }
+  if (zero) { bytesIntel.clear(a) } else { bytesIntel.copy(a) }
 }
 
 function piece(mut a: schema.Code, f: schema.Piece, target: schema.Target, mut specs: string[]) {
@@ -233,6 +217,11 @@ function piece(mut a: schema.Code, f: schema.Piece, target: schema.Target, mut s
       }
     }
     vector.intel(a, f.name)
+    return
+  }
+  if (f.name == "rt_native.swept" && f.argc == 4) {
+    assembly.enter(a, f.name, 0)
+    numbersIntel.sweep(a)
     return
   }
   if (f.name == bulk.DOT) {
@@ -328,7 +317,8 @@ function fault(mut a: schema.Code, f: schema.Piece, target: schema.Target): bool
     move(a, 0x18b, RDX, RCX, 8)
     move(a, 0x18b, RAX, RDX, 0xf8)
     rel(a, 0x1058d4c, assembly.named(a, places.key()))
-    out(a, 0x11010788349)
+    move(a, 0x183, 7, 8, layout.LENGTH)
+    imm(a, 16, 1)
     rel(a, 0x1820f, away)
     move(a, 0x18b, 9, 8, layout.TEXT)
     move(a, 0x18d, 8, 8, layout.TEXT)
@@ -387,7 +377,9 @@ function fault(mut a: schema.Code, f: schema.Piece, target: schema.Target): bool
 }
 
 function body(mut a: schema.Code, f: schema.Piece, target: schema.Target): Stack {
-  let s: Stack = { cells: [], used: 0, clears: a.checked.has("") || a.checked.has(f.name), live: true, depths: [], stubs: [], slows: [], sites: [], jumps: [], targets: [], marks: [], hops: [], lands: [], joins: [], pins: 0, homes: [], entry: [], view: -1, shifted: -1, through: true, to: thread(f), gone: a.debug ? [] : dead(f) }
+  let s = blank(a.checked.has("") || a.checked.has(f.name))
+  s.to = thread(f)
+  s.gone = a.debug ? [] : dead(f)
   for (let k = 0; k < f.labels; k += 1) {
     s.depths.push(-1)
   }
@@ -411,6 +403,10 @@ function body(mut a: schema.Code, f: schema.Piece, target: schema.Target): Stack
     callbackAbi.xEntry(a, target, f)
     return s
   }
+  if (nativeAbi.handmade(f.name)) {
+    nativeAbi.intel(a, f, target)
+    return s
+  }
   if (f.name == "rt_num.widen" && f.argc == 1) {
     for (const step of [0x48, 0x8b, 0x44, 0x24, 0x8, 0xf2, 0x48, 0xf, 0x2a, 0xc0, 0xf2, 0x48, 0xf, 0x2c, 0xc8, 0x48, 0x39, 0xc1, 0x75, 0xa, 0x66, 0x48, 0xf, 0x7e, 0xc0, 0x31, 0xd2, 0xc2, 0x8, 0x0]) { a.stage.push(step) }
   }
@@ -420,6 +416,14 @@ function body(mut a: schema.Code, f: schema.Piece, target: schema.Target): Stack
   if (f.name == "rt_num.whole" && f.argc == 2) {
     for (const step of [0xf2, 0xf, 0x10, 0x44, 0x24, 0x10, 0xf2, 0x48, 0xf, 0x2c, 0xc0, 0x48, 0x89, 0xc1, 0x48, 0xf7, 0xd9, 0x70, 0x54, 0x8b, 0x4c, 0x24, 0x8, 0x85, 0xc9, 0x74, 0x47, 0xf2, 0x48, 0xf, 0x2a, 0xc8, 0xf2, 0xf, 0x5c, 0xc1, 0x66, 0xf, 0x57, 0xd2, 0x83, 0xf9, 0x2, 0x7c, 0x21, 0x7f, 0x2a, 0x48, 0xb9, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0xe0, 0x3f, 0x66, 0x48, 0xf, 0x6e, 0xd1, 0x66, 0xf, 0x2e, 0xc2, 0x73, 0x1b, 0x48, 0xf, 0xba, 0xe9, 0x3f, 0x66, 0x48, 0xf, 0x6e, 0xd1, 0x66, 0xf, 0x2e, 0xc2, 0x73, 0xe, 0x48, 0xff, 0xc8, 0xeb, 0x9, 0x66, 0xf, 0x2e, 0xc2, 0x76, 0x3, 0x48, 0xff, 0xc0, 0x31, 0xd2, 0xc2, 0x10, 0x0]) { a.stage.push(step) }
   }
+  if (f.name == "rt_native.word" && f.argc == 3) {
+    numbersIntel.word(a)
+    return s
+  }
+  if (f.name == "rt_native.setWord" && f.argc == 4) {
+    numbersIntel.setWord(a)
+    return s
+  }
   if (f.name == "rt_native.real" && f.argc == 3) {
     for (const each of [0x48, 0x83, 0x7c, 0x24, 0x8, 0x2, 0x74, 0x20, 0x48, 0x8b, 0x4c, 0x24, 0x10, 0x48, 0x83, 0x7c, 0x24, 0x8, 0x4, 0x75, 0xb, 0xf3, 0xf, 0x5a, 0x1, 0x66, 0x48, 0xf, 0x7e, 0xc0, 0xeb, 0x3, 0x48, 0x8b, 0x1, 0x31, 0xd2, 0xc2, 0x18, 0x0]) { a.stage.push(each) }
   }
@@ -428,6 +432,10 @@ function body(mut a: schema.Code, f: schema.Piece, target: schema.Target): Stack
   }
   if (f.name == "rt_arena.claim" && f.argc == 2) {
     for (const each of [0x48, 0x8b, 0x4c, 0x24, 0x10, 0x48, 0x8b, 0x44, 0x24, 0x8, 0xf0, 0x48, 0xf, 0xc1, 0x1, 0x31, 0xd2, 0xc2, 0x10, 0x0]) { a.stage.push(each) }
+    return s
+  }
+  if (f.name == "rt_arena.rest" && f.argc == 2) {
+    for (const each of [0xf3, 0x90, 0x31, 0xd2, 0xc2, 0x10, 0x0]) { a.stage.push(each) }
     return s
   }
   if (f.name == "rt_arena.place" && f.argc == 2) {
@@ -449,6 +457,22 @@ function body(mut a: schema.Code, f: schema.Piece, target: schema.Target): Stack
   if (f.name == "rt_native.sysv" && f.argc == 0 && target.system != "windows") {
     constant(a, RAX, 1)
     out(a, 0x1c3d231)
+    return s
+  }
+  if (f.name == "rt_os.readClock" && (target.system == "linux" && f.argc == 3 || target.system == "macos" && f.argc == 2)) {
+    out(a, 0x1e5894855)
+    out(a, 0x1f0e48348)
+    if (target.system == "linux") {
+      move(a, 0x18b, 7, RBP, 24)
+      move(a, 0x18b, 6, RBP, 16)
+      out(a, 0x1c0892055ff)
+      out(a, 0x10018c2c9d231)
+    } else {
+      move(a, 0x18b, RAX, RBP, 24)
+      move(a, 0x18b, 7, RBP, 16)
+      out(a, 0x1d0ff0274c08548)
+      out(a, 0x10010c2c9d231)
+    }
     return s
   }
   if (f.name == "rt_native.enter" && f.argc == 2 && target.system != "windows") {
@@ -525,6 +549,10 @@ function body(mut a: schema.Code, f: schema.Piece, target: schema.Target): Stack
   settled(a, s)
   x64call.stubs(a, s)
   return s
+}
+
+function blank(clears: bool): Stack {
+  return { cells: [], used: 0, clears: clears, live: true, depths: [], stubs: [], slows: [], sites: [], jumps: [], targets: [], marks: [], hops: [], lands: [], joins: [], pins: 0, homes: [], entry: [], view: -1, shifted: -1, through: true, to: [], gone: [] }
 }
 
 function mark(mut a: schema.Code, mut s: Stack, label: int) {
@@ -628,11 +656,7 @@ function step(mut a: schema.Code, mut s: Stack, f: schema.Piece, i: int, target:
     case opcode.CALL:
       if (!x64call.inline(a, s, n, text)) {
         settled(a, s)
-        if (text == "rt_door.call" || text == "rt_job.door" || text == "rt_segment.budget") {
-          out(a, 0x1000000001d8d4c)
-          out(a, 0x19f894d)
-          imm(a, layout.SITE, 4)
-        }
+        if (x64call.sited(text)) { x64call.site(a) }
         dwarf.frame(a, a.depth + a.frame, 8)
         x64call.direct(a, text)
         a.depth -= 8 * n
@@ -674,6 +698,10 @@ function intrinsic(mut a: schema.Code, mut s: Stack, n: int, text: string, targe
     fetch(a, s, text == "load8")
   } else if (text == "store" || text == "store8") {
     deposit(a, s, text == "store8", true)
+  } else if (text == "load32") {
+    half(a, s)
+  } else if (text == "store32") {
+    halved(a, s)
   } else if (text == "syscall") {
     if (!x64call.kernel(a, s, n, target)) {
       settled(a, s)
@@ -940,7 +968,7 @@ function refresh(mut a: schema.Code, p: int) {
   imm(a, 3, 1)
   immediate(a, 0x83, 5, cell(REG, VIEW_LENGTH), 7)
   pair(a, 0x1480f, VIEW_LENGTH, R11)
-  move(a, 0x183, 7, VIEW_DATA, layout.SHARED)
+  slim(a, 0x183, 7, VIEW_DATA, layout.SHARED)
   out(a, 0x100)
   pair(a, 0x1450f, VIEW_LENGTH, R11)
   move(a, 0x18b, VIEW_DATA, VIEW_DATA, layout.DATA)
@@ -1261,6 +1289,29 @@ function fetch(mut a: schema.Code, mut s: Stack, byte: bool) {
   const r = pinned || at.n == HEAP ? fresh(a, s) : at.n
   access(a, byte, byte ? 0x1b60f : 0x18b, r, at)
   hold(s, r)
+}
+
+function half(mut a: schema.Code, mut s: Stack) {
+  const c = take(a, s)
+  const pinned = c.kind == PIN
+  const at = pinned ? cell(SUM, c.n) : point(a, s, c)
+  const r = pinned || at.n == HEAP ? fresh(a, s) : at.n
+  form(a, 0x163, r, at)
+  hold(s, r)
+}
+
+function halved(mut a: schema.Code, mut s: Stack) {
+  const v = settle(a, s, take(a, s))
+  const t = take(a, s)
+  const at = t.kind == PIN ? cell(SUM, t.n) : point(a, s, t)
+  detach(a, s, true, -1)
+  if (v.kind == SLOT) { form(a, 0x18b, R11, v) }
+  const reg = v.kind == IMM ? 0 : v.kind == SLOT ? R11 : v.n
+  slim(a, v.kind == IMM ? 0x1c7 : 0x189, reg, at.n, at.k)
+  imm(a, v.n, v.kind != IMM ? 0 : 4)
+  release(s, v)
+  release(s, at)
+  s.cells.push(cell(IMM, 0))
 }
 
 function deposit(mut a: schema.Code, mut s: Stack, byte: bool, answer: bool) {
@@ -1853,6 +1904,12 @@ function rel(mut a: schema.Code, code: int, label: int) {
 
 function move(mut a: schema.Code, code: int, reg: int, base: int, disp: int) {
   a.stage.push(0x48 + ((reg >> 3) << 2) + (base >> 3))
+  out(a, code)
+  memory(a, reg, base, disp)
+}
+
+function slim(mut a: schema.Code, code: int, reg: int, base: int, disp: int) {
+  if (reg >= 8 || base >= 8) { a.stage.push(0x40 + ((reg >> 3) << 2) + (base >> 3)) }
   out(a, code)
   memory(a, reg, base, disp)
 }

@@ -1,0 +1,1046 @@
+type Table = { heads: int[], chain: int[], known: int[][], stamp: int[], turn: int }
+
+const MOST = 24
+
+function value(g: graph.Graph, id: int): int {
+  return id >= 0 && g.op[id] == graph.CONST ? g.n[id] : 0
+}
+
+function fixed(g: graph.Graph, id: int): bool {
+  return id >= 0 && g.op[id] == graph.CONST
+}
+
+function constant(mut g: graph.Graph, spot: int, n: int): int {
+  const id = graph.node(g, graph.CONST, graph.INT, -1, -1, n, g.at[spot])
+  graph.before(g, spot, id)
+  return id
+}
+
+function fresh(mut g: graph.Graph, spot: int, op: int, a: int, b: int): int {
+  const id = graph.node(g, op, graph.INT, a, b, 0, g.at[spot])
+  graph.before(g, spot, id)
+  return id
+}
+
+function below(x: int, y: int): bool {
+  return (x ^ (1 << 63)) < (y ^ (1 << 63))
+}
+
+function compared(op: int, x: int, y: int): bool {
+  switch (op) {
+    case graph.EQ:
+      return x == y
+    case graph.NE:
+      return x != y
+    case graph.LT:
+      return x < y
+    case graph.GE:
+      return x >= y
+    case graph.LE:
+      return x <= y
+    case graph.GT:
+      return x > y
+    case graph.ULT:
+      return below(x, y)
+    case graph.UGE:
+      return !below(x, y)
+    case graph.ULE:
+      return !below(y, x)
+  }
+  return below(y, x)
+}
+
+function turned(op: int): int {
+  switch (op) {
+    case graph.LT:
+      return graph.GT
+    case graph.GT:
+      return graph.LT
+    case graph.LE:
+      return graph.GE
+    case graph.GE:
+      return graph.LE
+    case graph.ULT:
+      return graph.UGT
+    case graph.UGT:
+      return graph.ULT
+    case graph.ULE:
+      return graph.UGE
+    case graph.UGE:
+      return graph.ULE
+  }
+  return op
+}
+
+function opposite(op: int): int {
+  return ((op - graph.EQ) ^ 1) + graph.EQ
+}
+
+function comparing(op: int): bool {
+  return op >= graph.EQ && op <= graph.UGT
+}
+
+function small(g: graph.Graph, id: int): bool {
+  const op = g.op[id]
+  return comparing(op) || op == graph.FCMP || op == graph.CONST && (g.n[id] == 0 || g.n[id] == 1) || op == graph.AND && value(g, g.b[id]) == 1
+}
+
+function truth(g: graph.Graph, id: int): bool {
+  const op = g.op[id]
+  if (op == graph.PICK) { return small(g, g.b[id]) && small(g, g.c[id]) }
+  if (op == graph.OR || op == graph.AND) { return truth(g, g.a[id]) && truth(g, g.b[id]) }
+  return small(g, id)
+}
+
+function folded(op: int, x: int, y: int): int {
+  switch (op) {
+    case graph.ADD:
+      return x + y
+    case graph.SUB:
+      return x - y
+    case graph.MUL:
+      return x * y
+    case graph.AND:
+      return x & y
+    case graph.OR:
+      return x | y
+    case graph.XOR:
+      return x ^ y
+    case graph.SHL:
+      return x << (y & 63)
+    case graph.SHR:
+      return x >> (y & 63)
+    case graph.USHR:
+      return (y & 63) == 0 ? x : (x >> (y & 63)) & ((1 << (64 - (y & 63))) - 1)
+    case graph.DIV:
+      return y == -1 ? 0 - x : x / y
+    case graph.REM:
+      return y == -1 ? 0 : x % y
+  }
+  return x
+}
+
+function foldable(op: int, y: int): bool {
+  return op >= graph.ADD && op <= graph.USHR || (op == graph.DIV || op == graph.REM) && y != 0
+}
+
+function power(n: int): int {
+  if (n <= 0 || (n & (n - 1)) != 0) { return -1 }
+  let k = 0
+  while (1 << k != n) { k += 1 }
+  return k
+}
+
+function paired(g: graph.Graph, id: int, op: int, x: int): bool {
+  return g.op[id] == op && (g.a[id] == x || g.b[id] == x)
+}
+
+function complement(g: graph.Graph, a: int, b: int): bool {
+  return g.op[a] == graph.NOT && g.a[a] == b || g.op[b] == graph.NOT && g.a[b] == a
+}
+
+function reduce(mut g: graph.Graph, id: int): int {
+  const op = g.op[id]
+  let a = g.a[id]
+  let b = g.b[id]
+  if (op >= graph.ADD && op <= graph.UGT && op != graph.PICK && b >= 0) {
+    if (fixed(g, a) && fixed(g, b)) {
+      const x = g.n[a]
+      const y = g.n[b]
+      if (comparing(op)) { return constant(g, id, compared(op, x, y) ? 1 : 0) }
+      if (foldable(op, y)) { return constant(g, id, folded(op, x, y)) }
+    }
+    if (fixed(g, a) && !fixed(g, b)) {
+      const swaps = op == graph.ADD || op == graph.MUL || op == graph.AND || op == graph.OR || op == graph.XOR
+      if (swaps || comparing(op)) {
+        g.a[id] = b
+        g.b[id] = a
+        const kept = a
+        a = b
+        b = kept
+        if (comparing(op)) { g.op[id] = turned(op) }
+      }
+    }
+  }
+  if (comparing(op)) { return compare(g, id) }
+  switch (op) {
+    case graph.ADD:
+      if (!fixed(g, b)) {
+        if (g.op[a] == graph.SUB && g.b[a] == b) { return g.a[a] }
+        if (g.op[b] == graph.SUB && g.b[b] == a) { return g.a[b] }
+        if (g.op[b] == graph.NEG) { return fresh(g, id, graph.SUB, a, g.a[b]) }
+        if (g.op[a] == graph.NEG) { return fresh(g, id, graph.SUB, b, g.a[a]) }
+        if (complement(g, a, b)) { return constant(g, id, -1) }
+        return -1
+      }
+      if (g.n[b] == 1 && g.op[a] == graph.NOT) { return fresh(g, id, graph.NEG, g.a[a], -1) }
+      if (g.n[b] == -1 && g.op[a] == graph.NEG) { return fresh(g, id, graph.NOT, g.a[a], -1) }
+      if (g.n[b] == 0) { return a }
+      if (g.op[a] == graph.ADD && fixed(g, g.b[a]) && g.f[id] == 0 && (g.f[a] & graph.BASE) == 0) {
+        g.b[id] = constant(g, id, g.n[b] + g.n[g.b[a]])
+        g.a[id] = g.a[a]
+        if (g.n[g.b[id]] == 0) { return g.a[id] }
+      }
+    case graph.SUB:
+      if (paired(g, a, graph.ADD, b)) { return g.a[a] == b ? g.b[a] : g.a[a] }
+      if (g.op[b] == graph.SUB && g.a[b] == a) { return g.b[b] }
+      if (g.op[b] == graph.NEG) { return fresh(g, id, graph.ADD, a, g.a[b]) }
+      if (fixed(g, a) && g.n[a] == 0) { return fresh(g, id, graph.NEG, b, -1) }
+      if (a == b) { return constant(g, id, 0) }
+      if (fixed(g, b)) {
+        g.op[id] = graph.ADD
+        g.b[id] = constant(g, id, 0 - g.n[b])
+        return reduce(g, id)
+      }
+    case graph.MUL:
+      if (g.op[a] == graph.NEG && g.op[b] == graph.NEG) { return fresh(g, id, graph.MUL, g.a[a], g.a[b]) }
+      if (fixed(g, b) && g.n[b] == -1) { return fresh(g, id, graph.NEG, a, -1) }
+      if (!fixed(g, b)) { return -1 }
+      if (g.n[b] == 0) { return b }
+      if (g.n[b] == 1) { return a }
+      const shift = power(g.n[b])
+      if (shift > 0) {
+        g.op[id] = graph.SHL
+        g.b[id] = constant(g, id, shift)
+      }
+    case graph.AND:
+      if (a == b) { return a }
+      if (paired(g, a, graph.OR, b)) { return b }
+      if (paired(g, b, graph.OR, a)) { return a }
+      if (paired(g, a, graph.AND, b)) { return a }
+      if (paired(g, b, graph.AND, a)) { return b }
+      if (complement(g, a, b)) { return constant(g, id, 0) }
+      if (!fixed(g, b)) { return within(g, id) }
+      if (g.n[b] == 0) { return b }
+      if (g.n[b] == -1) { return a }
+      if (g.op[a] == graph.AND && fixed(g, g.b[a])) {
+        g.b[id] = constant(g, id, g.n[b] & g.n[g.b[a]])
+        g.a[id] = g.a[a]
+      }
+      if (g.op[g.a[id]] == graph.LOAD && (g.f[g.a[id]] & 15) == 0 && (value(g, g.b[id]) & 255) == 255) { return g.a[id] }
+      if (truth(g, g.a[id]) && (value(g, g.b[id]) & 1) == 1) { return g.a[id] }
+    case graph.OR:
+      if (a == b) { return a }
+      if (paired(g, a, graph.AND, b)) { return b }
+      if (paired(g, b, graph.AND, a)) { return a }
+      if (paired(g, a, graph.OR, b)) { return a }
+      if (paired(g, b, graph.OR, a)) { return b }
+      if (complement(g, a, b)) { return constant(g, id, -1) }
+      const outside = within(g, id)
+      if (outside >= 0) { return outside }
+      if (fixed(g, b) && g.n[b] == 0) { return a }
+      if (fixed(g, b) && g.n[b] == -1) { return b }
+    case graph.XOR:
+      if (paired(g, a, graph.XOR, b)) { return g.a[a] == b ? g.b[a] : g.a[a] }
+      if (paired(g, b, graph.XOR, a)) { return g.a[b] == a ? g.b[b] : g.a[b] }
+      if (complement(g, a, b)) { return constant(g, id, -1) }
+      if (a == b) { return constant(g, id, 0) }
+      if (!fixed(g, b)) { return -1 }
+      if (g.n[b] == 0) { return a }
+      if (g.op[a] == graph.XOR && fixed(g, g.b[a])) {
+        g.b[id] = constant(g, id, g.n[b] ^ g.n[g.b[a]])
+        g.a[id] = g.a[a]
+      }
+    case graph.SHL:
+      return shifted(g, id)
+    case graph.SHR:
+      return shifted(g, id)
+    case graph.USHR:
+      return shifted(g, id)
+    case graph.DIV:
+      if (fixed(g, b) && g.n[b] == 1) { return a }
+      if (fixed(g, b) && g.n[b] == -1) { return fresh(g, id, graph.NEG, a, -1) }
+    case graph.REM:
+      if (fixed(g, b) && (g.n[b] == 1 || g.n[b] == -1)) { return constant(g, id, 0) }
+    case graph.NEG:
+      if (fixed(g, a)) { return constant(g, id, 0 - g.n[a]) }
+      if (g.op[a] == graph.NEG) { return g.a[a] }
+    case graph.NOT:
+      if (fixed(g, a)) { return constant(g, id, g.n[a] ^ -1) }
+      if (g.op[a] == graph.NOT) { return g.a[a] }
+    case graph.REAL:
+      if (g.op[a] == graph.BITS) { return g.a[a] }
+    case graph.BITS:
+      if (g.op[a] == graph.REAL) { return g.a[a] }
+    case graph.PHI:
+      decided(g, id)
+      return same(g, id)
+    case graph.PICK:
+      return picked(g, id)
+    case graph.LOAD:
+      sink(g, id)
+      if (g.b[id] < 0) {
+        const code = letter(g, g.a[id])
+        if (code >= 0 && g.n[id] == layout.TEXT && (g.f[id] & 15) == 0) { return code }
+        if (code >= 0 && g.n[id] == layout.LENGTH && (g.f[id] & 15) == 3) { return constant(g, id, 1) }
+        const text = g.a[id]
+        if (g.op[text] == graph.DATA && g.n[text] != g.watch) {
+          const bytes = g.names[g.n[text]]
+          if (g.n[id] == layout.LENGTH) { return constant(g, id, bytes.length) }
+          const width = 1 << (g.f[id] & 15)
+          const from = g.n[id] - layout.TEXT
+          if (g.ty[id] == graph.INT && !outside(g, id) && (width == 1 || width == 8) && from >= 0 && from <= bytes.length - width) {
+            return constant(g, id, assembly.chunk(bytes, from, from + width))
+          }
+        }
+      }
+    case graph.STORE:
+      sink(g, id)
+    case graph.GAIN:
+      if (fixed(g, a) || permanent(g, a)) { graph.remove(g, id) }
+    case graph.LOSE:
+      if (fixed(g, a) || permanent(g, a)) { graph.remove(g, id) }
+    case graph.MARK:
+      if (fixed(g, a) || permanent(g, a)) { graph.remove(g, id) }
+    case graph.COLD:
+      if (trap(g, id) && (g.f[id] & 255) == graph.UGE && guarded(g, id)) {
+        graph.remove(g, id)
+      } else if (fixed(g, a) && fixed(g, b) && !compared(g.f[id] & 255, g.n[a], g.n[b])) {
+        if (g.c[id] >= 0) { return g.c[id] }
+        graph.remove(g, id)
+      }
+  }
+  return -1
+}
+
+function guards(g: graph.Graph, test: int, op: int, id: int): bool {
+  return g.op[test] == op && g.a[test] == g.a[id] && g.b[test] == g.b[id]
+}
+
+function guarded(g: graph.Graph, id: int): bool {
+  const b = g.home[id]
+  if (g.preds[b].length != 1) { return false }
+  const p = g.preds[b][0]
+  if (g.rank[p] >= g.rank[b] || g.op[g.last[p]] != graph.BRANCH) { return false }
+  const test = g.a[g.last[p]]
+  const yes = g.s0[p] == b
+  const op = yes ? graph.ULT : graph.UGE
+  if (guards(g, test, op, id)) { return true }
+  if (g.op[test] != (yes ? graph.AND : graph.OR)) { return false }
+  return guards(g, g.a[test], op, id) || guards(g, g.b[test], op, id)
+}
+
+function spanned(mut g: graph.Graph, spot: int, x: int, y: int): int {
+  const low = g.op[x] == graph.LT || g.op[x] == graph.LE ? x : y
+  const high = low == x ? y : x
+  if (g.a[x] != g.a[y] || !fixed(g, g.b[x]) || !fixed(g, g.b[y])) { return -1 }
+  if (g.op[low] != graph.LT && g.op[low] != graph.LE || g.op[high] != graph.GT && g.op[high] != graph.GE) { return -1 }
+  const from = g.n[g.b[low]] + (g.op[low] == graph.LE ? 1 : 0)
+  const end = g.n[g.b[high]] - (g.op[high] == graph.GE ? 1 : 0)
+  if (from > end || from < -0x40000000 || end > 0x40000000) { return -1 }
+  const down = from == 0 ? g.a[x] : graph.node(g, graph.SUB, graph.INT, g.a[x], constant(g, spot, from), 0, g.at[x])
+  if (from != 0) { graph.before(g, spot, down) }
+  const id = graph.node(g, graph.UGT, graph.INT, down, constant(g, spot, end - from), 0, g.at[x])
+  graph.before(g, spot, id)
+  return id
+}
+
+function within(mut g: graph.Graph, id: int): int {
+  const x = g.a[id]
+  const y = g.b[id]
+  if (!comparing(g.op[x]) || !comparing(g.op[y]) || g.a[x] != g.a[y]) { return -1 }
+  if (g.op[id] == graph.OR) { return spanned(g, id, x, y) }
+  const low = fresh(g, id, opposite(g.op[x]), g.a[x], g.b[x])
+  const high = fresh(g, id, opposite(g.op[y]), g.a[y], g.b[y])
+  const out = spanned(g, id, low, high)
+  graph.remove(g, low)
+  graph.remove(g, high)
+  if (out < 0) { return -1 }
+  g.op[out] = graph.ULE
+  return out
+}
+
+function picked(mut g: graph.Graph, id: int): int {
+  const test = g.a[id]
+  const yes = g.b[id]
+  const no = g.c[id]
+  if (yes == no) { return yes }
+  if (fixed(g, test)) { return g.n[test] != 0 ? yes : no }
+  if (g.op[test] == graph.EQ && fixed(g, g.b[test]) && g.n[g.b[test]] == 0) {
+    g.a[id] = g.a[test]
+    g.b[id] = no
+    g.c[id] = yes
+    return -1
+  }
+  if (truth(g, test) && truth(g, yes) && truth(g, no) && !(fixed(g, yes) && fixed(g, no))) {
+    if (yes == test || fixed(g, yes) && g.n[yes] == 1) { return fresh(g, id, graph.OR, test, no) }
+    if (no == test || fixed(g, no) && g.n[no] == 0) { return fresh(g, id, graph.AND, test, yes) }
+    if (comparing(g.op[test])) {
+      if (fixed(g, yes)) { return fresh(g, id, graph.AND, fresh(g, id, opposite(g.op[test]), g.a[test], g.b[test]), no) }
+      if (fixed(g, no)) { return fresh(g, id, graph.OR, fresh(g, id, opposite(g.op[test]), g.a[test], g.b[test]), yes) }
+    }
+  }
+  if (!fixed(g, yes) || !fixed(g, no)) { return -1 }
+  if (g.n[yes] == g.n[no]) { return yes }
+  if (g.n[yes] == 1 && g.n[no] == 0) { return truth(g, test) ? test : fresh(g, id, graph.NE, test, no) }
+  if (g.n[yes] == 0 && g.n[no] == 1) { return comparing(g.op[test]) ? fresh(g, id, opposite(g.op[test]), g.a[test], g.b[test]) : fresh(g, id, graph.EQ, test, yes) }
+  return -1
+}
+
+function permanent(g: graph.Graph, id: int): bool {
+  return id >= 0 && (g.op[id] == graph.DATA || letter(g, id) >= 0)
+}
+
+function letter(g: graph.Graph, id: int): int {
+  if (g.op[id] != graph.ADD || g.b[id] < 0 || g.op[g.b[id]] != graph.DATA || g.names[g.n[g.b[id]]] != "\0") { return -1 }
+  const by = g.a[id]
+  return g.op[by] == graph.MUL && fixed(g, g.b[by]) && g.n[g.b[by]] == layout.CHARACTER ? g.a[by] : -1
+}
+
+function sink(mut g: graph.Graph, id: int) {
+  const base = g.a[id]
+  if (g.b[id] >= 0) {
+    const n = g.n[g.b[id]]
+    if (!fixed(g, g.b[id]) || n < 0 || n > 0xffffff) { return }
+    g.n[id] = g.n[id] + (n << (g.f[id] >> graph.SCALE & 15))
+    g.f[id] = g.f[id] & 0xffffff0f
+    g.b[id] = -1
+  }
+  if (g.op[base] != graph.ADD || (g.f[base] & graph.BASE) != 0 || !fixed(g, g.b[base])) { return }
+  const reach = g.n[id] + g.n[g.b[base]]
+  if (reach < -0x40000000 || reach > 0x40000000) { return }
+  g.a[id] = g.a[base]
+  g.n[id] = reach
+}
+
+function settle(mut g: graph.Graph, id: int) {
+  graph.resolve(g, id)
+  if (g.op[id] != graph.STORE || g.b[id] >= 0) { return }
+  let base = -1
+  while (base != g.a[id]) {
+    base = g.a[id]
+    graph.resolve(g, base)
+    sink(g, id)
+  }
+}
+
+function shifted(mut g: graph.Graph, id: int): int {
+  const a = g.a[id]
+  const b = g.b[id]
+  if (g.op[a] == graph.CONST && (g.n[a] == 0 || g.n[a] == -1 && g.op[id] == graph.SHR)) { return a }
+  if (g.op[b] == graph.AND && value(g, g.b[b]) == 63 && g.op[id] != graph.USHR) { g.b[id] = g.a[b] }
+  if (!fixed(g, b)) { return -1 }
+  const by = g.n[b] & 63
+  if (by == 0) { return a }
+  if (by != g.n[b]) { g.b[id] = constant(g, id, by) }
+  if (g.op[a] == g.op[id] && fixed(g, g.b[a])) {
+    const both = by + (g.n[g.b[a]] & 63)
+    if (both > 63 && g.op[id] != graph.SHR) { return constant(g, id, 0) }
+    g.b[id] = constant(g, id, both > 63 ? 63 : both)
+    g.a[id] = g.a[a]
+  }
+  return -1
+}
+
+function literal(g: graph.Graph, base: int, offset: int): bool {
+  return g.op[base] == graph.DATA && g.n[base] != g.watch && offset >= layout.TEXT && offset - layout.TEXT <= g.names[g.n[base]].length
+}
+
+function ordered(mut g: graph.Graph, id: int): int {
+  const op = g.op[id]
+  const a = g.a[id]
+  const b = g.b[id]
+  if (g.op[a] != graph.ADD || g.op[b] != graph.ADD || g.a[a] != g.a[b] || !fixed(g, g.b[a]) || !fixed(g, g.b[b])) { return -1 }
+  if (op != graph.EQ && op != graph.NE && !owning.made(g, g.a[a]) && !(literal(g, g.a[a], g.n[g.b[a]]) && literal(g, g.a[b], g.n[g.b[b]]))) { return -1 }
+  return constant(g, id, compared(op, g.n[g.b[a]], g.n[g.b[b]]) ? 1 : 0)
+}
+
+function compare(mut g: graph.Graph, id: int): int {
+  const op = g.op[id]
+  const a = g.a[id]
+  const b = g.b[id]
+  if (a == b) { return constant(g, id, op == graph.EQ || op == graph.GE || op == graph.LE || op == graph.UGE || op == graph.ULE ? 1 : 0) }
+  if ((op == graph.EQ || op == graph.NE) && g.op[b] == graph.DATA && g.names[g.n[b]].length == 1) {
+    const code = letter(g, a)
+    if (code >= 0) {
+      g.a[id] = code
+      g.b[id] = constant(g, id, g.names[g.n[b]].charCodeAt(0))
+      return -1
+    }
+  }
+  if (!fixed(g, b)) { return ordered(g, id) }
+  const n = g.n[b]
+  if ((op == graph.EQ || op == graph.NE) && n >= 0 && n < 2 && truth(g, a)) {
+    if ((op == graph.EQ) == (n == 1)) { return a }
+    if (comparing(g.op[a])) { return fresh(g, id, opposite(g.op[a]), g.a[a], g.b[a]) }
+  }
+  if (op == graph.EQ || op == graph.NE) {
+    const from = g.op[a]
+    if (from == graph.AND && n != 0 && (n & (n - 1)) == 0 && value(g, g.b[a]) == n) { return fresh(g, id, opposite(op), a, constant(g, id, 0)) }
+    if (from == graph.ADD && fixed(g, g.b[a])) {
+      g.b[id] = constant(g, id, n - g.n[g.b[a]])
+      g.a[id] = g.a[a]
+    } else if (from == graph.XOR && fixed(g, g.b[a])) {
+      g.b[id] = constant(g, id, n ^ g.n[g.b[a]])
+      g.a[id] = g.a[a]
+    } else if (n == 0 && from == graph.REM && fixed(g, g.b[a]) && power(g.n[g.b[a]]) > 0) {
+      g.a[id] = fresh(g, id, graph.AND, g.a[a], constant(g, id, g.n[g.b[a]] - 1))
+    } else if ((from == graph.XOR || from == graph.SUB) && n == 0) {
+      g.b[id] = g.b[a]
+      g.a[id] = g.a[a]
+    }
+  }
+  return -1
+}
+
+function decided(mut g: graph.Graph, id: int) {
+  const b = g.home[id]
+  for (let i = 0; i < g.k[id]; i += 1) {
+    const value = g.pool[g.x[id] + i]
+    const way = g.preds[b][i]
+    if (g.preds[way].length != 1 || fixed(g, value)) { continue }
+    const from = g.preds[way][0]
+    const last = g.last[from]
+    if (g.op[last] != graph.BRANCH || g.f[last] != 0 || g.a[last] != value || g.s0[from] == g.s1[from] || g.s0[from] == way && !small(g, value)) { continue }
+    g.pool[g.x[id] + i] = constant(g, g.last[way], g.s0[from] == way ? 1 : 0)
+    g.moved = true
+  }
+}
+
+function same(mut g: graph.Graph, id: int): int {
+  let only = -1
+  const end = g.x[id] + g.k[id]
+  for (let i = g.x[id]; i < end; i += 1) {
+    const from = g.pool[i]
+    if (from == id || from == only) { continue }
+    if (only >= 0) { return -1 }
+    only = from
+  }
+  return only
+}
+
+function numbered(op: int): bool {
+  return op >= graph.CONST && op <= graph.SLOT || op >= graph.ADD && op <= graph.REAL
+}
+
+function hash(g: graph.Graph, id: int): int {
+  let h = g.op[id] * 31 + g.n[id]
+  h = (h ^ (h >> 29)) * 0x5bd1e995 + g.a[id]
+  h = (h ^ (h >> 31)) * 0x5bd1e995 + g.b[id]
+  h = (h ^ (h >> 30)) * 0x5bd1e995 + g.f[id] + g.c[id]
+  return h ^ (h >> 32)
+}
+
+function equal(g: graph.Graph, x: int, y: int): bool {
+  return g.op[x] == g.op[y] && g.a[x] == g.a[y] && g.b[x] == g.b[y] && g.c[x] == g.c[y] && g.n[x] == g.n[y] && g.f[x] == g.f[y] && g.ty[x] == g.ty[y] && g.m[x] == g.m[y]
+}
+
+function earlier(mut g: graph.Graph, mut t: Table, id: int): int {
+  const key = hash(g, id) & (t.heads.length - 1)
+  const first = t.heads[key]
+  let at = first
+  while (at >= 0) {
+    if (g.home[at] >= 0 && equal(g, at, id) && graph.above(g, g.home[at], g.home[id])) { return at }
+    at = t.chain[at]
+  }
+  t.chain[id] = first
+  t.heads[key] = id
+  return -1
+}
+
+function trap(g: graph.Graph, id: int): bool {
+  return g.op[id] == graph.COLD && (g.f[id] & graph.TRAP) != 0
+}
+
+function lends(g: graph.Graph, by: int, slot: int): bool {
+  if (g.op[by] != graph.CALL) { return false }
+  for (let i = g.x[by]; i < g.x[by] + g.k[by]; i += 1) {
+    const arg = apart.current(g, g.pool[i])
+    if (g.op[arg] == graph.SLOT && g.n[arg] == slot) { return true }
+  }
+  return false
+}
+
+function spoils(g: graph.Graph, by: int, id: int): bool { return touches(g, by, id) && !apart.words(g, by, id) }
+
+function alike(g: graph.Graph, x: int, y: int): bool {
+  if (g.c[x] < 0 || g.c[y] < 0) { return g.c[x] == g.c[y] && g.m[x] == g.m[y] }
+  return apart.current(g, g.c[x]) == apart.current(g, g.c[y])
+}
+
+function touches(g: graph.Graph, by: int, id: int): bool {
+  if (kept(g, id) && lends(g, by, g.n[g.a[id]])) { return true }
+  if (kept(g, id)) { return kept(g, by) && g.n[g.a[by]] == g.n[g.a[id]] && !alike(g, by, id) }
+  const op = g.op[by]
+  const answer = g.op[id] == graph.COLD
+  const base = answer ? g.pool[g.x[id] + 1] : g.a[id]
+  const kind = answer ? graph.PLACE : g.f[id] >> graph.CLASS & 255
+  const at = answer ? 0 : g.n[id]
+  if (op == graph.STORE) {
+    const over = g.f[by] >> graph.CLASS & 255
+    if (over == graph.KEPT) { return false }
+    if (over == kind && known.inside(kind) && (g.f[by] & 15) == (g.f[id] & 15) && g.c[by] >= 0 && apart.current(g, g.c[by]) == id) { return false }
+    if (g.a[by] == base && g.b[by] < 0 && (answer || g.b[id] < 0)) {
+      const wide = 1 << (g.f[by] & 15)
+      const size = answer ? 8 : 1 << (g.f[id] & 15)
+      return g.n[by] < at + size && at < g.n[by] + wide
+    }
+    if (over == graph.ANY) { return true }
+    if (over == graph.OUTSIDE) { return kind == graph.ANY }
+    if (kind == graph.PLACE && at == 0 && g.op[base] == graph.PARAM) { return over == graph.PLACE && g.op[g.a[by]] == graph.PARAM }
+    if (over >= graph.ROW) { return kind == graph.ANY || kind == graph.PLACE || kind == over }
+    if (over == graph.HEAD) { return kind == graph.ANY || kind == graph.PLACE || (kind == graph.HEAD || kind == graph.WORD) && at == g.n[by] }
+    if (over == graph.PLACE) { return kind != graph.HEAD && kind != graph.BYTE }
+    if (over == graph.ITEM) { return kind == graph.ANY || (kind == graph.PLACE || kind == graph.ITEM) && !apart.items(g, g.a[by], base) || kind == graph.WORD && at >= layout.ITEMS }
+    return kind == graph.ANY || kind == graph.PLACE || kind == graph.WORD && at == g.n[by]
+  }
+  if (op == graph.PUSH) { return kind == graph.ANY || (kind == graph.HEAD && at >= layout.LENGTH && at <= layout.DATA || kind == graph.WORD && at >= layout.LENGTH) && !apart.lists(g, g.a[by], base) }
+  const counted = at == layout.SHARED || at == layout.SHAPE && kind == graph.ANY && (g.f[id] & 15) == 3
+  if (op == graph.GAIN || op == graph.LOSE) { return counted && !known.inside(kind) }
+  if (op == graph.MARK) { return at == layout.SHAPE }
+  if (op == graph.CALL) {
+    if ((kind == graph.HEAD || kind == graph.PLACE) && !g.name.startsWith("rt_") && known.makes(g.names[g.n[by]])) { return false }
+    return kind != graph.BYTE && !g.pure[g.n[by]] && (kind == graph.ANY || (g.f[by] & graph.CALM) == 0)
+  }
+  if (op == graph.INVOKE || op == graph.SYSTEM) { return true }
+  if (op == graph.COLD && (g.f[by] & graph.TRAP) == 0) {
+    if (counted) { return true }
+    const name = g.names[g.n[by]]
+    if (name == "rt_rows.wider" || known.reserves(name)) { return kind == graph.ANY || (kind == graph.HEAD || kind == graph.WORD) && at >= layout.CAPACITY && at <= layout.DATA }
+    if (name != "rt_share.own") { return false }
+    const place = g.pool[g.x[by] + 1]
+    if (kind == graph.PLACE && at == 0 && g.op[base] == graph.PARAM) { return g.op[place] == graph.PARAM }
+    return kind != graph.HEAD && kind != graph.BYTE
+  }
+  return false
+}
+
+function kept(g: graph.Graph, id: int): bool {
+  return g.op[id] == graph.STORE && (g.f[id] >> graph.CLASS & 255) == graph.KEPT
+}
+
+function outside(g: graph.Graph, id: int): bool {
+  return (g.op[id] == graph.LOAD || g.op[id] == graph.STORE) && (g.f[id] >> graph.CLASS & 255) == graph.OUTSIDE
+}
+
+function writes(op: int): bool {
+  return op == graph.STORE || op >= graph.CALL && op <= graph.PUSH && op != graph.FAILED
+}
+
+function swept(g: graph.Graph, loads: int[], by: int): int[] {
+  let at = 0
+  while (at < loads.length && !spoils(g, by, loads[at])) { at += 1 }
+  if (at == loads.length) { return loads }
+  let kept = loads.slice(0, at)
+  for (let i = at + 1; i < loads.length; i += 1) {
+    if (!spoils(g, by, loads[i])) { kept.push(loads[i]) }
+  }
+  return kept
+}
+
+function arriving(mut g: graph.Graph, mut t: Table, b: int): int[] {
+  const loop = g.head[b] == b
+  let loads: int[] = []
+  let first = true
+  for (const p of g.preds[b]) {
+    if (g.rank[p] < 0 || g.rank[p] >= g.rank[b]) {
+      if (!loop) { return [] }
+      continue
+    }
+    if (first) {
+      loads = t.known[p]
+      first = false
+      continue
+    }
+    if (loads.length == 0) { continue }
+    t.turn += 1
+    for (const id of t.known[p]) { t.stamp[id] = t.turn }
+    let both: int[] = []
+    for (const id of loads) {
+      if (t.stamp[id] == t.turn) { both.push(id) }
+    }
+    loads = both
+  }
+  if (!loop) { return loads }
+  for (let i = g.rank[b]; i < g.order.length && loads.length > 0; i += 1) {
+    const inner = g.order[i]
+    if (!graph.inside(g, inner, b)) { continue }
+    for (let id = g.first[inner]; id >= 0; id = g.next[id]) {
+      if (writes(g.op[id])) {
+        const base = g.a[id]
+        settle(g, id)
+        if (g.a[id] != base) { g.moved = true }
+        loads = swept(g, loads, id)
+      }
+    }
+  }
+  return loads
+}
+
+function put(g: graph.Graph, spot: int, load: int): bool {
+  if (g.op[spot] != graph.ADD) { return false }
+  const by = g.b[spot]
+  return g.a[spot] == g.a[load] && g.op[by] == graph.SHL && g.a[by] == g.b[load] && fixed(g, g.b[by]) && (g.f[load] & 255) == (3 | g.n[g.b[by]] << graph.SCALE)
+}
+
+function halved(g: graph.Graph, load: int, value: int): bool {
+  if (g.op[value] != graph.CONST) { return false }
+  return (g.f[load] & graph.FLIP) != 0 ? g.n[value] >= -0x80000000 && g.n[value] < 0x80000000 : g.n[value] >= 0 && g.n[value] <= 0xffffffff
+}
+
+function owns(g: graph.Graph, id: int): bool {
+  return g.op[id] == graph.COLD && g.names[g.n[id]] == "rt_share.own"
+}
+
+function loaded(mut g: graph.Graph, loads: int[], id: int): int {
+  const whole = g.ty[id] == graph.INT
+  const base = g.a[id]
+  const index = g.b[id]
+  const reach = g.n[id]
+  const form = g.f[id] & 255
+  for (const at of loads) {
+    const op = g.op[at]
+    if (op == graph.COLD) {
+      const spot = g.pool[g.x[at] + 1]
+      if (whole && reach == 0 && (index < 0 ? spot == base && form == 3 : put(g, spot, id))) { return at }
+      continue
+    }
+    if (whole && index >= 0 && op == graph.STORE && g.b[at] < 0 && (g.f[at] & 255) == 3 && g.n[at] == reach && put(g, g.a[at], id)) { return graph.find(g, g.c[at]) }
+    if (whole && index < 0 && form == 3 && op == graph.LOAD && g.ty[at] == graph.INT && g.b[at] >= 0 && g.n[at] == reach && put(g, base, at)) { return at }
+    if (g.a[at] != base || g.b[at] != index || g.n[at] != reach || (g.f[at] & 255) != form) { continue }
+    if (op == graph.LOAD && g.ty[at] == g.ty[id] && (g.f[at] & graph.FLIP) == (g.f[id] & graph.FLIP)) { return at }
+    if (op == graph.STORE && whole && ((form & 15) == 3 || (form & 15) == 2 && halved(g, id, graph.find(g, g.c[at])))) { return graph.find(g, g.c[at]) }
+  }
+  return ranges.keptLength(g, loads, id)
+}
+
+function stays(g: graph.Graph, loads: int[], id: int): bool {
+  for (const at of loads) {
+    if (kept(g, at) && g.n[g.a[at]] == g.n[g.a[id]] && alike(g, at, id)) { return true }
+  }
+  return false
+}
+
+function note(mut loads: int[], id: int) {
+  if (loads.length >= MOST) { loads = loads.slice(1, loads.length) }
+  loads.push(id)
+}
+
+function round(mut g: graph.Graph): bool {
+  let size = 1
+  while (size < g.op.length) { size = size * 2 }
+  let t: Table = { heads: graph.blanks(g, size), chain: graph.blanks(g, g.op.length), known: [], stamp: graph.zeros(g, g.op.length), turn: 0 }
+  let changed = false
+  let late = false
+  for (let b = 0; b < g.first.length; b += 1) {
+    t.known.push([])
+  }
+  for (const b of g.order) {
+    let loads = arriving(g, t, b)
+    let id = g.first[b]
+    while (id >= 0) {
+      const next = g.next[id]
+      const op = g.op[id]
+      if (op == graph.PHI || g.loose && op > graph.PHI) { graph.resolve(g, id) }
+      const a = g.a[id]
+      const b = g.b[id]
+      const by = op >= graph.PHI && op <= graph.MARK ? reduce(g, id) : -1
+      if (g.a[id] != a || g.b[id] != b) { g.moved = true }
+      const now = g.op[id]
+      if (g.home[id] < 0) {
+        changed = true
+      } else if (by >= 0) {
+        if (op == graph.PHI && g.rank[g.home[by]] >= g.rank[g.home[id]]) { late = true }
+        graph.replace(g, id, by)
+        changed = true
+      } else if (numbered(now) || now == graph.COLD && trap(g, id)) {
+        const first = earlier(g, t, id)
+        if (first >= 0) {
+          if (now == graph.COLD) { graph.remove(g, id) } else { graph.replace(g, id, first) }
+          changed = true
+        }
+      } else if (now == graph.LOAD && !outside(g, id)) {
+        const first = loaded(g, loads, id)
+        if (first >= 0) {
+          graph.replace(g, id, first)
+          changed = true
+        } else {
+          note(loads, id)
+        }
+      } else if (kept(g, id)) {
+        if (stays(g, loads, id)) {
+          graph.remove(g, id)
+          changed = true
+        } else {
+          loads = swept(g, loads, id)
+          note(loads, id)
+        }
+      } else if (writes(now)) {
+        loads = swept(g, loads, id)
+        if (now == graph.STORE || owns(g, id)) { note(loads, id) }
+      }
+      id = next
+    }
+    t.known[b] = loads
+  }
+  g.loose = late
+  return changed
+}
+
+function branches(mut g: graph.Graph, mut flipped: bool): bool {
+  let changed = false
+  for (const b of g.order) {
+    const last = g.last[b]
+    if (last < 0 || g.op[last] != graph.BRANCH) { continue }
+    graph.resolve(g, last)
+    let test = g.a[last]
+    while (g.op[test] == graph.EQ && fixed(g, g.b[test]) && g.n[g.b[test]] == 0) {
+      flipped = true
+      const kept = g.s0[b]
+      g.s0[b] = g.s1[b]
+      g.s1[b] = kept
+      test = graph.find(g, g.a[test])
+      g.a[last] = test
+    }
+    if (!fixed(g, test)) { continue }
+    const gone = g.n[test] != 0 ? g.s1[b] : g.s0[b]
+    const stay = g.n[test] != 0 ? g.s0[b] : g.s1[b]
+    g.op[last] = graph.JUMP
+    g.a[last] = -1
+    g.s0[b] = stay
+    g.s1[b] = -1
+    graph.cut(g, b, gone)
+    changed = true
+  }
+  if (changed) { prune(g) }
+  return changed
+}
+
+function prune(mut g: graph.Graph) {
+  const old = g.rank
+  graph.walk(g)
+  for (let b = 0; b < g.first.length; b += 1) {
+    if (g.rank[b] >= 0 || b < old.length && old[b] < 0) { continue }
+    if (g.s0[b] >= 0 && g.rank[g.s0[b]] >= 0) { graph.cut(g, b, g.s0[b]) }
+    if (g.s1[b] >= 0 && g.rank[g.s1[b]] >= 0) { graph.cut(g, b, g.s1[b]) }
+    let id = g.first[b]
+    while (id >= 0) {
+      const next = g.next[id]
+      graph.remove(g, id)
+      id = next
+    }
+  }
+}
+
+function join(mut g: graph.Graph): bool {
+  let changed = false
+  for (const b of g.order) {
+    if (g.rank[b] < 0) { continue }
+    while (g.s1[b] < 0 && g.s0[b] >= 0 && g.s0[b] != b && g.s0[b] != 0 && g.preds[g.s0[b]].length == 1) {
+      changed = true
+      const to = g.s0[b]
+      graph.remove(g, g.last[b])
+      let id = g.first[to]
+      while (id >= 0) {
+        const next = g.next[id]
+        graph.remove(g, id)
+        if (g.op[id] == graph.PHI) {
+          g.rep[id] = g.pool[g.x[id]]
+          g.loose = true
+        } else {
+          graph.append(g, b, id)
+        }
+        id = next
+      }
+      g.s0[b] = g.s0[to]
+      g.s1[b] = g.s1[to]
+      if (g.s0[to] >= 0) { follow(g, g.s0[to], to, b) }
+      if (g.s1[to] >= 0) { follow(g, g.s1[to], to, b) }
+      g.s0[to] = -1
+      g.s1[to] = -1
+      g.preds[to] = []
+      g.rank[to] = -1
+    }
+  }
+  return changed
+}
+
+function follow(mut g: graph.Graph, to: int, old: int, now: int) {
+  const at = g.preds[to].indexOf(old)
+  g.preds[to][at] = now
+}
+
+function sweep(mut g: graph.Graph) {
+  live(g, true)
+}
+
+function rooted(g: graph.Graph, id: int, op: int): bool {
+  if (op < graph.STORE) { return op == graph.LOAD && outside(g, id) }
+  return op != graph.FAILED && !(op == graph.CALL && g.pure[g.n[id]]) && !(op == graph.COLD && g.c[id] >= 0 && unseen(g, id))
+}
+
+function live(mut g: graph.Graph, resolve: bool): int[] {
+  let uses = graph.zeros(g, g.op.length)
+  let work: int[] = []
+  let idle: int[] = []
+  for (let i = g.order.length - 1; i >= 0; i -= 1) {
+    let rest = g.last[g.order[i]]
+    while (rest >= 0 || work.length > 0) {
+      let id = rest
+      if (work.length > 0) {
+        id = work[work.length - 1]
+        work.pop()
+      } else {
+        rest = g.prev[id]
+        const op = g.op[id]
+        if (op >= graph.LOAD && rooted(g, id, op)) {
+          uses[id] += 1
+        } else if (uses[id] == 0) {
+          uses[id] = -1
+          idle.push(id)
+          continue
+        }
+      }
+      if (resolve && g.loose || g.op[id] == graph.PHI) { graph.resolve(g, id) }
+      const a = g.a[id]
+      if (a >= 0) {
+        const had = uses[a]
+        if (had > 0) {
+          uses[a] = had + 1
+        } else {
+          uses[a] = 1
+          if (had < 0 || g.home[a] < 0) { work.push(a) }
+        }
+      }
+      const b = g.b[id]
+      if (b >= 0) {
+        const had = uses[b]
+        if (had > 0) {
+          uses[b] = had + 1
+        } else {
+          uses[b] = 1
+          if (had < 0 || g.home[b] < 0) { work.push(b) }
+        }
+      }
+      const c = g.c[id]
+      if (c >= 0) {
+        const had = uses[c]
+        if (had > 0) {
+          uses[c] = had + 1
+        } else {
+          uses[c] = 1
+          if (had < 0 || g.home[c] < 0) { work.push(c) }
+        }
+      }
+      if (g.k[id] == 0) { continue }
+      const end = g.x[id] + g.k[id]
+      for (let j = g.x[id]; j < end; j += 1) {
+        const x = g.pool[j]
+        if (x < 0) { continue }
+        const had = uses[x]
+        if (had > 0) {
+          uses[x] = had + 1
+        } else {
+          uses[x] = 1
+          if (had < 0 || g.home[x] < 0) { work.push(x) }
+        }
+      }
+    }
+  }
+  for (const id of idle) {
+    if (uses[id] < 0) {
+      uses[id] = 0
+      graph.remove(g, id)
+    }
+  }
+  return uses
+}
+
+function unseen(g: graph.Graph, id: int): bool {
+  return g.names[g.n[id]] == "math.sqrt"
+}
+
+function floats(mut g: graph.Graph): bool {
+  let twin = graph.blanks(g, g.op.length)
+  let phis: int[] = []
+  for (const b of g.order) {
+    for (let id = g.first[b]; id >= 0 && g.op[id] == graph.PHI; id = g.next[id]) {
+      if (g.ty[id] != graph.INT) { continue }
+      graph.resolve(g, id)
+      phis.push(id)
+      twin[id] = 0
+    }
+  }
+  let moved = true
+  while (moved) {
+    moved = false
+    for (const id of phis) {
+      if (twin[id] < 0) { continue }
+      let real = false
+      let fits = true
+      for (let i = g.x[id]; i < g.x[id] + g.k[id]; i += 1) {
+        const from = g.pool[i]
+        const op = g.op[from]
+        real = real || op == graph.BITS || op == graph.PHI && twin[from] == 1
+        fits = fits && (op == graph.BITS || op == graph.CONST || op == graph.PHI && twin[from] >= 0)
+      }
+      if (!fits) {
+        twin[id] = -1
+        moved = true
+      } else if (real && twin[id] == 0) {
+        twin[id] = 1
+        moved = true
+      }
+      for (let i = g.x[id]; i < g.x[id] + g.k[id]; i += 1) {
+        const from = g.pool[i]
+        if (twin[id] == 1 && g.op[from] == graph.PHI && twin[from] == 0) {
+          twin[from] = 1
+          moved = true
+        }
+      }
+    }
+  }
+  let made: int[] = []
+  for (const id of phis) {
+    if (twin[id] != 1) {
+      twin[id] = -1
+      continue
+    }
+    const to = graph.node(g, graph.PHI, graph.REALS, -1, -1, 0, 0)
+    g.x[to] = g.pool.length
+    g.k[to] = g.k[id]
+    for (let i = 0; i < g.k[id]; i += 1) { g.pool.push(-1) }
+    graph.before(g, id, to)
+    twin[id] = to
+    made.push(id)
+  }
+  for (const id of made) {
+    const to = twin[id]
+    for (let i = 0; i < g.k[id]; i += 1) {
+      const from = g.pool[g.x[id] + i]
+      const op = g.op[from]
+      let real = op == graph.BITS ? g.a[from] : op == graph.PHI ? twin[from] : -1
+      if (real < 0) {
+        const spot = g.last[g.preds[g.home[id]][i]]
+        real = graph.node(g, graph.REAL, graph.REALS, constant(g, spot, g.n[from]), -1, 0, 0)
+        graph.before(g, spot, real)
+      }
+      g.pool[g.x[to] + i] = real
+    }
+  }
+  for (const id of made) {
+    let spot = id
+    while (g.op[spot] == graph.PHI) { spot = g.next[spot] }
+    const back = graph.node(g, graph.BITS, graph.INT, twin[id], -1, 0, 0)
+    graph.before(g, spot, back)
+    graph.replace(g, id, back)
+  }
+  return made.length > 0
+}
+
+function run(mut g: graph.Graph) {
+  let more = true
+  let stale = true
+  for (let turn = 0; turn < 6 && more; turn += 1) {
+    g.moved = stale
+    more = round(g)
+    let flipped = false
+    const cut = branches(g, flipped)
+    if (cut) { more = true }
+    const joined = join(g)
+    if (joined || cut || flipped) { graph.shape(g) }
+    if (joined) { sweep(g) } else if (more || g.moved || flipped) { live(g, false) }
+    stale = turn == 1 && floats(g)
+    if (stale) { more = true }
+  }
+}

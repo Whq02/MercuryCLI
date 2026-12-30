@@ -184,16 +184,21 @@ function sees(t: schema.Tree, word: int): bool {
   return (t.tokens[t.cursor] & 16777215) == word
 }
 
+const PAGE_SHIFT = 10
+
 function unit(t: schema.Tree, site: int): int {
-  let lo = 0
-  let hi = t.starts.length
+  const offset = site >> 3
+  if (offset < 0 || t.starts.length == 0) { return 0 }
+  const page = offset >> PAGE_SHIFT
+  if (page >= t.pages.length) { return t.starts.length - 1 }
+  let lo = t.pages[page]
+  if (lo + 1 == t.starts.length || t.starts[lo + 1] > offset) { return lo }
+  lo += 1
+  let hi = page + 1 < t.pages.length ? t.pages[page + 1] + 1 : t.starts.length
   while (hi > lo + 1) {
     const mid = (lo + hi) >> 1
-    if (t.starts[mid] <= (site >> 3)) {
-      lo = mid
-    } else {
-      hi = mid
-    }
+    if (t.starts[mid] <= offset) { lo = mid }
+    else { hi = mid }
   }
   return lo
 }

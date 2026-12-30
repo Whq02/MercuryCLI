@@ -95,9 +95,11 @@ If `mise` or `nix` installed Mercury, `mercury update` changes nothing and tells
 - `mercury update --status` shows the versions on this computer.
 - `mercury update --rollback` goes back to the version before the last update.
 
-When a new release is out, the home screen and the chat show `v2.0.4 available` with the command `mercury update`. To hide that notice, set the environment variable `MERCURY_UPDATE_NOTICE` to `0`.
+When a new release is out, the home screen and the chat show `v2.0.5 available` with the command `mercury update`. To hide that notice, set the environment variable `MERCURY_UPDATE_NOTICE` to `0`.
 
-When you run `mercury update`, each open chat continues in the new version. A chat at work moves between two of its steps, with its crewmates, its windows and your phone. A chat that started a background command stays in its version until that command ends. The terminal names each chat that stays, and gives the reason. To move that chat immediately, type `/restart` in it. `/restart` stops that chat with all that it started, and all of that stays stopped.
+When you run `mercury update`, each open chat continues in the new version, with its crewmates, its windows and your phone. A chat at work moves between two of its steps, and each crewmate follows at its own next step. A long reply, a long command and a background command end in the version before. On Windows, a chat that started a background command stays in its version until that command ends.
+
+The terminal names each chat that stays, and gives the reason. To move that chat immediately, type `/restart` in it. `/restart` stops that chat with all that it started, and all of that stays stopped.
 
 On macOS and Linux, a window of Mercury 2.0.2 or later continues in the new version, and your draft stays. A window that cannot continue tells you to close it and to open Mercury again. When you open that chat again, the agent and its crewmates continue by themselves.
 
@@ -180,6 +182,8 @@ On macOS and Linux, two small items stay after that. You can also delete them:
 **`checksum mismatch`.** The downloaded file is not the file that the release lists, and nothing is installed. Run the installer again.
 
 **`install refused at verify`.** The Mercury key did not sign this payload. Your active version does not change. Download the release again. Do not use `--allow-unsigned` for a file that you did not build.
+
+**`still runs` (Windows).** A window of the version that the command must replace is open. Close all windows of that version. Then run your command again. If you see the message again, run `mercury daemon stop`, which stops all sessions. Your active version does not change.
 
 **`another install/update is already running`.** Wait until the other command stops. Then run your command again.
 

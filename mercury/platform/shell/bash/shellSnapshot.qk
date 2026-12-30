@@ -219,7 +219,8 @@ function zshOfTheUser(): string | null uses files, shell, clock {
   if (files.system() == "windows") {
     return null
   }
-  return shellRecord.zshNamedBeforeBash([subprocessEnv.subprocessEnv("person", false).get("SHELL"), userinfo.read().shell])
+  const named = subprocessEnv.subprocessEnv("person", false).get("SHELL")
+  return filesPath.afterSlash(named ?? "") == "bash" ? null : shellRecord.zshAt(named) ?? shellRecord.zshAt(userinfo.read().shell)
 }
 
 function settleAgentOfTheLoginFiles(exported: string | null, reached: bool) uses files, shell, clock {

@@ -1,4 +1,4 @@
-type Ask = { uses: string[], review: bool, seat: bool, links?: bool }
+type Ask = { uses: string[], review: bool, seat: bool, links?: bool, ripple?: Map<int, int[]>, glance?: bool, brief?: bool }
 
 type Uses = { path: string, rows: int[], homes: string[], shown: string[] }
 
@@ -194,41 +194,116 @@ function homes(t: schema.Tree, b: schema.Table, id: int, text: string): int[] {
   return found
 }
 
-function links(t: schema.Tree, b: schema.Table, parsed: int, count: int): int[][] {
+type Calls = { sites: int[][], names: Map<string, int> }
+
+type References = { links: int[][], calls: Calls }
+
+const CALL = 1
+const COVERED = 2
+const HOPS = 2
+const SLOT = 4
+const PLACE = 25
+
+const HOME = 21
+
+function slot(site: int): int {
+  return (site >> SLOT) & ((1 << (PLACE - SLOT)) - 1)
+}
+
+function home(target: int): int {
+  return target & ((1 << HOME) - 1)
+}
+
+function plain(name: string): string {
+  const end = name.indexOf("<")
+  return end < 0 ? name : name.slice(0, end)
+}
+
+function target(calls: Calls, unit: int, name: string): int {
+  const id = calls.names.get(plain(name))
+  return id == null ? -1 : (id << HOME) | unit
+}
+
+function named(mut calls: Calls, unit: int, name: string): int {
+  if (!calls.names.has(name)) { calls.names.set(name, calls.names.size) }
+  return target(calls, unit, name)
+}
+
+type Owner = { from: int, to: int, slot: int, runs: bool }
+
+function owning(t: schema.Tree, names: string[], declared: int, start: int, id: int): Owner {
+  const at = receiptRows.enclosing(t, declared, id)
+  const to = at + 1 < declared ? t.nodes[t.roots[at + 1]].tok : t.nodes[id].tok + 1
+  if (at < 0 || (t.nodes[t.roots[at]].tok >> 3) < start) { return { from: t.nodes[id].tok, to: to, slot: names.length, runs: false } }
+  const root = t.nodes[t.roots[at]]
+  return { from: root.tok, to: to, slot: names.indexOf(root.text), runs: root.tag == tag.FN || root.tag == tag.GENERIC }
+}
+
+function links(t: schema.Tree, b: schema.Table, parsed: int, count: int, faces: Map<string, string>[]): References {
+  let calls: Calls = { sites: [], names: new Map() }
+  let targets: Map<int, int> = new Map()
   let seen: int[] = []
   let names: Map<string, int[]> = new Map()
   let found: int[][] = []
   for (let i = 0; i < count; i += 1) {
     seen.push(-1)
     found.push(t.currentFiles.has(i) ? t.retainedLinks[i] : [])
+    if (t.reviewing) { calls.sites.push([]) }
   }
   let from = 0
   let start = 0
   let end = 0
-  for (let id = 0; id < t.nodes.length; id += 1) {
-    const ref = t.nodes[id].ref
-    const bound = ref >= 0 && ref < t.nodes.length && ref != id && (rooted(t.nodes[ref].tag) || t.nodes[ref].tag == tag.FIELD)
-    const typed = id < parsed && (t.nodes[id].tag == tag.TYPE_NAME || t.nodes[id].tag == tag.CALL && t.nodes[id].text != "")
-    if (!bound && !typed) { continue }
-    const at = t.nodes[id].tok >> 3
-    if (at < start || at >= end) {
-      from = syntax.unit(t, t.nodes[id].tok)
-      start = t.starts[from]
-      end = start + t.files[from].text.length + 1
-    }
-    if (from >= count || t.currentFiles.has(from)) { continue }
-    if (bound) {
-      const target = t.nodes[ref].tok >> 3
-      if (target < start || target >= end) { link(t, seen, found, from, syntax.unit(t, t.nodes[ref].tok), at - start) }
-    }
-    if (typed) {
-      const text = t.nodes[id].text
-      if (text.indexOf(".") < 0) { continue }
-      if (!names.has(text)) { names.set(text, homes(t, b, id, text)) }
-      for (const to of names[text]) { link(t, seen, found, from, to, at - start) }
+  const declared = receiptRows.declarations(t, parsed)
+  let owner: Owner = { from: 0, to: 0, slot: 0, runs: false }
+  let first = 0
+  for (const span of receiptRows.ranges(t, count, parsed, t.nodes.length, false)) {
+    for (let id = span.start; id < span.end; id += 1) {
+      const ref = t.nodes[id].ref
+      const bound = ref >= 0 && ref < t.nodes.length && ref != id && (rooted(t.nodes[ref].tag) || t.nodes[ref].tag == tag.FIELD)
+      const typed = id < parsed && (t.nodes[id].tag == tag.TYPE_NAME || t.nodes[id].tag == tag.CALL && t.nodes[id].text != "")
+      if (!bound && !typed) { continue }
+      const at = t.nodes[id].tok >> 3
+      if (at < start || at >= end) {
+        from = syntax.unit(t, t.nodes[id].tok)
+        start = t.starts[from]
+        end = start + t.files[from].text.length + 1
+      }
+      if (from >= count || t.currentFiles.has(from)) { continue }
+      if (bound) {
+        const target = t.nodes[ref].tok >> 3
+        const to = target < start || target >= end ? syntax.unit(t, t.nodes[ref].tok) : from
+        if (to != from) { link(t, seen, found, from, to, at - start) }
+        if (t.reviewing && to < count && (t.nodes[ref].tag == tag.FN || t.nodes[ref].tag == tag.GENERIC || t.nodes[ref].tag == tag.GLOBAL || t.nodes[ref].tag == tag.MEMORY)) {
+          const tok = t.nodes[id].tok
+          if (tok < owner.from || tok >= owner.to) {
+            owner = owning(t, faces[from].keys(), declared, start, id)
+            first = calls.sites[from].length
+          }
+          if (!targets.has(ref)) { targets.set(ref, named(calls, to, plain(reachProof.label(t, ref)))) }
+          const called = targets[ref]
+          let marks = owner.slot << SLOT
+          if (owner.runs && t.nodes[id].tag == tag.CALL && t.nodes[ref].tag == tag.FN) {
+            const covered = b.covered.get(id)
+            marks = marks | CALL | (covered == null ? 0 : covered)
+          }
+          let known = false
+          for (let k = first; k < calls.sites[from].length && !known; k += 2) {
+            known = calls.sites[from][k] == called && (calls.sites[from][k + 1] & ((1 << PLACE) - 1)) == marks
+          }
+          if (known) { continue }
+          calls.sites[from].push(called)
+          calls.sites[from].push(((at - start) << PLACE) | marks)
+        }
+      }
+      if (typed) {
+        const text = t.nodes[id].text
+        if (text.indexOf(".") < 0) { continue }
+        if (!names.has(text)) { names.set(text, homes(t, b, id, text)) }
+        for (const to of names[text]) { link(t, seen, found, from, to, at - start) }
+      }
     }
   }
-  return found
+  return { links: found, calls: calls }
 }
 
 function link(t: schema.Tree, mut seen: int[], mut found: int[][], from: int, target: int, at: int) {

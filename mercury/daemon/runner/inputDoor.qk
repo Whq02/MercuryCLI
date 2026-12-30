@@ -86,13 +86,13 @@ function taken(thing: queueRow.Thing, id: string, now: int): json.Value uses fil
   return accepted(true)
 }
 
-function heldByRecord(id: string): bool uses files, shell, clock {
+function heldByRecord(id: string): bool uses files, shell, screen, clock {
   const live = runnerPorts.state()
   if (id == "" || live.resumeOf == "" || watchBuildBehind.concourseWorker()) {
     return false
   }
   if (live.tookFrom != live.record) {
-    runnerPorts.took(live.record, queueRow.takenIds(queueRow.rowsOf(live.record)))
+    runnerPorts.took(live.record, queueRow.takenIds(chatReturns.queueOf(live.record)))
   }
   return runnerPorts.seen(id)
 }

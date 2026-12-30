@@ -27,7 +27,7 @@ function sweepRunnerRecord(record: concourseRecord.ConcourseWorkerRecordV1 | nul
   return {
     pid,
     procStart: record.procStart ?? null,
-    endedAt: record.endedAt ?? null,
+    endedAt: concourseRecord.leftItsCrew(record) ? null : record.endedAt ?? null,
     stoppedAt: record.stoppedAt ?? null,
     parkedAt: record.parkedAt ?? null,
     seatHolders: concourseRecord.terminalStampsOf(record).map(stamp => ({ stamp, terminalPid: concourseRecord.stampedTerminalPid(stamp) })),

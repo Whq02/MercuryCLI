@@ -199,6 +199,8 @@ const QUEUED: resultText.Pair = { today: "The foreground request was not kept: t
 
 const ASKED: resultText.Pair = { today: "The foreground request was not kept: a crewmate needs your answer, so the crewmate was handed to the background to finish on its own and the message follows in this turn.", text: "A crewmate needs your answer. This crewmate now finishes on its own in the background. The message follows in this turn." }
 
+const NEW_VERSION: resultText.Pair = { today: "The foreground request was not kept: Mercury starts its new version, so the crewmate was handed to the background to finish on its own.", text: "Mercury starts its new version. The crewmate now finishes on its own in the background." }
+
 const ALWAYS: resultText.Pair = { today: "The foreground request was not kept: this crewmate type always runs in the background.", text: "The foreground request did not apply. This crewmate type always runs in the background." }
 
 const LAST_CALLS: resultText.Pair = { today: "Last tool calls:\n{calls}", text: "Last tool calls:\n{calls}" }

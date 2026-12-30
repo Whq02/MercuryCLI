@@ -127,6 +127,11 @@ function sessionActivityOf(turnActive: bool, work: connectorTypes.WorkRowV1[] | 
   }
 }
 
+function lastUseAt(delivered: int | null, settled: int | null, turn: int | null): int | null {
+  const latest = max(delivered ?? 0, max(settled ?? 0, turn ?? 0))
+  return latest > 0 ? latest : null
+}
+
 function isNewbornRecord(rec: ConcourseWorkerRecordV1): bool {
   return rec.bornBlankAt != null && rec.lastDeliveryAt == null
 }
@@ -163,8 +168,14 @@ function intendPark(rec: ConcourseWorkerRecordV1, token: string, by: string, rea
   return { ...rec, parkIntent: { token, by, at: now, pid: rec.pid ?? 0, reason }, parkRefused: null }
 }
 
+function leftItsCrew(rec: ConcourseWorkerRecordV1): bool {
+  return rec.endedAt != null && rec.parkReason == turnCut.MERCURY_MOVED.stopped
+}
+
 function stampParked(rec: ConcourseWorkerRecordV1, by: string, reason: string | null, now: int): ConcourseWorkerRecordV1 uses files, shell, screen, clock {
-  const parked: ConcourseWorkerRecordV1 = {
+  const home = by == REST ? null : sessionStoragePortable.getProjectDir(rec.workspaceId)
+  if (home != null) sessionReceipts.closes(home, rec.sessionId, "park", rec.agentName)
+  return {
     ...rec,
     parkIntent: null,
     parkedAt: now,
@@ -190,15 +201,6 @@ function stampParked(rec: ConcourseWorkerRecordV1, by: string, reason: string | 
     promisedAt: null,
     promisedOnAccount: null
   }
-  const home = by == REST ? null : sessionStoragePortable.getProjectDir(rec.workspaceId)
-  if (home != null) {
-    try {
-      sessionReceipts.writeSessionCloseReceipts(home, rec.sessionId, "park", rec.agentName)
-    } catch (e: files.NotFound | files.Denied) {
-      screen.error(`[daemon] ${rec.runnerId}: the park close receipts of session ${rec.sessionId} were not written: ${e.path} could not be written`)
-    }
-  }
-  return parked
 }
 
 function atRest(rec: ConcourseWorkerRecordV1): bool {

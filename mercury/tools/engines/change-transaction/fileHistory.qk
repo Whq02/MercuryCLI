@@ -7,6 +7,7 @@ const NOT_SAVED = "not-saved"
 const MARKS = regex.compile("[\\s,;'\"`(){}\\[\\]]+", "g")
 const MOST_COMPARED = 4194304
 const MOST_COUNTED = 1048576
+const COUNT_MS = 1000
 const LOOKS_END_MS = 3000
 
 type Beside = "" | "only" | "before" | "after" | "run" | "back" | "seen"
@@ -613,8 +614,9 @@ function commandsRan(group: commandFiles.Group, top: string, found: commandFiles
       takeBack.noted({ prompt: messageId, key, path, from: stateOf(change.was), to: change.left, was: change.was, now })
     }
     room -= (change.was ?? "").length + (now ?? "").length
-    const counts = room < 0 ? [0, 0] : lineDiffCounts(key, change.was ?? "", now ?? "")
-    ran = { ...ran, added: ran.added + counts[0], removed: ran.removed + counts[1], counted: room >= 0 }
+    const compared = room < 0 || !ran.counted ? null : difference.betweenWithin(change.was ?? "", now ?? "", COUNT_MS)
+    const counts = lineCounts(compared?.changes ?? [])
+    ran = { ...ran, added: ran.added + counts[0], removed: ran.removed + counts[1], counted: compared != null }
   }
   const changed = found.changes.map(change => change.path)
   ran.covered = all ? members.filter(member => member.covers && !commandClaim.beyond(member.command, top) && !commandFiles.vanished(member, top, changed)).length : 0
@@ -623,6 +625,7 @@ function commandsRan(group: commandFiles.Group, top: string, found: commandFiles
   }
   commandsNoted(messageId, ran)
   tell(rows)
+  runnerRows.factsMoved()
   transcriptsWriter.recordFileHistorySnapshot(messageId, snapshotValue({ messageId, trackedFileBackups: rows, timestamp: clock.now(), ran: fileHistoryState().snapshots.find(each => each.messageId == messageId)?.ran }), true)
 }
 
@@ -908,6 +911,22 @@ function fileHistoryRestoreStateFromSnapshots(given: json.Value[], undo: json.Va
   record(last.messageId, found)
 }
 
+function joined(value: json.Value) uses files, shell, clock {
+  if (!fileHistoryEnabled()) {
+    return
+  }
+  let keys: Map<string, string> = new Map()
+  const given = snapshotOf(value, keys)
+  for (const [key, row] of given.trackedFileBackups) {
+    placed(given.messageId, key, rowAt(given.messageId, key), row)
+  }
+  const ran = given.ran
+  if (ran == null) {
+    return
+  }
+  commandsNoted(given.messageId, ran)
+}
+
 type WayBack = { copy: FileHistoryBackup | null, left: string | null, theirs: bool, beside: bool, alone: bool, seen: string | null, later: FileHistoryBackup | null }
 
 const NO_WAY: WayBack = { copy: null, left: null, theirs: false, beside: false, alone: false, seen: null, later: null }
@@ -994,19 +1013,8 @@ function listPaths(list: string[]): string {
   return rest > 0 ? `${shown} and ${rest} more` : shown
 }
 
-function lineDiffCounts(key: string, before: string, after: string): int[] {
-  let added = 0
-  let removed = 0
-  for (const hunk of diff.hunksBetween(key, before, after, 0)) {
-    for (const line of hunk.lines) {
-      if (line.startsWith("+")) {
-        added += 1
-      } else if (line.startsWith("-")) {
-        removed += 1
-      }
-    }
-  }
-  return [added, removed]
+function lineCounts(changes: difference.Change[]): int[] {
+  return [changes.reduce((sum, change) => sum + change.added, 0), changes.reduce((sum, change) => sum + change.removed, 0)]
 }
 
 function restoreRefused(kind: "no-checkpoint" | "drift" | "backup-missing" | "restore-failed", detail: string): RestoreResult {
@@ -1158,7 +1166,7 @@ function fileHistoryRestore(messageId: string, opts: RestoreOptions): RestoreRes
       const plannedBytes = planned ?? ""
       if (!opts.dryRun) targets.push({ canonicalPath: pair.path, originalDigest: hash.sha256Hex(originalBytes), plannedDigest: hash.sha256Hex(plannedBytes), originalBytes, plannedBytes, kind: current == null ? "create" : planned == null ? "delete" : "write", mode: current == null ? copy?.mode : null })
       changed.push(key)
-      const counts = lineDiffCounts(key, originalBytes, plannedBytes)
+      const counts = lineCounts(readPieces.changesFrom(difference.lines(originalBytes), difference.lines(plannedBytes)))
       insertions += counts[0]
       deletions += counts[1]
     }

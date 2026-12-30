@@ -20,7 +20,7 @@ type Paused = { device: string, chat: string, after: int, live: chatTail.Told | 
 
 type Sight = { full: json.Value, devices: string[], blind: int[] }
 
-type OpenChat = { id: string, name: ChatName, daemonDir: string, log: chatLog.ChatLog, watchers: Map<int, Watcher>, tail: seatProjections.SessionTailV1 | null, partials: int, tailStat: chatLog.Stat | null, looked: clock.Mark | null, nextLook: clock.Mark | null, draining: bool, firstRead: bool, leftAt: clock.Mark | null }
+type OpenChat = { id: string, name: ChatName, failedAt?: int, daemonDir: string, log: chatLog.ChatLog, watchers: Map<int, Watcher>, tail: seatProjections.SessionTailV1 | null, partials: int, tailStat: chatLog.Stat | null, looked: clock.Mark | null, nextLook: clock.Mark | null, draining: bool, firstRead: bool, leftAt: clock.Mark | null }
 
 type Spoke = { held: chatLog.LineFate | null, from: int, to: int }
 
@@ -107,8 +107,19 @@ function coveredTo(mut chat: OpenChat, n: int) uses files, shell, clock, random 
   }
 }
 
-function shownEntry(from: int, chat: string, logged: chatLog.Logged): json.Value uses files, shell {
-  const dressed = chatLines.dressed(logged.entry, machine.readsSignIns(from) ? chat : "")
+function shownEntry(from: int, chat: OpenChat, logged: chatLog.Logged): json.Value uses files, shell {
+  let entry = logged.entry
+  if (chatLog.startNotice(entry)) {
+    const current = chat.failedAt
+    let row = jsonvalue.fieldsOf(wirecore.at(entry, "row")) ?? new Map()
+    row.delete("startFailed")
+    if (current == null || dates.format(current) != logged.at) {
+      row.delete("bad")
+      row.set("text", jsonvalue.text("Mercury could not start this chat at that time."))
+    }
+    entry = chatLines.withRow(entry, row)
+  }
+  const dressed = chatLines.dressed(entry, machine.readsSignIns(from) ? chat.id : "")
   return machine.readsChanges(from) ? chatShown.entry(dressed) : dressed
 }
 
@@ -126,7 +137,7 @@ function asksForAnAgent(chat: OpenChat, logged: chatLog.Logged): bool {
 }
 
 function tellEntry(mut chat: OpenChat, mut sights: Map<string, Sight>, from: int, device: string, logged: chatLog.Logged) uses files, shell {
-  const entry = shownEntry(from, chat.id, logged)
+  const entry = shownEntry(from, chat, logged)
   let out: Map<string, json.Value> = new Map()
   out.set("kind", jsonvalue.text("entry"))
   out.set("chat", jsonvalue.text(chat.id))
@@ -319,7 +330,7 @@ function logOf(at: string, id: string, name: ChatName, transcript: string, whole
 
 function openedWith(held: OpenChat | null, id: string, name: ChatName, daemonDir: string, log: chatLog.ChatLog): OpenChat uses files, shell, clock, random {
   const watched = held != null && held.watchers.size > 0 ? held : null
-  let chat: OpenChat = { id, name, daemonDir, log, watchers: held?.watchers ?? new Map(), tail: watched?.tail ?? null, partials: watched?.partials ?? 0, tailStat: watched?.tailStat ?? null, looked: watched?.looked ?? null, nextLook: null, draining: watched != null, firstRead: false, leftAt: watched == null ? clock.mark() : null }
+  let chat: OpenChat = { id, name, failedAt: held?.failedAt, daemonDir, log, watchers: held?.watchers ?? new Map(), tail: watched?.tail ?? null, partials: watched?.partials ?? 0, tailStat: watched?.tailStat ?? null, looked: watched?.looked ?? null, nextLook: null, draining: watched != null, firstRead: false, leftAt: watched == null ? clock.mark() : null }
   chat.log.needed = neededBy(chat.watchers)
   listTold(id, refreshed(chat, clock.now()))
   return chat
@@ -461,7 +472,7 @@ door function tellAhead(from: int, chat: string, after: int, least: int | null) 
         const logged = read(n)
         if (logged == null || asksForAnAgent(open, logged)) break
         let line: Map<string, json.Value> = new Map()
-        lineIn(line, logged, shownEntry(from, open.id, logged))
+        lineIn(line, logged, shownEntry(from, open, logged))
         lines.push(jsonvalue.map(line))
       }
     }
@@ -685,7 +696,7 @@ door function pump(from: int): int uses files, shell, clock, random {
 function listed(placed: directory.Placed[]) uses files, shell, clock, random {
   for (const one of placed) {
     const name: ChatName = { profile: one.profile, session: one.session }
-    read(chatIdOf(name), name, one.transcript, "facts", one.daemonDir)
+    read(chatIdOf(name), name, one.transcript, one.failure == null ? "facts" : "end", one.daemonDir)
   }
   looked(placed)
 }
@@ -696,15 +707,21 @@ door function looked(placed: directory.Placed[]) uses files, shell, clock, rando
   }
   const now = clock.now()
   for (const one of placed) {
-    const id = chatIdOf({ profile: one.profile, session: one.session })
+    const name: ChatName = { profile: one.profile, session: one.session }
+    const id = chatIdOf(name)
     const held = chats.get(id)
-    if (held == null) {
-      chats.set(id, opened(null, folder, id, { profile: one.profile, session: one.session }, one.transcript, false, one.daemonDir))
-    } else if (!chatLog.sameStat(chatLog.statOf(held.log.transcript), held.log.stat)) {
-      let open: OpenChat = held
-      if (refreshed(open, now)) rousedFor(open)
-      chats.set(id, open)
+    const moved = held == null || held.log.transcript != one.transcript
+    const failure = one.failure
+    if (held != null && !moved && held.failedAt == failure?.at && chatLog.sameStat(chatLog.statOf(one.transcript), held.log.stat)) continue
+    let open = held == null || moved ? openedWith(held, id, name, one.daemonDir, logOf(folder, id, name, one.transcript, held?.log.whole == true, one.daemonDir)) : held
+    let changed = moved || refreshed(open, now)
+    open.failedAt = failure?.at
+    if (failure != null && chatLog.reportStart(open.log, failure)) {
+      remembered(open)
+      changed = true
     }
+    if (changed) rousedFor(open)
+    chats.set(id, open)
   }
 }
 

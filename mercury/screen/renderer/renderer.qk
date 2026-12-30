@@ -121,10 +121,10 @@ function prepare(mut s: chat.Screen, asked: int): Draw | null uses screen, clock
   s.pane = shown.pane
   s.popup = shown.popup
   if (shown.popup == null) {
-    PopupGutter.rest()
+    PopupOverlay.rest()
   }
   if (shown.unfit) {
-    keyCarry.keep([PopupGutter.OUTSIDE_PRESS])
+    keyCarry.keep([PopupOverlay.OUTSIDE_PRESS])
   }
   s.slot = shown.slot
   s.state.helm = helmFocus.publishHelmRows(s.state.helm, shown.helm)

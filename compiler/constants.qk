@@ -15,6 +15,16 @@ function named(t: schema.Tree, b: schema.Table, unit: int, id: int): int {
   return decl == null ? -1 : decl
 }
 
+const ROUNDS = ["round", "floor", "ceil", "trunc"]
+
+const MAKES = ["String", "Number", "range", "repeat"]
+
+function plain(t: schema.Tree, said: int, on: int): bool {
+  const word = t.nodes[said].text
+  if (on < 0) { return t.nodes[said].tag == tag.NAME && MAKES.indexOf(word) >= 0 }
+  return t.nodes[on].tag == tag.NAME && (t.nodes[on].text == "Math" || t.nodes[on].text == "math") && ROUNDS.indexOf(word) >= 0
+}
+
 function callable(t: schema.Tree, decl: int): bool {
   return t.nodes[decl].tag == tag.FN || t.nodes[decl].tag == tag.GENERIC && t.nodes[t.nodes[decl].kids[0]].tag == tag.FN
 }
@@ -323,6 +333,8 @@ function pieces(t: schema.Tree, b: schema.Table, mut functions: schema.Piece[]) 
 function reader(t: schema.Tree, b: schema.Table, decl: int, count: int): schema.Piece {
   const at = ast.home(t, decl)
   let p = lower.piece(READ + String(at), 0, 0)
+  let runs = [decl]
+  p.early = comparisons.quiet(t, b, new Map(), runs, true)
   let raised: int[] = []
   failing(t, b, t.nodes[decl].kids[1], raised)
   if (raised.length > 0) {

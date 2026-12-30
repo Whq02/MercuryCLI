@@ -8,10 +8,8 @@ function event(h: block): Event {
   return { callback: nativeEventAddress(), counter: nativeEpochBase() + 16 }
 }
 
-const STRAYS = 40
 const STRAY = 48
 const POST = 56
-const FELL = 64
 const TOLD = 72
 const BOXES = 0x2000
 const OPENED = BOXES + 8
@@ -169,7 +167,7 @@ function closeMailbox(h: block, address: int) {
 
 function strayed(h: block): int {
   const root = nativeEpochBase()
-  rt_arena.claim(root + STRAYS, -load(root + STRAYS))
+  rt_arena.claim(root + layout.STRAYS, -load(root + layout.STRAYS))
   const words = literal("a thread that is not this program's own called the function at ")
   const rest = literal(" through system.callback: the function did not run, and that thread got 0. Give the library an address of system.mailbox")
   return rt_fault.raise(h, rt_text.joined(h, rt_text.joined(h, words, rt_fault.place(h, load(root + STRAY), 0)), rest))

@@ -6,13 +6,9 @@ const DATE = "#clock.now"
 
 const MEETS = ["-", "<", ">", "<=", ">=", "==", "!="]
 
-function check(t: schema.Tree, mut b: schema.Table) {
+function check(t: schema.Tree, mut b: schema.Table, graph: callers.Calls) {
   let found: string[] = []
-  for (const fn of b.functions) {
-    const body = t.nodes[fn].kids[3]
-    if (body < 0 || bindings.moduleOf(t, fn).startsWith("rt_") || !asks(t, body)) {
-      continue
-    }
+  for (const body of graph.dated) {
     let look: Look = { decls: [], up: new Map(), uses: new Map(), dated: new Map(), stamps: new Map() }
     gather(t, look, body)
     for (const decl of look.decls) {
@@ -28,18 +24,6 @@ function check(t: schema.Tree, mut b: schema.Table) {
   if (found.length > 0 && b.error == "") {
     b.error = found.slice(0, MOST).join("\n")
   }
-}
-
-function asks(t: schema.Tree, id: int): bool {
-  if (id < 0 || t.nodes[id].tag == tag.CALL && t.nodes[id].target.startsWith(DATE)) {
-    return id >= 0
-  }
-  for (const kid of t.nodes[id].kids) {
-    if (asks(t, kid)) {
-      return true
-    }
-  }
-  return false
 }
 
 function gather(t: schema.Tree, mut look: Look, id: int) {

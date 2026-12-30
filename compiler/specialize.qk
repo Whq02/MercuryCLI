@@ -1,14 +1,15 @@
 type Frame = { module: string, given: Map<string, string>, from: int, names: string[] }
 
 function expand(mut t: schema.Tree, mut b: schema.Table) {
-  if (!t.generic) {
-    return
-  }
+  if (!t.generic) { return }
+  let expandTypes = t.typeArguments
   for (const root of t.roots) {
     if (t.nodes[root].tag == tag.GENERIC) {
       verify(t, b, root)
+      if (t.nodes[t.nodes[root].kids[0]].tag != tag.FN) { expandTypes = true }
     }
   }
+  if (!expandTypes) { return }
   for (const root of t.roots) {
     if (t.nodes[root].tag != tag.GENERIC) {
       walk(t, b, root, { module: bindings.moduleOf(t, root), given: new Map(), from: root, names: [] })
@@ -315,7 +316,11 @@ function walk(mut t: schema.Tree, mut b: schema.Table, id: int, f: Frame) {
   }
   const kids = t.nodes[id].kids
   for (const kid of kids) {
-    walk(t, b, kid, f)
+    if (kid < 0) { continue }
+    const tagOf = t.nodes[kid].tag
+    if (tagOf == tag.TYPE_NAME || tagOf == tag.MAP_LIT || tagOf == tag.CALL || t.nodes[kid].kids.length > 0) {
+      walk(t, b, kid, f)
+    }
   }
 }
 

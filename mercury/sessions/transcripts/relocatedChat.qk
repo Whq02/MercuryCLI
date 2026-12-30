@@ -1,0 +1,92 @@
+type Move = { record: string, refusal: string }
+
+function original(record: string): string | null uses files {
+  const store = paths.dirname(filesPath.style(), record)
+  return projectStoreIdentity.folderOf(store) ?? projectStoreIdentity.transcriptCwd(record)
+}
+
+function canMove(record: string): bool uses files {
+  const folder = original(record)
+  return folder != null && failedStart.gone(folder)
+}
+
+function putBack(from: string, to: string, moved: string[]) uses files, screen {
+  for (const name of moved.slice().reverse()) {
+    files.rename(`${to}/${name}`, `${from}/${name}`) catch (e) {
+      screen.error(`Mercury could not put ${to}/${name} back in ${from}: ${e.path}`)
+    }
+  }
+}
+
+function moveLocked(session: string, record: string, dir: string, store: string): Move uses files, shell, clock, screen {
+  const from = paths.dirname(filesPath.style(), record)
+  const name = `${session}.jsonl`
+  const entries = files.list(from, [session]) catch { return { record, refusal: `Mercury cannot read ${from}.` } }
+  let names = entries.map(entry => entry.name).filter(file => (file == session || file.startsWith(`${session}.`)) && file != name && !file.startsWith(`${name}.writer.lock`))
+  names.push(name)
+  for (const file of names) {
+    files.lstat(`${store}/${file}`) catch {
+      files.NotFound => continue
+      files.Denied => return { record, refusal: `Mercury cannot read ${store}/${file}.` }
+    }
+    return { record, refusal: `Mercury cannot move the chat over ${store}/${file}.` }
+  }
+  let moved: string[] = []
+  let refusal = ""
+  try {
+    concourseStore.updateConcourseWorkers(held => {
+      let workers = held
+      const rows = workers.values().filter(row => row.sessionId == session)
+      if (!canMove(record) || rows.some(row => row.endedAt == null && (row.attachedAt != null || workerIdentity.workerPidAlive(row) || !failedStart.gone(row.workspaceId)))) {
+        refusal = "This chat still has a folder or is open in another window."
+        return workers
+      }
+      for (const file of names) {
+        files.rename(`${from}/${file}`, `${store}/${file}`)
+        moved.push(file)
+      }
+      for (const row of rows) {
+        workers.set(row.runnerId, { ...row, workspaceId: dir, worktreePath: null, branchName: null, isolation: row.isolation == "worktree-isolated" ? "shared" : row.isolation })
+      }
+      return workers
+    })
+  } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
+    refusal = e.words
+  } catch (e: files.NotFound | files.Denied) {
+    refusal = `Mercury could not move ${e.path} to ${store}.`
+  }
+  if (refusal != "") {
+    putBack(from, store, moved)
+    return { record, refusal }
+  }
+  return { record: paths.join(filesPath.style(), store, name), refusal: "" }
+}
+
+function move(record: string): Move uses files, shell, clock, screen, random {
+  const session = transcriptsPaths.sessionIdOf(record)
+  const dir = filesCwd.getOriginalCwd()
+  const store = sessionStoragePortable.getProjectDir(dir)
+  if (session == null || store == null) return { record, refusal: `Mercury cannot move this chat to ${dir}.` }
+  const source = files.lock(`${record}.writer.lock`) catch {
+    return { record, refusal: "Mercury could not move this chat. Close it in the other window first." }
+  }
+  try {
+    ledger.ensured(store)
+    const destination = files.lock(`${store}/${session}.jsonl.writer.lock`) catch {
+      return { record, refusal: `Mercury cannot write this chat in ${store}.` }
+    }
+    try {
+      concourseStore.bringBack(session)
+      const moved = moveLocked(session, record, dir, store)
+      if (moved.refusal == "") {
+        bootCardFacts.catalogFirstChat(dir, session, clock.now())
+        failedStart.clear(session)
+      }
+      return moved
+    } finally {
+      files.unlock(destination)
+    }
+  } finally {
+    files.unlock(source)
+  }
+}

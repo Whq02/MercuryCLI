@@ -1,0 +1,390 @@
+type Move = { to: int, home: int, from: int, reg: int }
+
+const PASSED = [7, 6, 8, 9, 10, 1]
+const EARLY = [0, 1, 2, 6, 7, 8, 9, 10, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30]
+const LOSE = "rt_share.lose"
+const ADD = "rt_list.add"
+const FLAG = "rt_flags.add"
+const LANED = 26
+const KERNELS = ["rt_bytes.compare", "rt_bytes.find", "rt_text.alike", "rt_bytes.letters", "rt_bytes.fields", "rt_bytes.asciiEnd"]
+const CALLEE = 0x1e8
+
+function passes(name: string, count: int): bool {
+  return count > 0 && count <= PASSED.length && !name.startsWith(closures.ARROW) && !graphBuild.closed(name) && KERNELS.indexOf(name) < 0
+}
+
+function entry(name: string): string {
+  return name + "@"
+}
+
+function entries(mut a: schema.Code, program: schema.Program) {
+  a.frame = 0
+  for (const p of program.functions) {
+    if (!passes(p.name, p.argc)) { continue }
+    const outer = a.names.get(p.name)
+    const inner = a.names.get(entry(p.name))
+    if (outer == null || inner == null) { continue }
+    if (a.labels[outer] == -1 && a.labels[inner] >= 0) {
+      assembly.place(a, outer)
+      for (let i = 0; i < p.argc; i += 1) { x64.move(a, 0x18b, PASSED[i], x64.RSP, 8 * (p.argc - i)) }
+      dwarf.frame(a, 0, 8)
+      x64.rel(a, CALLEE, inner)
+      x64.out(a, 0x10000c2 + (8 * p.argc << 8))
+    } else if (a.labels[inner] == -1 && a.labels[outer] >= 0) {
+      assembly.place(a, inner)
+      a.depth = 0
+      for (let i = 0; i < p.argc; i += 1) { x64call.lay(a, x64.cell(x64.REG, PASSED[i])) }
+      dwarf.frame(a, a.depth, 8)
+      x64.rel(a, CALLEE, outer)
+      x64.out(a, 0x1c3)
+    }
+  }
+  a.depth = 0
+}
+
+function value(to: int, from: int): Move {
+  return { to: to, home: -1, from: from, reg: -1 }
+}
+
+function register(to: int, home: int, reg: int): Move {
+  return { to: to, home: home, from: -1, reg: reg }
+}
+
+function same(e: intelCode.Emit, m: Move): bool {
+  if (m.from < 0) { return m.reg == m.to }
+  if (m.to >= 0) { return intelCode.place(e, m.from) == m.to }
+  return !intelCode.made(e, m.from) && intelCode.place(e, m.from) < 0 && e.plan.slot[m.from] == m.home
+}
+
+function reads(e: intelCode.Emit, by: Move, to: Move): bool {
+  if (by.from < 0) { return to.to >= 0 && to.to == by.reg }
+  if (to.to >= 0) { return intelCode.place(e, by.from) == to.to }
+  return !intelCode.made(e, by.from) && intelCode.place(e, by.from) < 0 && e.plan.slot[by.from] == to.home
+}
+
+function carry(mut a: schema.Code, e: intelCode.Emit, m: Move) {
+  const at = m.to < 0 ? intelCode.shelf(e, m.home) : 0
+  if (m.from < 0) {
+    if (m.to >= 0) { x64.pair(a, 0x189, m.reg, m.to) } else { x64.move(a, 0x189, m.reg, x64.RSP, at + a.depth) }
+  } else if (m.to >= intelCode.FIRST) {
+    const x = intelCode.realCell(e, m.from)
+    if (x.kind == x64.REG) { intelCode.copyReal(a, m.to - intelCode.FIRST, x.n) } else { intelCode.scalar(a, 0xf2, 0x10, m.to - intelCode.FIRST, x) }
+  } else if (m.to >= 0) {
+    intelCode.into(a, e, m.from, m.to)
+  } else if (intelCode.made(e, m.from)) {
+    intelCode.into(a, e, m.from, x64.R11)
+    x64.move(a, 0x189, x64.R11, x64.RSP, at + a.depth)
+  } else if (e.g.ty[m.from] == graph.REALS && e.plan.reg[m.from] >= 0) {
+    intelCode.scalar(a, 0xf2, 0x11, e.plan.reg[m.from] - intelCode.FIRST, { kind: x64.SLOT, n: 0, k: at })
+  } else if (intelCode.place(e, m.from) >= 0) {
+    x64.move(a, 0x189, intelCode.place(e, m.from), x64.RSP, at + a.depth)
+  } else {
+    x64call.lay(a, intelCode.cell(e, m.from))
+    a.depth -= 8
+    a.stage.push(0x8f)
+    x64.memory(a, 0, x64.RSP, at + a.depth)
+  }
+}
+
+function run(mut a: schema.Code, e: intelCode.Emit, moves: Move[]) {
+  let kept: Move[] = []
+  let rest: Move[] = []
+  for (const m of moves) {
+    if (same(e, m)) { continue }
+    if (m.from >= 0 && (intelCode.made(e, m.from) || e.g.op[m.from] == graph.HEAP)) { kept.push(m) } else { rest.push(m) }
+  }
+  while (rest.length > 0) {
+    let free = -1
+    for (let i = 0; i < rest.length && free < 0; i += 1) {
+      free = i
+      for (let j = 0; j < rest.length; j += 1) {
+        if (j != i && reads(e, rest[j], rest[i])) { free = -1 }
+      }
+    }
+    if (free < 0) {
+      if (!turned(a, e, rest)) {
+        cycle(a, e, rest)
+        rest = []
+      }
+      continue
+    }
+    carry(a, e, rest[free])
+    let next: Move[] = []
+    for (let i = 0; i < rest.length; i += 1) {
+      if (i != free) { next.push(rest[i]) }
+    }
+    rest = next
+  }
+  for (const m of kept) { carry(a, e, m) }
+}
+
+function turned(mut a: schema.Code, e: intelCode.Emit, mut rest: Move[]): bool {
+  for (const m of rest) {
+    if (m.to < 0 || m.to >= intelCode.FIRST || m.reg == x64.R11) { return false }
+  }
+  const to = rest[0].to
+  x64.pair(a, 0x189, to, x64.R11)
+  for (let i = 0; i < rest.length; i += 1) {
+    if (reads(e, rest[i], rest[0])) { rest[i] = register(rest[i].to, rest[i].home, x64.R11) }
+  }
+  return true
+}
+
+function cycle(mut a: schema.Code, e: intelCode.Emit, rest: Move[]) {
+  for (const m of rest) {
+    if (m.from < 0) {
+      x64call.lay(a, x64.cell(x64.REG, m.reg))
+    } else if (e.g.ty[m.from] == graph.REALS && e.plan.reg[m.from] >= 0) {
+      intelCode.bits(a, e.plan.reg[m.from] - intelCode.FIRST, x64.R11)
+      x64call.lay(a, x64.cell(x64.REG, x64.R11))
+    } else {
+      x64call.lay(a, intelCode.cell(e, m.from))
+    }
+  }
+  for (let i = rest.length - 1; i >= 0; i -= 1) {
+    const m = rest[i]
+    if (m.to >= intelCode.FIRST) {
+      intelCode.regain(a, x64.R11)
+      intelCode.unbits(a, x64.R11, m.to - intelCode.FIRST)
+    } else if (m.to >= 0) {
+      intelCode.regain(a, m.to)
+    } else {
+      a.depth -= 8
+      a.stage.push(0x8f)
+      x64.memory(a, 0, x64.RSP, intelCode.shelf(e, m.home) + a.depth)
+    }
+  }
+}
+
+function arrive(mut a: schema.Code, e: intelCode.Emit) {
+  const g = e.g
+  let moves: Move[] = []
+  for (let id = g.first[0]; id >= 0; id = g.next[id]) {
+    if (g.op[id] == graph.PARAM && !intelCode.bare(e, id)) { moves.push(register(e.plan.reg[id], e.plan.slot[id], PASSED[g.n[id]])) }
+  }
+  run(a, e, moves)
+}
+
+function saved(e: intelCode.Emit, id: int): int[] {
+  let keep = registers.across(e.plan, EARLY, e.plan.spot[id] + 1, e.plan.reg[id])
+  const op = e.g.op[id]
+  const lost = op == graph.LOSE ? registers.left(e.spoils, e.g.name, LOSE, 2, PASSED) : op == graph.PUSH ? registers.left(e.spoils, e.g.name, e.g.n[id] == 0 ? ADD : FLAG, 3, PASSED) : registers.lost(e.g, PASSED, e.spoils, id)
+  if (lost != -1) {
+    let fewer: int[] = []
+    for (const r of keep) {
+      if ((lost >> r & 1) != 0) { fewer.push(r) }
+    }
+    keep = fewer
+  }
+  if (e.bare) {
+    for (const from of e.kept) {
+      if (keep.indexOf(PASSED[e.g.n[from]]) < 0) { keep.push(PASSED[e.g.n[from]]) }
+    }
+  }
+  if (e.own >= 0) {
+    for (const r of EARLY) {
+      if (r < intelCode.FIRST && (e.own >> r & 1) == 0 && (lost >> r & 1) != 0 && keep.indexOf(r) < 0) { keep.push(r) }
+    }
+  }
+  return keep
+}
+
+function drop(e: intelCode.Emit, id: int, r: int): int {
+  if (!passes("rt_share.lose", 2)) { return -1 }
+  let code = r
+  for (const k of saved(e, id)) {
+    if (k >= intelCode.FIRST) { return -1 }
+    code = code | 16 << k
+  }
+  return code
+}
+
+function dropped(code: int): string {
+  return "!drop" + String(code)
+}
+
+function drops(mut a: schema.Code, codes: int[]) {
+  a.frame = 0
+  let made: Map<int, bool> = new Map()
+  for (const code of codes) {
+    if (made.has(code)) { continue }
+    made.set(code, true)
+    const r = code & 15
+    const out = assembly.fresh(a, 2)
+    let keep: int[] = []
+    for (const k of EARLY) {
+      if (k < intelCode.FIRST && (code >> 4 + k & 1) != 0) { keep.push(k) }
+    }
+    a.depth = 0
+    assembly.place(a, assembly.named(a, dropped(code)))
+    x64.pair(a, 0x185, r, r)
+    x64.rel(a, 0x1840f, out)
+    x64.slim(a, 0x183, 7, r, layout.SHARED)
+    a.stage.push(0)
+    x64.rel(a, 0x18c0f, out)
+    x64.rel(a, 0x1840f, out + 1)
+    x64.slim(a, 0x1ff, 1, r, layout.SHARED)
+    assembly.place(a, out)
+    a.stage.push(0xc3)
+    assembly.place(a, out + 1)
+    hold(a, keep)
+    x64.pair(a, 0x189, r, PASSED[1])
+    x64.pair(a, 0x189, intelCode.HEAP, PASSED[0])
+    dwarf.frame(a, a.depth, 8)
+    x64call.direct(a, entry("rt_share.lose"))
+    regain(a, keep)
+    a.stage.push(0xc3)
+  }
+}
+
+function hold(mut a: schema.Code, keep: int[]) {
+  for (const r of keep) {
+    if (r < intelCode.FIRST) {
+      x64call.lay(a, x64.cell(x64.REG, r))
+    } else {
+      intelCode.bits(a, r - intelCode.FIRST, x64.R11)
+      x64call.lay(a, x64.cell(x64.REG, x64.R11))
+    }
+  }
+}
+
+function regain(mut a: schema.Code, keep: int[]) {
+  for (let i = keep.length - 1; i >= 0; i -= 1) {
+    const r = keep[i]
+    intelCode.regain(a, r < intelCode.FIRST ? r : x64.R11)
+    if (r >= intelCode.FIRST) { intelCode.unbits(a, x64.R11, r - intelCode.FIRST) }
+  }
+}
+
+function direct(mut a: schema.Code, mut e: intelCode.Emit, id: int, name: string, moves: Move[]) {
+  const fast = passes(name, moves.length)
+  if (fast) {
+    run(a, e, moves)
+  } else {
+    for (const m of moves) {
+      if (m.from >= 0) { intelCode.pushed(a, e, m.from) } else { x64call.lay(a, x64.cell(x64.REG, m.reg)) }
+    }
+  }
+  if (x64call.sited(name)) { x64call.site(a) }
+  intelCode.line(a, e, id)
+  x64call.direct(a, fast ? entry(name) : name)
+}
+
+function given(mut a: schema.Code, e: intelCode.Emit, id: int): Move[] {
+  const g = e.g
+  let moves: Move[] = []
+  for (let i = 0; i < g.k[id]; i += 1) {
+    const from = g.pool[g.x[id] + i]
+    const to = i < PASSED.length ? PASSED[i] : -1
+    if (fuse.folded(g, from)) { intelCode.fetch(a, e, from, x64.R11) }
+    moves.push(fuse.folded(g, from) ? register(to, -1, x64.R11) : value(to, from))
+  }
+  return moves
+}
+
+function invoke(mut a: schema.Code, mut e: intelCode.Emit, id: int) {
+  const g = e.g
+  const from = g.x[id]
+  const to = g.pool[from]
+  for (let i = from + 1; i < from + g.k[id]; i += 1) { intelCode.pushed(a, e, g.pool[i]) }
+  if (intelCode.made(e, to)) { intelCode.into(a, e, to, x64.R11) }
+  intelCode.line(a, e, id)
+  const c = intelCode.made(e, to) ? x64.cell(x64.REG, x64.R11) : intelCode.cell(e, to)
+  if (c.kind == x64.REG) {
+    if (c.n >= 8) { a.stage.push(0x41) }
+    a.stage.push(0xff)
+    a.stage.push(0xd0 | c.n & 7)
+  } else {
+    a.stage.push(0xff)
+    x64.memory(a, 2, x64.RSP, c.k + a.depth)
+  }
+}
+
+function call(mut a: schema.Code, mut e: intelCode.Emit, id: int) {
+  const g = e.g
+  const keep = saved(e, id)
+  hold(a, keep)
+  const floor = a.depth
+  if (g.op[id] == graph.INVOKE) {
+    invoke(a, e, id)
+  } else if (g.names[g.n[id]].startsWith(nativeAbi.PREFIX)) {
+    nativeAbi.intelMade(a, e, id)
+  } else {
+    direct(a, e, id, g.names[g.n[id]], given(a, e, id))
+  }
+  a.depth = floor
+  if (e.plan.reg[id] >= 0 && e.plan.reg[id] != x64.RAX) { x64.pair(a, 0x189, x64.RAX, e.plan.reg[id]) }
+  intelCode.finish(a, e, id, x64.RAX)
+  regain(a, keep)
+}
+
+function stub(mut a: schema.Code, mut e: intelCode.Emit, id: int, label: int) {
+  const g = e.g
+  const op = g.op[id]
+  intelCode.mark(a, e, label)
+  a.depth = 0
+  if (e.bare) { intelCode.probed(a, e) }
+  if (op == graph.TRUNC) {
+    intelCode.beyond(a, e, id, label)
+    return
+  }
+  if (op == graph.COLD && g.c[id] < 0) {
+    direct(a, e, id, g.names[g.n[id]], given(a, e, id))
+    x64.out(a, 0x10b0f)
+    a.depth = 0
+    return
+  }
+  const keep = saved(e, id)
+  hold(a, keep)
+  const floor = a.depth
+  if (op == graph.COLD) {
+    direct(a, e, id, g.names[g.n[id]], given(a, e, id))
+  } else {
+    const heap = register(op == graph.LOSE ? PASSED[0] : PASSED[2], -1, intelCode.HEAP)
+    if (op == graph.LOSE) {
+      direct(a, e, id, LOSE, [heap, value(PASSED[1], g.a[id])])
+    } else {
+      const real = g.ty[g.b[id]] == graph.REALS
+      if (g.c[id] >= 0) { intelCode.pushed(a, e, g.a[id]) }
+      if (real) { intelCode.bits(a, intelCode.real(a, e, g.b[id], intelCode.X15), x64.R11) }
+      direct(a, e, id, g.n[id] == 0 ? ADD : FLAG, [value(PASSED[0], g.a[id]), real ? register(PASSED[1], -1, x64.R11) : value(PASSED[1], g.b[id]), heap])
+    }
+  }
+  if (op == graph.PUSH && g.c[id] >= 0) {
+    const to = intelCode.target(e, id)
+    a.depth = floor + 8
+    intelCode.regain(a, x64.R11)
+    x64.move(a, 0x18b, to, x64.R11, layout.LENGTH)
+    intelCode.finish(a, e, id, to)
+  }
+  a.depth = floor
+  if (op == graph.COLD) {
+    const slot = watching.saved(g, id)
+    if (slot >= 0) { x64.move(a, 0x189, x64.RAX, x64.RSP, intelCode.placeOf(e, slot) + a.depth) }
+    if (e.plan.reg[id] >= intelCode.FIRST) {
+      intelCode.unbits(a, x64.RAX, e.plan.reg[id] - intelCode.FIRST)
+    } else if (e.plan.reg[id] >= 0 && e.plan.reg[id] != x64.RAX) {
+      x64.pair(a, 0x189, x64.RAX, e.plan.reg[id])
+    }
+    intelCode.finish(a, e, id, x64.RAX)
+  }
+  regain(a, keep)
+  intelCode.branch(a, e, -1, label + 1)
+}
+
+function reserve(e: intelCode.Emit): int {
+  const g = e.g
+  let most = 0
+  for (const b of e.plan.line) {
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      const op = g.op[id]
+      if (op == graph.CALL || op == graph.INVOKE || op == graph.COLD || op == graph.LOSE || op == graph.PUSH) {
+        const need = saved(e, id).length + (graph.listed(op) ? g.k[id] : 4)
+        if (need > most) { most = need }
+      } else if (op == graph.LANES && g.packs[g.n[id]].grows.length > 0 && most < LANED) {
+        most = LANED
+      }
+    }
+  }
+  return 8 * (most + 2)
+}

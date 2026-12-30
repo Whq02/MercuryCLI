@@ -9,9 +9,9 @@ const LAST_UNAWARE_VERSION = "2.0.1"
 
 type Older = { state: "held", record: concourseRecord.ConcourseWorkerRecordV1 } | { state: "none" } | { state: "unread", path: string }
 
-type Named = { sessionId: string, title?: string }
+type Named = { sessionId: string, title?: string, lastDeliveryAt?: int, lastTurnSettledAt?: int, activity?: { lastTurnAt?: int } }
 
-type Titles = { stamp: string, titles: Map<string, string> }
+type Titles = { stamp: string, titles: concourseStore.TitleIndex }
 
 cache(8) let titled: Map<string, Titles> = new Map()
 
@@ -141,13 +141,13 @@ function all(dir: string): concourseRecord.ConcourseWorkerRecordV1[] uses files 
   return records
 }
 
-function titles(dir: string): Map<string, string> uses files {
+function titles(dir: string): concourseStore.TitleIndex uses files {
   const now = stamp(dir)
   const held = heldTitles(dir)
   if (held != null && held.stamp == now) {
     return held.titles
   }
-  let titles: Map<string, string> = new Map()
+  let titles: concourseStore.TitleIndex = new Map()
   for (const path of filesOf(dir)) {
     const lines = linesIn(path) catch {
       continue
@@ -156,10 +156,8 @@ function titles(dir: string): Map<string, string> uses files {
       const named = json.parse<Named>(line) catch {
         continue
       }
-      const title = (named.title ?? "").trim()
-      if (title != "") {
-        titles.set(named.sessionId, title)
-      }
+      const used = concourseRecord.lastUseAt(named.lastDeliveryAt, named.lastTurnSettledAt, named.activity?.lastTurnAt)
+      concourseStore.indexSession(titles, named.sessionId, named.title, true, used)
     }
   }
   holdTitles(dir, { stamp: now, titles })

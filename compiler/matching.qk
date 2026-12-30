@@ -421,9 +421,15 @@ function emit(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const kids = t.nodes[id].kids
   const ty = t.nodes[kids[0]].ty
   const arms = members(t, b, ty)
+  let tests: int[] = []
+  for (let i = 1; i < kids.length; i += 1) {
+    const parts = t.nodes[kids[i]].kids
+    for (let k = 0; k < parts.length - 1; k += 1) { tests.push(parts[k]) }
+  }
+  const forms = shapetest.chosen(t, b, kids[0], tests)
   const held = ilist.temp(p)
   const done = ilist.label(p)
-  emitexpr.value(t, b, p, kids[0])
+  shapetest.subject(t, b, p, kids[0], forms)
   ilist.save(p, held)
   for (let i = 1; i < kids.length; i += 1) {
     const parts = t.nodes[kids[i]].kids
@@ -431,7 +437,7 @@ function emit(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     const last = i == kids.length - 1
     const next = last ? -1 : ilist.label(p)
     if (!last) {
-      choose(t, b, p, held, ty, arms, parts, next)
+      choose(t, b, p, held, ty, arms, forms, parts, next)
     }
     if (arms.length > 0 && parts.length == 2) {
       test(t, b, p, held, arms, parts[0], -1)
@@ -450,12 +456,17 @@ function emit(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   ilist.here(p, done)
 }
 
-function choose(t: schema.Tree, b: schema.Table, mut p: schema.Piece, held: int, ty: int, arms: int[], parts: int[], next: int) {
+function choose(t: schema.Tree, b: schema.Table, mut p: schema.Piece, held: int, ty: int, arms: int[], forms: int[], parts: int[], next: int) {
   if (arms.length == 0) {
     for (let k = 0; k < parts.length - 1; k += 1) {
       ilist.load(p, held)
-      emitexpr.value(t, b, p, parts[k])
-      emitop.binary(t, p, "==", ty)
+      if (forms.length > 0) {
+        ilist.shape(p, shapetest.named(t, forms, parts[k]))
+        ilist.binary(p, "==")
+      } else {
+        emitexpr.value(t, b, p, parts[k])
+        emitop.binary(t, p, "==", ty)
+      }
       if (k > 0) {
         ilist.binary(p, "|")
       }
@@ -482,7 +493,7 @@ function test(t: schema.Tree, b: schema.Table, mut p: schema.Piece, held: int, a
   if (miss >= 0 && chosen.length < arms.length) {
     for (let k = 0; k < chosen.length; k += 1) {
       ilist.load(p, held)
-      ilist.read(p)
+      ilist.description(p)
       ilist.shape(p, chosen[k])
       ilist.binary(p, "==")
       if (k > 0) {
@@ -502,7 +513,7 @@ function test(t: schema.Tree, b: schema.Table, mut p: schema.Piece, held: int, a
     } else if (t.nodes[value].tag == tag.CONST_DECL ? miss < 0 : miss >= 0 && !fixed(t, chosen, name)) {
       fetch(t, b, p, held, chosen, name)
       if (miss < 0) {
-        emitwrite.lend(p, ast.home(t, value), t.nodes[value].ty)
+        emitwrite.lend(t, p, ast.home(t, value), t.nodes[value].ty)
       } else {
         emitexpr.value(t, b, p, value)
         emitop.binary(t, p, "==", t.nodes[value].ty)
@@ -524,7 +535,14 @@ function fetch(t: schema.Tree, b: schema.Table, mut p: schema.Piece, held: int, 
     at = at == -2 || at == k ? k : -1
   }
   if (at >= 0) {
-    emitexpr.raw(p, layout.FIELDS + at * 8)
+    const arm = flat.inner(t, t.nodes[chosen[0]].kids[at])
+    const word = flat.slot(t, chosen[0], at)
+    if (arm < 0) {
+      emitexpr.raw(p, layout.FIELDS + word * 8)
+    } else {
+      ilist.drop(p)
+      rowviews.lighten(t, p, arm, { slot: held, word: word, kind: rowviews.BLOCK })
+    }
     return
   }
   const key = b.fields.get(name)

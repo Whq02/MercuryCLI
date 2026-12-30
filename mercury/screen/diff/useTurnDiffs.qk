@@ -43,20 +43,35 @@ function finalized(turnIndex: int, preview: string, files: TurnFile[]): TurnDiff
   return { turnIndex, userPromptPreview: preview, files }
 }
 
-type Diffing = { done: TurnDiff[], counter: int, open: bool, preview: string, at: int, files: TurnFile[] }
+type Diffing = { done: TurnDiff[], counter: int, open: bool, preview: string, at: int, files: TurnFile[], pending: Set<string>, completed: int }
 
 function noDiffs(): Diffing {
-  return { done: [], counter: 0, open: false, preview: "", at: 0, files: [] }
+  return { done: [], counter: 0, open: false, preview: "", at: 0, files: [], pending: new Set(), completed: 0 }
 }
 
 function diffed(before: Diffing, history: dialog.Turn[]): Diffing {
-  let { done, counter, open, preview, at, files } = before
+  let { done, counter, open, preview, at, files, pending, completed } = before
   for (const turn of history) {
+    if (turn.role == "assistant") {
+      for (const part of turn.parts) {
+        if (part.kind != "call") {
+          continue
+        }
+        const kind = toolVerb.toolKindOf(part.name)
+        if (kind == "shell" || kind == "editing" || part.name == "Eval" || part.name == "Git" || part.name == "Transaction") {
+          pending.add(part.id)
+        }
+      }
+      continue
+    }
     if (turn.role != "user") {
       continue
     }
     const results = turn.parts.filter(part => part.kind == "result")
     if (results.length == 0) {
+      if (turn.parts.some(part => part.kind == "text" && (part.row ?? "").startsWith("command:"))) {
+        completed += 1
+      }
       if (turn.parts.every(part => part.kind == "text" && part.meta == true)) {
         continue
       }
@@ -70,11 +85,18 @@ function diffed(before: Diffing, history: dialog.Turn[]): Diffing {
       files = []
       continue
     }
-    if (!open) {
-      continue
-    }
     for (const part of results) {
-      const extracted = part.kind == "result" ? extractFileEdit(part.toolUseResult ?? null) : null
+      if (part.kind != "result") {
+        continue
+      }
+      if (pending.has(part.id)) {
+        pending.delete(part.id)
+        completed += 1
+      }
+      if (!open) {
+        continue
+      }
+      const extracted = extractFileEdit(part.toolUseResult ?? null)
       if (extracted == null) {
         continue
       }
@@ -93,7 +115,7 @@ function diffed(before: Diffing, history: dialog.Turn[]): Diffing {
       }
     }
   }
-  return { done, counter, open, preview, at, files }
+  return { done, counter, open, preview, at, files, pending, completed }
 }
 
 function turnDiffs(diffs: Diffing): TurnDiff[] {

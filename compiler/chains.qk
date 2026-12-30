@@ -1,0 +1,328 @@
+type Walk = { at: int, end: int, width: int, item: int, turn: int, counts: int[] }
+type Part = { id: int, first: int }
+
+const ALL = 0x7fffffff
+
+const DEEP = 4
+const FEW = 4
+
+function pure(target: string): bool {
+  switch (target) {
+    case builtin.STARTS:
+    case builtin.ENDS:
+    case builtin.INDEX:
+    case builtin.NEEDS:
+    case builtin.INCLUDES:
+    case builtin.LAST:
+    case builtin.SLICE:
+    case builtin.LOWER:
+    case builtin.UPPER:
+    case builtin.TRIM:
+    case builtin.TRIM_START:
+    case builtin.TRIM_END:
+    case builtin.GET:
+    case builtin.HAS:
+    case builtin.POSITION:
+    case builtin.CONTAINS:
+    case builtin.MAP:
+    case builtin.FILTER:
+    case builtin.REDUCE:
+    case builtin.SOME:
+    case builtin.EVERY:
+    case builtin.FIND:
+    case builtin.FIND_INDEX:
+      return true
+  }
+  return false
+}
+
+function divides(t: schema.Tree, op: string, ty: int, by: int): bool {
+  if (!op.startsWith("/") && !op.startsWith("%") || typekey.real(ty)) { return true }
+  return t.nodes[by].tag == tag.INTEGER && emitexpr.integer(t.nodes[by].text) > 0
+}
+
+function calm(t: schema.Tree, id: int, first: int, depth: int): bool {
+  const node = t.nodes[id]
+  const kids = node.kids
+  switch (node.tag) {
+    case tag.INTEGER:
+    case tag.FLOAT_LIT:
+    case tag.STRING_LIT:
+    case tag.BOOL_LIT:
+    case tag.NONE_LIT:
+    case tag.HOLE:
+    case tag.BREAK_STMT:
+    case tag.CONTINUE_STMT:
+      return true
+    case tag.NAME:
+      return node.ref >= 0 && t.nodes[node.ref].tag != tag.MEMORY && !node.target.startsWith("json.t")
+    case tag.MEMBER:
+      if (node.target.startsWith("json.t") || typekey.absent(t, t.nodes[kids[0]].ty)) { return false }
+    case tag.UNARY:
+      if (node.text != "-" && node.text != "!") { return false }
+    case tag.BINARY:
+      if (!divides(t, node.text, node.ty, kids[1])) { return false }
+    case tag.INDEX:
+      if (node.ref < 0 && node.target != builtin.AT && node.target != builtin.GET) { return false }
+    case tag.ASSIGN:
+      const decl = t.nodes[kids[0]].tag == tag.NAME ? t.nodes[kids[0]].ref : -1
+      if (decl < 0 || ast.home(t, decl) < first || !divides(t, node.text, t.nodes[decl].ty, kids[1])) { return false }
+    case tag.ARROW:
+      return node.target != "" && calm(t, kids[1], first, depth)
+    case tag.CALL:
+      if (node.text == "await") { return false }
+      if (node.ref < 0) { return pure(node.target) && all(t, kids, 1, first, depth) && calm(t, t.nodes[kids[0]].kids[0], first, depth) }
+      return depth < DEEP && called(t, node.ref, depth) && all(t, kids, 1, first, depth)
+    case tag.OPTIONAL_MEMBER:
+    case tag.TERNARY:
+    case tag.TEMPLATE:
+    case tag.LIST_LIT:
+    case tag.RECORD_LIT:
+    case tag.ENTRY:
+    case tag.BLOCK:
+    case tag.IF_STMT:
+    case tag.RETURN_STMT:
+      break
+    case tag.CONST_DECL:
+    case tag.LET_DECL:
+      return !closures.shared(t, id) && kids[1] >= 0 && calm(t, kids[1], first, depth)
+    case tag.FOR_OF:
+      if (node.ref >= 0) { return false }
+    default:
+      return false
+  }
+  return all(t, kids, 0, first, depth)
+}
+
+function all(t: schema.Tree, kids: int[], from: int, first: int, depth: int): bool {
+  for (let i = from; i < kids.length; i += 1) {
+    if (kids[i] >= 0 && !calm(t, kids[i], first, depth)) { return false }
+  }
+  return true
+}
+
+function called(t: schema.Tree, fn: int, depth: int): bool {
+  const kids = t.nodes[fn].kids
+  if (t.nodes[fn].tag != tag.FN || kids.length != 4 || kids[3] < 0 || t.nodes[kids[2]].kids.length > 0 || ast.isDoor(t, fn) || ast.fnGuard(t, fn) >= 0) { return false }
+  for (const param of t.nodes[kids[0]].kids) {
+    if (t.nodes[param].tag != tag.PARAM || closures.shared(t, param)) { return false }
+  }
+  return calm(t, kids[3], 0, depth + 1)
+}
+
+function body(t: schema.Tree, arrow: int): int {
+  return t.nodes[arrow].kids[1]
+}
+
+function whole(t: schema.Tree, id: int): Part {
+  return t.nodes[id].tag == tag.ARROW ? { id: body(t, id), first: ast.home(t, t.nodes[id].kids[0]) } : { id: id, first: ALL }
+}
+
+function rests(t: schema.Tree, part: Part): bool {
+  return calm(t, part.id, part.first, 0)
+}
+
+function sure(t: schema.Tree, stages: int[], id: int, arrow: int): bool {
+  const ty = t.nodes[id].ty
+  const rows = flat.rows(t, ty)
+  if (t.nodes[id].target != builtin.MAP || sifts(t, stages) || !rows && !flat.rows(t, emitbuiltin.held(t, id)) || flat.form(t, ty) == flat.BYTES || rows && t.nodes[body(t, arrow)].tag == tag.BLOCK) { return false }
+  for (const stage of stages) {
+    if (!rests(t, whole(t, t.nodes[stage].kids[1]))) { return false }
+  }
+  return rests(t, whole(t, arrow))
+}
+
+function meets(t: schema.Tree, b: schema.Table, id: int, first: int, noisy: int): bool {
+  const node = t.nodes[id]
+  if (node.tag == tag.NAME && node.ref >= 0 && ast.home(t, node.ref) < first && emitcall.overtaken(t, b, noisy, node.ref)) { return true }
+  for (const kid of node.kids) {
+    if (kid >= 0 && meets(t, b, kid, first, noisy)) { return true }
+  }
+  return false
+}
+
+function stage(t: schema.Tree, id: int): bool {
+  const node = t.nodes[id]
+  if (node.tag != tag.CALL || node.ref >= 0 || node.target != builtin.MAP && node.target != builtin.FILTER || (node.m & 15) != 0 || node.text == "await" || node.kids.length != 2) { return false }
+  const arrow = node.kids[1]
+  return t.nodes[arrow].tag == tag.ARROW && t.nodes[arrow].target != "" && !typekey.absent(t, t.nodes[emitbuiltin.receiver(t, id)].ty) && !(node.target == builtin.MAP && flat.rows(t, node.ty))
+}
+
+function before(t: schema.Tree, b: schema.Table, from: int, ends: int[], early: bool): int[] {
+  if (t.target.debug || !stage(t, from)) { return [] }
+  let noisy = -1
+  let parts: Part[] = []
+  for (const id of ends) {
+    const part = whole(t, id)
+    if (!rests(t, part)) {
+      if (noisy >= 0) { return [] }
+      noisy = part.id
+    }
+    parts.push(part)
+  }
+  let found: int[] = []
+  let at = from
+  while (stage(t, at)) {
+    const part = whole(t, t.nodes[at].kids[1])
+    if (!rests(t, part)) {
+      if (noisy >= 0 || early) { break }
+      let clear = true
+      for (const other of parts) { clear = clear && !meets(t, b, other.id, other.first, part.id) }
+      if (!clear) { break }
+      noisy = part.id
+    } else if (noisy >= 0 && meets(t, b, part.id, part.first, noisy)) {
+      break
+    }
+    parts.push(part)
+    found.push(at)
+    at = emitbuiltin.receiver(t, at)
+  }
+  const root = emitcall.root(t, b, at)
+  return noisy >= 0 && root >= 0 && emitcall.overtaken(t, b, noisy, root) ? [] : reversed(found)
+}
+
+function reversed(ids: int[]): int[] {
+  let out: int[] = []
+  for (let i = ids.length - 1; i >= 0; i -= 1) { out.push(ids[i]) }
+  return out
+}
+
+function sifts(t: schema.Tree, stages: int[]): bool {
+  for (const id of stages) {
+    if (t.nodes[id].target == builtin.FILTER) { return true }
+  }
+  return false
+}
+
+function params(t: schema.Tree, arrow: int): int[] {
+  return t.nodes[t.nodes[arrow].kids[0]].kids
+}
+
+function turns(t: schema.Tree, stages: int[], from: int, end: int, place: bool): bool {
+  for (let i = from; i < stages.length; i += 1) {
+    if (params(t, t.nodes[stages[i]].kids[1]).length > 1) { return true }
+    if (t.nodes[stages[i]].target == builtin.FILTER) { return false }
+  }
+  return place || end >= 0 && t.nodes[end].target != builtin.REDUCE && params(t, end).length > 1
+}
+
+function begin(t: schema.Tree, b: schema.Table, mut p: schema.Piece, stages: int[], id: int, list: int, end: int, place: bool, done: int): Walk {
+  let arrows = end < 0 ? [] : [end]
+  for (const stage of stages) { arrows.push(t.nodes[stage].kids[1]) }
+  for (const arrow of arrows) {
+    if (!closures.lifted(t, arrow)) { continue }
+    const slot = ilist.temp(p)
+    closures.value(t, b, p, arrow)
+    holds.taken(p)
+    holds.declare(p, slot)
+    p.anchors.set(arrow, slot)
+  }
+  const ty = emitbuiltin.held(t, stages.length > 0 ? stages[0] : id)
+  let w: Walk = { at: ilist.temp(p), end: ilist.temp(p), width: flat.size(t, ty), item: -1, turn: turns(t, stages, 0, end, place) ? ilist.temp(p) : -1, counts: [] }
+  for (let i = 0; i < stages.length; i += 1) {
+    w.counts.push(t.nodes[stages[i]].target == builtin.FILTER && turns(t, stages, i + 1, end, place) ? ilist.temp(p) : -1)
+  }
+  let zeros = w.counts
+  zeros.push(w.turn)
+  for (const slot of zeros) {
+    if (slot < 0) { continue }
+    ilist.number(p, 0)
+    ilist.save(p, slot)
+  }
+  traverse.length(p, list)
+  if (w.width > 1) { copies.apply(p, "*", w.width) }
+  ilist.load(p, list)
+  emitexpr.head(p, layout.DATA)
+  ilist.dup(p)
+  ilist.save(p, w.at)
+  ilist.binary(p, "+")
+  ilist.save(p, w.end)
+  ilist.load(p, w.at)
+  ilist.load(p, w.end)
+  ilist.binary(p, "<")
+  ilist.zero(p, done)
+  return w
+}
+
+function again(mut p: schema.Piece, w: Walk, top: int) {
+  if (w.turn >= 0) { copies.step(p, w.turn) }
+  copies.plus(p, w.at, w.width)
+  copies.keep(p, w.at)
+  ilist.load(p, w.end)
+  ilist.binary(p, ">=")
+  ilist.zero(p, top)
+}
+
+function pass(t: schema.Tree, b: schema.Table, mut p: schema.Piece, stages: int[], start: Walk, next: int): Walk {
+  let at = start
+  for (let i = 0; i < stages.length; i += 1) {
+    const id = stages[i]
+    const arrow = t.nodes[id].kids[1]
+    const names = params(t, arrow)
+    if (names.length > 0) { item(t, p, at, emitbuiltin.held(t, id), names[0], ast.home(t, names[0])) }
+    if (names.length > 1) { turn(t, p, at, names[1]) }
+    if (t.nodes[id].target == builtin.FILTER) {
+      emitloop.apply(t, b, p, arrow, typekey.BOOL)
+      ilist.zero(p, next)
+      at.turn = -1
+      if (start.counts[i] >= 0) {
+        at.turn = ilist.temp(p)
+        ilist.load(p, start.counts[i])
+        ilist.save(p, at.turn)
+        copies.step(p, start.counts[i])
+      }
+    } else {
+      const ty = typekey.element(t, t.nodes[id].ty)
+      at.item = ilist.temp(p)
+      emitloop.apply(t, b, p, arrow, ty)
+      emitwrite.bind(t, p, t.nodes[body(t, arrow)].tag == tag.BLOCK ? arrow : body(t, arrow), at.item, ty)
+    }
+  }
+  return at
+}
+
+function turn(t: schema.Tree, mut p: schema.Piece, at: Walk, param: int) {
+  ilist.load(p, at.turn)
+  ilist.save(p, ast.home(t, param))
+}
+
+function item(t: schema.Tree, mut p: schema.Piece, w: Walk, ty: int, param: int, home: int) {
+  if (w.item >= 0) {
+    ilist.load(p, w.item)
+    ilist.save(p, home)
+    return
+  }
+  ilist.load(p, w.at)
+  const mode = rowviews.mode(t, param)
+  if (mode == 0) {
+    flat.read(t, p, ty)
+    flat.bind(t, p, ty, home)
+    return
+  }
+  if (mode == rowviews.FRAME) { rowviews.boxed(t, p, flat.arm(t, ty), false) }
+  ilist.save(p, home)
+}
+
+function count(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int): bool {
+  const stages = before(t, b, id, [], false)
+  if (stages.length == 0) { return false }
+  const list = ilist.temp(p)
+  const out = ilist.temp(p)
+  const top = ilist.label(p)
+  const next = ilist.label(p)
+  const done = ilist.label(p)
+  emitbuiltin.subject(t, b, p, stages[0])
+  ilist.save(p, list)
+  ilist.number(p, 0)
+  ilist.save(p, out)
+  const w = begin(t, b, p, stages, id, list, -1, false, done)
+  ilist.here(p, top)
+  pass(t, b, p, stages, w, next)
+  copies.step(p, out)
+  ilist.here(p, next)
+  again(p, w, top)
+  ilist.here(p, done)
+  holds.left(p, list)
+  ilist.load(p, out)
+  return true
+}

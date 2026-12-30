@@ -1,6 +1,8 @@
 type Fact = { fn: int, key: string, deep: int, steps: int, hands: int }
 
-type Calls = { heads: Map<int, int>, links: int[], ups: Map<int, int>, doors: int[], cancelled: int[], filled: Map<int, int>, exposed: Map<int, bool>, fields: string[], assigned: Map<int, int[]>, reads: Map<int, Map<string, int>>, writes: Map<int, Map<string, int>> }
+type Source = { fn: int, key: string, from: int, spot: string, step: bool }
+
+type Calls = { heads: Map<int, int>, links: int[], ups: int[], runtime: bool, spelling: bool, ledgerSites: int[], measureSites: int[], lineSites: int[], wildSites: int[], letterSites: int[], chains: int[][], firsts: int[], dated: int[], features: int, date: bool, doors: int[], cancelled: int[], filled: Map<int, int>, exposed: Map<int, bool>, fields: string[], fieldReaders: Map<string, int[]>, assigned: Map<int, int[]>, reads: Map<int, Map<string, int>>, writes: Map<int, Map<string, int>> }
 
 const READS = ["files.read", "files.notes"]
 
@@ -11,21 +13,37 @@ const STEPS = 3
 const HANDS = 9
 
 function gathered(t: schema.Tree, b: schema.Table): Calls {
-  let calls: Calls = { heads: new Map(), links: [], ups: new Map(), doors: [], cancelled: [], filled: new Map(), exposed: new Map(), fields: [], assigned: new Map(), reads: new Map(), writes: new Map() }
+  let calls: Calls = { heads: new Map(), links: [], ups: [], runtime: false, spelling: false, ledgerSites: [], measureSites: [], lineSites: [], wildSites: [], letterSites: [], chains: [], firsts: [], dated: [], features: 0, date: false, doors: [], cancelled: [], filled: new Map(), exposed: new Map(), fields: [], fieldReaders: new Map(), assigned: new Map(), reads: new Map(), writes: new Map() }
   let audit = unread.recordsOf(t, b)
+  for (let i = 0; i < t.nodes.length; i += 1) { calls.ups.push(-1) }
   for (const fn of b.functions) {
     const body = t.nodes[fn].kids[3]
-    if (body >= 0 && !bindings.moduleOf(t, fn).startsWith("rt_")) {
-      gather(t, calls, fn, body, audit)
+    if (body < 0) { continue }
+    calls.runtime = bindings.moduleOf(t, fn).startsWith("rt_")
+    calls.spelling = t.nodes[fn].text.indexOf("<") < 0
+    if (calls.runtime && !calls.spelling) { continue }
+    calls.features = 0
+    calls.date = false
+    gather(t, calls, fn, body, audit, fn, -1)
+    if (calls.features != 0) {
+      calls.firsts.push(fn)
+      calls.firsts.push(calls.features)
     }
+    if (calls.date) { calls.dated.push(body) }
   }
   calls.fields = unread.errors(t, audit)
+  calls.fieldReaders = audit.readers
   calls.reads = touched(t, calls, READS)
   calls.writes = touched(t, calls, WRITES)
   return calls
 }
 
 function touched(t: schema.Tree, calls: Calls, names: string[]): Map<int, Map<string, int>> {
+  let sources: Source[] = []
+  return tabled(spread(t, calls, opened(t, calls, names), sources))
+}
+
+function opened(t: schema.Tree, calls: Calls, names: string[]): Fact[] {
   let facts: Fact[] = []
   for (let i = 0; i < calls.doors.length; i += 2) {
     const name = readings.operation(t, calls.doors[i + 1])
@@ -34,7 +52,7 @@ function touched(t: schema.Tree, calls: Calls, names: string[]): Map<int, Map<st
       facts.push({ fn: calls.doors[i], key: key, deep: calls.doors[i + 1], steps: 0, hands: 0 })
     }
   }
-  return reached(t, calls, facts)
+  return facts
 }
 
 function opens(t: schema.Tree, fn: int, call: int, name: string): string {
@@ -43,42 +61,69 @@ function opens(t: schema.Tree, fn: int, call: int, name: string): string {
   return place < args.length ? readings.spot(t, paramsOf(t, fn), args[place], 0) : ""
 }
 
-function gather(t: schema.Tree, mut calls: Calls, fn: int, id: int, mut audit: unread.Records) {
-  const ty = t.nodes[id].ty
-  if (ty > 0 && audit.arms.length > 0) {
-    if (audit.arms[ty] >= 0) { unread.value(t, audit, fn, id, above(calls, id)) }
-    else if (t.forms[ty] == typekey.OPTIONAL && audit.arms[t.inner[ty]] >= 0) { unread.whole(t, audit, ty) }
-  }
+function gather(t: schema.Tree, mut calls: Calls, fn: int, id: int, mut audit: unread.Records, parent: int, index: int) {
   const kind = t.nodes[id].tag
-  if (kind == tag.LET_DECL || kind == tag.CONST_DECL) { unused.local(t, calls, id) }
-  if (kind == tag.NAME && calls.filled.size > 0) { unused.seen(t, calls, id) }
-  if (kind == tag.NAME || kind == tag.MEMBER) { repeats.mention(t, calls, id) }
-  if (kind == tag.CALL) {
-    const ref = t.nodes[id].ref
-    if (ref >= 0 && t.nodes[ref].tag == tag.FN) {
-      const last = calls.heads.get(ref)
-      calls.heads.set(ref, calls.links.length)
-      calls.links.push(id)
-      calls.links.push(fn)
-      calls.links.push(last == null ? -1 : last)
-    } else if (t.nodes[id].target == "#jobs.cancel") {
-      calls.cancelled.push(fn)
-      calls.cancelled.push(id)
-    } else if (ref < 0 && t.nodes[id].target.startsWith("#files.")) {
-      calls.doors.push(fn)
-      calls.doors.push(id)
+  const bit = 1 << kind
+  const kids = t.nodes[id].kids
+  if ((bit & letters.SITES) != 0 && calls.spelling && (kind != tag.BINARY || t.nodes[id].text == "+")) {
+    calls.letterSites.push(fn << 32 | id)
+    calls.letterSites.push(parent << 32 | (index + 1))
+  }
+  if (!calls.runtime) {
+    if ((bit & firsts.SITES) != 0) {
+      calls.features = calls.features | firsts.holds(t, fn, id)
+      if (kind == tag.CALL && t.nodes[id].target.startsWith(spans.DATE)) { calls.date = true }
     }
-  } else if (t.recordPaths.size > 0) {
-    if (kind == tag.ASSIGN && t.nodes[t.nodes[id].kids[0]].tag == tag.NAME) {
-      recordpaths.given(t, calls, t.nodes[t.nodes[id].kids[0]].ref, t.nodes[id].kids[1])
-    } else if (kind == tag.RETURN_STMT) {
-      recordpaths.given(t, calls, fn, t.nodes[id].kids[0])
+    if ((bit & (measures.SITES | ledgers.SITES | lineends.SITES | wildcards.SITES)) != 0) {
+      const site = fn << 32 | id
+      if ((bit & measures.SITES) != 0) { calls.measureSites.push(site) }
+      if ((bit & ledgers.SITES) != 0) { calls.ledgerSites.push(site) }
+      if ((bit & lineends.SITES) != 0) { calls.lineSites.push(site) }
+      if ((bit & wildcards.SITES) != 0 && (kind != tag.BINARY || t.nodes[id].text == "+")) { calls.wildSites.push(site) }
+    }
+    if (kind == tag.IF_STMT) { kinds.note(t, calls, id, parent, index) }
+    const ty = t.nodes[id].ty
+    if (ty > 0 && audit.arms.length > 0) {
+      if (audit.arms[ty] >= 0) { unread.value(t, audit, fn, id, above(calls, id)) }
+      else if (t.forms[ty] == typekey.OPTIONAL && audit.arms[t.inner[ty]] >= 0) { unread.whole(t, audit, ty) }
+    }
+    if (kind == tag.LET_DECL || kind == tag.CONST_DECL) { unused.local(t, calls, id) }
+    if (kind == tag.NAME || kind == tag.MEMBER) {
+      const ref = t.nodes[id].ref
+      if (ref >= 0 && ref < t.nodes.length) {
+        const target = t.nodes[ref].tag
+        if (target == tag.FN) { repeats.mention(t, calls, id) }
+        else if (kind == tag.NAME && (target == tag.LET_DECL || target == tag.CONST_DECL) && calls.filled.size > 0) { unused.seen(t, calls, id) }
+      }
+    }
+    if (kind == tag.CALL) {
+      const ref = t.nodes[id].ref
+      if (ref >= 0 && t.nodes[ref].tag == tag.FN) {
+        const last = calls.heads.get(ref)
+        calls.heads.set(ref, calls.links.length)
+        calls.links.push(id)
+        calls.links.push(fn)
+        calls.links.push(last == null ? -1 : last)
+      } else if (t.nodes[id].target == "#jobs.cancel") {
+        calls.cancelled.push(fn)
+        calls.cancelled.push(id)
+      } else if (ref < 0 && t.nodes[id].target.startsWith("#files.")) {
+        calls.doors.push(fn)
+        calls.doors.push(id)
+      }
+    } else if (t.recordPaths.size > 0) {
+      if (kind == tag.ASSIGN && t.nodes[t.nodes[id].kids[0]].tag == tag.NAME) {
+        recordpaths.given(t, calls, t.nodes[t.nodes[id].kids[0]].ref, t.nodes[id].kids[1])
+      } else if (kind == tag.RETURN_STMT) {
+        recordpaths.given(t, calls, fn, t.nodes[id].kids[0])
+      }
     }
   }
-  for (const kid of t.nodes[id].kids) {
+  for (let i = 0; i < kids.length; i += 1) {
+    const kid = kids[i]
     if (kid >= 0) {
-      calls.ups.set(kid, id)
-      gather(t, calls, fn, kid, audit)
+      if (!calls.runtime) { calls.ups[kid] = id }
+      gather(t, calls, fn, kid, audit, id, i)
     }
   }
 }
@@ -89,8 +134,7 @@ function first(calls: Calls, fn: int): int {
 }
 
 function above(calls: Calls, id: int): int {
-  const up = calls.ups.get(id)
-  return up == null ? -1 : up
+  return id < 0 || id >= calls.ups.length ? -1 : calls.ups[id]
 }
 
 function paramsOf(t: schema.Tree, fn: int): int[] {
@@ -153,9 +197,7 @@ function fieldOf(t: schema.Tree, params: int[], arg: int, name: string): string 
   if (fn < 0 || t.nodes[fn].tag != tag.FN) {
     return ""
   }
-  const form = formOf(t, t.nodes[fn].kids[3])
-  const value = form < 0 ? -1 : entryOf(t, form, name)
-  const place = value < 0 || t.nodes[value].tag != tag.NAME ? -1 : paramsOf(t, fn).indexOf(t.nodes[value].ref)
+  const place = pathFacts.given(t, fn, name)
   const given = ast.tail(t, made, 1)
   return place < 0 || place >= given.length ? "" : readings.spot(t, params, given[place], 0)
 }
@@ -186,28 +228,54 @@ function formOf(t: schema.Tree, id: int): int {
   return -1
 }
 
-function reached(t: schema.Tree, calls: Calls, facts: Fact[]): Map<int, Map<string, int>> {
+function tabled(facts: Fact[]): Map<int, Map<string, int>> {
   let into: Map<int, Map<string, int>> = new Map()
-  let queue = facts
-  for (let i = 0; i < queue.length; i += 1) {
-    const fact = queue[i]
+  for (const fact of facts) {
     const known = into.get(fact.fn)
     let mine: Map<string, int> = known == null ? new Map() : known
-    if (mine.has(fact.key)) {
-      continue
-    }
     mine.set(fact.key, fact.deep)
     into.set(fact.fn, mine)
-    let at = fact.steps >= STEPS || fact.hands >= HANDS ? -1 : first(calls, fact.fn)
-    while (at >= 0) {
-      const caller = calls.links[at + 1]
-      const key = passed(t, caller, fact.key, calls.links[at])
-      if (key != "" && key.length <= readings.LONGEST) {
-        const given = key.indexOf("\x01") >= 0
-        queue.push({ fn: caller, key: key, deep: fact.deep, steps: given ? fact.steps : fact.steps + 1, hands: given ? fact.hands + 1 : fact.hands })
-      }
-      at = calls.links[at + 2]
-    }
   }
   return into
+}
+
+function spread(t: schema.Tree, calls: Calls, facts: Fact[], mut sources: Source[]): Fact[] {
+  let seen: Map<int, Map<string, bool>> = new Map()
+  let found: Fact[] = []
+  let row: Fact[] = []
+  for (let level = 0; level <= STEPS + HANDS; level += 1) {
+    for (const fact of facts) {
+      if (fact.steps + fact.hands == level) { row.push(fact) }
+    }
+    let next: Fact[] = []
+    let turn: Fact[] = []
+    for (let steps = 0; steps <= STEPS; steps += 1) {
+      for (const fact of row) {
+        if (fact.steps == steps) { turn.push(fact) }
+      }
+    }
+    for (const fact of turn) {
+      const known = seen.get(fact.fn)
+      let mine: Map<string, bool> = known == null ? new Map() : known
+      if (mine.has(fact.key)) {
+        continue
+      }
+      mine.set(fact.key, true)
+      seen.set(fact.fn, mine)
+      found.push(fact)
+      let at = fact.steps >= STEPS || fact.hands >= HANDS ? -1 : first(calls, fact.fn)
+      while (at >= 0) {
+        const caller = calls.links[at + 1]
+        const key = passed(t, caller, fact.key, calls.links[at])
+        if (key != "" && readings.fits(key)) {
+          const given = key.indexOf("\x01") >= 0
+          next.push({ fn: caller, key: key, deep: fact.deep, steps: given ? fact.steps : fact.steps + 1, hands: given ? fact.hands + 1 : fact.hands })
+          if (t.reviewing) { sources.push({ fn: caller, key: key, from: fact.fn, spot: fact.key, step: !given }) }
+        }
+        at = calls.links[at + 2]
+      }
+    }
+    row = next
+  }
+  return found
 }

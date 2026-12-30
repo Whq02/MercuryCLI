@@ -30,8 +30,8 @@ function rename(mut t: schema.Tree, id: int, text: string) {
 
 function put(mut t: schema.Tree, kind: int, text: string, name: int, tok: int, kids: int[]): int {
   const id = t.nodes.length
-  if (((0x1004000000100 >> kind) & 1) != 0) {
-    track(t, id, kind, text, kids)
+  if (((0x1004000218100 >> kind) & 1) != 0) {
+    track(t, id, kind, text, tok, kids)
   }
   t.nodes.push({ tag: kind, text: text, m: name < 0x7ffffff ? (name + 1) << 5 : pair(t, name, -1), tok: tok, kids: kids, ty: 0, target: "", ref: -1 })
   return id
@@ -146,9 +146,16 @@ function convert(mut t: schema.Tree, id: int, how: int) {
   t.nodes[id].m = (t.nodes[id].m & -16) | how
 }
 
-function track(mut t: schema.Tree, id: int, kind: int, text: string, kids: int[]) {
+function concurrent(mut t: schema.Tree, tok: int) {
+  t.spawning = true
+  if (t.reviewing && t.starts.length > 0) { t.jobUnits.set(syntax.unit(t, tok), true) }
+}
+
+function track(mut t: schema.Tree, id: int, kind: int, text: string, tok: int, kids: int[]) {
   if (kind == tag.ARROW) {
     t.arrows.push(id)
+  } else if (kind == tag.FOR_OF || kind == tag.CONST_DECL || kind == tag.LET_DECL) {
+    if (braces.untyped(t, kind == tag.FOR_OF ? -1 : kids[0], kids[kind == tag.FOR_OF ? 0 : 1])) { t.untyped.push(id) }
   } else if (kind == tag.ARM) {
     t.arms.push(id)
     for (const field of kids) {
@@ -160,7 +167,7 @@ function track(mut t: schema.Tree, id: int, kind: int, text: string, kids: int[]
     if (text == arenas.WORD) {
       t.arenas.push(id)
     } else if (text == "spawn") {
-      t.spawning = true
+      concurrent(t, tok)
       t.recording = t.recording || kids.length > 1
     }
   }

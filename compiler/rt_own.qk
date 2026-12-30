@@ -4,7 +4,7 @@ function keep(ptr: map): int {
   }
   const h = heap()
   const root = twin(h, ptr)
-  if (root == ptr || !nests(h, root)) {
+  if (root == ptr || !nests(root)) {
     return root
   }
   const todo = rt_list.make(h, 0, 16)
@@ -15,8 +15,7 @@ function keep(ptr: map): int {
   }
   while (load(met + layout.LENGTH) != 0) {
     const from = rt_list.pop(h, met, 0)
-    store(from + layout.SHAPE, rt_list.pop(h, met, 0))
-    store(from + layout.SHARED, rt_list.pop(h, met, 0))
+    store(from, rt_list.pop(h, met, 0))
   }
   dropped(h, todo)
   dropped(h, met)
@@ -34,28 +33,44 @@ function same(ptr: int): int {
 }
 
 function twin(h: block, ptr: map): int {
-  const held = load(ptr + layout.SHARED)
-  if (held == layout.STATIC || held < 0 && load(h + rt_arena.TEAM) != -1) {
+  const held = load32(ptr + layout.SHARED)
+  if (held != layout.LENT && held != layout.FULL && (held == layout.STATIC || held < 0 && load(h + rt_arena.TEAM) != -1)) {
     return ptr
   }
-  const shape = load(ptr + layout.SHAPE)
-  if (shape == 0 || load(shape) == layout.STRING_TAG) {
+  const shape = forms() + load32(ptr + layout.SHAPE)
+  if (load(shape) == layout.STRING_TAG) {
+    if (held >= 0 && load(h + layout.COUNTED) == rt_heap.MANAGED && load(h + layout.ROOM) == 0 && load(h + rt_arena.TEAM) == 0) {
+      const first = ptr > h + rt_heap.START && ptr < h + rt_heap.BIG && (load(ptr - 8) & -rt_heap.WIDE) == 0
+      const group = first ? 0 : rt_heap.source(h, ptr)
+      if (first || group != 0 && (load(group + rt_heap.FORM) & rt_heap.SPANNED) != 0) {
+        store32(ptr + layout.SHARED, held + 1)
+        return ptr
+      }
+    }
     return rt_text.from(h, ptr + layout.TEXT, load(ptr + layout.LENGTH))
   }
   const kind = load(shape)
   if (kind == layout.JOB_TAG) {
-    if (held >= 0 || (load(h + layout.ROOM) & rt_arena.PRIVATE) == 0) {
-      store(ptr + layout.SHARED, held + 1)
+    if (held >= 0 || held != layout.FULL && (load(h + layout.ROOM) & rt_arena.PRIVATE) == 0) {
+      store32(ptr + layout.SHARED, held + 1)
     }
     return ptr
   }
   if (kind >= 0) {
-    const out = rt_record.make(h, shape)
+    const out = rt_record.blank(h, shape)
     rt_bytes.copy(out + layout.FIELDS, ptr + layout.FIELDS, kind * 8)
     return out
   }
   if (kind == layout.BOX_TAG) {
     return rt_heap.box(h, load(ptr + layout.FIELDS))
+  }
+  if (kind == layout.BYTES_TAG) {
+    const length = load(ptr + layout.LENGTH)
+    return rt_flags.filled(h, load(ptr + layout.DATA), length, length)
+  }
+  if (kind == layout.ROWS_TAG) {
+    const count = load(ptr + layout.LENGTH)
+    return rt_rows.laid(h, shape, load(ptr + layout.DATA), count, count)
   }
   if (kind == layout.INTS_TAG || kind == layout.REFS_TAG) {
     const length = load(ptr + layout.LENGTH)
@@ -64,20 +79,20 @@ function twin(h: block, ptr: map): int {
     store(out + layout.LENGTH, length)
     return out
   }
-  return rt_map.clone(h, rt_map.settle(ptr))
+  return rt_map.settle(rt_map.clone(h, ptr))
 }
 
-function nests(h: block, ptr: int): bool {
-  const shape = load(ptr + layout.SHAPE)
-  if (shape == 0 || shape == h + layout.STRING_SHAPE) {
+function nests(ptr: int): bool {
+  const shape = load32(ptr + layout.SHAPE)
+  if (shape == 0 || shape == layout.STRING_SHAPE) {
     return false
   }
-  const kind = load(shape)
-  return kind > 0 || kind == layout.REFS_TAG || kind == layout.MAP_REFS_TAG || kind == layout.MAP_INTS_TAG && load(ptr + layout.STRING_KEYS) != 0
+  const kind = load(forms() + shape)
+  return kind > 0 || kind == layout.REFS_TAG || kind == layout.ROWS_TAG || kind == layout.MAP_REFS_TAG || kind == layout.MAP_INTS_TAG && load(ptr + layout.STRING_KEYS) != 0
 }
 
 function inside(h: block, block: int, todo: list, met: list) {
-  const shape = load(block + layout.SHAPE)
+  const shape = forms() + load32(block + layout.SHAPE)
   const kind = load(shape)
   if (kind > 0) {
     let heap = shape + 16
@@ -90,6 +105,11 @@ function inside(h: block, block: int, todo: list, met: list) {
     }
   } else if (kind == layout.REFS_TAG) {
     each(h, load(block + layout.DATA), load(block + layout.LENGTH), todo, met)
+  } else if (kind == layout.ROWS_TAG) {
+    const count = load(shape + 8)
+    for (let k = 0; k < load(block + layout.LENGTH) * count; k += 1) {
+      if (load(shape + 24 + k % count * 16) != 0) { child(h, load(block + layout.DATA) + k * 8, todo, met) }
+    }
   } else {
     const count = load(block + layout.LENGTH)
     if (load(block + layout.STRING_KEYS) != 0) {
@@ -113,27 +133,26 @@ function child(h: block, at: slot, todo: list, met: list) {
   if (old == 0) {
     return
   }
-  const held = load(old + layout.SHARED)
-  const shape = load(old + layout.SHAPE)
-  if (shape == rt_arena.MOVED) {
-    const shares = load(held + layout.SHARED)
-    if (shares >= 0) store(held + layout.SHARED, shares + 1)
-    store(at, held)
+  const head = load(old)
+  if ((head & rt_arena.MOVED) != 0) {
+    const moved = head - rt_arena.MOVED
+    const shares = load32(moved + layout.SHARED)
+    if (shares >= 0) store32(moved + layout.SHARED, shares + 1)
+    store(at, moved)
     return
   }
+  const held = head >> 32
   const made = twin(h, old)
   if (made == old) {
     return
   }
   store(at, made)
-  if (held > 0 && load(h + rt_arena.TEAM) == -1 && (load(old - 8) & rt_arena.PRIVATE) != 0) {
-    rt_list.push(h, met, held)
-    rt_list.push(h, met, shape)
+  if (held > 0 && load(h + rt_arena.TEAM) == -1 && (rt_heap.word(old) & rt_arena.PRIVATE) != 0) {
+    rt_list.push(h, met, head)
     rt_list.push(h, met, old)
-    store(old + layout.SHAPE, rt_arena.MOVED)
-    store(old + layout.SHARED, made)
+    store(old, made | rt_arena.MOVED)
   }
-  if (nests(h, made)) {
+  if (nests(made)) {
     rt_list.push(h, todo, made)
   }
 }

@@ -1,0 +1,2399 @@
+type Step = { op: int, a: int, b: int, c: int, n: int, mask: bool, low: int, high: int }
+
+type Place = { phi: int, term: int, shift: int, plus: int }
+
+type Check = { at: Place, holder: int, length: int, most: int }
+
+type Ref = { base: int, holder: int, at: Place, disp: int, size: int, native: int, real: bool }
+
+type Fold = { phi: int, op: int, value: int, minus: bool, low: int }
+
+type Carry = { phi: int, value: int, mask: bool }
+
+type Put = { ref: int, value: int, order: int }
+
+type Pair = { out: int, other: int, strict: bool }
+
+type Span = { low: int, high: int }
+
+type Grow = { id: int, ref: int, length: int }
+
+type Pack = {
+  arm: bool,
+  head: int,
+  back: int,
+  index: int,
+  start: int,
+  by: int,
+  limit: int,
+  most: int,
+  extra: int,
+  rest: int,
+  test: int,
+  bytes: bool,
+  blocks: int[],
+  masks: int[],
+  stores: int[],
+  exits: int[],
+  steps: Step[],
+  seen: int[],
+  made: int[],
+  memory: int[],
+  touched: int[],
+  busy: int[],
+  budget: int,
+  fold: int,
+  gate: int,
+  traps: int[],
+  broad: bool,
+  checks: Check[],
+  refs: Ref[],
+  folds: Fold[],
+  carries: Carry[],
+  puts: Put[],
+  pairs: Pair[],
+  owners: int[],
+  solid: int[],
+  small: int[],
+  turns: int[],
+  grows: Grow[]
+}
+
+const NONE = -1
+const SAME = -2
+const RANGE = 100
+const PICK = 101
+const SPLICE = 102
+const INDUCT = 103
+const WITHOUT = 104
+const LEVELED = 105
+const MINIMUM = 106
+const MAXIMUM = 107
+const HALF = 0x3fe0000000000000
+const NEAR = 0x41d0000000000000
+const ENDLESS = 0x7ff0000000000000
+const ORDERS = [0x8080808080800800, 0x8080808009080100]
+const LEAST = 1 << 63
+const BOUNDS = "rt_fail.bounds"
+const OWNED = ["rt_share.own", "rt_share.unique"]
+
+function step(mut p: Pack, s: Step): int {
+  for (let i = 0; i < p.steps.length; i += 1) {
+    const t = p.steps[i]
+    if (t.op == s.op && t.a == s.a && t.b == s.b && t.c == s.c && t.n == s.n && t.mask == s.mask) { return i }
+  }
+  if (p.steps.length >= 64) { return NONE }
+  p.steps.push(s)
+  return p.steps.length - 1
+}
+
+function constant(mut p: Pack, n: int): int {
+  return step(p, { op: graph.CONST, a: -1, b: -1, c: -1, n: n, mask: false, low: n, high: n })
+}
+
+function always(mut p: Pack, on: bool): int {
+  return step(p, { op: graph.CONST, a: -1, b: -1, c: -1, n: on ? -1 : 0, mask: true, low: on ? -1 : 0, high: on ? -1 : 0 })
+}
+
+function choice(mut p: Pack, op: int, a: int, b: int, c: int, n: int): int {
+  if (a < 0 || b < 0) { return NONE }
+  return step(p, { op: op, a: a, b: b, c: c, n: n, mask: true, low: -1, high: 0 })
+}
+
+function result(mut p: Pack, op: int, a: int, b: int, c: int, n: int, low: int, high: int): int {
+  if (a < 0) { return NONE }
+  return step(p, { op: op, a: a, b: b, c: c, n: n, mask: false, low: low, high: high })
+}
+
+function fixedStep(p: Pack, id: int, n: int): bool {
+  return id >= 0 && p.steps[id].op == graph.CONST && p.steps[id].n == n
+}
+
+function negate(mut p: Pack, a: int): int {
+  if (a < 0) { return NONE }
+  const s = p.steps[a]
+  if (s.op == graph.CONST) { return always(p, s.n == 0) }
+  if (s.op == graph.NOT) { return s.a }
+  if (s.op == graph.FCMP && (!p.arm || s.n == 0 || s.n == 4)) { return choice(p, graph.FCMP, s.a, s.b, -1, s.n ^ 4) }
+  if (s.op == RANGE) {
+    const low = s.n & 255
+    const high = s.n >> 8
+    if (low == 0) { return range(p, s.a, high + 1, 255) }
+    if (high == 255) { return range(p, s.a, 0, low - 1) }
+  }
+  return choice(p, graph.NOT, a, always(p, true), -1, 0)
+}
+
+function range(mut p: Pack, x: int, from: int, to: int): int {
+  const low = from < 0 ? 0 : from
+  const high = to > 255 ? 255 : to
+  if (x < 0) { return NONE }
+  if (low > high) { return always(p, false) }
+  if (low == 0 && high == 255) { return always(p, true) }
+  const first = constant(p, low == 0 ? high : low)
+  const width = low > 0 && high < 255 && low < high ? constant(p, high - low) : -1
+  return choice(p, RANGE, x, first, width, high << 8 | low)
+}
+
+function ranged(p: Pack, a: int, b: int): bool {
+  return p.steps[a].op == RANGE && p.steps[b].op == RANGE && p.steps[a].a == p.steps[b].a
+}
+
+function without(mut p: Pack, no: int, x: int): int {
+  if (no < 0 || x < 0) { return NONE }
+  if (ranged(p, no, x)) {
+    const low = p.steps[no].n & 255
+    const high = p.steps[no].n >> 8
+    const from = p.steps[x].n & 255
+    const to = p.steps[x].n >> 8
+    if (high < from || low > to) { return x }
+    if (low <= from) { return range(p, p.steps[x].a, high + 1, to) }
+    if (high >= to) { return range(p, p.steps[x].a, from, low - 1) }
+  }
+  return choice(p, WITHOUT, no, x, -1, 0)
+}
+
+function both(mut p: Pack, a: int, b: int): int {
+  if (a < 0 || b < 0) { return NONE }
+  if (a == b) { return a }
+  const x = p.steps[a]
+  const y = p.steps[b]
+  if (x.op == graph.CONST) { return x.n == 0 ? a : b }
+  if (y.op == graph.CONST) { return y.n == 0 ? b : a }
+  if (ranged(p, a, b)) {
+    const low = (x.n & 255) > (y.n & 255) ? x.n & 255 : y.n & 255
+    const high = x.n >> 8 < y.n >> 8 ? x.n >> 8 : y.n >> 8
+    return range(p, x.a, low, high)
+  }
+  if (unknown(p, x, y, 4)) { return choice(p, graph.FCMP, x.b, x.a, -1, 7 - x.n) }
+  if (unknown(p, y, x, 4)) { return choice(p, graph.FCMP, y.b, y.a, -1, 7 - y.n) }
+  if (x.op == graph.NOT && y.op == graph.NOT) { return negate(p, either(p, x.a, y.a)) }
+  if (x.op == graph.NOT) { return x.a == b ? always(p, false) : without(p, x.a, b) }
+  if (y.op == graph.NOT) { return y.a == a ? always(p, false) : without(p, y.a, a) }
+  if (x.op == WITHOUT) { return without(p, x.a, both(p, x.b, b)) }
+  if (y.op == WITHOUT) { return without(p, y.a, both(p, y.b, a)) }
+  return choice(p, graph.AND, a < b ? a : b, a < b ? b : a, -1, 0)
+}
+
+function either(mut p: Pack, a: int, b: int): int {
+  if (a < 0 || b < 0) { return NONE }
+  if (a == b) { return a }
+  const x = p.steps[a]
+  const y = p.steps[b]
+  if (x.op == graph.CONST) { return x.n == 0 ? b : a }
+  if (y.op == graph.CONST) { return y.n == 0 ? a : b }
+  if (ranged(p, a, b)) {
+    const first = (x.n & 255) < (y.n & 255) ? x : y
+    const second = (x.n & 255) < (y.n & 255) ? y : x
+    const end = first.n >> 8
+    const from = second.n & 255
+    if (from <= end + 1) { return range(p, x.a, first.n & 255, second.n >> 8 > end ? second.n >> 8 : end) }
+    if ((first.n & 255) == 0 && second.n >> 8 == 255) { return negate(p, range(p, x.a, end + 1, from - 1)) }
+  }
+  const missing = unknown(p, x, y, 0) ? turned(p, x) : unknown(p, y, x, 0) ? turned(p, y) : -1
+  if (missing >= 0) { return missing }
+  const other = negate(p, a)
+  if (other == b) { return always(p, true) }
+  if (x.op == graph.NOT && y.op == graph.NOT) { return negate(p, both(p, x.a, y.a)) }
+  if (y.op == graph.AND && y.a == other) { return either(p, a, y.b) }
+  if (y.op == graph.AND && y.b == other) { return either(p, a, y.a) }
+  if (y.op == WITHOUT && y.a == a) { return either(p, a, y.b) }
+  if (y.op == WITHOUT && y.b == other) { return either(p, a, negate(p, y.a)) }
+  if (x.op == graph.AND || x.op == WITHOUT) {
+    const rest = negate(p, b)
+    if (x.op == graph.AND && x.a == rest) { return either(p, x.b, b) }
+    if (x.op == graph.AND && x.b == rest) { return either(p, x.a, b) }
+    if (x.op == WITHOUT && x.a == b) { return either(p, x.b, b) }
+    if (x.op == WITHOUT && x.b == rest) { return either(p, negate(p, x.a), b) }
+  }
+  return choice(p, graph.OR, a < b ? a : b, a < b ? b : a, -1, 0)
+}
+
+function unknown(p: Pack, x: Step, y: Step, form: int): bool {
+  if (x.op != graph.FCMP || x.n != form + 1 && x.n != form + 2 || y.op != graph.FCMP || y.n != 4 - form || y.a != y.b) { return false }
+  const beside = y.a == x.a ? x.b : y.a == x.b ? x.a : -1
+  if (beside < 0 || p.steps[beside].op != graph.CONST) { return false }
+  return (p.steps[beside].n & LEAST - 1) <= ENDLESS
+}
+
+function turned(mut p: Pack, s: Step): int {
+  return negate(p, choice(p, graph.FCMP, s.b, s.a, -1, 3 - s.n))
+}
+
+function flag(p: Pack, id: int): int {
+  if (id < 0) { return NONE }
+  const s = p.steps[id]
+  return s.op == graph.AND && !s.mask && p.steps[s.a].mask && fixedStep(p, s.b, 1) ? s.a : NONE
+}
+
+function valued(mut p: Pack, mask: int): int {
+  if (mask < 0) { return NONE }
+  if (p.steps[mask].op == graph.CONST) { return constant(p, 0 - p.steps[mask].n) }
+  return result(p, graph.AND, mask, constant(p, 1), -1, 0, 0, 1)
+}
+
+function chosen(mut p: Pack, id: int): int {
+  if (id < 0) { return NONE }
+  if (p.steps[id].op == graph.CONST && (p.steps[id].n == 0 || p.steps[id].n == 1)) { return always(p, p.steps[id].n == 1) }
+  return flag(p, id)
+}
+
+function pick(mut p: Pack, mask: int, x: int, y: int): int {
+  if (mask < 0 || x < 0 || y < 0) { return NONE }
+  if (x == y || fixedStep(p, mask, -1)) { return x }
+  if (fixedStep(p, mask, 0)) { return y }
+  if (p.steps[mask].op == graph.NOT) { return pick(p, p.steps[mask].a, y, x) }
+  const end = extremum(p, p.steps[mask], x, y)
+  if (end >= 0) { return result(p, end, x, y, -1, 0, 0, 0) }
+  const one = chosen(p, x)
+  const two = chosen(p, y)
+  if (one >= 0 && two >= 0) { return valued(p, either(p, both(p, mask, one), both(p, negate(p, mask), two))) }
+  const low = p.steps[x].low < p.steps[y].low ? p.steps[x].low : p.steps[y].low
+  const high = p.steps[x].high > p.steps[y].high ? p.steps[x].high : p.steps[y].high
+  if (fixedStep(p, y, 0)) { return fixedStep(p, x, -1) ? mask : result(p, graph.AND, mask, x, -1, 0, low, high) }
+  if (fixedStep(p, x, 0)) { return result(p, WITHOUT, mask, y, -1, 0, low, high) }
+  return result(p, PICK, mask, x, y, 0, low, high)
+}
+
+function extremum(p: Pack, m: Step, x: int, y: int): int {
+  if (p.arm || m.n == 2 && !apartFromZero(p.steps[x]) && !apartFromZero(p.steps[y])) { return NONE }
+  return side(m, x, y)
+}
+
+function apartFromZero(s: Step): bool {
+  return s.op == graph.CONST && (s.n & LEAST - 1) != 0
+}
+
+function octet(p: Pack, id: int): bool {
+  return p.steps[id].low >= 0 && p.steps[id].high <= 255
+}
+
+function compare(mut p: Pack, form: int, x: int, y: int): int {
+  if (x < 0 || y < 0) { return NONE }
+  let op = form
+  if (p.steps[x].op == graph.CONST) {
+    if (p.steps[y].op == graph.CONST) { return always(p, simplify.compared(op, p.steps[x].n, p.steps[y].n)) }
+    return compare(p, simplify.turned(op), y, x)
+  }
+  const still = p.steps[y].op == graph.CONST
+  let n = p.steps[y].n
+  const known = flag(p, x)
+  if (known >= 0 && still && (op == graph.EQ || op == graph.NE) && (n == 0 || n == 1)) { return (op == graph.EQ) == (n == 1) ? known : negate(p, known) }
+  if (p.bytes) {
+    const s = p.steps[x]
+    if (op >= graph.ULT && still && n >= 0 && (s.op == graph.ADD || s.op == graph.SUB) && p.steps[s.b].op == graph.CONST && octet(p, s.a)) {
+      const from = s.op == graph.SUB ? p.steps[s.b].n : 0 - p.steps[s.b].n
+      const inside = range(p, s.a, from, from + n - (op == graph.ULT || op == graph.UGE ? 1 : 0))
+      return op == graph.ULT || op == graph.ULE ? inside : negate(p, inside)
+    }
+    if (!octet(p, x) || !still && !octet(p, y)) { return NONE }
+    if (op >= graph.ULT) {
+      if (still && n < 0) { return always(p, op == graph.ULT || op == graph.ULE) }
+      op = op - graph.ULT + graph.LT
+    }
+    if (op == graph.NE || op == graph.LT || op == graph.GT && !still) { return negate(p, compare(p, simplify.opposite(op), x, y)) }
+    if (still) {
+      if (n < 0) { return always(p, op == graph.GE || op == graph.GT) }
+      if (n > 255) { return always(p, op == graph.LE) }
+      return op == graph.EQ ? range(p, x, n, n) : op == graph.GE ? range(p, x, n, 255) : op == graph.GT ? range(p, x, n + 1, 255) : range(p, x, 0, n)
+    }
+    if (op == graph.EQ) { return choice(p, op, x, y, -1, 0) }
+    return op == graph.GE ? choice(p, op, x, y, -1, 0) : choice(p, graph.GE, y, x, -1, 0)
+  }
+  if (op >= graph.ULT) {
+    const side = constant(p, LEAST)
+    return compare(p, op - graph.ULT + graph.LT, arithmetic(p, graph.XOR, x, side), arithmetic(p, graph.XOR, y, side))
+  }
+  if (op == graph.NE) { return negate(p, compare(p, graph.EQ, x, y)) }
+  if (op == graph.EQ) { return choice(p, op, x < y ? x : y, x < y ? y : x, -1, 0) }
+  if (op == graph.GT) { return choice(p, op, x, y, -1, 0) }
+  if (op == graph.LT) { return choice(p, graph.GT, y, x, -1, 0) }
+  if (still && op == graph.GE && n != LEAST) { return choice(p, graph.GT, x, constant(p, n - 1), -1, 0) }
+  if (still && op == graph.LE && n != LEAST - 1) { return choice(p, graph.GT, constant(p, n + 1), x, -1, 0) }
+  return negate(p, op == graph.GE ? choice(p, graph.GT, y, x, -1, 0) : choice(p, graph.GT, x, y, -1, 0))
+}
+
+function fraction(mut p: Pack, take: int, x: int, y: int): int {
+  if (p.bytes) { return NONE }
+  if (take == 1 || take == 3) { return choice(p, graph.FCMP, x, y, -1, take == 1 ? 1 : 2) }
+  if (take == 4 || take == 6) { return choice(p, graph.FCMP, y, x, -1, take == 4 ? 1 : 2) }
+  return take == 2 || take == 13 ? choice(p, graph.FCMP, x, y, -1, take == 2 ? 0 : 4) : NONE
+}
+
+function arithmetic(mut p: Pack, op: int, x: int, y: int): int {
+  if (x < 0 || y < 0) { return NONE }
+  const s = p.steps[x]
+  const t = p.steps[y]
+  if (t.op == graph.CONST) {
+    if (s.op == graph.CONST) { return constant(p, simplify.folded(op, s.n, t.n)) }
+    if (t.n == 0 && op != graph.AND && op != graph.MUL) { return x }
+    if (op == graph.MUL && t.n == 1 || op == graph.AND && t.n == -1) { return x }
+    if ((op == graph.MUL || op == graph.AND) && t.n == 0) { return y }
+    if (op == graph.MUL && simplify.power(t.n) > 0) { return moved(p, graph.SHL, x, simplify.power(t.n)) }
+    if (op == graph.AND && t.n == 1 && s.op == graph.AND && flag(p, x) >= 0) { return x }
+    if (op == graph.XOR && t.n == 1 && flag(p, x) >= 0) { return valued(p, negate(p, flag(p, x))) }
+  } else if (s.op == graph.CONST && op != graph.SUB) {
+    return arithmetic(p, op, y, x)
+  }
+  if (!p.bytes) { return result(p, op, x, y, -1, 0, 0, 0) }
+  if (op == graph.ADD) { return s.high - s.low + t.high - t.low > 255 ? NONE : result(p, op, x, y, -1, 0, s.low + t.low, s.high + t.high) }
+  if (op == graph.SUB) { return s.high - s.low + t.high - t.low > 255 ? NONE : result(p, op, x, y, -1, 0, s.low - t.high, s.high - t.low) }
+  if (op == graph.MUL || !octet(p, x)) { return NONE }
+  if (op == graph.AND && t.op == graph.CONST) { return result(p, op, x, constant(p, t.n & 255), -1, 0, 0, t.n & 255) }
+  return octet(p, y) ? result(p, op, x, y, -1, 0, 0, 255) : NONE
+}
+
+function moved(mut p: Pack, op: int, x: int, by: int): int {
+  if (x < 0 || p.bytes) { return NONE }
+  const n = by & 63
+  if (n == 0) { return x }
+  if (p.steps[x].op == graph.CONST) { return constant(p, simplify.folded(op, p.steps[x].n, n)) }
+  if (op != graph.SHR || p.arm) { return result(p, op, x, -1, -1, n, 0, 0) }
+  const sign = compare(p, graph.LT, x, constant(p, 0))
+  if (n == 63) { return sign }
+  return arithmetic(p, graph.XOR, moved(p, graph.USHR, arithmetic(p, graph.XOR, x, sign), n), sign)
+}
+
+function widened(mut p: Pack, x: int): int {
+  if (p.bytes || x < 0) { return NONE }
+  if (p.arm) { return result(p, graph.FLOAT, x, -1, -1, 0, 0, 0) }
+  const low = arithmetic(p, graph.OR, arithmetic(p, graph.AND, x, constant(p, 0xffffffff)), constant(p, 0x4330000000000000))
+  const high = arithmetic(p, graph.XOR, moved(p, graph.USHR, x, 32), constant(p, 0x4530000080000000))
+  const near = result(p, graph.FSUB, high, constant(p, 0x4530000080100000), -1, 0, 0, 0)
+  return near < 0 ? NONE : result(p, graph.FADD, near, low, -1, 0, 0, 0)
+}
+
+function fixed(g: graph.Graph, p: Pack, id: int): bool {
+  return id >= 0 && (select.cheap(g.op[id]) || g.home[id] != p.head && graph.above(g, g.home[id], p.head))
+}
+
+function within(g: graph.Graph, p: Pack, b: int): bool {
+  return b >= 0 && g.head[b] == p.head
+}
+
+function coming(g: graph.Graph, p: Pack, phi: int): int {
+  return g.pool[g.x[phi] + p.back]
+}
+
+function entering(g: graph.Graph, p: Pack, phi: int): int {
+  return g.pool[g.x[phi] + 1 - p.back]
+}
+
+function turning(g: graph.Graph, p: Pack, id: int): int {
+  if (g.op[id] != graph.PHI || g.home[id] != p.head || g.ty[id] != graph.INT) { return 0 }
+  const next = coming(g, p, id)
+  return g.op[next] == graph.ADD && g.a[next] == id && (g.f[next] & graph.FIXED) != 0 ? g.m[next] : 0
+}
+
+function early(g: graph.Graph, p: Pack, b: int): bool {
+  if (!graph.above(g, b, g.preds[p.head][p.back])) { return false }
+  for (const out of p.exits) {
+    if (g.rank[out] < g.rank[b]) { return false }
+  }
+  return true
+}
+
+function stripped(g: graph.Graph, p: Pack, id: int): int {
+  let at = id
+  while (g.op[at] == graph.COLD && g.c[at] >= 0 && !fixed(g, p, at)) { at = g.c[at] }
+  return at
+}
+
+function owning(g: graph.Graph, id: int): bool {
+  return g.op[id] == graph.COLD && (g.f[id] & graph.TRAP) == 0 && g.c[id] >= 0 && OWNED.indexOf(g.names[g.n[id]]) >= 0
+}
+
+function plain(g: graph.Graph, p: Pack, id: int): bool {
+  for (const b of p.blocks) {
+    for (let at = g.first[b]; at >= 0; at = g.next[at]) {
+      const op = g.op[at]
+      if ((op == graph.BRANCH || simplify.comparing(op)) && (g.a[at] == id || g.b[at] == id)) { return false }
+      if (op == graph.LOAD && g.a[at] == id && g.n[at] == layout.SHAPE) { return false }
+    }
+  }
+  return true
+}
+
+function lengthened(g: graph.Graph, by: int, id: int): bool {
+  const kind = g.f[id] >> graph.CLASS & 255
+  return g.op[by] == graph.PUSH && (kind == graph.HEAD || kind == graph.WORD)
+}
+
+function grown(g: graph.Graph, mut p: Pack, id: int): bool {
+  const list = g.a[id]
+  const base = stripped(g, p, list)
+  const own = g.op[list] == graph.COLD && g.op[base] == graph.PHI && g.home[base] == p.head && coming(g, p, base) == list
+  if (p.grows.length > 0 || p.exits.length > 0 || !own && !late(g, p, list)) { return false }
+  p.grows.push({ id: id, ref: p.refs.length, length: g.c[id] })
+  p.memory.push(id)
+  p.touched.push(p.refs.length)
+  p.refs.push({ base: own ? base : list, holder: -1, at: { phi: p.index, term: -1, shift: 0, plus: 0 }, disp: 0, size: 3, native: -1, real: false })
+  return true
+}
+
+function growing(g: graph.Graph, p: Pack, id: int): bool {
+  return p.grows.length > 0 && (g.a[p.grows[0].id] == id || p.grows[0].id == id)
+}
+
+function framed(g: graph.Graph, by: int, id: int): bool {
+  let data = g.a[by]
+  while (g.op[data] == graph.ADD && (g.f[data] & graph.FIXED) != 0) { data = g.a[data] }
+  const items = g.op[data] == graph.LOAD && g.b[data] < 0 && g.n[data] == layout.DATA && g.f[data] >> graph.CLASS == graph.HEAD
+  return items && g.op[g.a[id]] == graph.SLOT && g.n[id] == 0 && (g.f[id] >> graph.CLASS & 255) == graph.PLACE
+}
+
+function late(g: graph.Graph, mut p: Pack, id: int): bool {
+  if (id < 0) { return false }
+  if (fixed(g, p, id)) { return true }
+  if (g.op[id] == graph.PHI) {
+    const next = coming(g, p, id)
+    return g.home[id] == p.head && owning(g, next) && g.c[next] == id && owner(p, id)
+  }
+  if (owning(g, id)) { return late(g, p, g.c[id]) && owner(p, stripped(g, p, id)) }
+  if (g.op[id] == graph.ADD && (g.f[id] & graph.FIXED) != 0) { return late(g, p, g.a[id]) }
+  if (g.op[id] != graph.LOAD || g.b[id] >= 0) { return false }
+  for (const by of p.stores) {
+    if (!framed(g, by, id) && !lengthened(g, by, id) && simplify.spoils(g, by, id)) { return false }
+  }
+  if (!late(g, p, g.a[id])) { return false }
+  if (early(g, p, g.home[id])) { return true }
+  const base = stripped(g, p, g.a[id])
+  if (g.f[id] >> graph.CLASS != graph.HEAD || !plain(g, p, base)) { return false }
+  if (p.solid.indexOf(base) < 0) { p.solid.push(base) }
+  return true
+}
+
+function owner(mut p: Pack, id: int): bool {
+  if (p.owners.indexOf(id) < 0) { p.owners.push(id) }
+  return true
+}
+
+function place(g: graph.Graph, p: Pack, id: int): Place {
+  let at = id
+  let out: Place = { phi: NONE, term: -1, shift: 0, plus: 0 }
+  for (let turn = 0; turn < 6; turn += 1) {
+    if (turning(g, p, at) == 1) {
+      out.phi = at
+      return out
+    }
+    const op = g.op[at]
+    if (op == graph.ADD && (g.f[at] & graph.FIXED) != 0) {
+      out.plus += g.m[at]
+      at = g.a[at]
+    } else if (op == graph.ADD && out.term < 0) {
+      const by = g.f[at] >> graph.BEND & 63
+      const left = by == 0 && fixed(g, p, g.a[at])
+      if (!left && (!fixed(g, p, g.b[at]) || by != 0 && (g.f[at] >> graph.TWIST & 3) != 0)) { return out }
+      out.term = left ? g.a[at] : g.b[at]
+      out.shift = by
+      at = left ? g.b[at] : g.a[at]
+    } else if (op == graph.LEA && out.term < 0 && fixed(g, p, g.b[at])) {
+      out.term = g.b[at]
+      out.shift = g.f[at] >> graph.SCALE & 15
+      out.plus += g.n[at]
+      at = g.a[at]
+    } else { return out }
+    if (out.plus < -0x1000000 || out.plus > 0x1000000) { return out }
+  }
+  return out
+}
+
+function alike(x: Place, y: Place): bool {
+  return x.phi == y.phi && x.term == y.term && x.shift == y.shift && x.plus == y.plus
+}
+
+function level(g: graph.Graph, x: int, y: int): bool {
+  return x == y || select.cheap(g.op[x]) && g.op[x] == g.op[y] && g.n[x] == g.n[y]
+}
+
+function twin(g: graph.Graph, p: Pack, x: int, y: int): bool {
+  const a = stripped(g, p, x)
+  const b = stripped(g, p, y)
+  return a == b || g.op[a] == graph.LOAD && g.op[b] == graph.LOAD && g.f[a] >> graph.CLASS == graph.PLACE && g.f[b] == g.f[a] && level(g, g.a[a], g.a[b]) && g.b[a] < 0 && g.b[b] < 0 && g.n[a] == g.n[b]
+}
+
+function sized(g: graph.Graph, id: int): int {
+  return id >= 0 && g.op[id] == graph.LOAD && g.b[id] < 0 && g.n[id] == layout.LENGTH ? g.a[id] : NONE
+}
+
+function covered(g: graph.Graph, p: Pack, at: Place, holder: int): bool {
+  const all = sized(g, p.limit)
+  if (at.phi != p.index || p.by != 1 || at.term >= 0 || at.plus > 0 || all < 0 || p.extra != 0 || g.op[p.start] != graph.CONST) { return false }
+  return g.n[p.start] >= 0 && g.n[p.start] + at.plus >= 0 && twin(g, p, all, holder)
+}
+
+function uses(g: graph.Graph, b: int, id: int): bool {
+  for (let at = g.first[b]; at >= 0; at = g.next[at]) {
+    if (g.op[at] == graph.PHI) { continue }
+    if (g.a[at] == id || g.b[at] == id || g.c[at] == id) { return true }
+    for (let i = g.x[at]; i < g.x[at] + g.k[at]; i += 1) {
+      if (g.pool[i] == id) { return true }
+    }
+  }
+  return false
+}
+
+function named(g: graph.Graph, p: Pack, id: int): bool {
+  if (!fixed(g, p, id)) { return true }
+  for (const b of p.blocks) {
+    if (uses(g, b, id)) { return true }
+  }
+  return false
+}
+
+function alive(g: graph.Graph, p: Pack, id: int): bool {
+  if (!fixed(g, p, id)) { return false }
+  let work: int[] = [p.head]
+  for (let i = 0; i < work.length; i += 1) {
+    const b = work[i]
+    if (uses(g, b, id)) { return true }
+    for (const to of [g.s0[b], g.s1[b]]) {
+      if (to >= 0 && to != g.home[id] && work.indexOf(to) < 0) { work.push(to) }
+    }
+  }
+  return false
+}
+
+function safe(g: graph.Graph, mut p: Pack, at: Place, holder: int, inner: bool, b: int): bool {
+  if (p.exits.length == 0 && early(g, p, b)) { return true }
+  if (holder < 0) { return false }
+  for (const c of p.checks) {
+    if (alike(c.at, at) && c.holder >= 0 && twin(g, p, c.holder, holder)) { return true }
+  }
+  if (covered(g, p, at, holder)) { return true }
+  if (!(inner && named(g, p, holder) || alive(g, p, holder)) || !late(g, p, holder)) { return false }
+  p.checks.push({ at: at, holder: holder, length: -1, most: 0 })
+  return true
+}
+
+function native(g: graph.Graph, mut p: Pack, id: int): int {
+  const size = g.f[id] & 15
+  const real = size == 2 && g.ty[g.op[id] == graph.STORE && g.c[id] >= 0 ? g.c[id] : id] == graph.REALS
+  if (p.bytes || p.by != 1 || p.exits.length > 0) { return NONE }
+  if (g.b[id] < 0 || (g.f[id] >> graph.SCALE & 15) != size || !fixed(g, p, g.a[id]) || !early(g, p, g.home[id])) { return NONE }
+  const at = place(g, p, g.b[id])
+  if (at.phi < 0) { return NONE }
+  if (size == 1 || size == 2 && !real) { p.broad = true }
+  return referred(p, id, { base: g.a[id], holder: -1, at: at, disp: g.n[id] + (at.plus << size), size: size, native: id, real: real })
+}
+
+function referred(mut p: Pack, id: int, r: Ref): int {
+  let found = -1
+  for (let i = 0; i < p.refs.length; i += 1) {
+    const q = p.refs[i]
+    if (q.native >= 0 && q.real == r.real && q.size == r.size && q.disp == r.disp && alike(q.at, r.at) && q.base == r.base) { found = i }
+  }
+  if (found < 0) {
+    if (p.refs.length >= 6) { return NONE }
+    found = p.refs.length
+    p.refs.push(r)
+  }
+  p.memory.push(id)
+  p.touched.push(found)
+  return found
+}
+
+function untouched(g: graph.Graph, p: Pack, id: int): bool {
+  if (g.op[id] != graph.LOAD || (g.f[id] >> graph.CLASS & 255) != graph.ANY || (g.f[id] & 15) != 3) { return false }
+  for (const b of p.blocks) {
+    for (let at = g.first[b]; at >= 0; at = g.next[at]) {
+      if (simplify.writes(g.op[at])) { return false }
+    }
+  }
+  return true
+}
+
+function reference(g: graph.Graph, mut p: Pack, id: int): int {
+  if ((g.f[id] & graph.FLIP) != 0) { return NONE }
+  if (simplify.outside(g, id) || untouched(g, p, id)) { return native(g, p, id) }
+  const size = g.f[id] & 15
+  const kind = g.f[id] >> graph.CLASS & 255
+  let base = g.a[id]
+  let r: Ref = { base: -1, holder: -1, at: { phi: p.index, term: -1, shift: 0, plus: 0 }, disp: g.n[id], size: size, native: -1, real: false }
+  if (g.b[id] < 0) {
+    if (base != p.index || p.by != 8 || size != 3 || g.n[id] != 0) { return NONE }
+  } else {
+    if ((g.f[id] >> graph.SCALE & 15) != size) { return NONE }
+    let past = 0
+    while (g.op[base] == graph.ADD && (g.f[base] & graph.FIXED) != 0) {
+      past += g.m[base]
+      base = g.a[base]
+    }
+    const first = fixed(g, p, g.a[id]) ? g.a[id] : base
+    r.at = place(g, p, g.b[id])
+    r.base = first
+    if (r.at.phi < 0 || !late(g, p, base)) { return NONE }
+    let at = r.at
+    let inner = true
+    if (size == 0) {
+      if (kind != graph.BYTE || p.by != 1) { return NONE }
+      r.holder = base
+      at.plus += g.n[id] + past - layout.TEXT
+      r.disp = at.plus + layout.TEXT
+    } else {
+      if (size != 3 || kind != graph.ITEM && kind != graph.PLACE) { return NONE }
+      if (g.op[base] == graph.LOAD && g.b[base] < 0 && g.n[base] == layout.DATA) {
+        r.holder = g.a[base]
+        inner = within(g, p, g.home[base])
+      }
+      at.plus += g.n[id] + past >> 3
+      r.disp = at.plus << 3
+    }
+    if (first != base) { r.disp -= past }
+    if (!safe(g, p, at, r.holder, inner, g.home[id])) { return NONE }
+    r.at = at
+  }
+  let found = -1
+  for (let i = 0; i < p.refs.length; i += 1) {
+    const q = p.refs[i]
+    if (q.native < 0 && q.size == r.size && q.disp == r.disp && alike(q.at, r.at) && (q.base == r.base || q.holder >= 0 && r.holder >= 0 && twin(g, p, q.holder, r.holder))) { found = i }
+  }
+  if (found < 0) {
+    if (p.refs.length >= 6) { return NONE }
+    found = p.refs.length
+    p.refs.push(r)
+  }
+  p.memory.push(id)
+  p.touched.push(found)
+  return found
+}
+
+function fetched(mut p: Pack, ref: int): int {
+  return ref < 0 ? NONE : step(p, { op: graph.LOAD, a: -1, b: -1, c: -1, n: ref, mask: false, low: 0, high: 255 })
+}
+
+function value(g: graph.Graph, mut p: Pack, id: int): int {
+  if (id < 0) { return NONE }
+  const known = p.seen.indexOf(id)
+  if (known >= 0) { return p.made[known] }
+  if (p.budget <= 0) { return NONE }
+  p.budget -= 1
+  const out = fresh(g, p, id)
+  if (out >= 0) {
+    p.seen.push(id)
+    p.made.push(out)
+  }
+  return out
+}
+
+function second(g: graph.Graph, mut p: Pack, id: int): int {
+  if ((g.f[id] & graph.FIXED) != 0) { return constant(p, g.m[id]) }
+  const x = value(g, p, g.b[id])
+  const by = g.f[id] >> graph.BEND & 63
+  if (by == 0 && (g.f[id] & graph.FLIP) == 0) { return x }
+  const kind = g.f[id] >> graph.TWIST & 3
+  const out = kind == 3 ? arithmetic(p, graph.OR, moved(p, graph.USHR, x, by), moved(p, graph.SHL, x, 64 - by)) : moved(p, kind == 0 ? graph.SHL : kind == 1 ? graph.USHR : graph.SHR, x, by)
+  return (g.f[id] & graph.FLIP) != 0 ? arithmetic(p, graph.XOR, out, constant(p, -1)) : out
+}
+
+function part(g: graph.Graph, mut p: Pack, id: int): int {
+  const low = g.n[id] & 63
+  const width = g.n[id] >> 8
+  const x = value(g, p, g.a[id])
+  if ((g.f[id] & graph.FLIP) != 0) { return moved(p, graph.SHR, moved(p, graph.SHL, x, 64 - low - width), 64 - width) }
+  return arithmetic(p, graph.AND, moved(p, graph.USHR, x, low), constant(p, (1 << width) - 1))
+}
+
+function fresh(g: graph.Graph, mut p: Pack, id: int): int {
+  const op = g.op[id]
+  if (op == graph.CONST) { return constant(p, g.n[id]) }
+  if (op == graph.REAL && (g.f[id] & graph.FIXED) != 0) { return constant(p, g.m[id]) }
+  if (op == graph.REAL && g.op[g.a[id]] == graph.CONST) { return constant(p, g.n[g.a[id]]) }
+  if (op == graph.REAL || op == graph.BITS) {
+    if (!fixed(g, p, id)) { return value(g, p, g.a[id]) }
+  }
+  if (select.cheap(op)) { return NONE }
+  if (fixed(g, p, id)) {
+    if (p.bytes) {
+      if (g.ty[id] != graph.INT) { return NONE }
+      p.small.push(id)
+    }
+    return step(p, { op: graph.PARAM, a: -1, b: -1, c: -1, n: id, mask: false, low: 0, high: 255 })
+  }
+  if (op == graph.PHI) { return g.home[id] == p.head ? carried(g, p, id) : joined(g, p, id) }
+  if (op == graph.LOAD) { return p.bytes == ((g.f[id] & 15) == 0) || !p.bytes ? fetched(p, reference(g, p, id)) : NONE }
+  if (op >= graph.ADD && op <= graph.XOR) { return arithmetic(p, op, value(g, p, g.a[id]), second(g, p, id)) }
+  if (op >= graph.SHL && op <= graph.USHR) { return (g.f[id] & graph.FIXED) != 0 ? moved(p, op, value(g, p, g.a[id]), g.m[id]) : NONE }
+  if (op == graph.NEG) { return arithmetic(p, graph.SUB, constant(p, 0), value(g, p, g.a[id])) }
+  if (op == graph.NOT) { return p.bytes ? NONE : arithmetic(p, graph.XOR, value(g, p, g.a[id]), constant(p, -1)) }
+  if (op == graph.LEA) { return arithmetic(p, graph.ADD, value(g, p, g.a[id]), scaled(g, p, id)) }
+  if (op == graph.MADD || op == graph.MSUB) { return arithmetic(p, op == graph.MADD ? graph.ADD : graph.SUB, value(g, p, g.c[id]), arithmetic(p, graph.MUL, value(g, p, g.a[id]), value(g, p, g.b[id]))) }
+  if (op == graph.FIELD) { return part(g, p, id) }
+  if (op == graph.PICK) { return pick(p, condition(g, p, id, g.f[id] & 255), value(g, p, g.c[id]), value(g, p, g.pool[g.x[id]])) }
+  if (simplify.comparing(op)) { return valued(p, condition(g, p, id, op)) }
+  if (op == graph.FCMP) { return valued(p, fraction(p, g.n[id], value(g, p, g.a[id]), value(g, p, g.b[id]))) }
+  if (p.bytes) { return NONE }
+  if (op >= graph.FADD && op <= graph.FDIV) {
+    const left = value(g, p, g.a[id])
+    const right = value(g, p, g.b[id])
+    return right < 0 ? NONE : result(p, op, left, right, -1, 0, 0, 0)
+  }
+  if (op == graph.FSQRT) { return result(p, op, value(g, p, g.a[id]), -1, -1, 0, 0, 0) }
+  if (op == graph.FLOAT) { return widened(p, value(g, p, g.a[id])) }
+  if (op == graph.TRUNC) { return leveled(p, value(g, p, g.a[id]), g.n[id]) }
+  return NONE
+}
+
+function side(m: Step, x: int, y: int): int {
+  if (m.op != graph.FCMP || m.n != 1 && m.n != 2) { return NONE }
+  return x == m.a && y == m.b ? MINIMUM : x == m.b && y == m.a ? MAXIMUM : NONE
+}
+
+function joint(op: int, x: Span, y: Span): Span {
+  const low = (op == MINIMUM) == (x.low < y.low) ? x.low : y.low
+  const high = (op == MINIMUM) == (x.high < y.high) ? x.high : y.high
+  return { low: low, high: high }
+}
+
+function spanned(p: Pack, id: int): Span {
+  const s = p.steps[id]
+  if (s.op == graph.CONST) {
+    const at = s.n < 0 ? LEAST - s.n : s.n
+    return { low: at, high: at }
+  }
+  if (s.op == MINIMUM || s.op == MAXIMUM) { return joint(s.op, spanned(p, s.a), spanned(p, s.b)) }
+  if (s.op == PICK && side(p.steps[s.a], s.b, s.c) >= 0) { return joint(side(p.steps[s.a], s.b, s.c), spanned(p, s.b), spanned(p, s.c)) }
+  if ((s.op == WITHOUT || s.op == graph.AND) && !s.mask && p.steps[s.a].op == graph.FCMP) {
+    const m = p.steps[s.a]
+    const zero = m.a == s.b ? m.b : m.a
+    const kind = !fixedStep(p, zero, 0) ? NONE : s.op == graph.AND ? side(m, s.b, zero) : side(m, zero, s.b)
+    if (kind >= 0) { return joint(kind, { low: 0, high: 0 }, spanned(p, s.b)) }
+  }
+  return { low: 0 - ENDLESS, high: ENDLESS }
+}
+
+function outlying(mut p: Pack, x: int): int {
+  if (x < 0) { return NONE }
+  const span = spanned(p, x)
+  if (p.arm || span.low > 0 - NEAR && span.high < NEAR) { return choice(p, graph.FCMP, x, x, -1, 4) }
+  return negate(p, fraction(p, 1, arithmetic(p, graph.AND, x, constant(p, LEAST - 1)), constant(p, NEAR)))
+}
+
+function trap(mut p: Pack, x: int): bool {
+  const mask = outlying(p, x)
+  if (mask >= 0 && p.traps.indexOf(mask) < 0) { p.traps.push(mask) }
+  return mask >= 0
+}
+
+function leveled(mut p: Pack, x: int, mode: int): int {
+  if (p.bytes || !trap(p, x)) { return NONE }
+  const positive = spanned(p, x).low >= 0
+  p.broad = p.broad || !p.arm
+  if (mode == 0 || mode == 1 && positive) { return result(p, graph.TRUNC, x, -1, -1, 0, 0, 0) }
+  if (mode == 2 && positive) { return result(p, graph.TRUNC, result(p, graph.FADD, x, constant(p, HALF - 1), -1, 0, 0, 0), -1, -1, 0, 0, 0) }
+  const down = mode == 2 ? 1 : mode
+  const flat = mode == 2 || !p.arm ? result(p, LEVELED, x, -1, -1, down, 0, 0) : x
+  const out = result(p, graph.TRUNC, flat, -1, -1, p.arm && mode != 2 ? down : 0, 0, 0)
+  if (mode != 2 || out < 0) { return out }
+  return arithmetic(p, graph.ADD, out, valued(p, fraction(p, 6, result(p, graph.FSUB, x, flat, -1, 0, 0, 0), constant(p, HALF))))
+}
+
+function scaled(g: graph.Graph, mut p: Pack, id: int): int {
+  return arithmetic(p, graph.ADD, moved(p, graph.SHL, value(g, p, g.b[id]), g.f[id] >> graph.SCALE & 15), constant(p, g.n[id]))
+}
+
+function folding(p: Pack, phi: int): bool {
+  for (const f of p.folds) {
+    if (f.phi == phi) { return true }
+  }
+  return false
+}
+
+function carried(g: graph.Graph, mut p: Pack, id: int): int {
+  if (turning(g, p, id) != 0) { return p.bytes ? NONE : step(p, { op: INDUCT, a: -1, b: -1, c: -1, n: id, mask: false, low: 0, high: 0 }) }
+  if (folding(p, id) || p.busy.indexOf(id) >= 0) { return NONE }
+  p.busy.push(id)
+  const next = value(g, p, coming(g, p, id))
+  p.busy.pop()
+  if (next < 0) { return NONE }
+  const mask = flag(p, next)
+  if (mask >= 0) {
+    p.carries.push({ phi: id, value: mask, mask: true })
+    return valued(p, choice(p, SPLICE, mask, mask, -1, id))
+  }
+  if (p.bytes && !octet(p, next)) { return NONE }
+  p.carries.push({ phi: id, value: next, mask: false })
+  return result(p, SPLICE, next, -1, -1, id, 0, 255)
+}
+
+function joined(g: graph.Graph, mut p: Pack, id: int): int {
+  const from = g.x[id]
+  const ways = g.preds[g.home[id]]
+  let out = value(g, p, g.pool[from + g.k[id] - 1])
+  for (let i = g.k[id] - 2; i >= 0 && out >= 0; i -= 1) {
+    const x = value(g, p, g.pool[from + i])
+    out = x == out ? out : pick(p, taken(g, p, ways[i]), x, out)
+  }
+  return out
+}
+
+function condition(g: graph.Graph, mut p: Pack, test: int, op: int): int {
+  const left = value(g, p, g.a[test])
+  if (op == graph.FCMP) { return fraction(p, g.f[test] >> 8 & 255, left, value(g, p, g.b[test])) }
+  const right = second(g, p, test)
+  const out = (g.f[test] & graph.BOTH) != 0 ? compare(p, op, arithmetic(p, graph.AND, left, right), constant(p, 0)) : compare(p, op, left, right)
+  if ((g.f[test] & graph.CHAIN) == 0) { return out }
+  const prior = g.pool[g.x[test] + g.k[test] - 1]
+  const before = condition(g, p, prior, g.f[prior] & 255)
+  return (g.f[test] & graph.EITHER) != 0 ? either(p, before, out) : both(p, before, out)
+}
+
+function across(g: graph.Graph, mut p: Pack, from: int, to: int): int {
+  const mask = taken(g, p, from)
+  const end = g.last[from]
+  if (g.op[end] != graph.BRANCH || !within(g, p, g.s0[from]) || !within(g, p, g.s1[from])) { return mask }
+  const test = condition(g, p, end, g.f[end] & 255)
+  return both(p, mask, g.s0[from] == to ? test : negate(p, test))
+}
+
+function gathers(g: graph.Graph, p: Pack, b: int): bool {
+  const over = g.idom[b]
+  for (const x of p.blocks) {
+    if (g.rank[x] >= g.rank[b] || !graph.above(g, over, x)) { continue }
+    for (const to of [g.s0[x], g.s1[x]]) {
+      if (within(g, p, to) && to != b && (to == p.head || g.rank[to] > g.rank[b] || !graph.above(g, over, to))) { return false }
+    }
+  }
+  return true
+}
+
+function taken(g: graph.Graph, mut p: Pack, b: int): int {
+  if (b == p.head) { return always(p, true) }
+  const at = p.blocks.indexOf(b)
+  if (at < 0) { return NONE }
+  if (p.masks[at] >= 0) { return p.masks[at] }
+  let out = -1
+  if (g.preds[b].length == 1) {
+    out = across(g, p, g.preds[b][0], b)
+  } else if (gathers(g, p, b)) {
+    out = taken(g, p, g.idom[b])
+  } else {
+    out = always(p, false)
+    for (const from of g.preds[b]) { out = either(p, out, across(g, p, from, b)) }
+  }
+  p.masks[at] = out
+  return out
+}
+
+function grouped(mut p: Pack, op: int): bool {
+  if (p.fold < 0) { p.fold = op }
+  return p.fold == op
+}
+
+function extreme(mut p: Pack, op: int, x: int, y: int): int {
+  return pick(p, compare(p, op, x, y), x, y)
+}
+
+function added(g: graph.Graph, mut p: Pack, phi: int, id: int): int {
+  if (id == phi) { return SAME }
+  if (id < 0 || !within(g, p, g.home[id]) || p.budget <= 0) { return NONE }
+  p.budget -= 1
+  const op = g.op[id]
+  if (op == graph.PHI) { return g.home[id] == p.head ? NONE : merged(g, p, phi, id) }
+  if (op == graph.PICK) { return settled(g, p, phi, id) }
+  if (op != graph.LEA && (op < graph.ADD || op > graph.XOR)) { return NONE }
+  const still = op == graph.LEA || (g.f[id] & graph.FIXED) != 0
+  let from = added(g, p, phi, g.a[id])
+  let rest = -1
+  if (from == NONE) {
+    if (still || op == graph.SUB || !direct(g, id)) { return NONE }
+    from = added(g, p, phi, g.b[id])
+    if (from == NONE) { return NONE }
+    rest = value(g, p, g.a[id])
+  } else {
+    rest = op == graph.LEA ? scaled(g, p, id) : second(g, p, id)
+  }
+  if (op == graph.SUB) { rest = arithmetic(p, graph.SUB, constant(p, 0), rest) }
+  const kind = op == graph.LEA || op == graph.SUB ? graph.ADD : op
+  if (rest < 0 || !grouped(p, kind)) { return NONE }
+  return from == SAME ? rest : arithmetic(p, kind, from, rest)
+}
+
+function equal(g: graph.Graph, x: int, y: int): bool {
+  return x == y || x >= 0 && y >= 0 && g.op[x] == graph.CONST && g.op[y] == graph.CONST && g.n[x] == g.n[y]
+}
+
+function furthest(g: graph.Graph, mut p: Pack, phi: int, id: int): int {
+  const b = g.home[id]
+  const over = g.idom[b]
+  const test = g.last[over]
+  if (g.op[test] != graph.BRANCH) { return NONE }
+  const first = graph.above(g, g.s0[over], g.preds[b][0]) ? 0 : 1
+  if (!graph.above(g, g.s0[over], g.preds[b][first]) || !graph.above(g, g.s1[over], g.preds[b][1 - first])) { return NONE }
+  return outer(g, p, phi, test, g.pool[g.x[id] + first], g.pool[g.x[id] + 1 - first])
+}
+
+function direct(g: graph.Graph, test: int): bool {
+  return (g.f[test] & (graph.BOTH | graph.FLIP | graph.CHAIN)) == 0 && (g.f[test] >> graph.BEND & 63) == 0
+}
+
+function outer(g: graph.Graph, mut p: Pack, phi: int, test: int, yes: int, no: int): int {
+  const op = g.f[test] & 255
+  if (op < graph.LT || op > graph.GT || p.bytes || !direct(g, test)) { return NONE }
+  const left = g.a[test]
+  const right = g.b[test]
+  let kept = yes
+  let other = no
+  if (left != yes && right != yes || left != no && right != no) {
+    if ((g.f[test] & graph.FIXED) == 0) { return NONE }
+    kept = left
+    other = left == yes ? no : left == no ? yes : -1
+    if (other < 0 || g.op[other] != graph.CONST || g.n[other] != g.m[test]) { return NONE }
+  }
+  let from = added(g, p, phi, kept)
+  if (from == NONE) {
+    const swap = kept
+    kept = other
+    other = swap
+    from = added(g, p, phi, kept)
+    if (from == NONE) { return NONE }
+  }
+  const way = left == other ? op : simplify.turned(op)
+  const more = other == yes ? way : simplify.opposite(way)
+  const kind = more == graph.GT || more == graph.GE ? graph.GT : graph.LT
+  const rest = value(g, p, other)
+  if (rest < 0 || !grouped(p, kind)) { return NONE }
+  return from == SAME ? rest : extreme(p, kind, from, rest)
+}
+
+function settled(g: graph.Graph, mut p: Pack, phi: int, id: int): int {
+  const yes = g.c[id]
+  const no = g.pool[g.x[id]]
+  const found = outer(g, p, phi, id, yes, no)
+  if (found != NONE) { return found }
+  const one = added(g, p, phi, yes)
+  const two = one == NONE ? NONE : added(g, p, phi, no)
+  if (two == NONE) { return NONE }
+  if (one == SAME && two == SAME) { return SAME }
+  return pick(p, condition(g, p, id, g.f[id] & 255), one == SAME ? neutral(p) : one, two == SAME ? neutral(p) : two)
+}
+
+function merged(g: graph.Graph, mut p: Pack, phi: int, id: int): int {
+  const count = g.k[id]
+  const ways = g.preds[g.home[id]]
+  if (count == 2) {
+    const found = furthest(g, p, phi, id)
+    if (found != NONE) { return found }
+  }
+  let all: int[] = []
+  let still = -1
+  for (let i = 0; i < count; i += 1) {
+    const one = added(g, p, phi, g.pool[g.x[id] + i])
+    if (one == NONE) { return NONE }
+    if (one == SAME) { still = i }
+    all.push(one)
+  }
+  if (p.fold < 0) { return SAME }
+  let out = still < 0 ? all[count - 1] : neutral(p)
+  for (let i = 0; i < count; i += 1) {
+    if (all[i] == SAME || still < 0 && i == count - 1 || all[i] == out) { continue }
+    out = pick(p, taken(g, p, ways[i]), all[i], out)
+    if (out < 0) { return NONE }
+  }
+  return out
+}
+
+function neutral(mut p: Pack): int {
+  if (p.fold == graph.MUL) { return constant(p, 1) }
+  if (p.fold == graph.AND) { return constant(p, -1) }
+  if (p.fold == graph.LT) { return constant(p, LEAST - 1) }
+  return constant(p, p.fold == graph.GT ? LEAST : 0)
+}
+
+function reduced(g: graph.Graph, mut p: Pack, phi: int): bool {
+  p.fold = -1
+  let out = added(g, p, phi, coming(g, p, phi))
+  if (out < 0) { return false }
+  let f: Fold = { phi: phi, op: p.fold, value: out, minus: false, low: 0 }
+  if (p.bytes) {
+    const s = p.steps[out]
+    if (p.fold != graph.ADD || s.high - s.low > 255) { return false }
+    if (s.low < 0 && s.high <= 0 && s.low >= -255) {
+      f.value = arithmetic(p, graph.SUB, constant(p, 0), out)
+      f.minus = true
+    } else if (!octet(p, out)) { f.low = s.low }
+    constant(p, 0)
+  } else if (p.fold == graph.ADD && flag(p, out) >= 0) {
+    f.value = flag(p, out)
+    f.minus = true
+  }
+  if (f.value < 0) { return false }
+  p.folds.push(f)
+  return true
+}
+
+function trapped(g: graph.Graph, mut p: Pack, id: int): bool {
+  if (owning(g, id)) { return late(g, p, id) }
+  if ((g.f[id] & 255) == graph.FCMP && (g.f[id] & graph.TRAP) != 0 && (g.f[id] >> 8 & 255) == 13 && g.a[id] == g.b[id]) { return !p.bytes && trap(p, value(g, p, g.a[id])) }
+  if ((g.f[id] & 255) != graph.UGE || (g.f[id] & graph.TRAP) == 0 || g.names[g.n[id]] != BOUNDS) { return false }
+  const at = place(g, p, g.a[id])
+  if (at.phi < 0) { return false }
+  if ((g.f[id] & graph.FIXED) != 0) {
+    p.checks.push({ at: at, holder: -1, length: -1, most: g.m[id] })
+    return true
+  }
+  const holder = sized(g, g.b[id])
+  if (!late(g, p, g.b[id])) { return false }
+  if (holder >= 0 && covered(g, p, at, holder)) { return true }
+  for (const c of p.checks) {
+    if (alike(c.at, at) && (c.length == g.b[id] || holder >= 0 && c.holder >= 0 && twin(g, p, c.holder, holder))) { return true }
+  }
+  p.checks.push({ at: at, holder: holder, length: g.b[id], most: 0 })
+  return true
+}
+
+function apart(g: graph.Graph, mut p: Pack): bool {
+  if (p.puts.length == 0) { return true }
+  let before: int[] = []
+  let stored: int[] = []
+  for (const b of p.blocks) {
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      const known = p.memory.indexOf(id)
+      if (known < 0) { continue }
+      const ref = p.touched[known]
+      const out = g.op[id] != graph.LOAD
+      const outside = p.refs[ref].native >= 0
+      if (p.refs[ref].size == 0 && !outside) { continue }
+      for (const prior of stored) {
+        if (p.refs[prior].native >= 0 == outside && !paired(p, prior, ref, true)) { return false }
+      }
+      if (out) {
+        for (const prior of before) {
+          if (prior != ref && p.refs[prior].native >= 0 == outside && !paired(p, ref, prior, false)) { return false }
+        }
+        stored.push(ref)
+      } else { before.push(ref) }
+    }
+  }
+  return true
+}
+
+function paired(mut p: Pack, out: int, other: int, strict: bool): bool {
+  const x = p.refs[out]
+  const y = p.refs[other]
+  if (x.size == y.size && x.base == y.base && x.at.phi == y.at.phi && x.at.term == y.at.term && x.at.shift == y.at.shift) {
+    const far = x.disp - y.disp
+    return strict ? far >= 32 || far <= -32 : far <= 0 || far >= 32
+  }
+  for (const known of p.pairs) {
+    if (known.out == out && known.other == other && (known.strict || !strict)) { return true }
+  }
+  p.pairs.push({ out: out, other: other, strict: strict })
+  return true
+}
+
+function fill(g: graph.Graph, mut p: Pack): bool {
+  for (const id of p.stores) {
+    if (g.op[id] == graph.PUSH && !grown(g, p, id)) { return false }
+  }
+  for (const b of p.blocks) {
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      if (g.op[id] == graph.COLD && !growing(g, p, id) && !trapped(g, p, id)) { return false }
+    }
+  }
+  let gate = always(p, false)
+  for (const b of p.exits) {
+    const test = condition(g, p, g.last[b], g.f[g.last[b]] & 255)
+    gate = either(p, gate, both(p, taken(g, p, b), within(g, p, g.s0[b]) ? negate(p, test) : test))
+  }
+  if (gate < 0) { return false }
+  p.gate = p.exits.length == 0 ? -1 : gate
+  for (let id = g.first[p.head]; g.op[id] == graph.PHI; id = g.next[id]) {
+    const next = coming(g, p, id)
+    if (id == p.index || next == id || growing(g, p, next)) { continue }
+    if (turning(g, p, id) != 0) {
+      p.turns.push(id)
+      continue
+    }
+    if (owning(g, next) && g.c[next] == id || carrying(p, id)) { continue }
+    if ((g.ty[id] != graph.INT || !reduced(g, p, id)) && value(g, p, id) < 0) { return false }
+  }
+  for (const id of p.stores) {
+    const mask = taken(g, p, g.home[id])
+    if (g.op[id] == graph.PUSH) {
+      const v = value(g, p, g.b[id])
+      if (v < 0 || !fixedStep(p, mask, -1)) { return false }
+      p.puts.push({ ref: p.grows[0].ref, value: v, order: -1 })
+      continue
+    }
+    const ref = reference(g, p, id)
+    let v = g.c[id] < 0 ? constant(p, g.m[id]) : value(g, p, g.c[id])
+    if (ref < 0 || mask < 0 || v < 0 || g.b[id] < 0) { return false }
+    if (!fixedStep(p, mask, -1)) { v = p.refs[ref].native >= 0 ? NONE : pick(p, mask, v, fetched(p, ref)) }
+    if (v < 0) { return false }
+    const r = p.refs[ref]
+    const small = r.native >= 0 && r.size < 3 && !r.real
+    if (small) { p.broad = true }
+    const order = small && r.size < 2 && !p.arm ? constant(p, ORDERS[r.size]) : -1
+    if (small && r.size < 2 && !p.arm && order < 0) { return false }
+    p.puts.push({ ref: ref, value: v, order: order })
+  }
+  for (const mask of p.traps) { p.gate = p.gate < 0 ? mask : either(p, p.gate, mask) }
+  if (p.traps.length > 0 && p.gate < 0) { return false }
+  return p.refs.length > 0 && p.refs.length <= 5 && apart(g, p)
+}
+
+function carrying(p: Pack, phi: int): bool {
+  for (const c of p.carries) {
+    if (c.phi == phi) { return true }
+  }
+  return false
+}
+
+function counted(g: graph.Graph, mut p: Pack, b: int): bool {
+  const test = g.last[b]
+  if (g.op[test] != graph.BRANCH) { return false }
+  const stay = within(g, p, g.s0[b])
+  if (stay == within(g, p, g.s1[b])) { return false }
+  let op = g.f[test] & 255
+  if (op < graph.LT || op > graph.GT || !direct(g, test)) { return false }
+  if (!stay) { op = simplify.opposite(op) }
+  let at = g.a[test]
+  let limit = g.b[test]
+  const top = b == p.head
+  if (limit >= 0 && (turning(g, p, limit) != 0 || g.op[limit] == graph.ADD && turning(g, p, g.a[limit]) != 0 && !fixed(g, p, limit))) {
+    at = limit
+    limit = g.a[test]
+    op = simplify.turned(op)
+  }
+  let phi = at
+  if (turning(g, p, at) == 0) {
+    if (g.op[at] != graph.ADD || turning(g, p, g.a[at]) == 0 || coming(g, p, g.a[at]) != at) { return false }
+    phi = g.a[at]
+    p.rest = 1
+  } else if (!top) { return false }
+  p.by = turning(g, p, phi)
+  if (p.by != 1 && p.by != 8 || op != graph.LT && op != graph.LE) { return false }
+  p.index = phi
+  p.start = entering(g, p, phi)
+  p.limit = limit
+  p.most = limit < 0 ? g.m[test] : 0
+  p.extra = op == graph.LE ? p.by : 0
+  p.test = b
+  return p.by == 1 || op == graph.LT
+}
+
+function shaped(g: graph.Graph, h: int, blocks: int[], stores: int[], bytes: bool, arm: bool): Pack {
+  let p: Pack = { arm: arm, head: h, back: 0, index: -1, start: -1, by: 0, limit: -1, most: 0, extra: 0, rest: 0, test: -1, bytes: bytes, blocks: blocks, masks: [], stores: stores, exits: [], steps: [], seen: [], made: [], memory: [], touched: [], busy: [], budget: 160, fold: -1, gate: -1, traps: [], broad: false, checks: [], refs: [], folds: [], carries: [], puts: [], pairs: [], owners: [], solid: [], small: [], turns: [], grows: [] }
+  p.back = within(g, p, g.preds[h][0]) ? 0 : 1
+  let last = g.preds[h][p.back]
+  if (!counted(g, p, h)) {
+    p.rest = 0
+    while (last != h && g.first[last] == g.last[last] && g.preds[last].length == 1) { last = g.preds[last][0] }
+    if (!graph.above(g, last, g.preds[h][p.back]) || !counted(g, p, last)) {
+      p.index = -1
+      return p
+    }
+  }
+  for (const b of blocks) {
+    p.masks.push(-1)
+    if (b != p.test && g.s1[b] >= 0 && within(g, p, g.s0[b]) != within(g, p, g.s1[b])) { p.exits.push(b) }
+    if (g.s0[b] < 0 || !within(g, p, g.s0[b]) && (g.s1[b] < 0 || !within(g, p, g.s1[b]))) { p.index = -1 }
+  }
+  if (p.limit >= 0 && !late(g, p, p.limit)) { p.index = -1 }
+  return p
+}
+
+function loop(mut g: graph.Graph, h: int, blocks: int[], stores: int[], bytes: bool, whole: bool, arm: bool) {
+  if (g.preds[h].length != 2) { return }
+  let p = shaped(g, h, blocks, stores, bytes, arm)
+  if (p.index < 0) { return }
+  const entry = g.preds[h][1 - p.back]
+  if (g.op[g.last[entry]] != graph.JUMP) { return }
+  let fine = (!bytes || !whole && stores.length == 0) && fill(g, p)
+  if (!fine && bytes) {
+    p = shaped(g, h, blocks, stores, false, arm)
+    fine = fill(g, p)
+  }
+  if (!fine) { return }
+  const made = graph.node(g, graph.LANES, graph.VOID, -1, -1, g.packs.length, g.at[g.last[p.test]])
+  const from = g.pool.length
+  for (const id of read(p)) {
+    if (id >= 0 && !select.cheap(g.op[id]) && fixed(g, p, id)) { g.pool.push(id) }
+  }
+  g.x[made] = from
+  g.k[made] = g.pool.length - from
+  graph.before(g, g.last[entry], made)
+  g.packs.push(p)
+}
+
+function read(p: Pack): int[] {
+  let out: int[] = [p.limit]
+  for (const ids of [p.owners, p.solid, p.small]) {
+    for (const id of ids) { out.push(id) }
+  }
+  for (const s of p.steps) {
+    if (s.op == graph.PARAM) { out.push(s.n) }
+  }
+  for (const c of p.checks) {
+    out.push(c.at.term)
+    out.push(c.holder)
+    out.push(c.length)
+  }
+  for (const r of p.refs) {
+    out.push(r.at.term)
+    out.push(r.base)
+  }
+  for (const grow of p.grows) { out.push(grow.length) }
+  return out
+}
+
+function run(mut g: graph.Graph, arm: bool) {
+  let heads: int[] = []
+  for (const b of g.order) {
+    if (g.head[b] == b) { heads.push(b) }
+  }
+  if (heads.length == 0) { return }
+  let outer: int[] = []
+  for (const h of heads) {
+    if (g.over[h] >= 0) { outer.push(g.over[h]) }
+  }
+  for (const h of heads) {
+    if (outer.indexOf(h) < 0) { candidate(g, h, arm) }
+  }
+}
+
+function settable(g: graph.Graph, id: int): bool {
+  const size = g.f[id] & 15
+  if (g.b[id] < 0) { return false }
+  if (simplify.outside(g, id)) { return true }
+  return (g.f[id] >> graph.CLASS & 255) == graph.ITEM && size == 3
+}
+
+function candidate(mut g: graph.Graph, h: int, arm: bool) {
+  let blocks: int[] = []
+  let stores: int[] = []
+  let bytes = false
+  let whole = false
+  let work: int[] = [h]
+  let ranks: int[] = []
+  while (work.length > 0) {
+    const b = work[work.length - 1]
+    work.pop()
+    if (ranks.indexOf(g.rank[b]) >= 0) { continue }
+    if (ranks.length >= 24) { return }
+    ranks.push(g.rank[b])
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      const op = g.op[id]
+      if (op == graph.STORE) {
+        if (!settable(g, id)) { return }
+      } else if (op == graph.LOAD) {
+        if ((g.f[id] & 15) == 0 && !simplify.outside(g, id)) { bytes = true } else if (g.b[id] >= 0) { whole = true }
+      } else if (op == graph.PUSH) {
+        if (g.n[id] != 0) { return }
+      } else if (op > graph.STORE && op < graph.JUMP && op != graph.COLD || op == graph.DIV || op == graph.REM || op == graph.HIGH || op == graph.SHIGH || op > graph.BRANCH) { return }
+    }
+    for (const to of [g.s0[b], g.s1[b]]) {
+      if (to >= 0 && g.head[to] == h) { work.push(to) }
+    }
+  }
+  registers.order(ranks)
+  for (const r of ranks) {
+    const b = g.order[r]
+    blocks.push(b)
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      if (g.op[id] == graph.STORE || g.op[id] == graph.PUSH) { stores.push(id) }
+    }
+  }
+  loop(g, h, blocks, stores, bytes, whole, arm)
+}
+
+type Fit = {
+  ready: bool,
+  wide: bool,
+  stays: bool[],
+  ways: int,
+  regs: int[],
+  sums: int[],
+  jumps: int[],
+  backs: int[],
+  lows: int[],
+  zero: int,
+  x: int,
+  y: int,
+  z: int,
+  w: int,
+  free: int[]
+}
+
+type Frame = { p: Pack, index: int, end: int, count: int, spare: int, bases: int[], keep: int[], done: int }
+
+const MOVE = 0x216f
+const KEEP = 0x217f
+const SAME_BITS = 0x116f
+const EXCLUSIVE = 0x11ef
+const JOIN = 0x11eb
+const MEET = 0x11db
+const EXCEPT = 0x11df
+const PLUS = 0x11d4
+const MINUS = 0x11fb
+const SHUFFLE = 0x1170
+const LEVEL = 3
+const SHORT = 8
+
+function legacy(mut a: schema.Code, code: int, reg: int, rm: int) {
+  const lead = code >> 12 & 3
+  if (lead > 0) { a.stage.push(lead == 1 ? 0x66 : lead == 2 ? 0xf3 : 0xf2) }
+  const rex = (reg >> 3) << 2 | rm >> 3
+  if (rex != 0) { a.stage.push(0x40 | rex) }
+  a.stage.push(0x0f)
+  a.stage.push(code & 255)
+}
+
+function extended(mut a: schema.Code, code: int, reg: int, mid: int, rm: int, index: int) {
+  a.stage.push(0xc4)
+  a.stage.push((reg < 8 ? 0x80 : 0) | (index < 8 ? 0x40 : 0) | (rm < 8 ? 0x20 : 0) | code >> 8 & 15)
+  a.stage.push((15 - mid) << 3 | 4 | code >> 12 & 3)
+  a.stage.push(code & 255)
+}
+
+function single(mut a: schema.Code, wide: bool, code: int, to: int, from: int) {
+  if (wide) { extended(a, code, to, 0, from, 0) } else { legacy(a, code, to, from) }
+  a.stage.push(0xc0 | (to & 7) << 3 | from & 7)
+}
+
+function copy(mut a: schema.Code, wide: bool, to: int, from: int) {
+  if (to != from) { single(a, wide, SAME_BITS, to, from) }
+}
+
+function three(mut a: schema.Code, f: Fit, code: int, to: int, x: int, y: int) {
+  if (f.wide) {
+    extended(a, code, to, x, y, 0)
+    a.stage.push(0xc0 | (to & 7) << 3 | y & 7)
+  } else if (to == y && to != x) {
+    copy(a, false, f.x, x)
+    single(a, false, code, f.x, y)
+    copy(a, false, to, f.x)
+  } else {
+    copy(a, false, to, x)
+    single(a, false, code, to, y)
+  }
+}
+
+function shifted(mut a: schema.Code, f: Fit, digit: int, to: int, from: int, by: int) {
+  if (f.wide) {
+    extended(a, 0x1173, 0, to, from, 0)
+    a.stage.push(0xc0 | digit << 3 | from & 7)
+  } else {
+    copy(a, false, to, from)
+    legacy(a, 0x1173, 0, to)
+    a.stage.push(0xc0 | digit << 3 | to & 7)
+  }
+  a.stage.push(by)
+}
+
+function memory(mut a: schema.Code, wide: bool, code: int, reg: int, base: int, index: int, scale: int, disp: int) {
+  if (wide) {
+    extended(a, code, reg, 0, base, index < 0 ? 0 : index)
+  } else {
+    a.stage.push(0xf3)
+    intelCode.prefix(a, false, reg, base, index, false)
+    a.stage.push(0x0f)
+    a.stage.push(code & 255)
+  }
+  intelCode.operand(a, reg, base, index, scale, disp)
+}
+
+function greater(mut a: schema.Code, f: Fit, to: int, x: int, y: int) {
+  if (f.wide) {
+    three(a, f, 0x1237, to, x, y)
+    return
+  }
+  copy(a, false, f.y, y)
+  single(a, false, MINUS, f.y, x)
+  single(a, false, EXCLUSIVE, f.y, y)
+  copy(a, false, f.x, y)
+  single(a, false, EXCLUSIVE, f.x, x)
+  single(a, false, EXCEPT, f.x, f.y)
+  single(a, false, EXCLUSIVE, f.x, y)
+  legacy(a, 0x1172, 0, f.x)
+  a.stage.push(0xe0 | f.x & 7)
+  a.stage.push(31)
+  single(a, false, SHUFFLE, to, f.x)
+  a.stage.push(0xf5)
+}
+
+function picked(mut a: schema.Code, f: Fit, to: int, mask: int, x: int, y: int) {
+  if (f.wide) {
+    three(a, f, 0x134c, to, y, x)
+    a.stage.push(mask << 4)
+  } else {
+    copy(a, false, f.x, x)
+    single(a, false, EXCLUSIVE, f.x, y)
+    single(a, false, MEET, f.x, mask)
+    copy(a, false, to, y)
+    single(a, false, EXCLUSIVE, to, f.x)
+  }
+}
+
+function product(mut a: schema.Code, f: Fit, to: int, x: int, y: int, small: bool) {
+  shifted(a, f, 2, f.x, x, 32)
+  three(a, f, 0x11f4, f.x, f.x, y)
+  if (!small) {
+    shifted(a, f, 2, f.y, y, 32)
+    three(a, f, 0x11f4, f.y, f.y, x)
+    three(a, f, PLUS, f.x, f.x, f.y)
+  }
+  shifted(a, f, 6, f.x, f.x, 32)
+  if (!f.wide && to == y) { three(a, f, 0x11f4, to, y, x) } else { three(a, f, 0x11f4, to, x, y) }
+  three(a, f, PLUS, to, to, f.x)
+}
+
+function combine(mut a: schema.Code, f: Fit, fold: Fold, to: int, from: int) {
+  if (fold.op == graph.MUL) {
+    product(a, f, to, to, from, false)
+  } else if (fold.op == graph.GT || fold.op == graph.LT) {
+    greater(a, f, f.z, fold.op == graph.GT ? to : from, fold.op == graph.GT ? from : to)
+    picked(a, f, to, f.z, to, from)
+  } else {
+    three(a, f, simple(fold.op), to, to, from)
+  }
+}
+
+function simple(op: int): int {
+  switch (op) {
+    case graph.ADD:
+      return PLUS
+    case graph.SUB:
+      return MINUS
+    case graph.AND:
+      return MEET
+    case graph.OR:
+      return JOIN
+    case graph.XOR:
+      return EXCLUSIVE
+    case WITHOUT:
+      return EXCEPT
+    case graph.FADD:
+      return 0x1158
+    case graph.FSUB:
+      return 0x115c
+    case graph.FMUL:
+      return 0x1159
+    case graph.FDIV:
+      return 0x115e
+    case MINIMUM:
+      return 0x115d
+    case MAXIMUM:
+      return 0x115f
+  }
+  return 0
+}
+
+function crossed(mut a: schema.Code, code: int, x: int, r: int) {
+  a.stage.push(0xc4)
+  a.stage.push((x < 8 ? 0x80 : 0) | 0x40 | (r < 8 ? 0x20 : 0) | 1)
+  a.stage.push(0xf9)
+  a.stage.push(code)
+  a.stage.push(0xc0 | (x & 7) << 3 | r & 7)
+}
+
+function spread(mut a: schema.Code, wide: bool, bytes: bool, reg: int, from: int) {
+  if (wide) { crossed(a, 0x6e, reg, from) } else { intelCode.unbits(a, from, reg) }
+  if (wide) {
+    single(a, true, bytes ? 0x1278 : 0x1259, reg, reg)
+  } else if (bytes) {
+    single(a, false, 0x1160, reg, reg)
+    single(a, false, 0x1161, reg, reg)
+    single(a, false, SHUFFLE, reg, reg)
+    a.stage.push(0)
+  } else {
+    single(a, false, 0x116c, reg, reg)
+  }
+}
+
+function lasting(op: int): bool {
+  return op == graph.CONST || op == graph.PARAM || op == INDUCT
+}
+
+function kept(p: Pack, last: int[], many: int): bool[] {
+  let out: bool[] = []
+  for (const s of p.steps) { out.push(s.op == graph.PARAM || s.op == INDUCT) }
+  let left = many
+  for (const cheap of [false, true]) {
+    for (let i = 0; i < p.steps.length; i += 1) {
+      const s = p.steps[i]
+      if (s.op != graph.CONST || last[i] < 0 || (s.n == 0 || s.n == -1) != cheap || left == 0) { continue }
+      out[i] = true
+      left -= 1
+    }
+  }
+  return out
+}
+
+function used(p: Pack): int[] {
+  let last: int[] = []
+  for (let i = 0; i < p.steps.length; i += 1) { last.push(-1) }
+  const end = p.steps.length
+  if (p.gate >= 0) { last[p.gate] = end }
+  for (const f of p.folds) { last[f.value] = end }
+  for (const c of p.carries) { last[c.value] = end }
+  for (const s of p.puts) {
+    last[s.value] = end
+    if (s.order >= 0) { last[s.order] = end }
+  }
+  for (let i = end - 1; i >= 0; i -= 1) {
+    if (last[i] < 0) { continue }
+    const s = p.steps[i]
+    for (const from of [s.a, s.b, s.c]) {
+      if (from >= 0 && last[from] < 0) { last[from] = i }
+    }
+  }
+  return last
+}
+
+function draw(mut f: Fit): int {
+  if (f.free.length == 0) {
+    f.ready = false
+    return 0
+  }
+  const r = f.free[f.free.length - 1]
+  f.free.pop()
+  return r
+}
+
+function fitted(p: Pack, last: int[], free: int[], wide: bool, ways: int, many: int): Fit {
+  const stays = kept(p, last, many)
+  let f: Fit = { ready: true, wide: wide, stays: stays, ways: ways, regs: [], sums: [], jumps: [], backs: [], lows: [], zero: -1, x: 0, y: 0, z: 0, w: 0, free: free }
+  if (!wide && p.broad) { f.ready = false }
+  f.x = draw(f)
+  f.y = draw(f)
+  f.z = draw(f)
+  f.w = draw(f)
+  for (let i = 0; i < p.steps.length; i += 1) {
+    const s = p.steps[i]
+    if (!wide && last[i] >= 0 && s.op == graph.MUL) { f.ready = false }
+    f.regs.push(last[i] >= 0 && stays[i] ? draw(f) : -1)
+    f.jumps.push(last[i] >= 0 && s.op == INDUCT ? draw(f) : -1)
+  }
+  for (const fold of p.folds) {
+    for (let k = 0; k < ways; k += 1) { f.sums.push(draw(f)) }
+    f.lows.push(fold.low == 0 ? -1 : draw(f))
+    f.lows.push(fold.low == 0 ? -1 : draw(f))
+    if (!wide && (fold.op == graph.MUL || fold.op == graph.GT || fold.op == graph.LT)) { f.ready = false }
+    if (p.bytes && f.zero < 0) { f.zero = draw(f) }
+  }
+  for (let i = 0; i < p.carries.length; i += 1) { f.backs.push(draw(f)) }
+  for (let i = 0; i < p.steps.length; i += 1) {
+    if (last[i] < 0 || f.regs[i] >= 0) { continue }
+    const s = p.steps[i]
+    let gone: int[] = []
+    for (const from of [s.a, s.b, s.c]) {
+      if (from >= 0 && last[from] == i && !stays[from] && gone.indexOf(from) < 0) {
+        gone.push(from)
+        f.free.push(f.regs[from])
+      }
+    }
+    f.regs[i] = draw(f)
+  }
+  return f
+}
+
+function thin(f: Fit): Fit {
+  let out = f
+  out.wide = false
+  return out
+}
+
+function held(e: intelCode.Emit, id: int): bool {
+  return e.plan.reg[id] >= intelCode.FIRST
+}
+
+function steady(mut a: schema.Code, f: Fit, bytes: bool, r: int, n: int) {
+  if (n == 0) {
+    three(a, f, EXCLUSIVE, r, r, r)
+  } else if (n == -1) {
+    three(a, f, 0x1176, r, r, r)
+  } else {
+    x64.constant(a, 11, bytes ? n & 255 : n)
+    spread(a, f.wide, bytes, r, 11)
+  }
+}
+
+function begin(mut a: schema.Code, e: intelCode.Emit, p: Pack, f: Fit, last: int[]) {
+  const wide = f.wide
+  const lanes = p.bytes ? 1 : wide ? 4 : 2
+  for (let i = 0; i < p.steps.length; i += 1) {
+    const s = p.steps[i]
+    const r = f.regs[i]
+    if (last[i] < 0 || !f.stays[i]) { continue }
+    if (s.op == graph.CONST) {
+      steady(a, f, p.bytes, r, s.n)
+      continue
+    }
+    if (s.op == graph.PARAM && held(e, s.n)) {
+      const x = e.plan.reg[s.n] - intelCode.FIRST
+      if (wide) {
+        single(a, true, 0x1259, r, x)
+      } else {
+        copy(a, false, r, x)
+        single(a, false, 0x116c, r, r)
+      }
+      continue
+    }
+    spread(a, wide, p.bytes, r, ahead(a, e, s.n))
+    if (s.op == INDUCT) {
+      const by = e.g.m[coming(e.g, p, s.n)]
+      x64.constant(a, 11, by)
+      spread(a, wide, false, f.x, 11)
+      shifted(a, f, 7, f.x, f.x, 8)
+      if (wide) {
+        x64.constant(a, 11, by * 2)
+        spread(a, true, false, f.y, 11)
+        extended(a, 0x1346, f.y, f.y, f.y, 0)
+        a.stage.push(0xc0 | (f.y & 7) << 3 | f.y & 7)
+        a.stage.push(8)
+        three(a, f, PLUS, f.x, f.x, f.y)
+      }
+      three(a, f, PLUS, r, r, f.x)
+      x64.constant(a, 11, by * lanes)
+      spread(a, wide, false, f.jumps[i], 11)
+    }
+  }
+  for (let k = 0; k < p.folds.length; k += 1) {
+    const fold = p.folds[k]
+    if (fold.low != 0) {
+      x64.constant(a, 11, 0 - fold.low & 255)
+      spread(a, wide, true, f.lows[2 * k], 11)
+      x64.constant(a, 11, fold.low * 8)
+      spread(a, wide, false, f.lows[2 * k + 1], 11)
+    }
+    for (let j = 0; j < f.ways; j += 1) {
+      const r = f.sums[k * f.ways + j]
+      if (j > 0) {
+        copy(a, wide, r, f.sums[k * f.ways])
+      } else if (fold.op == graph.GT || fold.op == graph.LT) {
+        spread(a, wide, false, r, intelCode.register(a, e, fold.phi, 11))
+      } else if (fold.op == graph.MUL) {
+        x64.constant(a, 11, 1)
+        spread(a, wide, false, r, 11)
+      } else {
+        three(a, f, fold.op == graph.AND ? 0x1176 : EXCLUSIVE, r, r, r)
+      }
+    }
+  }
+  if (f.zero >= 0) { three(a, f, EXCLUSIVE, f.zero, f.zero, f.zero) }
+  for (let k = 0; k < p.carries.length; k += 1) {
+    const c = p.carries[k]
+    if (held(e, c.phi)) {
+      const x = e.plan.reg[c.phi] - intelCode.FIRST
+      if (wide) { crossed(a, 0x7e, x, 11) } else { intelCode.bits(a, x, 11) }
+    } else { intelCode.into(a, e, c.phi, 11) }
+    if (c.mask) { x64.pair(a, 0x1f7, 3, 11) }
+    spread(a, wide, p.bytes, f.backs[k], 11)
+  }
+}
+
+function spot(mut a: schema.Code, mut e: intelCode.Emit, t: Frame, wide: bool, code: int, reg: int, ref: int, turn: int) {
+  const r = t.p.refs[ref]
+  const disp = r.disp + (turn << r.size)
+  if (r.native >= 0) { intelCode.line(a, e, r.native) }
+  if (r.real) {
+    if (wide) { narrowed(a, code, reg, t.bases[ref], t.index) } else {
+      intelCode.prefix(a, false, reg, t.bases[ref], t.index, false)
+      x64.out(a, code == MOVE ? 0x15a0f : 0x1130f)
+    }
+    intelCode.operand(a, reg, t.bases[ref], t.index, 2, disp)
+  } else if (r.native >= 0 && code == MOVE && r.size < 3) {
+    memory(a, wide, r.size == 1 ? 0x1234 : 0x1235, reg, t.bases[ref], t.index, r.size, disp)
+  } else if (r.base < 0) {
+    memory(a, wide, code, reg, t.index, -1, 0, disp)
+  } else {
+    memory(a, wide, code, reg, t.bases[ref], t.index, t.p.by == 8 ? 0 : r.size, disp)
+  }
+}
+
+function narrowed(mut a: schema.Code, code: int, reg: int, base: int, index: int) {
+  a.stage.push(0xc4)
+  a.stage.push((reg < 8 ? 0x80 : 0) | (index < 8 ? 0x40 : 0) | (base < 8 ? 0x20 : 0) | 1)
+  a.stage.push(code == MOVE ? 0x7c : 0x78)
+  a.stage.push(code == MOVE ? 0x5a : 0x11)
+}
+
+function short(mut a: schema.Code, code: int, reg: int, mid: int, rm: int, index: int) {
+  a.stage.push(0xc4)
+  a.stage.push((reg < 8 ? 0x80 : 0) | (index < 8 ? 0x40 : 0) | (rm < 8 ? 0x20 : 0) | code >> 8 & 15)
+  a.stage.push((15 - mid) << 3 | code >> 12 & 3)
+  a.stage.push(code & 255)
+}
+
+function lessened(mut a: schema.Code, mut e: intelCode.Emit, t: Frame, f: Fit, put: Put, turn: int) {
+  const r = t.p.refs[put.ref]
+  let from = f.regs[put.value]
+  if (put.order >= 0) {
+    three(a, f, 0x1200, f.x, from, f.regs[put.order])
+    from = f.x
+  }
+  single(a, true, 0x1339, from, f.y)
+  a.stage.push(1)
+  short(a, r.size == 0 ? 0x1161 : r.size == 1 ? 0x1162 : 0x01c6, f.x, from, f.y, 0)
+  a.stage.push(0xc0 | (f.x & 7) << 3 | f.y & 7)
+  if (r.size == 2) { a.stage.push(0x88) }
+  intelCode.line(a, e, r.native)
+  short(a, r.size == 0 ? 0x117e : r.size == 1 ? 0x11d6 : 0x0111, f.x, 0, t.bases[put.ref], t.index)
+  intelCode.operand(a, f.x, t.bases[put.ref], t.index, r.size, r.disp + (turn << r.size))
+}
+
+function lay(mut a: schema.Code, mut e: intelCode.Emit, t: Frame, f: Fit, i: int, turn: int) {
+  const p = t.p
+  const s = p.steps[i]
+  const r = f.regs[i]
+  const x = s.a < 0 ? -1 : f.regs[s.a]
+  const y = s.b < 0 ? -1 : f.regs[s.b]
+  switch (s.op) {
+    case graph.CONST:
+      steady(a, f, p.bytes, r, s.n)
+    case graph.LOAD:
+      if (p.bytes || p.refs[s.n].size > 0) {
+        spot(a, e, t, f.wide, MOVE, r, s.n, turn)
+      } else {
+        octets(a, e, t, f, r, s.n, turn)
+      }
+    case graph.MUL:
+      const n = p.steps[s.b].n
+      product(a, f, r, x, y, p.steps[s.b].op == graph.CONST && n >= 0 && n <= 0xffffffff)
+    case graph.SHL:
+      shifted(a, f, 6, r, x, s.n)
+    case graph.USHR:
+      shifted(a, f, 2, r, x, s.n)
+    case graph.NOT:
+      three(a, f, EXCLUSIVE, r, x, y)
+    case graph.FSQRT:
+      single(a, f.wide, 0x1151, r, x)
+    case graph.TRUNC:
+      single(a, true, 0x11e6, r, x)
+      single(a, true, 0x1225, r, r)
+    case LEVELED:
+      single(a, true, 0x1309, r, x)
+      a.stage.push(s.n == 1 ? 9 : s.n == 3 ? 10 : 11)
+    case graph.FCMP:
+      if (f.wide) {
+        three(a, f, 0x11c2, r, x, y)
+      } else {
+        copy(a, false, f.x, x)
+        single(a, false, 0x11c2, f.x, y)
+      }
+      a.stage.push(s.n)
+      if (!f.wide) { copy(a, false, r, f.x) }
+    case graph.EQ:
+      if (p.bytes) {
+        three(a, f, 0x1174, r, x, y)
+      } else if (f.wide) {
+        three(a, f, 0x1229, r, x, y)
+      } else {
+        three(a, f, 0x1176, f.y, x, y)
+        single(a, false, SHUFFLE, f.x, f.y)
+        a.stage.push(0xb1)
+        copy(a, false, r, f.y)
+        single(a, false, MEET, r, f.x)
+      }
+    case graph.GT:
+      greater(a, f, r, x, y)
+    case graph.GE:
+      three(a, f, 0x11de, f.y, x, y)
+      three(a, f, 0x1174, r, f.y, x)
+    case RANGE:
+      ranges(a, f, r, x, y, s.c < 0 ? -1 : f.regs[s.c], s.n)
+    case PICK:
+      picked(a, f, r, x, y, f.regs[s.c])
+    case SPLICE:
+      splice(a, f, r, f.backs[carry(p, s.n)], x, p.bytes ? 1 : 8)
+    default:
+      if (p.bytes && (s.op == graph.ADD || s.op == graph.SUB)) {
+        three(a, f, s.op == graph.ADD ? 0x11fc : 0x11f8, r, x, y)
+      } else {
+        three(a, f, simple(s.op), r, x, y)
+      }
+  }
+}
+
+function octets(mut a: schema.Code, mut e: intelCode.Emit, t: Frame, f: Fit, to: int, ref: int, turn: int) {
+  if (f.wide) {
+    spot(a, e, t, true, 0x1232, to, ref, turn)
+    return
+  }
+  if (t.p.refs[ref].native >= 0) { intelCode.line(a, e, t.p.refs[ref].native) }
+  const base = t.bases[ref]
+  intelCode.prefix(a, false, 11, base, t.index, false)
+  x64.out(a, 0x1b70f)
+  intelCode.operand(a, 11, base, t.index, 0, t.p.refs[ref].disp + turn)
+  intelCode.unbits(a, 11, to)
+  single(a, false, EXCLUSIVE, f.y, f.y)
+  single(a, false, 0x1160, to, f.y)
+  single(a, false, 0x1161, to, f.y)
+  single(a, false, 0x1162, to, f.y)
+}
+
+function carry(p: Pack, phi: int): int {
+  let at = 0
+  while (p.carries[at].phi != phi) { at += 1 }
+  return at
+}
+
+function ranges(mut a: schema.Code, f: Fit, to: int, x: int, first: int, width: int, form: int) {
+  const low = form & 255
+  const high = form >> 8
+  if (low == high) {
+    three(a, f, 0x1174, to, x, first)
+    return
+  }
+  if (width < 0) {
+    three(a, f, low == 0 ? 0x11da : 0x11de, f.y, x, first)
+    three(a, f, 0x1174, to, f.y, x)
+    return
+  }
+  three(a, f, 0x11f8, f.z, x, first)
+  three(a, f, 0x11da, f.y, f.z, width)
+  three(a, f, 0x1174, to, f.y, f.z)
+}
+
+function splice(mut a: schema.Code, f: Fit, to: int, back: int, now: int, size: int) {
+  if (f.wide) {
+    three(a, f, 0x1346, f.x, back, now)
+    a.stage.push(0x21)
+    three(a, f, 0x130f, to, now, f.x)
+    a.stage.push(16 - size)
+  } else {
+    shifted(a, f, 3, f.x, back, 16 - size)
+    shifted(a, f, 7, f.y, now, size)
+    single(a, false, JOIN, f.x, f.y)
+    copy(a, false, to, f.x)
+  }
+}
+
+function packed(mut a: schema.Code, mut e: intelCode.Emit, t: Frame, f: Fit, last: int[]) {
+  const p = t.p
+  const lanes = p.bytes ? f.wide ? 32 : 16 : f.wide ? 4 : 2
+  const top = assembly.fresh(a, 2)
+  begin(a, e, p, f, last)
+  x64.pair(a, 0x189, t.index, t.count)
+  const jump = lanes * f.ways * p.by
+  x64.immediate(a, 0x83, 5, x64.cell(x64.REG, t.end), jump - 1 + p.rest)
+  intelCode.mark(a, e, top)
+  for (let j = 0; j < f.ways; j += 1) {
+    for (let i = 0; i < p.steps.length; i += 1) {
+      if (last[i] >= 0 && !f.stays[i]) { lay(a, e, t, f, i, j * lanes) }
+      if (i == p.gate) {
+        single(a, f.wide, 0x11d7, 11, f.regs[i])
+        x64.pair(a, 0x185, 11, 11)
+        intelCode.branch(a, e, 5, top + 1)
+      }
+    }
+    for (const s of p.puts) {
+      const real = p.refs[s.ref].real
+      if (p.refs[s.ref].native >= 0 && p.refs[s.ref].size < 3 && !real) {
+        lessened(a, e, t, f, s, j * lanes)
+        continue
+      }
+      if (real) { single(a, f.wide, 0x115a, f.x, f.regs[s.value]) }
+      spot(a, e, t, f.wide, KEEP, real ? f.x : f.regs[s.value], s.ref, j * lanes)
+    }
+    for (let k = 0; k < p.folds.length; k += 1) {
+      const fold = p.folds[k]
+      let from = f.regs[fold.value]
+      const to = f.sums[k * f.ways + j]
+      if (p.bytes) {
+        if (fold.low != 0) {
+          three(a, f, 0x11fc, f.x, from, f.lows[2 * k])
+          from = f.x
+          three(a, f, PLUS, to, to, f.lows[2 * k + 1])
+        }
+        three(a, f, 0x11f6, f.y, from, f.zero)
+        three(a, f, PLUS, to, to, f.y)
+      } else if (fold.minus) {
+        three(a, f, MINUS, to, to, from)
+      } else {
+        combine(a, f, fold, to, from)
+      }
+    }
+    for (let k = 0; k < p.carries.length; k += 1) { copy(a, f.wide, f.backs[k], f.regs[p.carries[k].value]) }
+    for (let i = 0; i < p.steps.length; i += 1) {
+      if (f.jumps[i] >= 0) { three(a, f, PLUS, f.regs[i], f.regs[i], f.jumps[i]) }
+    }
+  }
+  x64.immediate(a, 0x83, 0, x64.cell(x64.REG, t.index), jump)
+  x64.pair(a, 0x139, t.end, t.index)
+  intelCode.branch(a, e, 12, top)
+  intelCode.mark(a, e, top + 1)
+  finish(a, e, t, f)
+}
+
+function finish(mut a: schema.Code, e: intelCode.Emit, t: Frame, f: Fit) {
+  const p = t.p
+  const low = thin(f)
+  for (let k = 0; k < p.folds.length; k += 1) {
+    const sum = f.sums[k * f.ways]
+    for (let j = 1; j < f.ways; j += 1) { combine(a, f, p.folds[k], sum, f.sums[k * f.ways + j]) }
+    if (f.wide) {
+      single(a, true, 0x1339, sum, f.w)
+      a.stage.push(1)
+      combine(a, f, p.folds[k], sum, f.w)
+    }
+  }
+  if (f.wide) {
+    for (const back of f.backs) {
+      single(a, true, 0x1339, back, back)
+      a.stage.push(1)
+    }
+    x64.out(a, 0x177f8c5)
+  }
+  for (let k = 0; k < p.folds.length; k += 1) {
+    const fold = p.folds[k]
+    const sum = f.sums[k * f.ways]
+    single(a, false, SHUFFLE, f.w, sum)
+    a.stage.push(0x4e)
+    combine(a, low, fold, sum, f.w)
+    intelCode.bits(a, sum, 11)
+    if (p.bytes && fold.minus) { x64.pair(a, 0x1f7, 3, 11) }
+    if (fold.op != graph.GT && fold.op != graph.LT) {
+      const code = fold.op == graph.MUL ? 0x1af0f : fold.op == graph.ADD ? 0x103 : fold.op == graph.AND ? 0x123 : fold.op == graph.OR ? 0x10b : 0x133
+      x64.form(a, code, 11, intelCode.cell(e, fold.phi))
+    }
+    give(a, e, fold.phi)
+  }
+  for (let k = 0; k < p.carries.length; k += 1) {
+    const c = p.carries[k]
+    single(a, false, SHUFFLE, f.x, f.backs[k])
+    a.stage.push(0xee)
+    intelCode.bits(a, f.x, 11)
+    if (p.bytes || c.mask) {
+      x64.pair(a, 0x1c1, 5, 11)
+      a.stage.push(c.mask ? 63 : 56)
+    }
+    give(a, e, c.phi)
+  }
+  for (const grow of p.grows) {
+    x64.pair(a, 0x189, t.index, t.spare)
+    x64.pair(a, 0x129, t.count, t.spare)
+    if (p.by == 8) {
+      x64.pair(a, 0x1c1, 7, t.spare)
+      a.stage.push(3)
+    }
+    x64.move(a, 0x101, t.spare, traced(a, e, p, p.refs[grow.ref].base), layout.LENGTH)
+    if (grow.length >= 0) { x64.form(a, 0x101, t.spare, intelCode.cell(e, grow.length)) }
+  }
+  for (const phi of p.turns) {
+    x64.pair(a, 0x189, t.index, 11)
+    x64.pair(a, 0x129, t.count, 11)
+    if (p.by == 8) {
+      x64.pair(a, 0x1c1, 7, 11)
+      a.stage.push(3)
+    }
+    x64.pair(a, 0x169, 11, 11)
+    x64.imm(a, e.g.m[coming(e.g, p, phi)], 4)
+    x64.form(a, 0x101, 11, intelCode.cell(e, phi))
+  }
+}
+
+function give(mut a: schema.Code, e: intelCode.Emit, id: int) {
+  if (held(e, id)) {
+    intelCode.unbits(a, 11, e.plan.reg[id] - intelCode.FIRST)
+  } else if (e.plan.reg[id] >= 0) {
+    x64.pair(a, 0x189, 11, e.plan.reg[id])
+  } else {
+    intelCode.finish(a, e, id, 11)
+  }
+}
+
+function ahead(mut a: schema.Code, e: intelCode.Emit, id: int): int {
+  if (e.g.op[id] == graph.HEAP || !select.cheap(e.g.op[id])) { return intelCode.register(a, e, id, 11) }
+  intelCode.into(a, e, id, 11)
+  return 11
+}
+
+function traced(mut a: schema.Code, e: intelCode.Emit, p: Pack, id: int): int {
+  const op = e.g.op[id]
+  if (op == graph.PHI || fixed(e.g, p, id)) { return ahead(a, e, id) }
+  if (op == graph.COLD) { return traced(a, e, p, e.g.c[id]) }
+  const base = traced(a, e, p, e.g.a[id])
+  if (op == graph.ADD) {
+    x64.move(a, 0x18d, 11, base, e.g.m[id])
+  } else {
+    x64.move(a, 0x18b, 11, base, e.g.n[id])
+  }
+  return 11
+}
+
+function term(mut a: schema.Code, e: intelCode.Emit, at: Place, reg: int) {
+  intelCode.into(a, e, at.term, reg)
+  if (at.shift > 0) {
+    x64.pair(a, 0x1c1, 4, reg)
+    a.stage.push(at.shift)
+  }
+}
+
+function checked(mut a: schema.Code, mut e: intelCode.Emit, t: Frame, c: Check) {
+  const p = t.p
+  const positive = e.g.op[p.start] == graph.CONST && e.g.n[p.start] >= 0
+  const direct = c.at.phi == p.index && p.by == 1 && c.at.term < 0 && c.at.plus == 0 && positive
+  if (!direct) {
+    intelCode.into(a, e, c.at.phi, t.spare)
+    if (c.at.term >= 0) {
+      term(a, e, c.at, 11)
+      x64.pair(a, 0x101, 11, t.spare)
+    }
+    if (c.at.plus != 0) { x64.immediate(a, 0x83, 0, x64.cell(x64.REG, t.spare), c.at.plus) }
+  }
+  let length = 11
+  if (c.length >= 0) {
+    length = traced(a, e, p, c.length)
+  } else if (c.holder >= 0) {
+    x64.move(a, 0x18b, 11, traced(a, e, p, c.holder), layout.LENGTH)
+  } else { x64.constant(a, 11, c.most) }
+  if (direct) {
+    x64.pair(a, 0x139, length, t.end)
+  } else {
+    x64.pair(a, 0x139, length, t.spare)
+    intelCode.branch(a, e, 7, t.done)
+    x64.pair(a, 0x101, t.count, t.spare)
+    x64.pair(a, 0x139, length, t.spare)
+  }
+  intelCode.branch(a, e, 7, t.done)
+}
+
+function based(mut a: schema.Code, e: intelCode.Emit, t: Frame, ref: int) {
+  const p = t.p
+  const r = p.refs[ref]
+  const to = t.bases[ref]
+  if (r.base < 0) { return }
+  if (p.grows.length > 0 && p.grows[0].ref == ref) {
+    const list = traced(a, e, p, r.base)
+    x64.move(a, 0x18b, to, list, layout.DATA)
+    x64.move(a, 0x18b, t.spare, list, layout.LENGTH)
+    if (p.by == 1) { x64.pair(a, 0x129, t.index, t.spare) }
+    intelCode.prefix(a, true, to, to, t.spare, false)
+    a.stage.push(0x8d)
+    intelCode.operand(a, to, to, t.spare, 3, 0)
+    if (p.by == 8) { x64.pair(a, 0x129, t.index, to) }
+    return
+  }
+  const other = r.at.phi != p.index
+  if (other) {
+    intelCode.into(a, e, r.at.phi, t.spare)
+    if (p.by == 1) { x64.pair(a, 0x129, t.index, t.spare) }
+  }
+  if (r.at.term >= 0) {
+    term(a, e, r.at, other ? 11 : t.spare)
+    if (other) { x64.pair(a, 0x101, 11, t.spare) }
+  }
+  const base = traced(a, e, p, r.base)
+  if (!other && r.at.term < 0) {
+    x64.pair(a, 0x189, base, to)
+    return
+  }
+  intelCode.prefix(a, true, to, base, t.spare, false)
+  a.stage.push(0x8d)
+  intelCode.operand(a, to, base, t.spare, r.size, 0)
+  if (p.by == 8) { x64.pair(a, 0x129, t.index, to) }
+}
+
+function reached(mut a: schema.Code, to: int, base: int, index: int, scale: int, disp: int) {
+  intelCode.prefix(a, true, to, base, index, false)
+  a.stage.push(0x8d)
+  intelCode.operand(a, to, base, index, scale, disp)
+}
+
+function separate(mut a: schema.Code, mut e: intelCode.Emit, t: Frame, two: Pair) {
+  const x = t.p.refs[two.out]
+  const y = t.p.refs[two.other]
+  if (x.size != y.size) {
+    const label = assembly.fresh(a, 2)
+    reached(a, t.spare, t.bases[two.out], t.index, x.size, x.disp)
+    reached(a, 11, t.bases[two.other], t.index, y.size, y.disp)
+    x64.pair(a, 0x139, 11, t.spare)
+    if (!two.strict && x.size < y.size) {
+      intelCode.branch(a, e, 6, label + 1)
+    } else {
+      intelCode.branch(a, e, 3, label)
+      reached(a, t.spare, t.spare, t.count, x.size, 0)
+      x64.pair(a, 0x139, 11, t.spare)
+      intelCode.branch(a, e, 7, t.done)
+      intelCode.branch(a, e, -1, label + 1)
+    }
+    intelCode.mark(a, e, label)
+    reached(a, 11, 11, t.count, y.size, 0)
+    x64.pair(a, 0x139, t.spare, 11)
+    intelCode.branch(a, e, 7, t.done)
+    intelCode.mark(a, e, label + 1)
+    return
+  }
+  x64.pair(a, 0x189, t.bases[two.out], t.spare)
+  if (y.base >= 0) { x64.pair(a, 0x129, t.bases[two.other], t.spare) }
+  x64.immediate(a, 0x83, 0, x64.cell(x64.REG, t.spare), x.disp - y.disp + (two.strict ? 31 : -1))
+  x64.immediate(a, 0x83, 7, x64.cell(x64.REG, t.spare), two.strict ? 63 : 31)
+  intelCode.branch(a, e, 2, t.done)
+}
+
+function bounded(mut a: schema.Code, mut e: intelCode.Emit, t: Frame, id: int, most: int) {
+  x64.immediate(a, 0x83, 7, x64.cell(x64.REG, ahead(a, e, id)), most)
+  intelCode.branch(a, e, 7, t.done)
+}
+
+function helped(mut a: schema.Code, mut e: intelCode.Emit, t: Frame, name: string, list: int, answer: int) {
+  const at = e.plan.from[t.p.head]
+  let keep: int[] = []
+  for (let r = 0; r < 31; r += 1) {
+    const early = r < 3 || r > 5 && r < 11 || r >= intelCode.FIRST
+    const mine = r == t.end || r == t.count || t.keep.indexOf(r - intelCode.FIRST) >= 0
+    if (early && (answer < 0 || r != e.plan.reg[answer]) && (mine || registers.held(e.plan, r, at))) { keep.push(r) }
+  }
+  const floor = a.depth
+  intelCall.hold(a, keep)
+  const from = traced(a, e, t.p, list)
+  let args = [x64.HEAP, from]
+  if (answer < 0) { args.push(t.spare) }
+  for (const r of args) { x64call.lay(a, x64.cell(x64.REG, r)) }
+  for (let i = args.length - 1; i >= 0; i -= 1) { intelCode.regain(a, intelCall.PASSED[i]) }
+  intelCode.line(a, e, t.p.grows[0].id)
+  x64call.direct(a, intelCall.entry(name))
+  if (answer >= 0) {
+    if (e.plan.reg[answer] >= 0) { x64.pair(a, 0x189, 0, e.plan.reg[answer]) } else { intelCode.finish(a, e, answer, 0) }
+  }
+  intelCall.regain(a, keep)
+  a.depth = floor
+}
+
+function roomy(mut a: schema.Code, mut e: intelCode.Emit, t: Frame) {
+  const p = t.p
+  const list = p.refs[p.grows[0].ref].base
+  const label = assembly.fresh(a, 2)
+  if (e.g.op[list] == graph.PHI && e.g.home[list] == p.head) {
+    x64.slim(a, 0x183, 7, traced(a, e, p, list), layout.SHARED)
+    a.stage.push(0)
+    intelCode.branch(a, e, 4, label)
+    helped(a, e, t, "rt_share.unique", list, list)
+    intelCode.mark(a, e, label)
+  }
+  const base = traced(a, e, p, list)
+  x64.move(a, 0x18b, t.spare, base, layout.LENGTH)
+  x64.pair(a, 0x101, t.count, t.spare)
+  x64.move(a, 0x13b, t.spare, base, layout.CAPACITY)
+  intelCode.branch(a, e, 14, label + 1)
+  helped(a, e, t, "rt_list.room", list, -1)
+  intelCode.mark(a, e, label + 1)
+}
+
+function guards(mut a: schema.Code, mut e: intelCode.Emit, t: Frame) {
+  const p = t.p
+  for (const id of p.solid) {
+    const base = traced(a, e, p, id)
+    x64.pair(a, 0x185, base, base)
+    intelCode.branch(a, e, 4, t.done)
+  }
+  for (const id of p.owners) {
+    x64.slim(a, 0x183, 7, traced(a, e, p, id), layout.SHARED)
+    a.stage.push(0)
+    intelCode.branch(a, e, 5, t.done)
+  }
+  if (p.by == 8) {
+    x64.pair(a, 0x1c1, 7, t.count)
+    a.stage.push(3)
+  }
+  for (const c of p.checks) { checked(a, e, t, c) }
+  for (const id of p.small) { bounded(a, e, t, id, 255) }
+  for (const c of p.carries) {
+    if (c.mask || p.bytes) { bounded(a, e, t, c.phi, c.mask ? 1 : 255) }
+  }
+  if (p.grows.length > 0) { roomy(a, e, t) }
+  for (let i = 0; i < p.refs.length; i += 1) { based(a, e, t, i) }
+  for (const two of p.pairs) { separate(a, e, t, two) }
+}
+
+function tested(mut a: schema.Code, mut e: intelCode.Emit, p: Pack, out: int, least: int) {
+  const g = e.g
+  const need = g.n[p.start] + least - p.extra
+  if (fixed(g, p, p.limit) || g.op[p.limit] != graph.LOAD) {
+    x64.immediate(a, 0x83, 7, x64.cell(x64.REG, traced(a, e, p, p.limit)), need)
+  } else {
+    const near = need < 128
+    x64.move(a, near ? 0x183 : 0x181, 7, traced(a, e, p, g.a[p.limit]), g.n[p.limit])
+    x64.imm(a, need, near ? 1 : 4)
+  }
+  intelCode.branch(a, e, 12, out)
+}
+
+function measured(mut a: schema.Code, mut e: intelCode.Emit, t: Frame, out: int, least: int, known: bool) {
+  const p = t.p
+  if (!known && p.limit >= 0 && p.extra == 0) {
+    const limit = traced(a, e, p, p.limit)
+    x64.pair(a, 0x189, limit, t.count)
+    x64.pair(a, 0x129, t.index, t.count)
+    if (p.by == 1) { intelCode.branch(a, e, 0, out) }
+    x64.immediate(a, 0x83, 7, x64.cell(x64.REG, t.count), least * p.by)
+    intelCode.branch(a, e, 12, out)
+    x64.pair(a, 0x189, limit, t.end)
+    return
+  }
+  if (p.limit < 0) {
+    x64.constant(a, t.end, p.most)
+  } else {
+    x64.pair(a, 0x189, traced(a, e, p, p.limit), t.end)
+  }
+  if (p.extra > 0) {
+    x64.immediate(a, 0x83, 0, x64.cell(x64.REG, t.end), p.extra)
+    if (!known) { intelCode.branch(a, e, 0, out) }
+  }
+  x64.pair(a, 0x189, t.end, t.count)
+  x64.pair(a, 0x129, t.index, t.count)
+  if (known) { return }
+  if (p.by == 1) { intelCode.branch(a, e, 0, out) }
+  x64.immediate(a, 0x83, 7, x64.cell(x64.REG, t.count), least * p.by)
+  intelCode.branch(a, e, 12, out)
+}
+
+function detected(mut a: schema.Code, mut e: intelCode.Emit, f: Fit, wide: int, narrow: int) {
+  x64.move(a, 0x183, 7, x64.HEAP, layout.VECTOR_LEVEL)
+  a.stage.push(0)
+  intelCode.branch(a, e, 5, narrow)
+  const keep = [f.x, f.y, f.z]
+  for (let r = 0; r < 3; r += 1) { intelCode.unbits(a, r, keep[r]) }
+  const ready = a.labels.length
+  x64avx.capabilities(a)
+  let stack = e.s
+  stack.marks.push(ready)
+  e.s = stack
+  x64.immediate(a, 0x83, 7, x64.cell(x64.REG, 0), LEVEL)
+  for (let r = 0; r < 3; r += 1) { intelCode.bits(a, keep[r], r) }
+  intelCode.branch(a, e, 13, wide)
+}
+
+function inside(e: intelCode.Emit, p: Pack): int {
+  const g = e.g
+  let regs = 0
+  for (const b of g.order) {
+    if (g.head[b] != p.head) { continue }
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      for (const from of [id, g.a[id], g.b[id], g.c[id]]) {
+        if (from >= 0 && e.plan.reg[from] >= 0) { regs = regs | 1 << e.plan.reg[from] }
+      }
+      for (let i = g.x[id]; i < g.x[id] + g.k[id]; i += 1) {
+        if (e.plan.reg[g.pool[i]] >= 0) { regs = regs | 1 << e.plan.reg[g.pool[i]] }
+      }
+    }
+  }
+  for (const id of read(p)) {
+    if (id >= 0 && e.plan.reg[id] >= 0) { regs = regs | 1 << e.plan.reg[id] }
+  }
+  return regs
+}
+
+function newest(g: graph.Graph, id: int): int {
+  return id < 0 ? id : apart.current(g, id)
+}
+
+function moving(g: graph.Graph, at: Place): Place {
+  return { phi: at.phi, term: newest(g, at.term), shift: at.shift, plus: at.plus }
+}
+
+function renewed(g: graph.Graph, old: Pack): Pack {
+  let p = old
+  p.start = newest(g, p.start)
+  p.limit = newest(g, p.limit)
+  for (let i = 0; i < p.steps.length; i += 1) {
+    if (p.steps[i].op == graph.PARAM) { p.steps[i].n = newest(g, p.steps[i].n) }
+  }
+  for (let i = 0; i < p.checks.length; i += 1) {
+    p.checks[i].at = moving(g, p.checks[i].at)
+    p.checks[i].holder = newest(g, p.checks[i].holder)
+    p.checks[i].length = newest(g, p.checks[i].length)
+  }
+  for (let i = 0; i < p.refs.length; i += 1) {
+    p.refs[i].at = moving(g, p.refs[i].at)
+    p.refs[i].base = newest(g, p.refs[i].base)
+  }
+  for (let i = 0; i < p.owners.length; i += 1) { p.owners[i] = newest(g, p.owners[i]) }
+  for (let i = 0; i < p.solid.length; i += 1) { p.solid[i] = newest(g, p.solid[i]) }
+  for (let i = 0; i < p.small.length; i += 1) { p.small[i] = newest(g, p.small[i]) }
+  return p
+}
+
+function attached(g: graph.Graph, p: Pack): bool {
+  for (const phi of p.turns) { if (g.home[phi] != p.head) { return false } }
+  for (const f of p.folds) { if (g.home[f.phi] != p.head) { return false } }
+  for (const c of p.carries) { if (g.home[c.phi] != p.head) { return false } }
+  return g.home[p.index] == p.head
+}
+
+function emit(mut a: schema.Code, mut e: intelCode.Emit, old: Pack) {
+  if (!attached(e.g, old)) { return }
+  const p = renewed(e.g, old)
+  const at = e.plan.from[p.head]
+  const index = e.plan.reg[p.index]
+  if (index < 0) { return }
+  let free: int[] = []
+  for (const r of intelCode.bank().early) {
+    if (!registers.held(e.plan, r, at)) { free.push(r) }
+  }
+  let xs: int[] = [15]
+  for (let r = 14; r >= 0; r = r - 1) {
+    if (!registers.held(e.plan, intelCode.FIRST + r, at)) { xs.push(r) }
+  }
+  let bases = 0
+  for (const r of p.refs) {
+    if (r.base >= 0) { bases += 1 }
+  }
+  let saved: int[] = []
+  let keep: int[] = []
+  for (const r of intelCode.bank().late) {
+    if (free.length < bases + 3 && (e.plan.used >> r & 1) != 0 && !registers.held(e.plan, r, at)) { free.push(r) }
+  }
+  const needed = inside(e, p)
+  const own = free.length
+  for (const bank of [intelCode.bank().late, intelCode.bank().early]) {
+    for (const r of bank) {
+      if (free.length >= bases + 3 || xs.length < 6) { break }
+      if ((needed >> r & 1) != 0 || free.indexOf(r) >= 0) { continue }
+      saved.push(r)
+      keep.push(xs[xs.length - 1])
+      xs.pop()
+      free.push(r)
+    }
+  }
+  if (free.length < bases + 3) { return }
+  const last = used(p)
+  const all = p.steps.length
+  let big = fitted(p, last, xs, true, p.bytes || p.gate >= 0 ? 1 : 2, all)
+  for (let many = all; !big.ready && many >= 0; many -= 1) { big = fitted(p, last, xs, true, 1, many) }
+  if (!big.ready) { return }
+  let small = fitted(p, last, xs, false, 1, all)
+  for (let many = all; !small.ready && !p.broad && many >= 0; many -= 1) { small = fitted(p, last, xs, false, 1, many) }
+  const label = assembly.fresh(a, 5)
+  const done = label
+  const out = label + 1
+  const wide = label + 2
+  const narrow = small.ready ? label + 3 : done
+  let t: Frame = { p: p, index: index, end: free[0], count: free[1], spare: free[2], bases: [], keep: keep, done: done }
+  let next = 3
+  for (const r of p.refs) {
+    t.bases.push(r.base < 0 ? -1 : free[next])
+    if (r.base >= 0) { next += 1 }
+  }
+  const least = (p.bytes ? 32 : 4 * big.ways) + p.rest
+  const enough = p.bytes && small.ready ? 16 + p.rest : least > SHORT ? least : SHORT
+  const from = p.start
+  const known = p.by == 1 && p.limit >= 0 && e.g.op[from] == graph.CONST && e.g.n[from] >= 0 && e.g.n[from] < 0x1000000
+  if (known) { tested(a, e, p, out, enough) }
+  if (own >= 2) { measured(a, e, t, out, enough, known) }
+  for (let i = 0; i < saved.length; i += 1) { intelCode.unbits(a, saved[i], keep[i]) }
+  if (own < 2) { measured(a, e, t, done, enough, known) }
+  guards(a, e, t)
+  x64.move(a, 0x183, 7, x64.HEAP, layout.VECTOR_LEVEL)
+  a.stage.push(LEVEL)
+  intelCode.branch(a, e, 12, label + 4)
+  intelCode.mark(a, e, wide)
+  if (p.bytes && small.ready) {
+    x64.immediate(a, 0x83, 7, x64.cell(x64.REG, t.count), least)
+    intelCode.branch(a, e, 12, narrow)
+  }
+  packed(a, e, t, big, last)
+  intelCode.branch(a, e, -1, done)
+  intelCode.mark(a, e, label + 4)
+  detected(a, e, big, wide, narrow)
+  if (small.ready) {
+    intelCode.mark(a, e, narrow)
+    packed(a, e, t, small, last)
+  }
+  intelCode.mark(a, e, done)
+  for (let i = 0; i < saved.length; i += 1) { intelCode.bits(a, keep[i], saved[i]) }
+  intelCode.mark(a, e, out)
+}

@@ -107,12 +107,34 @@ function freshOnInstalled(installed: handover.DeployedRuntimeV1, clears: bool): 
   return { line: `This chat had not started yet, so nothing was moved: a fresh chat opened on the installed build (${tree}) in its place` }
 }
 
-function notStopped(sessionId: string, rec: concourseRecord.ConcourseWorkerRecordV1): string | null uses files, shell, network, clock, random, screen, secrets {
+function asked(action: string, sessionId: string): protocol.DaemonReply uses files, shell, network, clock, random, screen, secrets {
   let ask = controlSocket.request("sessionControl")
-  ask.set("action", { kind: "string", string: sessionVerbs.daemonAction("stopWithItsWork") })
+  ask.set("action", { kind: "string", string: sessionVerbs.daemonAction(action) })
   ask.set("sessionId", { kind: "string", string: sessionId })
   ask.set("by", { kind: "string", string: `operator:${shell.self()}` })
-  const stop = controlSocket.daemonControlRpc(ask, { timeoutMs: 15000 })
+  return controlSocket.daemonControlRpc(ask, { timeoutMs: 15000 })
+}
+
+function startedLater(sessionId: string, old: int | null): int uses files, shell, network, clock, random, screen, secrets {
+  while (true) {
+    const now = concourseStore.liveRecordOf(sessionId)
+    if (now == null || now.stoppedAt != null || now.pid != old && runnerAlive(now)) {
+      return 0
+    }
+    if (now.parkedAt != null && !runnerAlive(now)) {
+      asked("resume", sessionId)
+      return 0
+    }
+    pace.beat(100, "the old process of the chat ends on its own time")
+  }
+}
+
+door function startsLater(sessionId: string, old: int | null) uses files, shell, network, clock, random, screen, secrets {
+  jobs.kept(spawn startedLater(sessionId, old))
+}
+
+function notStopped(sessionId: string, rec: concourseRecord.ConcourseWorkerRecordV1): string | null uses files, shell, network, clock, random, screen, secrets {
+  const stop = asked("stopWithItsWork", sessionId)
   if (!stop.ok && stop.code == "ENOCONN" && !runnerAlive(rec)) {
     return null
   }
@@ -125,7 +147,8 @@ function notStopped(sessionId: string, rec: concourseRecord.ConcourseWorkerRecor
     return "the session record left the board while it stopped \u{2014} /sessions finds its transcript"
   }
   if (settled.parkedAt == null || runnerAlive(settled)) {
-    return `the stop did not settle within ${STOP_SETTLE_MS / 1000} s \u{2014} the board's \u{21b5} resumes the session once it reads stopped`
+    startsLater(sessionId, rec.pid)
+    return `This chat did not stop in ${STOP_SETTLE_MS / 1000} s. Mercury starts it again when it stops.`
   }
   return null
 }

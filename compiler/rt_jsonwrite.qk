@@ -1,0 +1,338 @@
+const BLOCK = 0x20000
+const FULL = 0x10000
+const SPARE = 0x100000
+const PIECE = 8192
+const SAMPLE = 8
+const LINE = 4
+const ASK_POUR = 0
+const ASK_PLAN = 8
+const ASK_FORM = 16
+const ASK_ITEMS = 24
+const ASK_GAP = 32
+const OUT = 0
+const PART = 8
+const FD = 16
+const FAILED = 24
+const HEAD = 5
+const PRINT = 1086
+const PRINT_LINE = 1028
+const PRINT_PLAIN = 1039
+const SAVE = 63
+const SAVE_TEXT = 2
+
+function printed(items: list, plan: text, gap: text, form: number): int fails Interrupted {
+  if (items == 0 || !large(items, plan + layout.TEXT, gap)) { return 0 }
+  const ask = stackBytes(40)
+  store(ask + ASK_PLAN, plan)
+  store(ask + ASK_GAP, gap)
+  store(ask + ASK_FORM, form)
+  return rt_door.call(heap(), PRINT, items, ask)
+}
+
+function saved(items: list, path: text, plan: text, gap: text, pour: int): int fails Interrupted {
+  if (items == 0 || !large(items, plan + layout.TEXT, gap) || rt_heap.room(heap()) < SPARE) { return 0 }
+  const ask = stackBytes(40)
+  store(ask + ASK_POUR, pour)
+  store(ask + ASK_PLAN, plan)
+  store(ask + ASK_GAP, gap)
+  store(ask + ASK_ITEMS, items)
+  return rt_door.call(heap(), SAVE, path, ask)
+}
+
+function print(h: block, items: list, ask: block): int {
+  if (rt_heap.room(h) < SPARE || rt_screen.taken(h)) { return 0 }
+  rt_stream.written(1, whole(h, 1, items, ask, load(ask + ASK_FORM)))
+  return 1
+}
+
+function save(h: block, path: text, ask: block): int {
+  const failed = rt_files.publishFrom(h, path, ask, 0, rt_files.POURS)
+  return failed < 0 ? failed : 1
+}
+
+function pour(h: block, fd: handle, ask: block): int {
+  return whole(h, fd, load(ask + ASK_ITEMS), ask, 0)
+}
+
+function whole(h: block, fd: handle, items: list, ask: block, form: number): int {
+  const plan = load(ask + ASK_PLAN) + layout.TEXT
+  const w = stackBytes(32)
+  store(w + FD, fd)
+  store(w + FAILED, 0)
+  const out = blank(h, BLOCK)
+  const part = blank(h, layout.TEXT + PIECE + 8)
+  store(w + OUT, out)
+  store(w + PART, part)
+  const start = out + layout.TEXT
+  const kind = load8(plan)
+  let at = kind == 106 ? glued(w, start, items, load(ask + ASK_GAP), load8(plan + 1)) : kind == 118 ? list(h, w, start, items, plan + 1) : rows(h, w, start, items, plan)
+  if (form == LINE) {
+    store8(at, 10)
+    at += 1
+  }
+  flush(w, at)
+  rt_heap.free(h, part)
+  rt_heap.free(h, out)
+  return load(w + FAILED)
+}
+
+function blank(h: block, size: number): text {
+  const out: text = rt_heap.spare(h, size)
+  store(out, layout.BORN << 32)
+  return out
+}
+
+function flush(w: block, at: block): block {
+  const start: block = load(w + OUT) + layout.TEXT
+  if (load(w + FAILED) == 0) { store(w + FAILED, rt_stream.send(load(w + FD), start, at - start)) }
+  return start
+}
+
+function large(items: list, plan: block, gap: text): bool {
+  const count = load(items + layout.LENGTH)
+  const kind = load8(plan)
+  const tries = count < SAMPLE ? count : SAMPLE
+  let size = 0
+  for (let i = 0; i < tries; i += 1) {
+    if (kind == 106) {
+      const item = load(load(items + layout.DATA) + i * 8)
+      size += load(gap + layout.LENGTH) + (load8(plan + 1) == 105 ? rt_num.width(item) : load(item + layout.LENGTH))
+    } else if (kind == 118) {
+      size += 2 + extra(load8(plan + 1), load(load(items + layout.DATA) + i * 8))
+    } else {
+      size += weight(row(items, i, kind), plan)
+    }
+  }
+  return tries > 0 && size * count >= FULL * tries
+}
+
+function extra(kind: number, value: int): int {
+  const lower = kind | 32
+  return value != 0 && (lower == 115 || lower == 108) ? load(value + layout.LENGTH) : 0
+}
+
+function weight(base: block, plan: block): int {
+  let size = 4
+  let spec = plan + 2
+  for (let left = base == 0 ? 0 : load8(plan + 1); left > 0; left -= 1) {
+    size += load8(spec + 3) + extra(load8(spec), load(base + load8(spec + 1) * 8))
+    spec += HEAD + load8(spec + 3) + load8(spec + 4)
+  }
+  return size
+}
+
+function row(items: list, index: number, kind: number): block {
+  const data = load(items + layout.DATA)
+  if (kind == 119) { return data + index * rt_rows.width(items) }
+  const item = load(data + index * 8)
+  return item == 0 ? 0 : item + layout.FIELDS
+}
+
+function glued(w: block, start: block, items: list, gap: text, kind: number): block {
+  const count = load(items + layout.LENGTH)
+  const data = load(items + layout.DATA)
+  const full = load(w + OUT) + FULL
+  let at = start
+  for (let i = 0; i < count; i += 1) {
+    if (i > 0) { at = placed(w, at, gap) }
+    const item = load(data + i * 8)
+    at = kind == 105 ? rt_num.write(at, item) : placed(w, at, item)
+    if (at > full) { at = flush(w, at) }
+  }
+  return at
+}
+
+function placed(w: block, at: block, text: text): block {
+  const size = load(text + layout.LENGTH)
+  let to = at
+  if (at - load(w + OUT) + size > BLOCK - PIECE) {
+    to = flush(w, at)
+    if (size > FULL) {
+      if (load(w + FAILED) == 0) { store(w + FAILED, rt_stream.send(load(w + FD), text + layout.TEXT, size)) }
+      return to
+    }
+  }
+  rt_bytes.copy(to, text + layout.TEXT, size)
+  return to + size
+}
+
+function rows(h: block, w: block, start: block, items: list, plan: block): block {
+  const form = load8(plan)
+  const fields = load8(plan + 1)
+  const count = load(items + layout.LENGTH)
+  const full = load(w + OUT) + FULL
+  let at = start
+  store8(at, 91)
+  at += 1
+  for (let i = 0; i < count; i += 1) {
+    if (i > 0) {
+      store8(at, 44)
+      at += 1
+    }
+    const base = row(items, i, form)
+    if (base == 0) {
+      store(at, 0x6c6c756e)
+      at += 4
+      if (at > full) { at = flush(w, at) }
+      continue
+    }
+    let spec = plan + 2
+    for (let left = fields; left > 0; left -= 1) {
+      const kind = load8(spec)
+      const value = load(base + load8(spec + 1) * 8)
+      const words = spec + HEAD
+      const size = load8(spec + 3)
+      const next = words + size + load8(spec + 4)
+      if (value != 0 || load8(spec + 2) == 0) {
+        at = lead(at, words, size)
+        if (kind == 105) {
+          at = rt_num.write(at, value)
+        } else if (kind == 115) {
+          at = quoted(h, w, at, value)
+        } else if (kind == 98) {
+          at = rt_text.jsonBool(at, value)
+        } else if ((kind | 32) != 108) {
+          at = scalar(h, w, at, kind, value)
+        } else if (value == 0) {
+          store(at, 0x6c6c756e)
+          at += 4
+        } else {
+          at = list(h, w, at, value, words + size)
+        }
+        if (at > full) { at = flush(w, at) }
+      }
+      spec = next
+    }
+    at = lead(at, spec + 1, load8(spec))
+  }
+  store8(at, 93)
+  return at + 1
+}
+
+function lead(at: block, from: block, size: number): block {
+  store(at, load(from))
+  if (size > 8) {
+    store(at + 8, load(from + 8))
+    if (size > 16) { rt_bytes.copy(at + 16, from + 16, size - 16) }
+  }
+  return at + size
+}
+
+function scalar(h: block, w: block, at: block, kind: number, value: int): block {
+  if (kind < 97) {
+    if (value == 0) {
+      store(at, 0x6c6c756e)
+      return at + 4
+    }
+    if (kind != 83) { value = load(value + layout.FIELDS) }
+  }
+  const plain = kind | 32
+  if (plain == 105) { return rt_num.write(at, value) }
+  if (plain == 98) { return rt_text.jsonBool(at, value) }
+  if (plain == 115) { return quoted(h, w, at, value) }
+  if ((value >> 52 & 2047) == 2047) {
+    store(at, 0x6c6c756e)
+    return at + 4
+  }
+  const text = rt_real.text(h, value)
+  const size = load(text + layout.LENGTH)
+  rt_bytes.copy(at, text + layout.TEXT, size)
+  rt_share.lose(h, text)
+  return at + size
+}
+
+function quoted(h: block, w: block, at: block, value: text): block {
+  return load(value + layout.LENGTH) > PIECE ? long(h, w, at, value) : piece(h, w, at, value)
+}
+
+function piece(h: block, w: block, at: block, value: text): block {
+  const out: text = load(w + OUT)
+  const start = out + layout.TEXT
+  rt_text.jsonWrite(h, out, at - start + layout.TEXT, value, 0)
+  return start + load(out + layout.LENGTH)
+}
+
+function long(h: block, w: block, start: block, value: text): block {
+  const base = value + layout.TEXT
+  const length = load(value + layout.LENGTH)
+  const part = load(w + PART)
+  const full = load(w + OUT) + FULL
+  let at = start
+  store8(at, 34)
+  at += 1
+  let done = 0
+  while (done < length) {
+    if (at > full) { at = flush(w, at) }
+    const size = length - done > PIECE ? cut(base + done) : length - done
+    rt_bytes.copy(part + layout.TEXT, base + done, size)
+    store(part + layout.LENGTH, size)
+    store8(part + layout.TEXT + size, 0)
+    const before = load8(at - 1)
+    const end = piece(h, w, at - 1, part)
+    store8(at - 1, before)
+    at = end - 1
+    done += size
+  }
+  store8(at, 34)
+  return at + 1
+}
+
+function cut(at: block): number {
+  let size = PIECE
+  while (size > PIECE - 4 && (load8(at + size) & 0xc0) == 0x80) { size -= 1 }
+  return size > PIECE - 4 ? size : PIECE
+}
+
+function list(h: block, w: block, start: block, items: list, plan: block): block {
+  const frames = stackSpare(272)
+  const full = load(w + OUT) + FULL
+  let depth = 0
+  let from = load(items + layout.DATA)
+  let end = from + load(items + layout.LENGTH) * 8
+  let first = true
+  let at = start
+  store8(at, 91)
+  at += 1
+  while (true) {
+    if (from == end) {
+      store8(at, 93)
+      at += 1
+      if (depth == 0) { return at }
+      depth -= 1
+      from = load(frames + depth * 16)
+      end = load(frames + depth * 16 + 8)
+    } else {
+      const kind = load8(plan + depth)
+      const value = load(from)
+      from += 8
+      if (!first) {
+        store8(at, 44)
+        at += 1
+      }
+      if ((kind | 32) == 108 && value != 0) {
+        store(frames + depth * 16, from)
+        store(frames + depth * 16 + 8, end)
+        depth += 1
+        from = load(value + layout.DATA)
+        end = from + load(value + layout.LENGTH) * 8
+        first = true
+        store8(at, 91)
+        at += 1
+        if (at > full) { at = flush(w, at) }
+        continue
+      }
+      at = kind == 105 ? rt_num.write(at, value) : scalar(h, w, at, kind, value)
+    }
+    first = false
+    if (at > full) { at = flush(w, at) }
+  }
+  return at
+}
+
+function shown(text: text, form: number): int fails Interrupted {
+  return form == LINE ? rt_door.call(heap(), PRINT_LINE, text, 0) : rt_door.call(heap(), PRINT_PLAIN, text, 0)
+}
+
+function stored(path: text, text: text): int fails Interrupted {
+  return rt_door.call(heap(), SAVE_TEXT, path, text)
+}

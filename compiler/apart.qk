@@ -1,0 +1,179 @@
+const MOST = 6
+const DEPTH = 4
+
+type Word = { known: bool, list: int, base: int, at: int }
+
+function within(name: string): bool {
+  return name == "rt_share.unique" || name == "rt_share.own"
+}
+
+function current(g: graph.Graph, id: int): int {
+  let at = id
+  while (g.rep[at] >= 0) { at = g.rep[at] }
+  return at
+}
+
+function plain(g: graph.Graph, id: int): int {
+  let at = current(g, id)
+  while (g.op[at] == graph.COLD && g.c[at] >= 0 && within(g.names[g.n[at]])) { at = current(g, g.c[at]) }
+  return at
+}
+
+function empty(g: graph.Graph, id: int): bool {
+  if (g.op[id] != graph.ADD || g.op[current(g, g.a[id])] != graph.HEAP) { return false }
+  const by = g.b[id] < 0 ? -1 : current(g, g.b[id])
+  if (by >= 0 && !simplify.fixed(g, by)) { return false }
+  const at = by < 0 ? g.m[id] : g.n[by]
+  return at == layout.EMPTY_INTS || at == layout.EMPTY_REFS || at == layout.EMPTY_BYTES
+}
+
+function unmade(g: graph.Graph, id: int): bool {
+  let work: int[] = [plain(g, id)]
+  for (let i = 0; i < work.length; i += 1) {
+    const at = work[i]
+    if (empty(g, at)) { continue }
+    if (g.op[at] != graph.PHI || work.length > MOST) { return false }
+    for (let j = g.x[at]; j < g.x[at] + g.k[at]; j += 1) {
+      const from = plain(g, g.pool[j])
+      if (work.indexOf(from) < 0) { work.push(from) }
+    }
+  }
+  return true
+}
+
+function maker(g: graph.Graph, id: int): int {
+  let work: int[] = [id]
+  let found = -1
+  for (let i = 0; i < work.length; i += 1) {
+    const at = plain(g, work[i])
+    if (empty(g, at)) { continue }
+    if (g.op[at] == graph.CALL && known.makes(g.names[g.n[at]])) {
+      if (found >= 0 && found != at) { return -1 }
+      found = at
+      continue
+    }
+    if (g.op[at] != graph.PHI || work.length > MOST) { return -1 }
+    for (let j = g.x[at]; j < g.x[at] + g.k[at]; j += 1) {
+      const from = plain(g, g.pool[j])
+      if (from != at && work.indexOf(from) < 0) { work.push(from) }
+    }
+  }
+  if (found < 0) { return -1 }
+  for (const at of work) {
+    const home = g.home[plain(g, at)]
+    if (g.op[plain(g, at)] == graph.PHI && g.head[home] == home && graph.inside(g, g.home[found], home)) { return -1 }
+  }
+  return found
+}
+
+function lists(g: graph.Graph, x: int, y: int): bool {
+  const one = plain(g, x)
+  const two = plain(g, y)
+  if (one == two) { return false }
+  const first = maker(g, one)
+  const second = maker(g, two)
+  if (first >= 0 && second >= 0 && first != second) { return true }
+  if (g.op[two] == graph.PARAM && unmade(g, one) || g.op[one] == graph.PARAM && unmade(g, two)) { return true }
+  return first >= 0 && graph.earlier(g, two, first) || second >= 0 && graph.earlier(g, one, second)
+}
+
+function holder(g: graph.Graph, id: int): int {
+  const from = current(g, id)
+  let at = g.op[from] == graph.ADD ? current(g, g.a[from]) : from
+  if (g.op[at] == graph.COLD && known.reserves(g.names[g.n[at]])) { at = current(g, g.c[at]) }
+  if (g.op[at] != graph.LOAD || g.b[at] >= 0 || g.n[at] != layout.DATA || (g.f[at] >> graph.CLASS & 255) != graph.HEAD) { return -1 }
+  return g.a[at]
+}
+
+function items(g: graph.Graph, x: int, y: int): bool {
+  const one = holder(g, x)
+  const two = holder(g, y)
+  return one >= 0 && two >= 0 && lists(g, one, two)
+}
+
+function answer(g: graph.Graph, id: int): bool {
+  return g.op[id] == graph.COLD && g.names[g.n[id]] == "rt_share.own"
+}
+
+function word(g: graph.Graph, address: int, index: int, offset: int): Word {
+  let from = current(g, address)
+  let at = offset
+  while (g.op[from] == graph.ADD) {
+    if (g.b[from] < 0) { at += g.m[from] } else if (simplify.fixed(g, current(g, g.b[from]))) { at += g.n[current(g, g.b[from])] } else { break }
+    from = current(g, g.a[from])
+  }
+  const list = holder(g, from)
+  if (list >= 0) { return { known: true, list: current(g, list), base: -1, at: 0 } }
+  const op = g.op[from]
+  return { known: index < 0 && (op == graph.PARAM || op == graph.LOAD || op == graph.CALL || op == graph.COLD || op == graph.PHI), list: -1, base: from, at: at }
+}
+
+function source(g: graph.Graph, id: int): Word {
+  if (answer(g, id)) { return word(g, g.pool[g.x[id] + 1], -1, 0) }
+  return word(g, g.a[id], g.b[id], g.n[id])
+}
+
+function names(g: graph.Graph, id: int): int[] {
+  let work: int[] = [current(g, id)]
+  let found: int[] = []
+  for (let i = 0; i < work.length; i += 1) {
+    const at = work[i]
+    const op = g.op[at]
+    if (op == graph.COLD && g.c[at] >= 0 && within(g.names[g.n[at]])) {
+      const from = current(g, g.c[at])
+      if (work.indexOf(from) < 0) { work.push(from) }
+      if (answer(g, at)) { found.push(at) }
+    } else if (op == graph.PHI) {
+      for (let j = g.x[at]; j < g.x[at] + g.k[at]; j += 1) {
+        const from = current(g, g.pool[j])
+        if (work.indexOf(from) < 0) { work.push(from) }
+      }
+    } else if (op == graph.LOAD || op == graph.CALL || op == graph.PARAM) {
+      found.push(at)
+    } else {
+      return []
+    }
+    if (work.length > MOST) { return [] }
+  }
+  return found
+}
+
+function one(g: graph.Graph, changed: int, other: int, depth: int): bool {
+  if (depth == 0) { return true }
+  const here = names(g, changed)
+  const there = names(g, other)
+  if (here.length == 0 || there.length == 0) { return true }
+  for (const x of here) {
+    for (const y of there) {
+      if (x == y) { return true }
+      const placed = (g.op[x] == graph.LOAD || answer(g, x)) && (g.op[y] == graph.LOAD || answer(g, y))
+      if (placed && meet(g, source(g, x), source(g, y), depth - 1)) { return true }
+    }
+  }
+  return false
+}
+
+function alone(g: graph.Graph, id: int): bool {
+  return g.op[id] == graph.COLD && within(g.names[g.n[id]]) || g.op[id] == graph.LOAD && g.b[id] < 0 && g.n[id] == 0 && g.op[current(g, g.a[id])] == graph.PARAM && (g.f[id] >> graph.CLASS & 255) == graph.PLACE
+}
+
+function meet(g: graph.Graph, changed: Word, other: Word, depth: int): bool {
+  if (!changed.known || !other.known) { return true }
+  if (changed.list >= 0 && other.list >= 0) { return one(g, changed.list, other.list, depth) }
+  if (changed.list >= 0) { return one(g, changed.list, other.base, depth) }
+  if (other.list >= 0) { return one(g, changed.base, other.list, depth) }
+  if (changed.at != other.at) { return false }
+  return changed.base == other.base || !alone(g, changed.base) || one(g, changed.base, other.base, depth)
+}
+
+function words(g: graph.Graph, by: int, id: int): bool {
+  const kind = g.op[id] == graph.COLD ? graph.PLACE : g.f[id] >> graph.CLASS & 255
+  if (kind == graph.ANY || kind == graph.BYTE || kind == graph.OUTSIDE || kind == graph.KEPT || g.name.startsWith("rt_")) { return false }
+  const op = g.op[by]
+  const over = g.f[by] >> graph.CLASS & 255
+  if (op == graph.STORE && over != graph.HEAD) { return over != graph.ANY && kind != graph.HEAD && !meet(g, word(g, g.a[by], g.b[by], g.n[by]), source(g, id), DEPTH) }
+  if (answer(g, by)) { return kind != graph.HEAD && !meet(g, source(g, by), source(g, id), DEPTH) }
+  if (kind != graph.HEAD || g.n[id] == layout.SHARED) { return false }
+  const list = op == graph.STORE || op == graph.PUSH ? g.a[by] : known.widens(g, by) ? g.pool[g.x[by] + 1] : -1
+  return list >= 0 && !one(g, list, g.a[id], DEPTH)
+}

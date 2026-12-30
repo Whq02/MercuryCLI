@@ -1,0 +1,261 @@
+type Work = { units: int[], seen: Map<int, bool> }
+
+function include(mut work: Work, unit: int) {
+  if (unit >= 0 && !work.seen.has(unit)) {
+    work.seen.set(unit, true)
+    work.units.push(unit)
+  }
+}
+
+function candidates(t: schema.Tree, mut work: Work, text: string, first: int, end: int, source: bool) {
+  let quote = 0
+  let depth = 0
+  let holes: int[] = []
+  for (let at = first; at < end; at += 1) {
+    const c = text.charCodeAt(at)
+    if (quote != 0) {
+      if (c == 92) { at += 1 }
+      if (c == quote) { quote = 0 }
+      if (quote == 96 && c == 36 && at + 1 < end && text.charCodeAt(at + 1) == 123) {
+        holes.push(depth)
+        at += 1
+        quote = 0
+      }
+      continue
+    }
+    if (source && (c == 34 || c == 39 || c == 96)) { quote = c; continue }
+    if (c == 123) { depth += 1 }
+    if (c == 125) {
+      if (holes.length > 0 && holes[holes.length - 1] == depth) {
+        holes.pop()
+        quote = 96
+      } else {
+        depth -= 1
+      }
+    }
+    if (c != 46) { continue }
+    let last = at
+    while (last > first) {
+      const before = text.charCodeAt(last - 1)
+      if (before > 32 && before != 41 && before != 63) { break }
+      last -= 1
+    }
+    let start = last
+    while (start > first && lexer.word(text.charCodeAt(start - 1))) { start -= 1 }
+    if (start < last) {
+      const word = text.slice(start, last)
+      include(work, bindings.unit(t, word))
+      const alias = doortable.long(word)
+      if (alias != word) { include(work, bindings.unit(t, alias)) }
+    }
+  }
+}
+
+function firstBody(spans: int[], unit: int): int {
+  let lo = 0
+  let hi = spans.length / 3
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1
+    if (spans[mid * 3] < unit) { lo = mid + 1 } else { hi = mid }
+  }
+  return lo * 3
+}
+
+function headers(t: schema.Tree, prior: freshcheck.Receipt, mut work: Work, unit: int): bool {
+  const text = t.files[unit].text
+  const links = prior.links[unit]
+  if (!t.files[unit].supplied && text.startsWith("\x00")) {
+    for (let i = 0; i < links.length; i += 2) { include(work, links[i]) }
+    return true
+  }
+  const spans = prior.bodies
+  const begin = firstBody(spans, unit)
+  let from = 0
+  for (let i = begin; i < spans.length && spans[i] == unit; i += 3) {
+    const open = spans[i + 1]
+    const close = spans[i + 2]
+    if (open < from || close <= open || close >= text.length || text.charCodeAt(open) != 123 || text.charCodeAt(close) != 125) { return false }
+    candidates(t, work, text, from, open, true)
+    from = close + 1
+  }
+  candidates(t, work, text, from, text.length, true)
+  for (let i = 0; i < links.length; i += 2) {
+    const at = links[i + 1]
+    let j = begin
+    while (j < spans.length && spans[j] == unit && spans[j + 2] < at) { j += 3 }
+    if (j == spans.length || spans[j] != unit || spans[j + 1] >= at) { include(work, links[i]) }
+  }
+  return true
+}
+
+function guards(t: schema.Tree, count: int): int[] {
+  let owners: Map<int, bool> = new Map()
+  for (const root of t.seals) {
+    const unit = syntax.unit(t, t.nodes[root].tok)
+    if (unit < count) { owners.set(unit, true) }
+  }
+  for (const gate of t.gates) {
+    const unit = syntax.unit(t, t.nodes[gate.owner].tok)
+    if (unit < count) { owners.set(unit, true) }
+  }
+  for (const root of t.roots) {
+    if (entry.isMain(t, root)) {
+      const unit = syntax.unit(t, t.nodes[root].tok)
+      if (unit < count) { owners.set(unit, true) }
+    }
+  }
+  return owners.keys()
+}
+
+function touches(links: int[], dirty: Map<int, bool>): bool {
+  for (let i = 0; i < links.length; i += 2) {
+    if (dirty.has(links[i])) { return true }
+  }
+  return false
+}
+
+function entryOnly(t: schema.Tree, prior: freshcheck.Receipt, dirty: Map<int, bool>, unit: int): bool {
+  if (!t.files[unit].supplied || dirty.has(unit) || touches(prior.links[unit], dirty)) { return false }
+  const faces = prior.faces[unit]
+  if (!faces.has("main")) { return false }
+  for (const name of faces.keys()) {
+    const encoded = faces[name]
+    const face = encoded.slice(encoded.indexOf(":") + 1, encoded.length)
+    if (name == "CHECKED_RECURSION") {
+      if (face != "const CHECKED_RECURSION = true" && face != "const CHECKED_RECURSION = false") { return false }
+    } else if (name == "main") {
+      if (!face.startsWith("function ") && !face.startsWith("fn ")) { return false }
+      if (face.indexOf(".") >= 0 || face.indexOf("<") >= 0 || face.indexOf("=") >= 0 || face.indexOf("{") >= 0 || freshcheck.mentioned(face, "fails") || freshcheck.mentioned(face, "from")) { return false }
+    } else if (face.startsWith("function ") || face.startsWith("fn ") || face.startsWith("door function ")) {
+      const angle = face.indexOf("<")
+      if (angle >= 0 && angle < face.indexOf("(")) { return false }
+    } else if ((!face.startsWith("const ") && !face.startsWith("let ")) || face.indexOf("=>") >= 0) { return false }
+  }
+  return true
+}
+
+function references(t: schema.Tree, prior: freshcheck.Receipt, unit: int, entry: int, clean: bool): bool {
+  const text = t.files[unit].text
+  let span = clean ? firstBody(prior.bodies, unit) : prior.bodies.length
+  let at = 0
+  while (at < text.length) {
+    if (span < prior.bodies.length && prior.bodies[span] == unit && at == prior.bodies[span + 1]) {
+      at = prior.bodies[span + 2] + 1
+      span += 3
+      continue
+    }
+    const start = at
+    while (at < text.length && lexer.word(text.charCodeAt(at))) { at += 1 }
+    if (at == start) {
+      at += 1
+    } else if (at - start == t.files[entry].name.length && bindings.unit(t, text.slice(start, at)) == entry) { return true }
+  }
+  return false
+}
+
+function active(t: schema.Tree, prior: freshcheck.Receipt, dirty: Map<int, bool>, read: Map<int, bool>, entry: int): bool {
+  for (const user of read.keys()) {
+    if (dirty.has(user)) {
+      if (references(t, prior, user, entry, false)) { return true }
+      continue
+    }
+    const links = prior.links[user]
+    for (let i = 0; i < links.length; i += 2) {
+      if (links[i] == entry && references(t, prior, user, entry, true)) { return true }
+    }
+  }
+  return false
+}
+
+function clip(mut t: schema.Tree): bool {
+  if (t.lexed > 0) { return true }
+  lexer.ensure(t, t.src.length)
+  if (t.error != "") { return false }
+  let selected: int[] = []
+  let found = false
+  const end = t.ready - lexer.AHEAD - 1
+  for (let i = 0; i < end; i += 1) {
+    const id = t.tokens[i] & 16777215
+    if (id == lex.CONST && syntax.at(t, i + 1) == "CHECKED_RECURSION") {
+      for (let k = i; k < i + 4; k += 1) { selected.push(t.tokens[k]) }
+    } else if ((id == lex.FUNCTION || id == lex.FN) && syntax.at(t, i + 1) == "main") {
+      while (i < end && (t.tokens[i] & 16777215) != lex.LC) {
+        selected.push(t.tokens[i])
+        i += 1
+      }
+      if (found || i + 1 >= end || (t.tokens[i + 1] & 16777215) != lex.RC || t.verified.get(t.tokens[i] >> 27) != (t.tokens[i + 1] >> 27)) { return false }
+      selected.push(t.tokens[i])
+      selected.push(t.tokens[i + 1])
+      found = true
+    }
+  }
+  if (!found) { return false }
+  for (let i = end; i < t.ready; i += 1) { selected.push(t.tokens[i]) }
+  t.tokens = selected
+  t.ready = selected.length
+  return true
+}
+
+function needed(t: schema.Tree, prior: freshcheck.Receipt, dirty: Map<int, bool>, near: int[], ripple: Map<int, int[]> | null): Map<int, bool> {
+  const count = t.files.length
+  if (prior.files.length != count || prior.faces.length != count || prior.links.length != count || prior.observed.length != count || prior.bodies.length % 3 != 0) { return new Map() }
+  let work: Work = { units: [], seen: new Map() }
+  let deferred = -1
+  for (const unit of near) { include(work, unit) }
+  for (const unit of prior.guardUnits) {
+    if (unit < 0 || unit >= count) { return new Map() }
+    if (entryOnly(t, prior, dirty, unit)) { deferred = unit } else { include(work, unit) }
+  }
+  for (const unit of dirty.keys()) {
+    if (unit < 0 || unit >= count) { return new Map() }
+    include(work, unit)
+    const links = prior.links[unit]
+    const regions = ripple == null ? null : ripple.get(unit)
+    if (regions != null) {
+      if (!headers(t, prior, work, unit)) { return new Map() }
+      for (let k = 0; k < regions.length; k += 2) {
+        candidates(t, work, t.files[unit].text, regions[k], regions[k + 1], true)
+        for (let i = 0; i < links.length; i += 2) {
+          if (links[i + 1] >= regions[k] && links[i + 1] < regions[k + 1]) { include(work, links[i]) }
+        }
+      }
+      continue
+    }
+    for (let i = 0; i < links.length; i += 2) { include(work, links[i]) }
+    const observed = prior.observed[unit]
+    candidates(t, work, observed, 0, observed.length, false)
+    const text = t.files[unit].text
+    candidates(t, work, text, 0, text.length, true)
+  }
+  for (let i = 0; i < count; i += 1) {
+    const file = t.files[i]
+    if (file.name != prior.files[i].name || file.path != prior.files[i].path || file.supplied != prior.files[i].supplied || !t.spaces.has(file.name) || t.spaces[file.name] != i) { return new Map() }
+    if (!file.supplied || file.name.startsWith("rt_")) { include(work, i) }
+  }
+  for (const name of ["math", "json", "spelt", "faults", "clock"]) { include(work, bindings.unit(t, name)) }
+  for (const key of typekey.doors()) { candidates(t, work, key, 0, key.length, false) }
+  for (const key of typekey.SECRETS) { candidates(t, work, key, 0, key.length, false) }
+  for (const key of uncalled.DOOR) { candidates(t, work, key, 0, key.length, false) }
+  let effects: Map<string, bool> = new Map()
+  for (const site of prior.inferred.keys()) {
+    const key = prior.inferred[site]
+    if (effects.has(key)) { continue }
+    effects.set(key, true)
+    candidates(t, work, key, 0, key.length, false)
+  }
+  let at = 0
+  while (true) {
+    while (at < work.units.length) {
+      const unit = work.units[at]
+      at += 1
+      if (!dirty.has(unit) && !headers(t, prior, work, unit)) { return new Map() }
+    }
+    if (deferred < 0 || work.seen.has(deferred)) { break }
+    if (!active(t, prior, dirty, work.seen, deferred)) {
+      work.seen.set(deferred, false)
+      break
+    }
+    include(work, deferred)
+  }
+  return work.seen
+}

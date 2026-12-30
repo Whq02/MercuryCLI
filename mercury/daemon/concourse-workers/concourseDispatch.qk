@@ -561,6 +561,7 @@ function attemptRedirectDelivery(start: ConcourseDispatchRecordV1, target: strin
   let revivePermanent = false
   const liveOnEntry = !report && living != null && workerIdentity.workerPidAlive(living)
   const wakes = report && living != null && concourseRecord.atRest(living)
+  let comes = false
   if ((!report || wakes) && living != null && !liveOnEntry && (living.stoppedAt == null || operatorSpoke) && living.attachedAt == null) {
     enrolled(rec)
     const rev = revive.reviveConcourseWorker(target, "auto-revive", revive.plainRevive(operatorSpoke))
@@ -569,6 +570,7 @@ function attemptRedirectDelivery(start: ConcourseDispatchRecordV1, target: strin
     }
     if (rev.outcome == "applied" || rev.outcome == "noop") {
       living = concourseStore.readSessionWorkers().values().find(w => w.sessionId == target && w.endedAt == null) ?? living
+      comes = true
     } else {
       reviveRefusal = rev.detail != "" ? rev.detail : rev.reason != "" ? rev.reason : "the revive was refused"
       revivePermanent = rev.reason == "transcript-lost"
@@ -580,9 +582,10 @@ function attemptRedirectDelivery(start: ConcourseDispatchRecordV1, target: strin
   }
   const reached = living
   const seat = reached == null ? null : roster.seatOf(reached.runnerId)
-  const starts = wakes && reviveRefusal == "" && !(seat != null && seat.ready == true && seat.connected)
+  const joins = fresh && operatorSpoke && reached != null && seat != null && (seat.ready != true || replaying(reached.runnerId))
+  const starts = reviveRefusal == "" && (joins || wakes && !(seat != null && seat.ready == true && seat.connected))
   if (reached == null || starts || (!liveOnEntry && !workerIdentity.workerPidAlive(reached))) {
-    const stopped = reached?.stoppedAt != null
+    const stopped = !comes && reached?.stoppedAt != null
     if (reached != null && !stopped && (operatorSpoke || starts) && reviveRefusal == "" && rec.state == "queued" && roster.has(reached.runnerId).alive) {
       if (rec.heldReason == WAITING_FOR_RUNNER) return answered(rec, true)
       const waiting = saved({ ...rec, heldReason: WAITING_FOR_RUNNER, heldOp: heldOpOf(req), sessionId: target, workerId: reached.runnerId })
@@ -960,7 +963,36 @@ function requestOfHeld(rec: ConcourseDispatchRecordV1): ConcourseDispatchRequest
   }
 }
 
+let replays: Map<string, bool> = new Map()
+
+door function replaying(short: string): bool {
+  return replays.has(short)
+}
+
+door function beginReplay(short: string): bool {
+  const busy = replays.has(short)
+  replays.set(short, busy)
+  return !busy
+}
+
+door function moreWaiting(short: string): bool {
+  if (replays.get(short) == true) {
+    replays.set(short, false)
+    return true
+  }
+  replays.delete(short)
+  return false
+}
+
 function resumeWaiting(short: string) uses files, shell, screen, network, clock, random, secrets {
+  if (!beginReplay(short)) return
+  while (true) {
+    replayWaiting(short)
+    if (!moreWaiting(short)) return
+  }
+}
+
+function replayWaiting(short: string) uses files, shell, screen, network, clock, random, secrets {
   const seat = roster.seatOf(short)
   if (seat == null || seat.ready != true || !seat.connected || seat.intentionalStop) return
   const waiting = readConcourseDispatches().values().filter(rec => awaitsReceipt(rec) || (rec.state == "queued" && rec.deliveredAt == null && (rec.heldReason == WAITING_FOR_RUNNER || rec.heldReason == "session-paused" && rec.heldOp != null)))

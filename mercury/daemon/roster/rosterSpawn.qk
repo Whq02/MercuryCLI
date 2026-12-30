@@ -2,13 +2,9 @@ function registerLongLived(short: string, spec: headlessRun.RunnerChildSpec): ro
   if (!roster.claimShort(short, spec, longLivedRespawn.DEFAULT_LONG_LIVED_CONFIG, uuid.formatted(random.bytes(16)), clock.now())) {
     return { ok: false, error: "a live worker already holds this id" }
   }
-  const pid = spawnLongLived(short)
-  if (pid == null) {
-    roster.dropAbandoned(short)
-    return { ok: false, error: "spawn failed (no pid)" }
-  }
-  const ll = roster.seatOf(short)
-  return { ok: true, pid, startInstant: ll == null ? null : ll.startInstant }
+  const started = spawnLongLived(short)
+  if (!started.ok) roster.dropAbandoned(short)
+  return started
 }
 
 function hookFailed(short: string, hook: string, why: string) uses screen {
@@ -61,21 +57,21 @@ function hooksFor(generation: int, opts: rosterTypes.RosterOptions): runnerConne
   }
 }
 
-function spawnLongLived(short: string): int | null uses files, shell, screen, network, clock, random, secrets {
+function spawnLongLived(short: string): rosterTypes.Registered uses files, shell, screen, network, clock, random, secrets {
   const ticket = roster.prepareSpawn(short)
   if (ticket == null) {
-    return null
+    return { ok: false, error: "The worker was no longer available." }
   }
   const gate = spawnedBy.assertSpawnCwd(ticket.spec.cwd)
   if (gate.kind == "no") {
     debugLog.logForDebugging(`[daemon] long-lived ${short} REFUSED — ${gate.reason}`, "debug")
     roster.refuseSpawn(short, gate.reason)
-    return null
+    return { ok: false, error: gate.reason }
   }
   const spawned = catch headlessRun.spawnRunnerChild(ticket.spec, ticket.generation > 0)
   if (!spawned.ok) {
     debugLog.logForDebugging(`[daemon] long-lived spawn failed for ${short}: the runner did not start (code ${spawned.failure.code})`, "debug")
-    return null
+    return { ok: false, error: `The system could not start the chat in the folder ${ticket.spec.cwd} (code ${spawned.failure.code}).` }
   }
   const child = spawned.value
   const generation = roster.noteSpawned(short, child.child, child.pid, clock.now())
@@ -97,7 +93,7 @@ function spawnLongLived(short: string): int | null uses files, shell, screen, ne
     relaunched(short, child.pid)
   }
   retarget.noteWorkerIdle(short)
-  return child.pid
+  return { ok: true, pid: child.pid, startInstant }
 }
 
 const CHECK_QUEUE_EVERY_MS = 8000
@@ -164,7 +160,7 @@ function awaitCheck(short: string, generation: int, wire: int) uses files, shell
       roster.endUnresponsive(short, generation, child)
       return
     }
-    if (at - asked >= SLOW_MS && quiet - asked > LATE_LOOK_MS && roster.noteSlow(short, generation, now?.inFile == true ? FILE_WORDS : SLOW_WORDS)) seatFacts.publishSeatFacts(short)
+    if (at - asked >= SLOW_MS && quiet - asked > LATE_LOOK_MS && roster.noteSlow(short, generation, now?.fileWait == true ? FILE_WORDS : SLOW_WORDS)) seatFacts.publishSeatFacts(short)
   }
   if (roster.noteSlow(short, generation, null)) seatFacts.publishSeatFacts(short)
 }

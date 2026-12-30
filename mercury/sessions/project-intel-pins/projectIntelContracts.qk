@@ -1,4 +1,4 @@
-type SnapshotGeneration = { treeDigest: string | null, headSha: string | null, branch: string | null, scannedAtMs: int, validatedAtMs: int | null, buildMs: int }
+type SnapshotGeneration = { headSha: string | null, branch: string | null, scannedAtMs: int, buildMs: int }
 
 type ChangedPath = { path: string, kind: "tracked" | "untracked" | "unmerged" }
 
@@ -10,9 +10,13 @@ type KnowledgeFacts = { wikiIndex: bool }
 
 type SnapshotCaps = { surfaceTruncated: bool, changedCap: int, omissions: string[] }
 
+type ProjectMap = { surface: repoSurfaceMap.RepoSurfaceFacts | null, instructions: InstructionFacts, knowledge: KnowledgeFacts }
+
 type ProjectIntelSnapshot = { schema: int, workspace: string, generation: SnapshotGeneration, surface: repoSurfaceMap.RepoSurfaceFacts | null, git: GitFacts, instructions: InstructionFacts, knowledge: KnowledgeFacts, caps: SnapshotCaps }
 
-type SnapshotRead = { snapshot: ProjectIntelSnapshot, from: "fresh" | "cache-validated" | "cache-ttl" }
+function mapIn(project: ProjectIntelSnapshot): ProjectMap {
+  return { surface: project.surface, instructions: project.instructions, knowledge: project.knowledge }
+}
 
 function projectIntelEnabled(): bool uses shell {
   return !flagOff.flagReadsOff(flagRegistry.flagEnv("MERCURY_PROJECT_INTEL"))

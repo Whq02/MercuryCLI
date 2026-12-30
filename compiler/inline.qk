@@ -1,0 +1,743 @@
+type Body = { tested: int, code: graph.Graph, cost: int, rows: int[], uses: int, sites: int, raises: bool, steady: bool, whole: bool, own: bool }
+type Table = { agreed: Map<string, int[]>, small: Map<string, Body>, late: Map<string, Body>, fixed: Map<string, bool>, hot: Map<string, bool>, most: int, wide: int, share: int, made: finished.Machine }
+type Asked = { program: schema.Program, uses: int[], sites: int[] }
+type Region = { cost: int[], exits: int[], clean: bool[] }
+
+const REST = 0x40000
+const LONG = 400
+const RARE = 32
+const WIDEST = 40
+const OWN = 64
+const WHOLE = 200
+const PARTLY = 8
+const BUDGET = 240
+const FREE = 8192
+const SHARE = 24
+const MAKING = ["rt_arena.below", "rt_arena.pause", "rt_arena.resume", "rt_constants.fix", "rt_constants.keep", "rt_heap.clear", "rt_heap.refill", "rt_list.make", "rt_record.blank", "rt_rows.make"]
+
+function empty(): Table {
+  return { agreed: new Map(), small: new Map(), late: new Map(), fixed: new Map(), hot: new Map(), most: 0, wide: 0, share: 0, made: finished.empty() }
+}
+
+function repeated(p: schema.Piece): int[] {
+  let labels: Map<int, int> = new Map()
+  let turns: int[] = []
+  for (let i = 0; i < p.ops.length; i += 1) {
+    const op = p.ops[i] & 127
+    if (op == opcode.LABEL) { labels.set(p.ops[i] >> 32, i) }
+    if (op != opcode.JUMP && op != opcode.ZERO) { continue }
+    const from = labels.get(p.ops[i] >> 32)
+    if (from == null) { continue }
+    if (turns.length == 0) { turns = moduleEdges.filled(0, p.ops.length) }
+    turns[from] += 1
+    turns[i] -= 1
+  }
+  for (let i = 1; i < turns.length; i += 1) { turns[i] += turns[i - 1] }
+  return turns
+}
+
+function weight(g: graph.Graph, id: int): int {
+  const op = g.op[id]
+  if (op == graph.CALL || op == graph.INVOKE || op == graph.SYSTEM) { return 3 + g.k[id] }
+  if (op == graph.COLD) { return 4 }
+  if (op == graph.STORE && slots.handed(g, id)) { return -1 }
+  return op <= graph.HEAP || op == graph.PHI || op == graph.JUMP || op == graph.RETURN || op == graph.RAISE ? 0 : 1
+}
+
+function tidy(mut g: graph.Graph): int {
+  simplify.run(g)
+  if (g.framed && slots.promote(g)) { simplify.run(g) }
+  slots.spent(g)
+  if (watching.shrink(g)) { simplify.run(g) }
+  let cost = 0
+  g.framed = false
+  for (const b of g.order) {
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      graph.resolve(g, id)
+      cost += weight(g, id)
+      if (g.op[id] == graph.SLOT) { g.framed = true }
+    }
+  }
+  return cost < 0 ? 0 : cost
+}
+
+function regions(g: graph.Graph): Region {
+  const count = g.first.length
+  let r: Region = { cost: moduleEdges.filled(0, count), exits: moduleEdges.filled(0, count), clean: [] }
+  let quiet: bool[] = []
+  for (let b = 0; b < count; b += 1) {
+    r.clean.push(false)
+    quiet.push(false)
+  }
+  for (const b of g.order) {
+    let clean = true
+    for (const p of g.preds[b]) {
+      if (!quiet[p]) { clean = false }
+    }
+    r.clean[b] = clean
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      const op = g.op[id]
+      r.cost[b] += weight(g, id)
+      if (simplify.writes(op) && !(op == graph.CALL && known.pure(g.names[g.n[id]])) && !(op == graph.COLD && (g.f[id] & graph.TRAP) != 0)) { clean = false }
+      if (op == graph.CALL && (g.f[id] & REST) != 0) { r.exits[b] -= 1 }
+      if (op == graph.RETURN) { r.exits[b] += 1 }
+    }
+    quiet[b] = clean
+  }
+  for (let i = g.order.length - 1; i > 0; i -= 1) {
+    const b = g.order[i]
+    const over = g.idom[b]
+    r.cost[over] += r.cost[b]
+    r.exits[over] += r.exits[b]
+  }
+  return r
+}
+
+function again(mut g: graph.Graph, b: int, raises: bool) {
+  let id = g.first[b]
+  while (id >= 0) {
+    const next = g.next[id]
+    graph.remove(g, id)
+    id = next
+  }
+  const yes = g.s0[b]
+  const no = g.s1[b]
+  g.s0[b] = -1
+  g.s1[b] = -1
+  if (yes >= 0) { graph.cut(g, b, yes) }
+  if (no >= 0) { graph.cut(g, b, no) }
+  let args: int[] = []
+  for (let i = 0; i < g.argc; i += 1) {
+    const arg = graph.node(g, graph.PARAM, graph.INT, -1, -1, i, 0)
+    graph.before(g, g.first[0], arg)
+    args.push(arg)
+  }
+  const call = graphBuild.called(g, b, graph.CALL, graph.name(g, g.name), args, 0)
+  g.f[call] = REST
+  if (raises) {
+    const failed = graph.put(g, b, graph.FAILED, graph.INT, call, -1, 0, 0)
+    graph.put(g, b, graph.BRANCH, graph.VOID, failed, -1, 0, 0)
+    const bad = graph.block(g)
+    const good = graph.block(g)
+    g.cold[bad] = true
+    graph.edge(g, b, bad)
+    graph.edge(g, b, good)
+    graph.put(g, bad, graph.RAISE, graph.VOID, failed, -1, 0, 0)
+    graph.put(g, good, graph.RETURN, graph.VOID, call, -1, 0, 0)
+  } else {
+    graph.put(g, b, graph.RETURN, graph.VOID, call, -1, 0, 0)
+  }
+  simplify.prune(g)
+  graph.shape(g)
+}
+
+function shorten(mut g: graph.Graph, raises: bool, limit: int): bool {
+  const rest = 3 + g.argc + (raises ? 2 : 0)
+  for (let turn = 0; turn < 4; turn += 1) {
+    const r = regions(g)
+    const whole = !recursive(g)
+    if (whole && r.cost[0] <= limit) { return turn > 0 }
+    let best = -1
+    for (let i = 1; i < g.order.length; i += 1) {
+      const b = g.order[i]
+      if (r.clean[b] && r.cost[b] > (whole ? rest + 2 : 0) && r.exits[b] < r.exits[0] && (best < 0 || r.cost[b] > r.cost[best])) { best = b }
+    }
+    if (best < 0) { return false }
+    again(g, best, raises)
+  }
+  return regions(g).cost[0] <= limit
+}
+
+function recursive(g: graph.Graph): bool {
+  for (const b of g.order) {
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      if (g.op[id] == graph.CALL && (g.f[id] & REST) == 0 && g.names[g.n[id]] == g.name) { return true }
+    }
+  }
+  return false
+}
+
+function rows(g: graph.Graph): int[] {
+  let steps = moduleEdges.filled(0, g.argc)
+  for (const b of g.order) {
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      if (g.op[id] == graph.LOAD && g.b[id] < 0 && g.op[g.a[id]] == graph.PARAM) { steps[g.n[g.a[id]]] += 2 }
+    }
+  }
+  return steps
+}
+
+function steady(g: graph.Graph): bool {
+  if (!g.name.startsWith(constants.READ) || g.op.indexOf(graph.INVOKE) >= 0 || g.op.indexOf(graph.RAISE) >= 0) { return false }
+  for (const name of g.names) {
+    if (MAKING.indexOf(name) < 0) { return false }
+  }
+  return true
+}
+
+function popHeaders(mut g: graph.Graph) {
+  for (const b of g.order) {
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      if (g.op[id] != graph.LOAD || g.b[id] >= 0 || (g.f[id] & 15) != 3) { continue }
+      const list = g.a[id]
+      if (g.op[list] != graph.PARAM || g.n[list] != 1) { continue }
+      if (g.n[id] == layout.LENGTH || g.n[id] == layout.DATA) { g.f[id] = 3 | graph.HEAD << graph.CLASS }
+    }
+  }
+}
+
+function bodyOf(asked: Asked, at: int): Body {
+  const uses = asked.uses[at]
+  let g = graphBuild.made(asked.program.functions[at])
+  if (g.error != "") { return unfit(g) }
+  graph.shape(g)
+  let cost = tidy(g)
+  if (known.pops(g.name)) { popHeaders(g) }
+  const raises = g.op.indexOf(graph.RAISE) >= 0
+  const early = steady(g)
+  const own = !g.name.startsWith("rt_") && !g.name.startsWith(constants.READ)
+  if ((cost > (own ? OWN : WIDEST) || g.framed || g.name.startsWith(constants.READ) || recursive(g)) && g.preds[0].length == 0) {
+    cost = shorten(g, raises, PARTLY) ? tidy(g) : -1
+  }
+  if (cost < 0 || g.framed || g.preds[0].length != 0 || recursive(g)) { return unfit(g) }
+  g.buffers = { zeros: [], missing: [] }
+  return { tested: tested(g), code: g, cost: cost, rows: rows(g), uses: uses, sites: asked.sites[at], raises: raises, steady: early, whole: false, own: own }
+}
+
+function added(body: Body): int { return body.cost - 3 - body.code.argc }
+
+function grown(mut sums: int[], body: Body, share: int) {
+  const growth = added(body)
+  if (growth > 1 && growth < sums.length && growth * body.sites <= share) { sums[growth] += growth * body.sites }
+}
+
+function laid(g: graph.Graph): bool {
+  for (let id = 0; id < g.op.length; id += 1) {
+    if (g.op[id] == graph.LOAD && g.n[id] > 0 && g.op[g.a[id]] == graph.PARAM && g.f[id] >> graph.CLASS == graph.PLACE) { return true }
+  }
+  return false
+}
+
+function incidental(p: schema.Piece): bool {
+  if (p.holding.length == 0) { return false }
+  for (const name of p.texts) {
+    if (known.pops(name) || name == "rt_heap.box") { return true }
+  }
+  return false
+}
+
+function leaf(g: graph.Graph): bool {
+  for (const b of g.order) {
+    if (g.depth[b] > 0) { return false }
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      const op = g.op[id]
+      if (op == graph.CALL || op == graph.INVOKE || op == graph.SYSTEM) { return false }
+    }
+  }
+  return true
+}
+
+function wholeOf(asked: Asked, table: Table, at: int): Body {
+  let g = graphBuild.made(asked.program.functions[at])
+  if (g.error != "") { return unfit(g) }
+  const uses = asked.uses[at]
+  const inner = g.framed || g.name.endsWith(rowviews.GIVES) || laid(g)
+  if (uses != 2 && !inner) { return unfit(g) }
+  graph.shape(g)
+  run(g, table)
+  if (g.held.length > 0) {
+    simplify.run(g)
+    boxes.run(g)
+  }
+  select.rounding(g)
+  const cost = tidy(g)
+  const whole = uses == 1 || uses == 2 && leaf(g)
+  if (!whole && (!inner || table.small.has(g.name) || !incidental(asked.program.functions[at]))) { return unfit(g) }
+  if (cost > (whole ? WHOLE : OWN) || g.framed || g.preds[0].length != 0 || recursive(g)) { return unfit(g) }
+  g.buffers = { zeros: [], missing: [] }
+  return { tested: whole ? 0 : tested(g), code: g, cost: cost, rows: whole ? [] : rows(g), uses: uses, sites: whole ? 0 : asked.sites[at], raises: g.op.indexOf(graph.RAISE) >= 0, steady: false, whole: whole, own: true }
+}
+
+function limits(mut out: Table, steps: int) {
+  const room = steps / SHARE > FREE ? steps / SHARE : FREE
+  out.share = room >> 3
+  let sums = moduleEdges.filled(0, WIDEST + 1)
+  for (const name of out.small.keys()) { grown(sums, out.small[name], out.share) }
+  for (const name of out.late.keys()) { grown(sums, out.late[name], out.share) }
+  out.most = level(sums, room)
+  let mine = moduleEdges.filled(0, OWN + 1)
+  for (const name of out.small.keys()) {
+    if (out.small[name].own) { grown(mine, out.small[name], out.share) }
+  }
+  out.wide = room > FREE ? out.most : level(mine, room)
+}
+
+function level(sums: int[], room: int): int {
+  let most = 0
+  let sum = 0
+  while (most + 1 < sums.length && sum + sums[most + 1] <= room) {
+    most += 1
+    sum += sums[most]
+  }
+  return most
+}
+
+function unfit(g: graph.Graph): Body {
+  return { tested: 0, code: graph.empty(g.name, 0, 0), cost: -1, rows: [], uses: 0, sites: 0, raises: false, steady: false, whole: false, own: false }
+}
+
+function table(program: schema.Program, enabled: bool): Table {
+  let out = empty()
+  if (!enabled) { return out }
+  out.made = finished.machine(program)
+  let calls: moduleEdges.Graph = { names: [], ids: new Map(), next: [], heads: [] }
+  let uses: int[] = []
+  let sites: int[] = []
+  let steps = 0
+  for (const p of program.functions) {
+    calls.ids.set(p.name, calls.names.length)
+    calls.names.push(p.name)
+    calls.next.push([])
+    uses.push(0)
+    sites.push(0)
+    steps += p.ops.length
+  }
+  for (let i = 0; i < program.functions.length; i += 1) {
+    const p = program.functions[i]
+    const turns = repeated(p)
+    for (let site = 0; site < p.ops.length; site += 1) {
+      const word = p.ops[site]
+      const op = word & 127
+      if (op == opcode.BINARY && word >> 32 != 0) { out.fixed.set(p.name, true) }
+      if (op != opcode.CALL && op != opcode.FUNC) { continue }
+      const name = ilist.text(p, word)
+      if (name == stackUse.GUARD && p.name.startsWith("rt_") && op == opcode.CALL) {
+        out.fixed.set(p.name, true)
+      }
+      const to = calls.ids.get(name)
+      if (to == null) { continue }
+      uses[to] += 1
+      if (to == i || turns.length > 0 && turns[site] > 0) {
+        out.hot.set(name, true)
+        sites[to] += 1
+      }
+      calls.next[i].push(to)
+      calls.next[i].push(site)
+    }
+  }
+  for (let i = 0; i < calls.next.length; i += 1) {
+    if (!out.hot.has(calls.names[i])) { continue }
+    for (let j = 0; j < calls.next[i].length; j += 2) { sites[calls.next[i][j]] += 1 }
+  }
+  if (!program.scheduled) { agreed(out, program, calls) }
+  let wanted: int[] = []
+  for (let i = 0; i < program.functions.length; i += 1) {
+    const p = program.functions[i]
+    if (uses[i] == 0 || sites[i] == 0 && uses[i] > 1 && p.ops.length > RARE || p.ops.length > LONG && !p.name.startsWith(constants.READ) || out.fixed.has(p.name)) { continue }
+    if (x64call.sited(p.name) || p.name.startsWith(allcores.PREFIX) || p.name.startsWith("rt_bytes.") || p.name == "rt_text.alike" || p.name == "rt_record.blank" || p.name == "rt_heap.box" || known.makes(p.name) || !graphBuild.able(p)) { continue }
+    wanted.push(i)
+  }
+  const asked: Asked = { program: program, uses: uses, sites: sites }
+  let bodies: Body[] = []
+  for (const at of wanted) { bodies.push(arena bodyOf(asked, at)) }
+  for (let i = 0; i < wanted.length; i += 1) {
+    const name = program.functions[wanted[i]].name
+    if (bodies[i].cost < 0) { continue }
+    if (known.watches(name)) { out.late.set(name, bodies[i]) } else { out.small.set(name, bodies[i]) }
+  }
+  limits(out, steps)
+  let single: int[] = []
+  for (const at of wanted) {
+    const p = program.functions[at]
+    const body = out.small.get(p.name)
+    if (sites[at] == 0 || p.name.startsWith("rt_") || p.name.startsWith(constants.READ)) { continue }
+    if (uses[at] <= 2 && (body == null || added(body) > out.wide) || body == null && incidental(p)) { single.push(at) }
+  }
+  let entire: Body[] = []
+  for (const at of single) { entire.push(arena wholeOf(asked, out, at)) }
+  for (let i = 0; i < single.length; i += 1) {
+    if (entire[i].cost >= 0) { out.small.set(program.functions[single[i]].name, entire[i]) }
+  }
+  return out
+}
+
+function value(ids: int[], id: int): int {
+  return id < 0 ? -1 : ids[id]
+}
+
+function result(mut g: graph.Graph, b: int, values: int[]): int {
+  if (values.length == 1) { return values[0] }
+  const id = graph.put(g, b, graph.PHI, graph.INT, -1, -1, -1, 0)
+  g.x[id] = g.pool.length
+  g.k[id] = values.length
+  for (const v of values) { g.pool.push(v) }
+  return id
+}
+
+function lined(mut g: graph.Graph, h: graph.Graph, mut lines: int[], at: int): int {
+  if (lines[at] < 0) {
+    lines[at] = g.rows.length
+    g.paths.push(h.paths[at])
+    g.rows.push(h.rows[at])
+  }
+  return lines[at]
+}
+
+function merge(mut g: graph.Graph, call: int, failed: int, h: graph.Graph, from: int): int {
+  let lines = moduleEdges.filled(-1, h.rows.length)
+  lines[0] = g.at[call]
+  let ids = moduleEdges.filled(-1, h.op.length)
+  for (const b of h.order) {
+    for (let id = h.first[b]; id >= 0; id = h.next[id]) {
+      const op = h.op[id]
+      if (op == graph.PARAM) {
+        ids[id] = g.pool[g.x[call] + h.n[id]]
+      } else {
+        const named = op == graph.CALL || op == graph.FUNC || op == graph.DATA || op == graph.COLD
+        ids[id] = graph.node(g, op, h.ty[id], -1, -1, named ? graph.name(g, h.names[h.n[id]]) : h.n[id], lined(g, h, lines, h.at[id]))
+      }
+    }
+  }
+  const blank = failed < 0 ? -1 : graph.put(g, from, graph.CONST, graph.INT, -1, -1, 0, 0)
+  const start = g.first.length
+  for (let b = 0; b < h.first.length; b += 1) { graph.block(g) }
+  const tail = graph.block(g)
+  let values: int[] = []
+  let errors: int[] = []
+  graph.put(g, from, graph.JUMP, graph.VOID, -1, -1, 0, 0)
+  graph.edge(g, from, start)
+  for (const b of h.order) {
+    const to = start + b
+    g.cold[to] = h.cold[b]
+    if (h.s0[b] >= 0) { g.s0[to] = start + h.s0[b] }
+    if (h.s1[b] >= 0) { g.s1[to] = start + h.s1[b] }
+    for (const p of h.preds[b]) { g.preds[to].push(start + p) }
+    for (let id = h.first[b]; id >= 0; id = h.next[id]) {
+      const op = h.op[id]
+      if (op == graph.PARAM) { continue }
+      const copy = ids[id]
+      graph.append(g, to, copy)
+      if (op == graph.RETURN || op == graph.RAISE) {
+        g.op[copy] = graph.JUMP
+        graph.edge(g, to, tail)
+        const v = ids[h.a[id]]
+        values.push(op == graph.RETURN ? v : blank)
+        errors.push(op == graph.RAISE ? v : blank)
+      } else {
+        g.a[copy] = value(ids, h.a[id])
+        g.b[copy] = value(ids, h.b[id])
+        g.c[copy] = value(ids, h.c[id])
+        g.f[copy] = h.f[id]
+        g.m[copy] = h.m[id]
+        g.x[copy] = g.pool.length
+        g.k[copy] = h.k[id]
+        for (let i = 0; i < h.k[id]; i += 1) { g.pool.push(ids[h.pool[h.x[id] + i]]) }
+      }
+    }
+  }
+  g.loose = true
+  g.rep[call] = result(g, tail, values)
+  if (failed >= 0) { g.rep[failed] = result(g, tail, errors) }
+  return tail
+}
+
+function ahead(g: graph.Graph, b: int): int {
+  let to = b
+  while (g.head[to] >= 0) {
+    const p = loops.entry(g, g.head[to])
+    if (p < 0) { break }
+    to = p
+  }
+  return to
+}
+
+function once(mut g: graph.Graph, table: Table) {
+  let reads: Map<string, int> = new Map()
+  let joined = false
+  for (const b of g.order) {
+    let id = g.first[b]
+    while (id >= 0) {
+      const next = g.next[id]
+      if (g.op[id] == graph.CALL && (g.f[id] & REST) == 0 && g.names[g.n[id]].startsWith(constants.READ)) {
+        const name = g.names[g.n[id]]
+        const seen = reads.get(name)
+        if (seen != null && graph.above(g, g.home[seen], b)) {
+          graph.replace(g, id, seen)
+          joined = true
+        } else {
+          reads.set(name, id)
+          const body = table.small.get(name)
+          const to = body != null && body.steady && !g.cold[b] ? ahead(g, b) : b
+          if (to != b) {
+            graph.remove(g, id)
+            graph.before(g, g.last[to], id)
+          }
+        }
+      }
+      id = next
+    }
+  }
+  if (!joined) { return }
+  for (let i = 0; i < g.op.length; i += 1) {
+    if (g.home[i] >= 0) { graph.resolve(g, i) }
+  }
+}
+
+function run(mut g: graph.Graph, table: Table) {
+  const args = table.agreed.get(g.name)
+  if (args != null) { specialize(g, args) }
+  if (table.fixed.has(g.name)) { return }
+  let budget = BUDGET + (g.op.length >> 4)
+  let reads = false
+  while (true) {
+    const left = batch(g, table, table.small, budget, [], reads)
+    if (left == budget && reads) { break }
+    if (left == budget) {
+      finished.use(g, table.made)
+      once(g, table)
+      reads = true
+    }
+    budget = left
+  }
+  if (g.op.indexOf(graph.INVOKE) >= 0) { batch(g, table, table.small, budget, entries(g), true) }
+}
+
+function watches(mut g: graph.Graph, table: Table): bool {
+  const budget = BUDGET + (g.op.length >> 4)
+  return batch(g, table, table.late, budget, [], true) != budget
+}
+
+function entries(g: graph.Graph): int[] {
+  let entry = moduleEdges.filled(-1, g.op.length)
+  for (let id = 0; id < g.op.length; id += 1) {
+    if (g.op[id] != graph.STORE || g.home[id] < 0 || g.op[g.c[id]] != graph.FUNC) { continue }
+    const addr = g.a[id]
+    if (g.op[addr] != graph.ADD || g.op[g.b[addr]] != graph.CONST || g.n[g.b[addr]] != layout.FIELDS) { continue }
+    const base = g.a[addr]
+    if (g.op[base] != graph.CALL || g.k[base] != 2 || g.names[g.n[base]] != "rt_record.make") { continue }
+    const shape = g.pool[g.x[base] + 1]
+    const fn = g.c[id]
+    if (g.op[shape] == graph.SHAPE && g.names[g.n[fn]] == closures.ARROW + String(g.n[shape])) { entry[base] = fn }
+  }
+  return entry
+}
+
+function direct(mut g: graph.Graph, id: int, entry: int[]): bool {
+  if (g.op[id] != graph.INVOKE || g.k[id] == 0) { return false }
+  let fn = g.pool[g.x[id]]
+  if (g.op[fn] == graph.LOAD && g.n[fn] == layout.FIELDS && g.b[fn] < 0) { fn = entry[g.a[fn]] }
+  if (fn < 0 || g.op[fn] != graph.FUNC) { return false }
+  g.n[id] = g.n[fn]
+  g.op[id] = graph.CALL
+  g.x[id] += 1
+  g.k[id] -= 1
+  return true
+}
+
+function tested(g: graph.Graph): int {
+  if (g.error != "" || g.argc == 0) { return 0 }
+  let mask = 0
+  for (const b of g.order) {
+    const last = g.last[b]
+    if (g.op[last] != graph.BRANCH) { continue }
+    let arg = g.a[last]
+    if (g.op[arg] >= graph.EQ && g.op[arg] <= graph.UGT) {
+      if (g.op[g.b[arg]] == graph.CONST) { arg = g.a[arg] } else if (g.op[g.a[arg]] == graph.CONST) { arg = g.b[arg] }
+    }
+    if (g.op[arg] == graph.PARAM && g.n[arg] < 63) { mask = mask | (1 << g.n[arg]) }
+  }
+  return mask
+}
+
+function remains(g: graph.Graph, call: int, h: graph.Graph): int {
+  let sure: bool[] = []
+  let live: bool[] = []
+  let value = moduleEdges.filled(0, h.op.length)
+  for (let id = 0; id < h.op.length; id += 1) { sure.push(false) }
+  for (let b = 0; b < h.first.length; b += 1) { live.push(b == 0) }
+  let cost = 0
+  for (const b of h.order) {
+    if (!live[b]) { continue }
+    for (let id = h.first[b]; id >= 0; id = h.next[id]) {
+      const op = h.op[id]
+      const x = h.a[id]
+      const y = h.b[id]
+      if (op == graph.CONST) {
+        sure[id] = true
+        value[id] = h.n[id]
+      } else if (op == graph.PARAM) {
+        const arg = g.pool[g.x[call] + h.n[id]]
+        sure[id] = g.op[arg] == graph.CONST
+        value[id] = g.n[arg]
+      } else if (x >= 0 && y >= 0 && sure[x] && sure[y] && simplify.comparing(op)) {
+        sure[id] = true
+        value[id] = simplify.compared(op, value[x], value[y]) ? 1 : 0
+      } else if (x >= 0 && y >= 0 && sure[x] && sure[y] && simplify.foldable(op, value[y])) {
+        sure[id] = true
+        value[id] = simplify.folded(op, value[x], value[y])
+      } else if (op != graph.BRANCH || !sure[x]) {
+        cost += weight(h, id)
+      }
+    }
+    const last = h.last[b]
+    const decided = h.op[last] == graph.BRANCH && sure[h.a[last]]
+    if (h.s0[b] >= 0 && (!decided || value[h.a[last]] != 0)) { live[h.s0[b]] = true }
+    if (h.s1[b] >= 0 && (!decided || value[h.a[last]] == 0)) { live[h.s1[b]] = true }
+  }
+  return cost
+}
+
+function charge(g: graph.Graph, id: int, body: Body, checked: bool, hot: bool, table: Table): int {
+  if (!checked && body.raises || (g.f[id] & REST) != 0) { return -1 }
+  if (body.whole) { return hot ? 1 + added(body) * (body.uses - 1) / body.uses : -1 }
+  let cost = body.cost
+  for (let i = 0; i < g.k[id] && i < 63; i += 1) {
+    if (((body.tested >> i) & 1) != 0 && g.op[g.pool[g.x[id] + i]] == graph.CONST) {
+      cost = remains(g, id, body.code)
+      break
+    }
+  }
+  let growth = cost - 3 - g.k[id]
+  for (let i = 0; i < g.k[id] && i < body.rows.length; i += 1) {
+    if (g.op[g.pool[g.x[id] + i]] == graph.SLOT) { growth -= body.rows[i] }
+  }
+  if (growth <= 1) { return 1 }
+  if (!hot) { return body.uses == 1 && cost <= 12 ? growth : -1 }
+  return growth <= (body.own ? table.wide : table.most) && growth * body.sites <= table.share ? growth : -1
+}
+
+function batch(mut g: graph.Graph, table: Table, bodies: Map<string, Body>, limit: int, entry: int[], reads: bool): int {
+  const hot = table.hot.has(g.name)
+  let budget = limit
+  let changed = false
+  for (const b of g.order) {
+    if (g.cold[b]) { continue }
+    let to = b
+    const yes = g.s0[b]
+    const no = g.s1[b]
+    let id = g.first[b]
+    while (id >= 0) {
+      let next = g.next[id]
+      if (entry.length == 0 && g.op[id] != graph.CALL) {
+        if (to != b) { graph.append(g, to, id) }
+        id = next
+        continue
+      }
+      const called = entry.length == 0 || direct(g, id, entry)
+      const body = called && (reads || !finished.pending(g, id)) ? bodies.get(g.names[g.n[id]]) : null
+      const failed = next >= 0 && g.op[next] == graph.FAILED ? next : -1
+      const cost = body == null ? -1 : charge(g, id, body, failed >= 0, hot || g.depth[b] > 0, table)
+      if (body != null && cost >= 0 && cost <= budget && body.code.argc == g.k[id]) {
+        if (to == b) {
+          const prev = g.prev[id]
+          g.last[b] = prev
+          if (prev < 0) { g.first[b] = -1 } else { g.next[prev] = -1 }
+          g.s0[b] = -1
+          g.s1[b] = -1
+        }
+        g.home[id] = -1
+        if (failed >= 0) {
+          g.home[failed] = -1
+          next = g.next[failed]
+        }
+        to = merge(g, id, failed, body.code, to)
+        budget -= cost
+        changed = true
+      } else if (to != b) {
+        graph.append(g, to, id)
+      }
+      id = next
+    }
+    if (to != b) {
+      g.s0[to] = yes
+      g.s1[to] = no
+      if (yes >= 0) { simplify.follow(g, yes, b, to) }
+      if (no >= 0) { simplify.follow(g, no, b, to) }
+    }
+  }
+  if (changed) {
+    graph.shape(g)
+    for (let i = 0; i < g.op.length; i += 1) {
+      if (g.home[i] >= 0) { graph.resolve(g, i) }
+    }
+  }
+  return budget
+}
+
+function immutable(p: schema.Piece): int[] {
+  let constants = moduleEdges.filled(-1, p.slots)
+  let entry = true
+  for (let i = 0; i < p.ops.length; i += 1) {
+    const op = p.ops[i] & 127
+    if (op == opcode.LABEL || op == opcode.CHECK || op == opcode.ZERO || op == opcode.JUMP) { entry = false }
+    if (op != opcode.ADDR && op != opcode.SAVE) { continue }
+    const slot = p.ops[i] >> 32
+    if (entry && op == opcode.SAVE && slot >= p.argc && constants[slot] == -1 && i > 0 && (p.ops[i - 1] & 255) == opcode.CONST) {
+      constants[slot] = p.ops[i - 1]
+    } else {
+      constants[slot] = -2
+    }
+  }
+  return constants
+}
+
+function agreed(mut out: Table, program: schema.Program, calls: moduleEdges.Graph) {
+  let args: int[][] = []
+  let blocked: bool[] = []
+  for (const p of program.functions) {
+    args.push([])
+    blocked.push(p.argc == 0 || p.name.startsWith("rt_") || p.name.startsWith("@") || p.name == "main.main" || out.fixed.has(p.name))
+  }
+  for (let i = 0; i < calls.next.length; i += 1) {
+    const p = program.functions[i]
+    let constants: int[] = []
+    for (let j = 0; j < calls.next[i].length; j += 2) {
+      const to = calls.next[i][j]
+      if (blocked[to]) { continue }
+      const site = calls.next[i][j + 1]
+      const argc = program.functions[to].argc
+      if ((p.ops[site] & 127) != opcode.CALL || p.ops[site] >> 32 != argc) {
+        blocked[to] = true
+        continue
+      }
+      const first = args[to].length == 0
+      if (first) { args[to] = moduleEdges.filled(-1, argc) }
+      let any = false
+      let pos = site
+      for (let k = argc - 1; k >= 0; k -= 1) {
+        while (pos > 0 && (p.ops[pos - 1] & 127) == opcode.LINE) { pos -= 1 }
+        let word = -1
+        if (pos > 0) {
+          pos -= 1
+          const op = p.ops[pos] & 127
+          if (op == opcode.LOAD) {
+            if (constants.length == 0) { constants = immutable(p) }
+            word = constants[p.ops[pos] >> 32]
+          } else if ((p.ops[pos] & 255) == opcode.CONST) {
+            word = p.ops[pos]
+          } else if (op != opcode.ADDR && op != opcode.DATA && op != opcode.HEAP && op != opcode.SHAPE) {
+            pos = 0
+          }
+        }
+        if (!first && args[to][k] != word) { word = -1 }
+        args[to][k] = word
+        if ((word & 255) == opcode.CONST) { any = true }
+      }
+      if (!any) { blocked[to] = true }
+    }
+  }
+  for (let i = 0; i < args.length; i += 1) {
+    if (!blocked[i] && args[i].length > 0) { out.agreed.set(calls.names[i], args[i]) }
+  }
+}
+
+function specialize(mut g: graph.Graph, args: int[]) {
+  for (let id = g.first[0]; id >= 0; id = g.next[id]) {
+    if (g.op[id] != graph.PARAM) { continue }
+    const word = args[g.n[id]]
+    if ((word & 255) == opcode.CONST) {
+      g.op[id] = graph.CONST
+      g.n[id] = word >> 32
+    }
+  }
+}

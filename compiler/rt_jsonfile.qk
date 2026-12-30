@@ -1,0 +1,105 @@
+const WINDOW = 0x40000
+const FD = 24
+const LEFT = 32
+const HELD = 40
+const ROOM = 48
+const MOST = 56
+const PLAN = 0
+const TABLE = 8
+const FOUND = 16
+
+function asked(ask: block, plan: text, table: block): block {
+  store(ask + PLAN, plan)
+  store(ask + TABLE, table)
+  store(ask + FOUND, 0)
+  return ask
+}
+
+function read(h: block, path: text, ask: block): int {
+  const size = stackBytes(8)
+  store(size, -1)
+  const fd = rt_fileops.plain(path) ? rt_ospath.readUntil(h, path, size, 0) : -2
+  if (fd < 0) { return fd }
+  const known = load(size)
+  if (known > 0 && known <= rt_heap.room(h)) {
+    const found = parsed(h, fd, known, ask)
+    if (found != 0) {
+      store(ask + FOUND, found)
+      return rt_files.shut(fd, 0)
+    }
+    const back = rt_os.seek(fd, 0)
+    if (back < 0) { return rt_files.shut(fd, back) }
+  }
+  const text = rt_files.contents(h, fd, known, 0)
+  return text == rt_files.CUT ? rt_files.read(h, path) : text
+}
+
+function parsed(h: block, fd: handle, known: number, ask: block): int {
+  const room = known < WINDOW ? known : WINDOW
+  const feed = stackBytes(64)
+  store(feed + rt_jsonread.AT, 0)
+  store(feed + FD, fd)
+  store(feed + LEFT, known)
+  store(feed + HELD, rt_text.fresh(h, room))
+  store(feed + ROOM, room)
+  store(feed + MOST, known / 2)
+  let found = 0
+  if (filled(feed, 0)) { found = whole(h, feed, load(ask + PLAN), load(ask + TABLE)) }
+  rt_heap.free(h, load(feed + HELD))
+  return found
+}
+
+function whole(h: block, feed: block, plan: text, table: block): list {
+  const items = rt_jsonread.begun(h, plan, table)
+  while (!rt_jsonread.continued(h, load(feed + HELD), plan, table, items, feed)) {
+    if (!more(h, feed, items)) {
+      rt_share.lose(h, items)
+      return 0
+    }
+  }
+  return items
+}
+
+function more(h: block, feed: block, items: list): bool {
+  const from = load(feed + rt_jsonread.AT)
+  if (from == 0 || load(feed + LEFT) == 0) { return false }
+  const kind = load(forms() + load32(items + layout.SHAPE))
+  const keptItems = load(feed + rt_jsonread.COUNT)
+  if (kind == layout.ROWS_TAG || kind == layout.REFS_TAG) {
+    while (load(items + layout.LENGTH) > keptItems) { rt_share.lose(h, kind == layout.ROWS_TAG ? rt_rows.pop(h, items) : rt_list.pop(h, items, 0)) }
+  } else {
+    store(items + layout.LENGTH, keptItems)
+  }
+  const text = load(feed + HELD)
+  const start = text + layout.TEXT
+  const kept = start + load(text + layout.LENGTH) - from
+  if (from == start) {
+    const room = load(feed + ROOM)
+    if (room * 2 > load(feed + MOST)) { return false }
+    store(feed + HELD, rt_heap.resize(h, text, layout.TEXT + room + 1, layout.TEXT + room * 2 + 1))
+    store(feed + ROOM, room * 2)
+  } else {
+    rt_bytes.copy(start, from, kept)
+  }
+  store(feed + rt_jsonread.AT, load(feed + HELD) + layout.TEXT)
+  return filled(feed, kept)
+}
+
+function filled(feed: block, had: number): bool {
+  const text = load(feed + HELD)
+  const room = load(feed + ROOM)
+  const left = load(feed + LEFT)
+  const start = text + layout.TEXT
+  const size = left < room - had ? had + left : room
+  let at = had
+  while (at < size) {
+    const got = rt_os.read(load(feed + FD), start + at, size - at)
+    if (got <= 0) { return false }
+    at += got
+  }
+  store8(start + size, 0)
+  store(text + layout.LENGTH, size)
+  store(feed + LEFT, left - size + had)
+  store(feed + rt_jsonread.MARK, left == size - had ? start + size : start + room - room / 8)
+  return true
+}

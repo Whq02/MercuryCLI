@@ -615,44 +615,44 @@ function sources(t: schema.Tree, fn: int): Map<int, int[]> {
   return found
 }
 
-function flows(t: schema.Tree, facts: Map<int, Fact>, from: Map<int, int[]>, value: int, input: int, depth: int): bool {
-  if (value < 0 || depth > DEPTH) {
-    return false
-  }
-  const kind = t.nodes[value].tag
-  if (kind == tag.NAME || kind == tag.BINARY) {
-    const decl = base(t, value)
-    if (decl < 0) {
-      return false
-    }
-    if (decl == input) {
-      return true
-    }
-    const values = from.get(decl)
-    if (values != null) {
-      for (const each of values) {
-        if (flows(t, facts, from, each, input, depth + 1)) {
-          return true
+function origins(t: schema.Tree, facts: Map<int, Fact>, from: Map<int, int[]>, value: int): int[] {
+  let found: int[] = []
+  let level: int[] = [value]
+  for (let depth = 0; depth <= DEPTH && level.length > 0; depth += 1) {
+    let next: int[] = []
+    for (const each of level) {
+      if (each < 0) {
+        continue
+      }
+      const kind = t.nodes[each].tag
+      if (kind == tag.NAME || kind == tag.BINARY) {
+        const decl = base(t, each)
+        if (decl < 0 || found.indexOf(decl) >= 0) {
+          continue
+        }
+        found.push(decl)
+        const values = from.get(decl)
+        if (values != null) {
+          for (const source of values) {
+            next.push(source)
+          }
+        }
+      } else if (kind == tag.TERNARY) {
+        next.push(t.nodes[each].kids[1])
+        next.push(t.nodes[each].kids[2])
+      } else if (kind == tag.CALL && callee(t, each) >= 0) {
+        const f = fact(t, facts, callee(t, each))
+        const args = ast.tail(t, each, 1)
+        for (let i = 0; i < args.length && i < f.passed.length; i += 1) {
+          if (f.passed[i]) {
+            next.push(args[i])
+          }
         }
       }
     }
-    return false
+    level = next
   }
-  if (kind == tag.TERNARY) {
-    return flows(t, facts, from, t.nodes[value].kids[1], input, depth + 1) || flows(t, facts, from, t.nodes[value].kids[2], input, depth + 1)
-  }
-  const fn = kind == tag.CALL ? callee(t, value) : -1
-  if (fn < 0) {
-    return false
-  }
-  const f = fact(t, facts, fn)
-  const args = ast.tail(t, value, 1)
-  for (let i = 0; i < args.length && i < f.passed.length; i += 1) {
-    if (f.passed[i] && flows(t, facts, from, args[i], input, depth + 1)) {
-      return true
-    }
-  }
-  return false
+  return found
 }
 
 function holding(t: schema.Tree, mut facts: Map<int, Fact>, fn: int): bool {
@@ -673,24 +673,28 @@ function holding(t: schema.Tree, mut facts: Map<int, Fact>, fn: int): bool {
   }
   for (const site of sites(t, t.nodes[fn].kids[3])) {
     const kind = t.nodes[site].tag
-    if (kind == tag.RETURN_STMT) {
+    if (inputs.length > 0 && kind == tag.RETURN_STMT) {
+      const found = origins(t, facts, from, t.nodes[site].kids[0])
       for (let i = 0; i < inputs.length; i += 1) {
-        passed[i] = passed[i] || flows(t, facts, from, t.nodes[site].kids[0], inputs[i], 0)
+        passed[i] = passed[i] || found.indexOf(inputs[i]) >= 0
       }
     }
-    if (kind == tag.CALL) {
+    if (inputs.length > 0 && kind == tag.CALL) {
       const args = ast.tail(t, site, 1)
       const target = callee(t, site)
       const value = stored(t, site)
       const f = target >= 0 && target != fn ? fact(t, facts, target) : before
       for (let j = 0; j < args.length; j += 1) {
         const keeps = value == args[j] || faulting(t, site) || target >= 0 && target != fn && j < f.kept.length && f.kept[j]
-        for (let i = 0; keeps && i < inputs.length; i += 1) {
-          kept[i] = kept[i] || flows(t, facts, from, args[j], inputs[i], 0)
-        }
         const ends = value == args[j] || target >= 0 && target != fn && j < f.ended.length && f.ended[j]
-        for (let i = 0; ends && i < inputs.length; i += 1) {
-          ended[i] = ended[i] || flows(t, facts, from, args[j], inputs[i], 0)
+        if (!keeps && !ends) {
+          continue
+        }
+        const found = origins(t, facts, from, args[j])
+        for (let i = 0; i < inputs.length; i += 1) {
+          const flows = found.indexOf(inputs[i]) >= 0
+          kept[i] = kept[i] || keeps && flows
+          ended[i] = ended[i] || ends && flows
         }
       }
     }
@@ -815,6 +819,15 @@ function asks(t: schema.Tree, fn: int, mut found: string[]) {
   }
 }
 
+function waken(mut due: Map<int, bool>, list: int[] | null) {
+  if (list == null) {
+    return
+  }
+  for (const fn of list) {
+    due.set(fn, true)
+  }
+}
+
 function check(mut t: schema.Tree, mut b: schema.Table) {
   let functions: int[] = []
   for (const root of t.roots) {
@@ -823,18 +836,34 @@ function check(mut t: schema.Tree, mut b: schema.Table) {
     }
   }
   let facts: Map<int, Fact> = new Map()
-  let moving = true
-  while (moving) {
-    moving = false
-    for (const fn of functions) {
-      moving = holding(t, facts, fn) || moving
+  let callers: Map<int, int[]> = new Map()
+  for (const fn of functions) {
+    facts.set(fn, fact(t, facts, fn))
+    for (const site of sites(t, t.nodes[fn].kids[3])) {
+      const target = t.nodes[site].tag == tag.CALL ? callee(t, site) : -1
+      if (target >= 0) {
+        const had = callers.get(target)
+        let list: int[] = had == null ? [] : had
+        list.push(fn)
+        callers.set(target, list)
+      }
     }
   }
-  moving = true
-  for (let round = 0; moving && round < 32; round += 1) {
-    moving = false
+  let due: Map<int, bool> = new Map()
+  waken(due, functions)
+  while (due.size > 0) {
     for (const fn of functions) {
-      moving = making(t, facts, fn) || moving
+      if (due.delete(fn) && holding(t, facts, fn)) {
+        waken(due, callers.get(fn))
+      }
+    }
+  }
+  waken(due, functions)
+  for (let round = 0; due.size > 0 && round < 32; round += 1) {
+    for (const fn of functions) {
+      if (due.delete(fn) && making(t, facts, fn)) {
+        waken(due, callers.get(fn))
+      }
     }
   }
   let found: string[] = []

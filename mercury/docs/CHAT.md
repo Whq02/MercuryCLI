@@ -166,7 +166,7 @@ Your own changes stay. When you and the agent changed the same file, only the li
 
 Rewind cannot restore these:
 
-- **Changes of a shell command that git does not show.** These are changes outside the git repository, in files that git ignores and in files of more than 2 MB. The changes of a command in the background also stay, and the files of a different branch. If Mercury did not see all the changes of a command, it says `1 shell command ran — changes it made are not put back`.
+- **Changes of a shell command that git does not show.** These are changes outside the git repository, in files that git ignores and in files of more than 2 MB. The changes of a command in the background also stay, and the files of a different branch. If Mercury possibly did not see all the changes of a command, it says `1 shell command ran — some of its changes can stay`.
 - **Lines that you and the agent changed.** The file stays as it is, and Mercury gives you its name: `notes.txt changed outside this session since its last edit: it stays as it is`. The same occurs when you deleted or moved the file.
 - **A change that you possibly made.** Mercury cannot always find who changed a file while a command ran. This change stays: `notes.txt also changed while a command ran, by the command or by you: it stays as it is`.
 - **The chat before the last compaction.** If Mercury made the summary while the agent worked on a prompt, Mercury still shows that prompt. Its choice `Restore code` puts the files back. The chat does not change.

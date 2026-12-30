@@ -1844,6 +1844,7 @@ function rewindAccepted(abandoned: int): string { return `Rewind accepted \u{201
 
 
 const SLEEP_NEW_INPUT_REASON = "new input arrived for this turn (it follows this result)"
+const SLEEP_MOVED_REASON = "Mercury starts its new version. If you still need this wait, start it again"
 
 const SLEEP_TRACKED_SETTLE_MODEL_TAIL = " Mercury tracks crewmate tasks and your own background commands for you; their completion arrives on its own, so a wait never needs to run its full duration to poll one."
 
@@ -2172,7 +2173,7 @@ const RESOURCE_MODELS_DESCRIBE = "the model pages: mercury://models — the prov
 
 const RESOURCE_OWNER_DESCRIBE = "owner identity + its executions/receipts/verification (mercury://owner = the current owner)"
 
-const RESOURCE_PROJECT_DESCRIBE = "the generation-keyed project snapshot (current · modules · changes · knowledge · checks)"
+const RESOURCE_PROJECT_DESCRIBE = "the project as it is now (current · modules · changes · knowledge · checks)"
 
 const RESOURCE_RECEIPT_DESCRIBE = "ChangeReceipts — observed mutations with intent (mercury://receipt/<id>)"
 

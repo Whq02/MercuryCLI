@@ -1,0 +1,224 @@
+const LEFT = 5
+const RIGHT = 13
+const DEPTH = 14
+const MASK = 14
+const INPUT = 12
+const OTHER = 13
+
+function span(mut a: schema.Code, count: int, size: int, decline: int) {
+  x64.pair(a, 0x18b, x64.RAX, count)
+  x64.pair(a, 0x1af0f, x64.RAX, size)
+  x64.rel(a, 0x1800f, decline)
+}
+
+function check(mut a: schema.Code, decline: int) {
+  halfIntel.argument(a, halfIntel.ROWS, 3)
+  halfIntel.argument(a, halfIntel.COLS, 4)
+  halfIntel.argument(a, DEPTH, 5)
+  halfIntel.argument(a, x64.R11, 6)
+  for (const r of [halfIntel.ROWS, halfIntel.COLS, DEPTH]) {
+    halfIntel.compare(a, r, 0)
+    x64.rel(a, 0x18e0f, decline)
+  }
+  x64.pair(a, 0x13b, x64.R11, DEPTH)
+  x64.rel(a, 0x18c0f, decline)
+  x64.pair(a, 0x18b, x64.RDX, halfIntel.COLS)
+  for (const r of [DEPTH, x64.R11, x64.RDX]) {
+    for (let i = 0; i < 2; i += 1) {
+      x64.pair(a, 0x103, r, r)
+      x64.rel(a, 0x1800f, decline)
+    }
+  }
+  span(a, halfIntel.ROWS, DEPTH, decline)
+  span(a, halfIntel.COLS, x64.R11, decline)
+  span(a, halfIntel.ROWS, x64.RDX, decline)
+  x64.constant(a, x64.RAX, 1)
+  x64.out(a, 0x1a20f)
+  const avxFmaOs = 0x18001000
+  x64.immediate(a, 0x83, 4, x64.cell(x64.REG, x64.RCX), avxFmaOs)
+  halfIntel.compare(a, x64.RCX, avxFmaOs)
+  x64.rel(a, 0x1850f, decline)
+  x64.constant(a, x64.RCX, 0)
+  x64.out(a, 0x1d0010f)
+  x64.immediate(a, 0x83, 4, x64.cell(x64.REG, x64.RAX), 6)
+  halfIntel.compare(a, x64.RAX, 6)
+  x64.rel(a, 0x1850f, decline)
+  x64.pair(a, 0x18b, halfIntel.STRIDE, x64.R11)
+}
+
+function tailMask(mut a: schema.Code) {
+  x64.pair(a, 0x18b, x64.RAX, DEPTH)
+  x64.immediate(a, 0x83, 4, x64.cell(x64.REG, x64.RAX), 31)
+  x64.move(a, 0x18d, x64.RCX, x64.RSP, 32)
+  x64.pair(a, 0x12b, x64.RCX, x64.RAX)
+  halfIntel.vector(a, 1, 4, 0x57, 0, 0, 0)
+  halfIntel.floats(a, true, 4, 0, x64.RSP, 32)
+  halfIntel.vector(a, 1, 4, 0xc2, 0, 0, 0)
+  a.stage.push(0)
+  halfIntel.floats(a, true, 4, 0, x64.RSP, 0)
+  halfIntel.floats(a, false, 4, 0, x64.RCX, 0)
+  halfIntel.preserveVectors(a, true)
+  halfIntel.vector(a, 1, 4, 0x28, MASK, 0, 0)
+}
+
+function masked(mut a: schema.Code, reg: int, base: int, at: int) {
+  halfIntel.vex(a, 2, 5, 0x2c, reg, MASK, base)
+  x64.memory(a, reg, base, at)
+}
+
+function products(mut a: schema.Code, cols: int, group: int, partial: bool) {
+  const at = 32 * group
+  if (partial) {
+    masked(a, INPUT, x64.RAX, at)
+  } else {
+    halfIntel.floats(a, false, 4, INPUT, x64.RAX, at)
+  }
+  for (let j = 0; j < cols; j += 1) {
+    const sum = cols * group + j
+    const base = halfIntel.WEIGHT + j
+    if (partial) {
+      masked(a, OTHER, base, at)
+      halfIntel.vector(a, 2, 5, 0xb8, sum, INPUT, OTHER)
+    } else {
+      halfIntel.vex(a, 2, 5, 0xb8, sum, INPUT, base)
+      x64.memory(a, sum, base, at)
+    }
+  }
+}
+
+function finish(mut a: schema.Code, cols: int, single: bool) {
+  if (single) {
+    halfIntel.promptSum(a, 0, cols)
+    halfIntel.add(a, halfIntel.DEST, 4 * cols)
+    return
+  }
+  for (let j = 0; j < cols; j += 1) {
+    halfIntel.vector(a, 1, 4, 0x58, j, j, j + 2 * cols)
+    halfIntel.vector(a, 1, 4, 0x58, j + cols, j + cols, j + 3 * cols)
+    halfIntel.vector(a, 1, 4, 0x58, j, j, j + cols)
+  }
+  if (cols == 1) {
+    halfIntel.reduce(a, 0, 1)
+  } else {
+    for (let j = 0; j < cols; j += 1) {
+      halfIntel.vector(a, 3, 5, 0x19, j, 0, 15)
+      a.stage.push(1)
+      halfIntel.vector(a, 1, 0, 0x58, j, j, 15)
+    }
+    halfIntel.vector(a, 1, 3, 0x7c, 0, 0, 1)
+    halfIntel.vector(a, 1, 3, 0x7c, 2, 2, 2)
+    halfIntel.vector(a, 1, 3, 0x7c, 0, 0, 2)
+    halfIntel.vex(a, 1, 0, 0x13, 0, 0, halfIntel.DEST)
+    x64.memory(a, 0, halfIntel.DEST, 0)
+    halfIntel.vex(a, 3, 1, 0x17, 0, 0, halfIntel.DEST)
+    x64.memory(a, 0, halfIntel.DEST, 8)
+    a.stage.push(2)
+  }
+  halfIntel.add(a, halfIntel.DEST, 4 * cols)
+}
+
+function columns(mut a: schema.Code, cols: int, single: bool) {
+  const groups = single ? 1 : 4
+  const bytes = 32 * groups
+  const column = assembly.fresh(a, 1)
+  const loop = assembly.fresh(a, 1)
+  const tail = assembly.fresh(a, 1)
+  const sum = assembly.fresh(a, 1)
+  assembly.place(a, column)
+  x64.pair(a, 0x18b, x64.RAX, LEFT)
+  x64.pair(a, 0x18b, x64.RCX, DEPTH)
+  for (let j = 0; j < cols; j += 1) {
+    x64.pair(a, 0x18b, halfIntel.WEIGHT + j, RIGHT)
+    x64.pair(a, 0x103, RIGHT, halfIntel.STRIDE)
+  }
+  for (let k = 0; k < cols * groups; k += 1) {
+    halfIntel.vector(a, 1, 4, 0x57, k, k, k)
+  }
+  halfIntel.compare(a, x64.RCX, bytes)
+  x64.rel(a, 0x18c0f, tail)
+  assembly.place(a, loop)
+  for (let i = 0; i < groups; i += 1) {
+    products(a, cols, i, false)
+  }
+  halfIntel.add(a, x64.RAX, bytes)
+  for (let j = 0; j < cols; j += 1) {
+    halfIntel.add(a, halfIntel.WEIGHT + j, bytes)
+  }
+  halfIntel.add(a, x64.RCX, 0 - bytes)
+  halfIntel.compare(a, x64.RCX, bytes)
+  x64.rel(a, 0x18d0f, loop)
+  assembly.place(a, tail)
+  const partial = assembly.fresh(a, groups)
+  for (let i = 0; i < groups; i += 1) {
+    halfIntel.compare(a, x64.RCX, 32 * i)
+    x64.rel(a, 0x1840f, sum)
+    if (i + 1 < groups) {
+      halfIntel.compare(a, x64.RCX, 32 * (i + 1))
+      x64.rel(a, 0x18c0f, partial + i)
+      products(a, cols, i, false)
+    }
+  }
+  for (let i = groups - 1; i >= 0; i -= 1) {
+    assembly.place(a, partial + i)
+    products(a, cols, i, true)
+    if (i > 0) { x64.rel(a, 0x1e9, sum) }
+  }
+  assembly.place(a, sum)
+  finish(a, cols, single)
+  halfIntel.add(a, halfIntel.COLS, 0 - cols)
+  halfIntel.compare(a, halfIntel.COLS, cols)
+  x64.rel(a, 0x18d0f, column)
+}
+
+function rows(mut a: schema.Code, single: bool) {
+  const cols = single ? 4 : 3
+  const row = assembly.fresh(a, 1)
+  const tail = assembly.fresh(a, 1)
+  const next = assembly.fresh(a, 1)
+  assembly.place(a, row)
+  halfIntel.argument(a, RIGHT, 1)
+  halfIntel.argument(a, halfIntel.COLS, 4)
+  halfIntel.compare(a, halfIntel.COLS, cols)
+  x64.rel(a, 0x18c0f, tail)
+  columns(a, cols, single)
+  halfIntel.compare(a, halfIntel.COLS, 0)
+  x64.rel(a, 0x1840f, next)
+  assembly.place(a, tail)
+  columns(a, 1, single)
+  assembly.place(a, next)
+  x64.pair(a, 0x103, LEFT, DEPTH)
+  halfIntel.add(a, halfIntel.ROWS, -1)
+  x64.rel(a, 0x1850f, row)
+}
+
+function emit(mut a: schema.Code) {
+  const decline = assembly.fresh(a, 1)
+  const single = assembly.fresh(a, 1)
+  const done = assembly.fresh(a, 1)
+  const leave = assembly.fresh(a, 1)
+  x64.stack(a, 0 - halfIntel.FRAME)
+  halfIntel.preserve(a, true)
+  check(a, decline)
+  tailMask(a)
+  halfIntel.argument(a, LEFT, 0)
+  halfIntel.argument(a, halfIntel.DEST, 2)
+  halfIntel.argument(a, x64.RAX, 7)
+  halfIntel.compare(a, x64.RAX, 0)
+  x64.rel(a, 0x1850f, single)
+  rows(a, false)
+  x64.rel(a, 0x1e9, done)
+  assembly.place(a, single)
+  rows(a, true)
+  assembly.place(a, done)
+  halfIntel.preserveVectors(a, false)
+  x64.out(a, 0x177f8c5)
+  x64.constant(a, x64.RAX, 1)
+  x64.rel(a, 0x1e9, leave)
+  assembly.place(a, decline)
+  x64.constant(a, x64.RAX, 0)
+  assembly.place(a, leave)
+  halfIntel.preserve(a, false)
+  x64.stack(a, halfIntel.FRAME)
+  x64.constant(a, x64.RDX, 0)
+  x64.out(a, 0x10040c2)
+}

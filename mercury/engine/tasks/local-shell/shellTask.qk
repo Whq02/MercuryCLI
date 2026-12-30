@@ -14,16 +14,67 @@ function settled(raw: string): string {
   if (!raw.includes("\r")) {
     return raw
   }
-  let lines: string[] = []
-  for (const line of raw.split("\r\n").join("\n").split("\n")) {
-    let last = line
-    while (last.endsWith("\r")) {
-      last = last.slice(0, last.length - 1)
+  return raw.split("\n").map(line => line.includes("\r") ? redrawn(line) : line).join("\n")
+}
+
+function redrawn(line: string): string {
+  let row: string[] = []
+  let previous = ""
+  let from = 0
+  while (from < line.length) {
+    const to = line.indexOf("\r", from)
+    if (from == 0 && to == line.length - 1) return line.slice(0, to)
+    const end = to < 0 ? line.length : to
+    if (end > from) {
+      const text = wrap.plain(line.slice(from, end))
+      if (text.trim() == "") {
+        const before = row.join("")
+        if (before.trim() != "") previous = before
+      }
+      draw(row, text)
     }
-    const at = last.lastIndexOf("\r")
-    lines.push(at < 0 ? last : last.slice(at + 1))
+    const size = end + 1 - from
+    let next = end + 1
+    while (next + size <= line.length && line.startsWith(line.slice(from, end + 1), next)) {
+      next += size
+    }
+    from = next
   }
-  return lines.join("\n")
+  const shown = row.join("")
+  return previous != "" && shown.trim() == "" ? previous : shown
+}
+
+function draw(mut row: string[], text: string) {
+  let column = 0
+  let at = 0
+  while (at < text.length) {
+    if (text.charCodeAt(at) == 9) {
+      const stop = column + 8 - column % 8
+      if (column == row.length) {
+        row.push("\t")
+        while (row.length < stop) row.push("")
+      }
+      while (row.length < stop) row.push(" ")
+      column = stop
+      at += 1
+      continue
+    }
+    const end = wrap.step(text, at)
+    const width = wrap.measure(text, at, end)
+    if (width > 0) {
+      const stop = column + width
+      while (row.length < stop) row.push(" ")
+      if (column > 0 && row[column] == "") row[column - 1] = " "
+      row[column] = text.slice(at, end)
+      column += 1
+      while (column < stop) {
+        row[column] = ""
+        column += 1
+      }
+      for (let i = stop; i < row.length && row[i] == ""; i += 1) row[i] = " "
+    }
+    at = end
+  }
 }
 
 function clean(raw: string): string {

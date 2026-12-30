@@ -221,16 +221,15 @@ function entries(mut t: schema.Tree, given: int) {
   }
 }
 
-function copied(mut t: schema.Tree, id: int): bool {
+function source(t: schema.Tree, id: int): int {
   const kids = t.nodes[id].kids
-  const name = t.nodes[kids[0]].text
-  if (kids.length != 2 || t.nodes[kids[0]].tag != tag.MEMBER || t.nodes[t.nodes[kids[0]].kids[0]].text != "spelt") {
-    return false
-  }
-  const given = t.nodes[kids[1]].ty
-  const same = t.forms[given] == typekey.MAP && (name == "mapped" || name == "gathered" && typekey.value(t, given) == typekey.BOOL)
-  if (same) { t.nodes[id] = t.nodes[kids[1]] }
-  return same
+  return kids.length == 2 && t.nodes[kids[0]].tag == tag.MEMBER && t.nodes[t.nodes[kids[0]].kids[0]].text == "spelt" ? kids[1] : -1
+}
+
+function copied(t: schema.Tree, id: int, source: int): bool {
+  const name = t.nodes[t.nodes[id].kids[0]].text
+  const given = t.nodes[source].ty
+  return t.forms[given] == typekey.MAP && (name == "mapped" || name == "gathered" && typekey.value(t, given) == typekey.BOOL)
 }
 
 function turned(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): bool {
@@ -349,15 +348,16 @@ function halves(mut t: schema.Tree, mut b: schema.Table, id: int, ty: int): int[
 
 function apart(t: schema.Tree, mut p: schema.Piece, id: int) {
   ilist.dup(p)
-  if (held(t, typekey.element(t, t.nodes[t.nodes[id].kids[0]].ty))) {
+  const item = typekey.element(t, t.nodes[t.nodes[id].kids[0]].ty)
+  if (held(t, item)) {
     emitexpr.raw(p, layout.FIELDS)
     ilist.swap(p)
     emitexpr.raw(p, layout.FIELDS + 8)
     return
   }
   ilist.number(p, 0)
-  ilist.call(p, "rt_list.get", 2)
+  flat.call(t, p, item, "get", 2)
   ilist.swap(p)
   ilist.number(p, 1)
-  ilist.call(p, "rt_list.get", 2)
+  flat.call(t, p, item, "get", 2)
 }

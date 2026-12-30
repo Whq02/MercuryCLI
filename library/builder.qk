@@ -27,14 +27,15 @@ function main(args: string[]): int uses files, screen, shell, clock fails NotFou
   const end = host.system == "windows" ? ".exe" : ""
   const quick = `.mercury/quick${end}`
   folders(".mercury/bin")
-  if (!current(runtime, host, quick)) {
-    const climbed = climb(runtime, host, quick)
+  const same = current(runtime, host, quick)
+  if (same != "yes") {
+    const climbed = same == "no" ? climb(runtime, host, quick) : 0
     if (climbed != 0) {
       return climbed
     }
     const next = `.mercury/climb/builder${end}`
     folders(".mercury/climb")
-    const rebuilt = said(shell.run(`${local(host, quick)} ${next} library/builder.qk library/mercurySources.qk library/seedstop.qk library/modelCatalogue.qk library/ste100.qk library/steWords.qk library/reference.qk library/sourcepack.qk library/zstd.qk library/zlib.qk library/wasm.qk ${mercurySources.tools().join(" ")}`, { env: shell.environ() }))
+    const rebuilt = said(shell.run(`${local(host, quick)} ${next} library/builder.qk library/mercurySources.qk library/seedstop.qk library/modelCatalogue.qk library/ste100.qk library/steWords.qk library/reference.qk library/sourcepack.qk library/zstd.qk library/wasm.qk ${mercurySources.tools().join(" ")}`, { env: shell.environ() }))
     if (rebuilt != 0) {
       return rebuilt
     }
@@ -133,12 +134,11 @@ const PACKED_QUICK = ".mercury/quick.packed"
 function sourcePack(given: Map<string, string>, host: schema.Target, quick: string, from: string): string uses files fails NotFound | Denied {
   let paths: string[] = ["LANGUAGE.md", "LIBRARY.md", "LICENSE.md", "MEMORY.md", "NOTICE", "build", "build.cmd", "quicksilver/SKILL.md", quick]
   for (const folder of ["compiler", "library", "mercury", "secure"]) { below(folder, paths) }
-  const inside = carriedNames(given["mercury/platform/wishes/carriedVendor.qk"])
-  for (const path of given.keys()) {
-    for (const name of carriedNames(given[path])) {
-      const held = name.split("{target}").join(host.name)
-      if (held.startsWith("vendor/") && !inside.includes(name) && !paths.includes(held)) { paths.push(held) }
-    }
+  vendorPaths(given, host, paths)
+  for (const word of files.read("NOTICE").split("\n").join(" ").split(" ")) {
+    if (!word.startsWith("quicksilver/") || word.includes("..")) continue
+    const path = word.endsWith(".") ? word.slice(0, -1) : word
+    if (licence(path.slice(path.lastIndexOf("/") + 1)) && !paths.includes(path)) paths.push(path)
   }
   let entries: sourcepack.Entry[] = []
   for (const path of paths) {
@@ -148,8 +148,36 @@ function sourcePack(given: Map<string, string>, host: schema.Target, quick: stri
   return sourcepack.pack(entries)
 }
 
-function carriedNames(text: string): string[] {
-  return text.split("carried(\"").slice(1).map(rest => rest.slice(0, rest.indexOf("\"")))
+function licence(name: string): bool {
+  const words = ["licence", "licences", "license", "licenses", "notice", "notices", "copying"]
+  const stem = name.toLowerCase().split(".")[0].split("_").join("-")
+  return name == "SOURCE" || stem.split("-").some(word => words.includes(word))
+}
+
+function vendorPaths(given: Map<string, string>, host: schema.Target, mut paths: string[]) uses files fails NotFound | Denied {
+  let tree = schema.empty([], host)
+  inputs.carry(tree, given["mercury/platform/wishes/carriedVendor.qk"], given)
+  const inside = tree.carried.keys()
+  for (const text of given.values()) {
+    if (text.includes("carried(\"vendor/")) inputs.carry(tree, text, given)
+  }
+  let parts: string[] = []
+  for (const path of tree.carried.keys()) {
+    if (!path.startsWith("vendor/")) continue
+    if (!inside.includes(path)) paths.push(path)
+    const part = path.split("/")[1]
+    if (!parts.includes(part)) parts.push(part)
+  }
+  const systems = targets.all().map(target => target.name)
+  for (const part of parts) {
+    let names: string[] = []
+    below(`vendor/${part}`, names)
+    for (const path of names) {
+      const rest = path.split("/").slice(2)
+      if (systems.includes(rest[0]) && rest[0] != host.name) continue
+      if (rest.some(licence) && !inside.includes(path) && !paths.includes(path)) paths.push(path)
+    }
+  }
 }
 
 function below(folder: string, mut paths: string[]) uses files fails NotFound | Denied {
@@ -162,7 +190,7 @@ function below(folder: string, mut paths: string[]) uses files fails NotFound | 
   }
 }
 
-function sourceIssue(given: Map<string, string>, host: schema.Target): string {
+function sourceIssue(given: Map<string, string>, host: schema.Target, waits: Map<string, string>): string {
   const circle = circleMark(given)
   if (circle != "") return circle
   const dot = middleDot(given)
@@ -181,7 +209,7 @@ function sourceIssue(given: Map<string, string>, host: schema.Target): string {
   if (command != "") return command
   const grant = refreshGrant(given)
   if (grant != "") return grant
-  const look = restingLook(given)
+  const look = restingLook(waits)
   if (look != "") return look
   const issue = misplacedPin(given, host)
   if (issue != "") return issue
@@ -221,6 +249,60 @@ function unnoted(given: Map<string, string>): string uses files {
 const ORDER = "mercury/boot/launch.qkorder"
 const DECLARES = ["function ", "door function ", "const ", "let "]
 
+type LaunchSite = { module: string, at: int, declaration: string }
+let launchOrder = ""
+let launchSites: LaunchSite[] = []
+
+function declaresAt(text: string, at: int, declaration: string): bool {
+  if (at >= text.length || at > 0 && text[at - 1] != "\n" || !text.startsWith(declaration, at)) return false
+  const end = at + declaration.length
+  return end == text.length || !nameMark(text[end])
+}
+
+function launchSite(module: string, text: string, name: string): LaunchSite | null {
+  if (name == "" || !name.split("").every(c => nameMark(c))) return null
+  for (let at = text.indexOf(name); at >= 0; at = text.indexOf(name, at + 1)) {
+    for (const head of DECLARES) {
+      const start = at - head.length
+      if (start < 0 || !text.startsWith(head, start)) continue
+      const declaration = head + name
+      if (declaresAt(text, start, declaration)) return { module, at: start, declaration }
+    }
+  }
+  return null
+}
+
+function stillDeclared(mut sites: LaunchSite[], sources: Map<string, string>): bool {
+  for (let i = 0; i < sites.length; i += 1) {
+    const site = sites[i]
+    const text = sources.get(site.module) ?? ""
+    if (declaresAt(text, site.at, site.declaration)) continue
+    let at = text.indexOf(site.declaration)
+    while (at >= 0 && !declaresAt(text, at, site.declaration)) at = text.indexOf(site.declaration, at + 1)
+    if (at < 0) return false
+    sites[i] = { ...site, at }
+  }
+  return true
+}
+
+door function launchIssue(order: string, sources: Map<string, string>): string {
+  if (order == launchOrder && stillDeclared(launchSites, sources)) return ""
+  let sites: LaunchSite[] = []
+  const rows = order.split("\n")
+  for (let i = 0; i < rows.length; i += 1) {
+    const words = rows[i].split(" ")
+    const text = sources.get(words[0]) ?? ""
+    for (const name of words.slice(1)) {
+      const site = launchSite(words[0], text, name)
+      if (site == null) return orderIssue(rows, sources)
+      sites.push(site)
+    }
+  }
+  launchOrder = order
+  launchSites = sites
+  return ""
+}
+
 function misordered(given: Map<string, string>): string uses files {
   if (!(given.get("mercury/main.qk") ?? "").includes("carried(\"" + ORDER + "\")")) {
     return `mercury/main.qk:1:1: nothing carries ${ORDER}, so the code of a start does not stand together in the program: write ` + "const NATIVE_ORDER = carried(\"" + ORDER + "\")"
@@ -229,8 +311,11 @@ function misordered(given: Map<string, string>): string uses files {
   for (const [path, text] of given) {
     sources.set(moduleOf(path), text)
   }
+  return launchIssue(kept(ORDER), sources)
+}
+
+function orderIssue(rows: string[], sources: Map<string, string>): string {
   let declared: Map<string, Set<string>> = new Map()
-  const rows = kept(ORDER).split("\n")
   for (let i = 0; i < rows.length; i += 1) {
     const words = rows[i].split(" ")
     const names = declared.get(words[0]) ?? declaredIn(sources.get(words[0]) ?? "")
@@ -255,7 +340,7 @@ function declaredIn(text: string): Set<string> {
 }
 
 function wholeIssue(given: Map<string, string>, host: schema.Target): string {
-  const issue = sourceIssue(given, host)
+  const issue = sourceIssue(given, host, given)
   return issue != "" ? issue : treeIssue(given, host)
 }
 
@@ -296,13 +381,17 @@ function unreadSwitch(given: Map<string, string>): string {
 }
 
 function absentFile(given: Map<string, string>): string {
-  for (const [path, text] of given) {
+  return absentIn(given, given)
+}
+
+function absentIn(readers: Map<string, string>, given: Map<string, string>): string {
+  for (const [path, text] of readers) {
     if (!path.startsWith("mercury/")) continue
     for (let at = text.indexOf("mercury/"); at >= 0; at = text.indexOf("mercury/", at + 1)) {
       let end = at
       while (end < text.length && (nameMark(text[end]) || text[end] == "/" || text[end] == "." || text[end] == "-")) end += 1
       const named = text.slice(at, end)
-      if (named.endsWith(".qk") && !given.has(named) && !nameMark(text[at - 1])) {
+      if (named.endsWith(".qk") && !given.has(named) && (at == 0 || !nameMark(text[at - 1]))) {
         const before = text.slice(0, at).split("\n")
         return `${path}:${before.length}:${before[before.length - 1].length + 1}: the tree has no ${named}, and a person or a model that reads this text looks for it: name the file where this stands now`
       }
@@ -903,10 +992,10 @@ function numberConsts(given: Map<string, string>): Map<string, int> {
       continue
     }
     const module = moduleOf(path)
-    for (const line of text.split("\n")) {
-      if (!line.startsWith("const ")) {
-        continue
-      }
+    for (let at = text.indexOf("const "); at >= 0; at = text.indexOf("const ", at + 6)) {
+      if (at > 0 && text.charCodeAt(at - 1) != 10) { continue }
+      const end = text.indexOf("\n", at)
+      const line = text.slice(at, end < 0 ? text.length : end)
       const eq = line.indexOf(" = ")
       const value = line.slice(eq + 3).trim().split("_").join("")
       if (eq < 0 || value == "" || !value.split("").every(ch => ch >= "0" && ch <= "9")) {
@@ -971,7 +1060,7 @@ function loopHead(lines: string[], at: int): string {
 function restingLook(given: Map<string, string>): string {
   const consts = numberConsts(given)
   for (const [path, text] of given) {
-    if (!path.endsWith(".qk") || !RESTING_SCOPE.some(prefix => path.startsWith(prefix))) {
+    if (!path.endsWith(".qk") || !RESTING_SCOPE.some(prefix => path.startsWith(prefix)) || !text.includes("clock.sleep(") && !text.includes("clock.wait(")) {
       continue
     }
     const module = moduleOf(path)
@@ -1045,28 +1134,80 @@ function sharedInput(path: string): bool {
 }
 
 function changedIssue(given: Map<string, string>, prior: Map<string, string>, host: schema.Target): string {
-  if (prior.size == 0 || given.size != prior.size) { return wholeIssue(given, host) }
+  if (prior.size == 0) { return wholeIssue(given, host) }
   let dirty: Map<string, string> = new Map()
+  const order = prior.keys()
+  let at = 0
   for (const [path, text] of given) {
     const before = prior.get(path)
-    if (before == null) { return wholeIssue(given, host) }
+    if (before == null) {
+      dirty.set(path, "")
+      continue
+    }
+    if (order[at] != path) { return wholeIssue(given, host) }
+    at += 1
     if (before != text) { dirty.set(path, before) }
   }
-  return editedIssue(given, dirty, host)
+  return at == order.length ? editedIssue(given, dirty, host) : wholeIssue(given, host)
+}
+
+function changedDelays(dirty: Map<string, string>, changed: Map<string, string>): bool {
+  const old = numberConsts(dirty)
+  const now = numberConsts(changed)
+  if (old.size != now.size || dirty.size > 1 && old.size > 0) return true
+  for (const [name, value] of old) {
+    if (now.get(name) != value) return true
+  }
+  return false
+}
+
+function lostSwitch(before: string, text: string): bool {
+  if (!before.includes(SWITCH)) return false
+  const lines = new Set(text.split("\n"))
+  return before.split("\n").some(line => line.includes(SWITCH) && !lines.has(line))
 }
 
 function editedIssue(given: Map<string, string>, dirty: Map<string, string>, host: schema.Target): string {
   if (dirty.size == 0) { return "" }
   let changed: Map<string, string> = new Map()
-  for (const path of dirty.keys()) {
-    if (sharedInput(path)) { return wholeIssue(given, host) }
-    changed.set(path, given[path])
+  let switches = false
+  let waits = false
+  let catalogue = false
+  for (const [path, before] of dirty) {
+    if (sharedInput(path)) return wholeIssue(given, host)
+    if (modelCatalogue.sharedPolicy(path)) catalogue = true
+    const text = given[path]
+    if (RESTING_SCOPE.some(prefix => path.startsWith(prefix)) && (text.includes("clock.sleep(") || text.includes("clock.wait("))) { waits = true }
+    if (path == SWITCHES + "Names.qk" || lostSwitch(before, text)) switches = true
+    changed.set(path, text)
   }
-  for (const [path, text] of given) {
-    if (sharedInput(path)) { changed.set(path, text) }
+  waits = waits || changedDelays(dirty, changed)
+  if (catalogue) {
+    for (const [path, text] of given) {
+      if (sharedInput(path)) { changed.set(path, text) }
+    }
+    const issue = sourceIssue(changed, host, waits ? given : changed)
+    return issue != "" ? issue : treeIssue(given, host)
   }
-  const issue = sourceIssue(changed, host)
-  return issue != "" ? issue : treeIssue(given, host)
+  const shown = modelCatalogue.shownWords(changed)
+  let lost = false
+  for (const name of modelCatalogue.shownWords(dirty)) {
+    if (!shown.has(name)) lost = true
+  }
+  if (!given.has(ROUTES) || !given.has(WIRE)) return wholeIssue(given, host)
+  changed.set(ROUTES, given[ROUTES])
+  changed.set(WIRE, given[WIRE])
+  const issue = sourceIssue(changed, host, waits ? given : changed)
+  if (issue != "") return issue
+  const holders = refreshHolders(given)
+  if (holders != "") return holders
+  if (switches) {
+    const idle = unreadSwitch(given)
+    if (idle != "") return idle
+  }
+  const absent = absentIn(changed, given)
+  if (absent != "") return absent
+  return lost ? modelCatalogue.unshown(given) : ""
 }
 
 function checked(runtime: string, host: schema.Target, watch: bool): int uses files, screen, clock fails NotFound | Denied {
@@ -1074,8 +1215,8 @@ function checked(runtime: string, host: schema.Target, watch: bool): int uses fi
   let accepted: Map<string, string> = new Map()
   while (true) {
     if (watch && screen.readLine() == null) { return 0 }
-    const paths = mercurySources.application()
-    const given = contents(paths)
+    const paths = mercurySources.discover(watch)
+    const given = (watch ? mercurySources.refresh(paths, accepted) : null) ?? contents(paths)
     let error = fileIssue(given)
     if (error == "") { error = changedIssue(given, accepted, host) }
     if (error == "") { accepted = given }
@@ -1083,10 +1224,8 @@ function checked(runtime: string, host: schema.Target, watch: bool): int uses fi
     if (error == "" && stands(runtime, host)) {
       const result = build.verdict(paths, given, host, runtime, receipt)
       error = result.error
-      if (error == "") {
-        receipt = result.receipt
-        code = 0
-      }
+      receipt = result.receipt
+      if (error == "") { code = 0 }
     }
     if (error != "") { screen.error(error) }
     if (!watch) { return code }
@@ -1156,28 +1295,34 @@ function languageServer(path: string, runtime: string, host: schema.Target, quic
   return true
 }
 
-function current(runtime: string, host: schema.Target, quick: string): bool uses files, screen, clock fails NotFound | Denied {
+function current(runtime: string, host: schema.Target, quick: string): "yes" | "no" | "source" uses files, screen, clock fails NotFound | Denied {
   const saved = kept(quick)
   if (saved == "") {
-    return false
+    return "no"
   }
   const paths = mercurySources.compiler()
   const given = contents(paths)
   const key = identity(paths, given, runtime, host)
   if (fresh(quick, key, saved)) {
-    return true
+    return standing(paths, given)
   }
   const image = compiled(paths, given, runtime, host, false)
   if (image.error != "" || saved.length != image.size) {
-    return false
+    return "no"
   }
   for (let i = 0; i < image.size; i += 1) {
     if (saved.charCodeAt(i) != (image.words[i >> 2] >> ((i & 3) * 8) & 255)) {
-      return false
+      return "no"
     }
   }
   remember(quick, key, saved)
-  return true
+  return standing(paths, given)
+}
+
+function standing(paths: string[], given: Map<string, string>): "yes" | "source" uses files fails NotFound | Denied {
+  if (paths.every(path => kept(`.mercury/quick.src/${path.slice(9)}`) == given[path])) { return "yes" }
+  keep()
+  return "source"
 }
 
 function climb(runtime: string, host: schema.Target, quick: string): int uses files, screen, shell, clock fails NotFound | Denied {
@@ -1199,21 +1344,30 @@ function climb(runtime: string, host: schema.Target, quick: string): int uses fi
       return checked.code
     }
   }
-  const image = bridge(runtime, host, fresh)
-  if (image == null) { return 1 }
   const end = host.system == "windows" ? ".exe" : ""
   const place = ".mercury/climb"
-  clear(place)
-  folders(place)
   const hybrid = `${place}/h1${end}`
   const first = `${place}/g1${end}`
   const second = `${place}/g2${end}`
-  if (image.error != "") {
-    screen.error(image.error)
+  if (renumbered(files.read("compiler/layout.qk"), units(runtime).get("layout") ?? "")) {
+    screen.error("the build makes the compiler")
+    const made = said(shell.run(host.system == "windows" ? "seed\\build.cmd" : "sh seed/build", { env: shell.environ() }))
+    if (made != 0) { return made }
     clear(place)
-    return 1
+    folders(place)
+    files.copy(`.mercury/seed/quick${end}`, hybrid)
+  } else {
+    const image = bridge(runtime, host, fresh)
+    if (image == null) { return 1 }
+    clear(place)
+    folders(place)
+    if (image.error != "") {
+      screen.error(image.error)
+      clear(place)
+      return 1
+    }
+    files.image(hybrid, image.words, image.size)
   }
-  files.image(hybrid, image.words, image.size)
   const list = mercurySources.compiler().join(" ")
   const one = said(shell.run(`${local(host, hybrid)} ${first} ${list}`, { env: shell.environ() }))
   const two = one != 0 ? one : said(shell.run(`${local(host, first)} ${second} ${list}`, { env: shell.environ() }))
@@ -1248,7 +1402,9 @@ function bridge(runtime: string, host: schema.Target, fresh: string[]): schema.I
   }
   for (const path of mercurySources.compiler()) {
     const name = path.slice(9, path.length - 3)
-    if (name == "layout" || (!fresh.includes(name) && !old.has(name))) {
+    if (name == "layout") {
+      given.set(path, bothLayouts(files.read(path), old.get(name) ?? ""))
+    } else if (!fresh.includes(name) && !old.has(name)) {
       given.set(path, files.read(path))
     }
   }
@@ -1270,12 +1426,38 @@ function bridge(runtime: string, host: schema.Target, fresh: string[]): schema.I
   }
   let paths = given.keys()
   paths.sort()
-  const linked = compiled(paths, given, packed.join(""), host, false)
+  const raw = packed.join("")
+  if (inputs.catalogue() == fresh && old.get("layout") == given.get("compiler/layout.qk")) {
+    const source = inputs.packed(true) catch { "" }
+    if (source == raw) {
+      const carried = compiled(paths, given, runtime, host, false)
+      if (carried.error == "") { return carried }
+    }
+  }
+  const linked = compiled(paths, given, raw, host, false)
   if (linked.error == "" || inputs.catalogue() != fresh || old.get("layout") == given.get("compiler/layout.qk")) {
     return linked
   }
   const sources = mercurySources.compiler()
   return compiled(sources, contents(sources), "", host, false)
+}
+
+function bothLayouts(now: string, before: string): string {
+  let lines: string[] = [now]
+  for (const line of before.split("\n")) {
+    const name = line.split(" = ")[0]
+    if (name.startsWith("const ") && !now.includes(`${name} = `)) { lines.push(line) }
+  }
+  return lines.join("\n")
+}
+
+function renumbered(now: string, before: string): bool {
+  const lines = now.split("\n")
+  for (const line of before.split("\n")) {
+    const name = line.split(" = ")[0]
+    if (name.startsWith("const ") && now.includes(`${name} = `) && !lines.includes(line)) { return true }
+  }
+  return false
 }
 
 function units(runtime: string): Map<string, string> {

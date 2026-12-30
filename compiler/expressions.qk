@@ -12,9 +12,6 @@ function operands(mut t: schema.Tree, id: int) {
 
 function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, expected: int): int {
   ast.convert(t, id, 0)
-  if (casts.stands(t, id)) {
-    return casts.infer(t, b, s, id, expected)
-  }
   const whole = expected == 0 && t.floated.size > 0 && t.floated.has(t.nodes[id].tok)
   if (whole && branches(t, id)) {
     const found = infer(t, b, s, id, typekey.FLOAT)
@@ -60,10 +57,12 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
       }
       const clean = b.error == ""
       const start = b.needed.length
+      const source = pairs.source(t, id)
+      const held = source < 0 ? null : undo.hold(t, b, s, source)
       actual = calls.infer(t, b, s, id, expected)
-      if (clean && b.error != "" && pairs.copied(t, id)) {
-        settled(b)
-        while (b.needed.length > start) { b.needed.pop() }
+      if (clean && b.error != "" && held != null && pairs.copied(t, id, source)) {
+        undo.back(t, b, s, held)
+        t.nodes[id] = t.nodes[source]
         return infer(t, b, s, id, expected)
       }
       if (t.heeding) {
@@ -108,6 +107,7 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
         const made = jsonform.write(t, b, s, id)
         return typekey.id(t, b, made)
       }
+      if (t.types[expected] == jsonform.VALUES) { return jsonform.spread(t, b, s, id) }
       t.nodes[id] = t.nodes[t.nodes[id].kids[0]]
       return infer(t, b, s, id, expected)
     case tag.MAP_LIT:
@@ -122,9 +122,13 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
       actual = typekey.STRING
       for (const part of t.nodes[id].kids) {
         const clean = b.error == ""
+        const choice = t.nodes[part].tag == tag.TERNARY || t.nodes[part].tag == tag.BINARY && t.nodes[part].text == "??"
+        const held = choice ? undo.hold(t, b, s, part) : null
         let ty = shown(t, b, s, part, "interpolate")
-        if (clean && b.error != "" && worded(t, b, part)) {
-          settled(b)
+        if (clean && b.error != "" && held != null && worded(t, b, part)) {
+          const kids = t.nodes[part].kids
+          undo.back(t, b, s, held)
+          t.nodes[part].kids = kids
           ty = shown(t, b, s, part, "interpolate")
         }
         const words = spelled(t, b, part, ty)
@@ -133,6 +137,7 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
         }
       }
     case tag.UNARY:
+      if (casts.stands(t, id)) { return casts.infer(t, b, s, id, expected) }
       if (t.nodes[id].text == "spawn" || t.nodes[id].text == "await") {
         b.needed.push(id)
         b.ran += 1
@@ -424,7 +429,8 @@ function fit(mut t: schema.Tree, mut b: schema.Table, id: int, actual: int, expe
       return true
     }
   }
-  diag.reject(t, b, id, `use ${t.types[expected]} here, not ${t.types[actual]}${floats.since(t, id)}${remedy(t, b, id, actual, expected)}`)
+  const local = syntax.primitive(t.types[expected]) && syntax.primitive(t.types[actual])
+  diag.local(t, b, id, `use ${t.types[expected]} here, not ${t.types[actual]}${floats.since(t, id)}${remedy(t, b, id, actual, expected)}`, local)
   return false
 }
 
@@ -521,7 +527,10 @@ function listed(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
   }
   let integers = false
   let next = 0
+  const whole = wanted == 0 ? undo.hold(t, b, s, id) : null
+  let last = whole
   for (const item of t.nodes[id].kids) {
+    if (whole != null && t.nodes[id].kids.length == 2) { last = undo.hold(t, b, s, item) }
     if (t.nodes[item].tag == tag.ENTRY) {
       integers = false
       wanted = keys(t, b, s, t.nodes[item].kids[0], item, wanted)
@@ -538,7 +547,8 @@ function listed(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
         }
         wanted = typekey.list(t, typekey.FLOAT)
         integers = false
-      } else if (next == typekey.NONE || next == t.nulls[typekey.INT] && t.nodes[id].kids.length != 2) {
+      } else if (whole != null && (next == typekey.NONE || next == t.nulls[typekey.INT] && t.nodes[id].kids.length != 2)) {
+        undo.back(t, b, s, whole)
         return listed(t, b, s, id, typekey.list(t, t.nulls[typekey.INT]))
       } else {
         fit(t, b, item, next, typekey.INT)
@@ -550,10 +560,10 @@ function listed(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
       if (b.misfit == item && b.error != "" && expected == 0 && t.plains[given] == typekey.STRING && (given == typekey.STRING || typekey.within(t, b, held, given)) && t.plains[held] == typekey.STRING) {
         settled(b)
         wanted = typekey.list(t, given)
-      } else if (b.error != "" && expected == 0 && records.branched(t, item, b.misfit)) {
+      } else if (b.error != "" && expected == 0 && whole != null && records.branched(t, item, b.misfit)) {
         const other = t.nodes[b.misfit].ty
         if (other == typekey.NONE || held == typekey.NONE || other == t.nulls[held] && t.nodes[id].kids.length != 2) {
-          settled(b)
+          undo.back(t, b, s, whole)
           return listed(t, b, s, id, typekey.list(t, t.nulls[held == typekey.NONE ? other : held]))
         }
       }
@@ -566,14 +576,13 @@ function listed(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
       wanted = ty == 0 ? 0 : typekey.list(t, ty)
     }
   }
-  if (b.misfit >= 0 && b.error != "" && expected == 0 && t.nodes[id].kids.length == 2 && t.nodes[id].kids[1] == b.misfit && b.wanted != typekey.NONE && t.nodes[b.misfit].ty != typekey.VOID && t.nodes[t.nodes[id].kids[0]].ty == b.wanted) {
+  if (last != null && b.misfit >= 0 && b.error != "" && expected == 0 && t.nodes[id].kids.length == 2 && t.nodes[id].kids[1] == b.misfit && b.wanted != typekey.NONE && t.nodes[b.misfit].ty != typekey.VOID && t.nodes[t.nodes[id].kids[0]].ty == b.wanted) {
     const site = floats.place(t, b, b.misfit, b.wanted)
     if (site < 0 || t.floated.has(site)) {
-      const types = [b.wanted, next]
-      b.error = ""
-      b.misfit = -1
-      b.wanted = 0
-      return pairs.made(t, b, id, types)
+      const first = b.wanted
+      undo.back(t, b, s, last)
+      const types = [first, infer(t, b, s, t.nodes[id].kids[1], 0)]
+      return b.error == "" ? pairs.made(t, b, id, types) : 0
     }
   }
   if (wanted == 0) {
@@ -583,16 +592,18 @@ function listed(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
 }
 
 function keys(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, holder: int, expected: int): int {
+  if (t.nodes[id].tag == tag.JSON_ITEM && t.types[expected] != jsonform.VALUES) { t.nodes[id] = t.nodes[t.nodes[id].kids[0]] }
   const kind = t.nodes[id].tag
   const plain = kind == tag.NAME || kind == tag.MEMBER || kind == tag.CALL
   const clean = b.error == ""
+  const held = kind == tag.NAME || kind == tag.MEMBER ? null : undo.hold(t, b, s, id)
   const ty = infer(t, b, s, id, plain ? 0 : expected)
   const map = t.forms[ty] == typekey.MAP
-  if (!map && (ty != typekey.STRING || t.nodes[holder].tag != tag.ENTRY)) {
+  if (!map && (ty != typekey.STRING || t.nodes[holder].tag != tag.ENTRY && t.nodes[holder].tag != tag.JSON_ITEM)) {
     if (plain) { fit(t, b, id, ty, expected) }
     return ty
   }
-  if (clean && b.error != "" && b.misfit == id) { settled(b) }
+  if (held != null && (b.error == "" || clean && b.misfit == id)) { undo.back(t, b, s, held) }
   const tok = t.nodes[id].tok
   const set = map && typekey.value(t, ty) == typekey.BOOL
   const helper = set ? id : ast.add(t, tag.NAME, "spelt", tok, t.emptyKids)
@@ -773,17 +784,13 @@ function offered(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
     return ty
   }
   const clean = b.error == ""
-  const start = b.needed.length
-  const narrow = s.narrow
+  const again = expected != typekey.BOOL && (t.nodes[id].tag == tag.TERNARY || joins && t.nodes[id].text == "&&")
+  const whole = again ? undo.hold(t, b, s, id) : null
   const ty = infer(t, b, s, id, typekey.BOOL)
-  if (!clean || b.error == "" || b.misfit == id || expected == typekey.BOOL || t.nodes[id].tag != tag.TERNARY && !(joins && t.nodes[id].text == "&&")) {
+  if (!clean || b.error == "" || b.misfit == id || whole == null) {
     return ty
   }
-  settled(b)
-  s.narrow = narrow
-  while (b.needed.length > start) {
-    b.needed.pop()
-  }
+  undo.back(t, b, s, whole)
   if (joins) {
     const nothing = ast.add(t, tag.NONE_LIT, "", t.nodes[id].tok, t.emptyKids)
     t.nodes[id].tag = tag.TERNARY
@@ -1111,7 +1118,7 @@ function unshown(mut t: schema.Tree, mut b: schema.Table, id: int, ty: int): boo
     return false
   }
   const x = t.nodes[id].tag == tag.NAME ? t.nodes[id].text : "began"
-  diag.reject(t, b, id, `a moment is no number to show: show the milliseconds since it, as in ${each == typekey.MARK ? "clock.mark()" : "clock.awake()"} - ${x}, or keep clock.now() beside it for the time of day`)
+  diag.local(t, b, id, `a moment is no number to show: show the milliseconds since it, as in ${each == typekey.MARK ? "clock.mark()" : "clock.awake()"} - ${x}, or keep clock.now() beside it for the time of day`, true)
   return true
 }
 

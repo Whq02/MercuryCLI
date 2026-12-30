@@ -11,7 +11,8 @@ type State = {
   optionTop: int,
   busy: bool,
   error: string | null,
-  storeStats: rewindStats.CodeStats | null
+  storeStats: rewindStats.CodeStats | null,
+  unanswered: bool
 }
 
 type Pressed = { state: State | null, order: string }
@@ -73,7 +74,7 @@ function start(older: chatBook.Older, held: dialog.Turn[], checkpoints: connecto
   const history = older.turns.concat(held)
   const selectable = selectableOf(history, checkpoints.capture == "on" ? checkpoints.restorable : [])
   const entries = selectable.length + (checkpoints.undo != null ? 1 : 0) + 1
-  return { history, older, selectable, checkpoints, mutating, phase: "pick", feedback: SelectInputOption.field(""), index: max(0, entries - 1), focused: 0, optionTop: 0, busy: false, error: null, storeStats: null }
+  return { history, older, selectable, checkpoints, mutating, phase: "pick", feedback: SelectInputOption.field(""), index: max(0, entries - 1), focused: 0, optionTop: 0, busy: false, error: null, storeStats: null, unanswered: false }
 }
 
 function withHistory(s: State, book: chatBook.Book, held: dialog.Turn[]): State | null uses files, clock {
@@ -226,7 +227,7 @@ function press(s: State, key: keys.Key, columns: int): Pressed {
     }
     const index = min(s.index, last)
     if (index < s.selectable.length) {
-      const at = { ...s, index, phase: "confirm", focused: 0, optionTop: 0, storeStats: null }
+      const at = { ...s, index, phase: "confirm", focused: 0, optionTop: 0, storeStats: null, unanswered: false }
       return canRestoreCode(at) ? { state: at, order: `${DRY}${idOf(chosen(at))}` } : kept(at)
     }
     const undo = s.checkpoints.undo
@@ -273,14 +274,14 @@ function betweenLine(s: State, entryIndex: int): string {
   const left = max(0, between.shellCommands - (ran?.covered ?? 0))
   if (files.length == 0) {
     if (left > 0) {
-      return left == 1 ? "1 shell command ran \u{2014} changes it made are not put back" : `${left} shell commands ran \u{2014} changes they made are not put back`
+      return left == 1 ? "1 shell command ran \u{2014} some of its changes can stay" : `${left} shell commands ran \u{2014} some of their changes can stay`
     }
     return "no code changes"
   }
   const lines = ran?.counted == false ? "" : ` +${between.insertions + (ran?.added ?? 0)} -${between.deletions + (ran?.removed ?? 0)}`
   const changed = `${rewindStats.describeFiles(files, between.files.length + (ran?.count ?? 0))}${lines}`
   if (left > 0) {
-    return `${changed}${itemGap.GAP}${left == 1 ? "1 shell command ran (not put back)" : `${left} shell commands ran (not put back)`}`
+    return `${changed}${itemGap.GAP}${left == 1 ? "1 shell command ran (some of its changes can stay)" : `${left} shell commands ran (some of their changes can stay)`}`
   }
   return changed
 }
@@ -328,7 +329,7 @@ function codeLine(s: State, value: string, shellCommandsAfter: int): string | nu
   if (value == "both" || value == "code") {
     const stats = s.storeStats
     if (stats == null) {
-      return "Asking the session what a restore would touch\u{2026}"
+      return s.unanswered ? "The session did not say what a restore would touch. You can still restore." : "Asking the session what a restore would touch\u{2026}"
     }
     const kept = stats.filesKept ?? []
     const stays = kept.length == 0 ? "" : `${rewindStats.staysLine(rewindStats.describeFiles(kept), kept.length)}.`
@@ -377,7 +378,7 @@ function confirmView(s: State, turn: dialog.Turn, columns: int, now: int, t: mer
   }
   const stats = s.storeStats
   if (shellCommandsAfter > 0 && stats != null && stats.filesChanged.length > 0 && restores) {
-    body.push(style.paint("Shell commands also ran after this point \u{2014} what they changed is not put back.", dim))
+    body.push(style.paint("Shell commands also ran after this point \u{2014} some of their changes can stay.", dim))
   }
   const elsewhere = rewindStats.writtenElsewhereLine(s.history, id)
   if (elsewhere != null && restores) {

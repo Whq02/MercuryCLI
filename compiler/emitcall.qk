@@ -9,7 +9,7 @@ function loose(t: schema.Tree, decl: int): bool {
 
 function still(t: schema.Tree, id: int): bool {
   const node = t.nodes[id]
-  if (node.tag == tag.ARROW) { return true }
+  if (node.tag == tag.ARROW) { return node.target == "" || still(t, node.kids[1]) }
   if (node.tag == tag.CALL && !calls.quiet(node.target) || node.tag == tag.UNARY && node.text == "await") { return false }
   for (const kid of node.kids) {
     if (kid >= 0 && !still(t, kid)) { return false }
@@ -17,25 +17,35 @@ function still(t: schema.Tree, id: int): bool {
   return true
 }
 
+function alike(t: schema.Tree, one: int, two: int): bool {
+  if (one == two) { return true }
+  if (one < 0 || two < 0 || t.nodes[one].tag != tag.MUT_PARAM || t.nodes[two].tag != tag.MUT_PARAM) { return false }
+  if (owns.known(t, one) && owns.known(t, two)) { return t.paired.has(owns.pair(one, two)) }
+  return t.nodes[one].ty == t.nodes[two].ty
+}
+
 function writes(t: schema.Tree, b: schema.Table, id: int, from: int): bool {
   const kind = t.nodes[id].tag
-  if (kind == tag.ARROW) {
+  if (kind == tag.ARROW && t.nodes[id].target == "") {
     return false
   }
   const kids = t.nodes[id].kids
+  if (kind == tag.ASSIGN && (from < 0 || alike(t, root(t, b, kids[0]), from))) {
+    return true
+  }
   if (kind == tag.CALL) {
     const fn = t.nodes[id].ref
     const target = t.nodes[id].target
     if (fn >= 0) {
       const params = t.nodes[t.nodes[fn].kids[0]].kids
       for (let j = 1; j < kids.length; j += 1) {
-        if (t.nodes[params[j - 1]].tag == tag.MUT_PARAM && (from < 0 || root(t, b, kids[j]) == from)) {
+        if (t.nodes[params[j - 1]].tag == tag.MUT_PARAM && (from < 0 || alike(t, root(t, b, kids[j]), from))) {
           return true
         }
       }
     } else if (builtin.changes(target)) {
       const changed = root(t, b, t.nodes[kids[0]].kids[0])
-      if (changed >= 0 && (from < 0 || changed == from)) {
+      if (changed >= 0 && (from < 0 || alike(t, changed, from))) {
         return true
       }
     }
@@ -56,49 +66,52 @@ function root(t: schema.Tree, b: schema.Table, id: int): int {
   return kind == tag.NAME ? t.nodes[id].ref : -1
 }
 
-function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, form: string) {
   const fn = t.nodes[id].ref
   const kids = t.nodes[id].kids
   if (fn >= 0) {
+    if (emitbuiltin.jsonFile(t, b, p, id)) { return }
     const parameters = t.nodes[t.nodes[fn].kids[0]].kids
     const written = ((t.nodes[id].m & 16) != 0)
     if (parts(t, parameters, kids)) {
-      lend(t, b, p, id, parameters, written)
+      lend(t, b, p, id, parameters, written, form)
     } else {
       for (let i = 1; i < kids.length; i += 1) {
         if (t.nodes[parameters[i - 1]].tag == tag.MUT_PARAM) {
-          emitwrite.address(t, p, kids[i])
+          emitwrite.address(t, p, kids[i], parameters[i - 1])
         } else {
           given(t, b, p, id, kids[i], written)
         }
       }
       if (t.nodes[fn].kids.length > 4 && bindings.moduleOf(t, fn) == "json") { jobemit.origin(p) }
-      ilist.call(p, t.nodes[id].target, kids.length - 1)
+      const name = t.nodes[id].target
+      const replace = (name == "spelt.replace" || name == "spelt.replaceAll") && !t.files[syntax.unit(t, t.nodes[fn].tok)].supplied
+      ilist.call(p, replace ? "rt_strings." + t.nodes[fn].text : name + form, kids.length - 1)
       check(t, p, fn, p.handler)
     }
     return
   }
   const target = t.nodes[id].target
-  if (target == builtin.STACK_BYTES) {
+  if (target == builtin.STACK_BYTES || target == builtin.STACK_SPARE) {
     const bytes = emitexpr.integer(t.nodes[kids[1]].text)
-    if (t.catalog == "") {
-      ilist.op(p, opcode.STACK, bytes, "")
-    } else {
-      storage(p, t.target.chip, bytes)
+    room(t, p, bytes)
+    if (target == builtin.STACK_BYTES) {
+      ilist.number(p, bytes + 8)
+      ilist.call(p, "rt_heap.clear", 2)
     }
-    ilist.number(p, bytes + 8)
-    ilist.call(p, "rt_heap.clear", 2)
   } else if (target == builtin.LITERAL && t.nodes[kids[1]].text == places.key()) {
     ilist.func(p, places.key())
   } else if (target == builtin.LITERAL) {
     ilist.data(p, t.nodes[kids[1]].text)
   } else if (target == builtin.HEAP) {
     ilist.heap(p)
+  } else if (target == builtin.FORMS) {
+    ilist.shape(p, assembly.FORMS)
   } else if (target == callbackAbi.ROOT || callbackAbi.observer(target) || callbackAbi.watchEntry(target)) {
     ilist.func(p, target)
   } else if (target == closures.ARROW) {
     closures.emit(t, b, p, id)
-  } else if (target == builtin.LOAD || target == builtin.STORE || target == builtin.LOAD8 || target == builtin.STORE8 || target == builtin.SYSCALL || target == builtin.INVOKE || target == builtin.UMULH) {
+  } else if (target == builtin.LOAD || target == builtin.STORE || target == builtin.LOAD8 || target == builtin.STORE8 || target == builtin.LOAD32 || target == builtin.STORE32 || target == builtin.SYSCALL || target == builtin.INVOKE || target == builtin.UMULH) {
     for (let i = 1; i < kids.length; i += 1) {
       emitexpr.value(t, b, p, kids[i])
     }
@@ -108,27 +121,86 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   }
 }
 
+function needsHold(t: schema.Tree, b: schema.Table, id: int, arg: int): bool {
+  const from = root(t, b, arg)
+  if (rowviews.laid(t, arg) && (t.nodes[arg].m & 15) == 0 && t.memories.size == 0 && owns.known(t, from)) {
+    return lends.disturbs(t, b, id, from, from)
+  }
+  return overtaken(t, b, id, from)
+}
+
 function given(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, arg: int, written: bool) {
+  const late = written && needsHold(t, b, id, arg)
+  if (rowviews.framed(t, arg)) {
+    rowviews.frame(t, b, p, arg, late)
+    return
+  }
   emitexpr.value(t, b, p, arg)
-  if (written && overtaken(t, b, id, root(t, b, arg))) {
+  if (late) {
     emitexpr.hold(t, p, arg)
   }
 }
 
 function parts(t: schema.Tree, parameters: int[], kids: int[]): bool {
   for (let i = 1; i < kids.length; i += 1) {
-    if (t.nodes[parameters[i - 1]].tag == tag.MUT_PARAM && t.nodes[kids[i]].tag != tag.NAME) {
+    if (t.nodes[parameters[i - 1]].tag == tag.MUT_PARAM && (t.nodes[kids[i]].tag != tag.NAME || rowviews.mode(t, parameters[i - 1]) == rowviews.LAID || rowviews.laid(t, kids[i]))) {
       return true
     }
   }
   return false
 }
 
-function lend(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, parameters: int[], written: bool) {
+function steady(t: schema.Tree, b: schema.Table, id: int): bool {
+  const from = root(t, b, id)
+  if (from < 0 || closures.shared(t, from)) { return false }
+  const kind = t.nodes[from].tag
+  return kind == tag.LET_DECL || kind == tag.CONST_DECL || kind == tag.MUT_PARAM && t.memories.size == 0
+}
+
+function apart(t: schema.Tree, b: schema.Table, id: int, parameters: int[], at: int): bool {
+  const kids = t.nodes[id].kids
+  const node = t.nodes[kids[at]]
+  const body = t.nodes[t.nodes[id].ref].kids[3]
+  if (body < 0 || node.tag != tag.NAME || (node.m & 15) != 0 || node.ref < 0 || flat.record(t, node.ty) < 0) { return false }
+  const borrowed = t.nodes[node.ref].tag == tag.MUT_PARAM
+  if (!steady(t, b, kids[at]) || rowviews.mode(t, node.ref) > 0 && !rowviews.laid(t, kids[at])) { return false }
+  if (borrowed && (!owns.known(t, node.ref) || t.exposed.has(node.ref) || t.snapshotShares.has(kids[at]) || !still(t, body) || lends.hands(t, body, parameters[at - 1]))) { return false }
+  let taken: string[] = []
+  for (let i = 1; i < kids.length; i += 1) {
+    if (!still(t, kids[i]) || borrowed && writes(t, b, kids[i], node.ref)) { return false }
+    if (t.nodes[parameters[i - 1]].tag != tag.MUT_PARAM) { continue }
+    if (root(t, b, kids[i]) != node.ref) {
+      if (borrowed) { return false }
+      continue
+    }
+    const path = place.steps(t, kids[i])
+    if (path.length == 0 || t.nodes[path[path.length - 1]].tag != tag.MEMBER) { return false }
+    taken.push(t.nodes[path[path.length - 1]].text)
+  }
+  return taken.length > 0 && elsewhere(t, body, parameters[at - 1], taken)
+}
+
+function elsewhere(t: schema.Tree, id: int, param: int, taken: string[]): bool {
+  const node = t.nodes[id]
+  if (node.tag == tag.NAME) { return node.ref != param }
+  if (node.tag == tag.MEMBER && node.kids.length > 0 && t.nodes[node.kids[0]].tag == tag.NAME && t.nodes[node.kids[0]].ref == param) {
+    return node.target == "" && taken.indexOf(node.text) < 0
+  }
+  for (const kid of node.kids) {
+    if (kid >= 0 && !elsewhere(t, kid, param, taken)) { return false }
+  }
+  return true
+}
+
+function lend(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, parameters: int[], written: bool, form: string) {
   const kids = t.nodes[id].kids
   let homes: int[] = [-1]
   for (let i = 1; i < kids.length; i += 1) {
     if (t.nodes[parameters[i - 1]].tag != tag.MUT_PARAM) {
+      if (apart(t, b, id, parameters, i)) {
+        homes.push(-1)
+        continue
+      }
       given(t, b, p, id, kids[i], written)
       homes.push(ilist.temp(p))
       ilist.save(p, homes[i])
@@ -137,43 +209,147 @@ function lend(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, par
     }
   }
   let owners: int[] = [-1]
+  let live: int[] = []
   for (let i = 1; i < kids.length; i += 1) {
     owners.push(-1)
-    if (t.nodes[parameters[i - 1]].tag == tag.MUT_PARAM && t.nodes[kids[i]].tag != tag.NAME) {
-      emitwrite.mutable(t, b, p, t.nodes[kids[i]].kids[0], homes[i])
-      owners[i] = ilist.temp(p)
-      ilist.save(p, owners[i])
+    if (t.nodes[parameters[i - 1]].tag != tag.MUT_PARAM) { continue }
+    if (t.live.has(kids[i])) {
+      loans.lend(t, b, p, kids[i], homes[i], live)
+    } else if (t.nodes[kids[i]].tag != tag.NAME) {
+      const holder = flat.start(t, t.nodes[kids[i]].kids[0])
+      emitwrite.mutable(t, b, p, flat.item(t, holder) ? t.nodes[holder].kids[0] : holder, homes[i])
+    } else if (rowviews.mode(t, parameters[i - 1]) == rowviews.LAID || rowviews.laid(t, kids[i])) {
+      emitwrite.mutable(t, b, p, kids[i], -1)
+    } else {
+      continue
     }
+    owners[i] = ilist.temp(p)
+    ilist.save(p, owners[i])
   }
   let kept = 0
+  let lifted: int[] = []
   for (let i = 1; i < kids.length; i += 1) {
-    if (owners[i] >= 0) {
+    const laid = rowviews.mode(t, parameters[i - 1]) == rowviews.LAID
+    const name = t.nodes[kids[i]].tag == tag.NAME
+    if (owners[i] < 0 || name && laid || t.live.has(kids[i])) { continue }
+    const counted = !name && !rowviews.laid(t, flat.start(t, t.nodes[kids[i]].kids[0]))
+    if (!laid && (name || flat.within(t, kids[i]) || flat.rows(t, flat.holder(t, kids[i])))) {
+      const lift = flat.lift(p, owners[i], counted)
+      const base = flat.start(t, kids[i])
+      if (base == kids[i] && !name) {
+        emitwrite.spot(t, b, p, kids[i], homes[i])
+      } else if (flat.item(t, base)) {
+        emitwrite.inside(t, b, p, base, homes[i])
+      }
+      ilist.save(p, lift + flat.PLACE)
+      owners[i] = lift
+      lifted.push(i)
+    } else if (counted && !t.freed.has(parameters[i - 1]) && !(laid && steady(t, b, kids[i]))) {
       ilist.load(p, owners[i])
-      holds.held(p)
+      holds.held(t, p, typekey.STRING)
       kept += 1
     }
   }
   for (let i = 1; i < kids.length; i += 1) {
     if (t.nodes[parameters[i - 1]].tag != tag.MUT_PARAM) {
-      ilist.load(p, homes[i])
+      if (homes[i] < 0) {
+        emitexpr.value(t, b, p, kids[i])
+      } else {
+        ilist.load(p, homes[i])
+      }
+    } else if (t.live.has(kids[i])) {
+      ilist.load(p, owners[i])
     } else if (owners[i] < 0) {
-      emitwrite.address(t, p, kids[i])
+      emitwrite.address(t, p, kids[i], parameters[i - 1])
+    } else if (rowviews.mode(t, parameters[i - 1]) == rowviews.LAID) {
+      rowviews.hand(t, b, p, kids[i], owners[i], homes[i])
+    } else if (lifted.indexOf(i) >= 0) {
+      const done = ilist.label(p)
+      const pairs = twins(t, kids, lifted, i)
+      if (pairs.length > 0) {
+        ilist.number(p, 0)
+        holds.declare(p, owners[i] + flat.CELL)
+      }
+      for (const other of pairs) {
+        const next = ilist.label(p)
+        ilist.load(p, owners[i] + flat.PLACE)
+        ilist.load(p, owners[other] + flat.PLACE)
+        ilist.binary(p, "==")
+        ilist.zero(p, next)
+        ilist.address(p, owners[other] + flat.CELL)
+        ilist.jump(p, done)
+        ilist.here(p, next)
+      }
+      rowviews.lent(t, p, kids[i], owners[i], pairs.length > 0)
+      ilist.here(p, done)
     } else {
       ilist.load(p, owners[i])
+      const base = flat.start(t, t.nodes[kids[i]].kids[0])
+      if (flat.item(t, base)) {
+        emitwrite.inside(t, b, p, base, homes[i])
+      }
       emitwrite.spot(t, b, p, kids[i], homes[i])
     }
   }
-  ilist.call(p, t.nodes[id].target, kids.length - 1)
-  check(t, p, t.nodes[id].ref, p.handler)
+  ilist.call(p, t.nodes[id].target + form, kids.length - 1)
+  if (lifted.length == 0 && live.length == 0) {
+    check(t, p, t.nodes[id].ref, p.handler)
+  } else {
+    landed(t, b, p, id, lifted, owners, live)
+  }
   for (let k = 0; k < kept; k += 1) {
     ilist.swap(p)
     ilist.drop(p)
   }
+  for (let i = 1; i < kids.length; i += 1) {
+    if (t.nodes[parameters[i - 1]].tag != tag.MUT_PARAM && homes[i] >= 0) { holds.spent(p, homes[i]) }
+  }
+}
+
+function twins(t: schema.Tree, kids: int[], lifted: int[], i: int): int[] {
+  let found: int[] = []
+  for (const other of lifted) {
+    if (other < i && t.nodes[kids[other]].ty == t.nodes[kids[i]].ty && flat.offset(t, kids[other]) == flat.offset(t, kids[i])) {
+      found.push(other)
+    }
+  }
+  return found
+}
+
+function landed(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, lifted: int[], owners: int[], live: int[]) {
+  const fn = t.nodes[id].ref
+  const risky = raises(t, fn)
+  const failed = risky ? ilist.label(p) : -1
+  const done = risky ? ilist.label(p) : -1
+  check(t, p, fn, failed)
+  const kids = t.nodes[id].kids
+  loans.finish(p, live)
+  for (const i of lifted) { rowviews.land(t, b, p, kids[i], owners[i], twins(t, kids, lifted, i).length > 0) }
+  if (risky) {
+    ilist.jump(p, done)
+    ilist.here(p, failed)
+    loans.finish(p, live)
+    for (const i of lifted) { rowviews.land(t, b, p, kids[i], owners[i], twins(t, kids, lifted, i).length > 0) }
+    emitstmt.forward(p)
+    ilist.here(p, done)
+  }
+}
+
+function raises(t: schema.Tree, fn: int): bool {
+  return ast.isDoor(t, fn) || t.nodes[fn].kids.length > 4 || t.nodes[t.nodes[fn].kids[2]].kids.length > 0
 }
 
 function check(t: schema.Tree, mut p: schema.Piece, fn: int, handler: int) {
-  if (ast.isDoor(t, fn) || t.nodes[fn].kids.length > 4 || t.nodes[t.nodes[fn].kids[2]].kids.length > 0) {
+  if (raises(t, fn)) {
     ilist.check(p, handler)
+  }
+}
+
+function room(t: schema.Tree, mut p: schema.Piece, bytes: int) {
+  if (t.catalog == "") {
+    ilist.op(p, opcode.STACK, bytes, "")
+  } else {
+    storage(p, t.target.chip, bytes)
   }
 }
 

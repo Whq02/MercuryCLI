@@ -10,7 +10,10 @@ door function haltHostedCrew(left: string | null = null) uses files {
     for (const name of crew.names()) crew.writeSeatMeta(name)
     return
   }
-  for (const name of crew.names()) crew.halt(name)
+  for (const name of crew.names()) {
+    const agent = crew.agentOf(name)
+    if (!processBefore.asksOf(agent, { halt: agent })) crew.halt(name)
+  }
 }
 
 function haltedCrewEnds() uses clock {

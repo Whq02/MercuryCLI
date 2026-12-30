@@ -1,0 +1,386 @@
+type Walk = { h: int, back: int, entry: int, end: int, line: int[] }
+type Step = { phi: int, by: int, wide: int, early: int }
+type Turn = { now: Map<int, int>, far: Map<int, int>, made: int[], spots: int[], block: int, door: int, arm: bool }
+
+const TURNS = 4
+const MOST = 16
+const BLOCKS = 6
+const REACH = 4096
+
+function run(mut g: graph.Graph, arm: bool): bool {
+  let heads: int[] = []
+  let outer: int[] = []
+  for (const h of g.order) {
+    if (g.head[h] != h) { continue }
+    heads.push(h)
+    if (g.over[h] >= 0) { outer.push(g.over[h]) }
+  }
+  let changed = false
+  for (const h of heads) {
+    if (outer.indexOf(h) < 0 && !g.cold[h] && g.preds[h].length == 2 && open(g, h, arm)) { changed = true }
+  }
+  return changed
+}
+
+function walked(g: graph.Graph, h: int): Walk {
+  const back = graph.above(g, h, g.preds[h][0]) ? 0 : 1
+  const latch = g.preds[h][back]
+  const nothing: Walk = { h: h, back: back, entry: g.preds[h][1 - back], end: -1, line: [] }
+  if (graph.above(g, h, nothing.entry) || !graph.above(g, h, latch) || g.s1[nothing.entry] >= 0) { return nothing }
+  let line = [h]
+  let end = -1
+  let b = h
+  while (b != latch) {
+    let to = g.s0[b]
+    if (g.s1[b] >= 0) {
+      const stays = graph.inside(g, to, h)
+      if (end >= 0 || stays == graph.inside(g, g.s1[b], h)) { return nothing }
+      end = b
+      if (!stays) { to = g.s1[b] }
+    }
+    if (to < 0 || to == h || g.preds[to].length != 1 || line.length >= BLOCKS) { return nothing }
+    line.push(to)
+    b = to
+  }
+  return end < 0 || g.s1[latch] >= 0 ? nothing : { h: h, back: back, entry: nothing.entry, end: end, line: line }
+}
+
+function cheap(op: int): bool {
+  return op >= graph.CONST && op <= graph.FUNC && op != graph.PARAM
+}
+
+function weight(g: graph.Graph, w: Walk): int {
+  let sum = 0
+  for (const b of w.line) {
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      const op = g.op[id]
+      if (op == graph.PHI && b == w.h || cheap(op) || op == graph.JUMP || op == graph.BRANCH) { continue }
+      if (op == graph.COLD) { sum += 4 } else if (op >= graph.ADD && op <= graph.FLAGS || op == graph.LOAD || op == graph.STORE) { sum += 1 } else { return MOST + 1 }
+    }
+  }
+  return sum
+}
+
+function still(g: graph.Graph, id: int, h: int): bool {
+  return id >= 0 && (g.op[id] == graph.CONST || !graph.inside(g, g.home[id], h))
+}
+
+function stepped(g: graph.Graph, w: Walk, id: int): Step {
+  const nothing: Step = { phi: -1, by: 0, wide: -1, early: 0 }
+  if (id < 0) { return nothing }
+  const early = g.op[id] == graph.PHI && g.home[id] == w.h
+  const phi = early ? id : g.a[id]
+  if (phi < 0 || g.op[phi] != graph.PHI || g.home[phi] != w.h) { return nothing }
+  const next = g.pool[g.x[phi] + w.back]
+  if (!early && next != id || g.a[next] != phi || !graph.inside(g, g.home[next], w.h)) { return nothing }
+  if (g.op[next] == graph.LEA && g.b[next] < 0) { return { phi: phi, by: g.n[next], wide: -1, early: early ? 0 : 1 } }
+  if (g.op[next] != graph.ADD) { return nothing }
+  if (g.b[next] < 0) { return { phi: phi, by: g.m[next], wide: -1, early: early ? 0 : 1 } }
+  return g.f[next] == 0 && still(g, g.b[next], w.h) && g.b[next] != phi && g.op[g.b[next]] != graph.CONST ? { phi: phi, by: 0, wide: g.b[next], early: early ? 0 : 1 } : nothing
+}
+
+function put(mut g: graph.Graph, b: int, op: int, a: int, by: int, form: int, value: int): int {
+  const id = graph.put(g, b, op, graph.INT, a, by, 0, 0)
+  g.f[id] = form
+  g.m[id] = value
+  return id
+}
+
+function real(mut g: graph.Graph, mut t: Turn, id: int): int {
+  if (id < 0) { return id }
+  const known = t.now.get(id)
+  const base = known == null ? id : known
+  const held = t.far.get(id)
+  const far = held == null ? 0 : held
+  if (far == 0) { return base }
+  for (let i = 0; i < t.made.length; i += 3) {
+    if (t.made[i] == base && t.made[i + 1] == far) { return t.made[i + 2] }
+  }
+  const made = put(g, t.block, graph.ADD, base, -1, graph.FIXED, far)
+  t.made.push(base)
+  t.made.push(far)
+  t.made.push(made)
+  return made
+}
+
+function reaches(n: int, size: int): bool {
+  return n >= 0 && n < REACH << size && (n & (1 << size) - 1) == 0 || n >= -256 && n < 256
+}
+
+function placed(mut g: graph.Graph, mut t: Turn, id: int, made: int, start: Map<int, int>) {
+  const size = g.f[id] & 15
+  const a = g.a[id]
+  const b = g.b[id]
+  const ahead = t.far.get(a)
+  const beside = b < 0 ? null : t.far.get(b)
+  if (b >= 0 && start.has(b) && beside != null) {
+    const scale = g.f[id] >> graph.SCALE & 15
+    const base = real(g, t, a)
+    const index = t.now[b]
+    if (!t.arm) {
+      g.a[made] = base
+      g.b[made] = index
+      g.n[made] = g.n[id] + (beside << scale)
+      return
+    }
+    let spot = -1
+    for (let i = 0; i < t.spots.length; i += 4) {
+      if (t.spots[i] == base && t.spots[i + 1] == index && t.spots[i + 2] == scale) { spot = t.spots[i + 3] }
+    }
+    if (spot < 0) {
+      spot = put(g, t.block, graph.ADD, base, index, scale << graph.BEND, 0)
+      for (const part of [base, index, scale, spot]) { t.spots.push(part) }
+    }
+    g.a[made] = spot
+    g.b[made] = -1
+    g.n[made] = g.n[id] + (beside << scale)
+    g.f[made] = g.f[id] & 0xffffff0f
+    return
+  }
+  if (ahead != null && ahead != 0 && (!t.arm || b < 0 && reaches(g.n[id] + ahead, size))) {
+    g.a[made] = t.now[a]
+    g.n[made] = g.n[id] + ahead
+  } else {
+    g.a[made] = real(g, t, a)
+  }
+  g.b[made] = real(g, t, b)
+}
+
+function middle(mut g: graph.Graph, w: Walk, step: Step, bound: int, test: int): int {
+  if (w.end != w.h || step.early != 0 || test != graph.LT && test != graph.GT || step.by != (test == graph.LT ? 1 : -1)) { return -1 }
+  const other = stepped(g, w, bound)
+  if (other.phi < 0 || other.early != 0 || other.by != 0 - step.by) { return -1 }
+  for (const phi of [step.phi, other.phi]) {
+    const next = g.pool[g.x[phi] + w.back]
+    if (g.op[next] != graph.ADD || g.f[next] != graph.FIXED) { return -1 }
+  }
+  const x = g.pool[g.x[step.phi] + 1 - w.back]
+  const y = g.pool[g.x[other.phi] + 1 - w.back]
+  const spot = g.last[w.entry]
+  const split = select.plain(g, spot, graph.XOR, x, y)
+  const half = select.step(g, spot, graph.SHR, split, 1)
+  const common = select.plain(g, spot, test == graph.LT ? graph.OR : graph.AND, x, y)
+  return select.plain(g, spot, test == graph.LT ? graph.SUB : graph.ADD, common, half)
+}
+
+function open(mut g: graph.Graph, h: int, arm: bool): bool {
+  const w = walked(g, h)
+  if (w.line.length == 0 || weight(g, w) > MOST) { return false }
+  for (let id = g.first[w.entry]; id >= 0; id = g.next[id]) {
+    if (g.op[id] == graph.LANES) { return false }
+  }
+  const last = g.last[w.end]
+  const leaves = !graph.inside(g, g.s0[w.end], h)
+  const form = g.f[last] & 255
+  if (!simplify.comparing(form) || (g.f[last] | 255 | graph.FIXED) != (255 | graph.FIXED)) { return false }
+  let test = leaves ? simplify.opposite(form) : form
+  let step = stepped(g, w, g.a[last])
+  let bound = g.b[last]
+  if (step.phi < 0 && bound >= 0) {
+    step = stepped(g, w, bound)
+    bound = g.a[last]
+    test = simplify.turned(test)
+  }
+  if (step.phi < 0) { return false }
+  if (bound >= 0 && !still(g, bound, h)) {
+    bound = middle(g, w, step, bound, test)
+    if (bound < 0) { return false }
+  }
+  const up = test == graph.LT || test == graph.LE
+  if (!up && test != graph.GT && test != graph.GE || step.wide < 0 && (step.by == 0 || step.by > 0 != up || step.by * TURNS >= REACH || step.by * TURNS <= 0 - REACH) || step.wide >= 0 && !up) { return false }
+  const count = TURNS - 1 + step.early
+  const fixed = bound < 0 || g.op[bound] == graph.CONST
+  const limit = bound < 0 ? g.m[last] : fixed ? g.n[bound] : 0
+  if (step.wide < 0 && fixed && (limit > 1 << 62 || limit < 0 - (1 << 62))) { return false }
+  build(g, w, step, test, bound, fixed, limit, count, arm)
+  return true
+}
+
+function build(mut g: graph.Graph, w: Walk, step: Step, test: int, bound: int, fixed: bool, limit: int, count: int, arm: bool) {
+  const entry = w.entry
+  const h = w.h
+  const from = 1 - w.back
+  let start: Map<int, int> = new Map()
+  let phis: int[] = []
+  for (let id = g.first[h]; g.op[id] == graph.PHI; id = g.next[id]) {
+    const one = stepped(g, w, id)
+    phis.push(id)
+    if (one.phi >= 0 && one.wide < 0 && one.by * TURNS < REACH && one.by * TURNS > 0 - REACH) { start.set(id, one.by) }
+  }
+  graph.remove(g, g.last[entry])
+  let doors: int[] = []
+  let at = entry
+  let lim = -1
+  const edge = fixed ? graph.put(g, entry, graph.CONST, graph.INT, -1, -1, limit, 0) : bound
+  if (step.wide < 0) {
+    lim = fixed ? graph.put(g, entry, graph.CONST, graph.INT, -1, -1, limit - count * step.by, 0) : put(g, entry, graph.ADD, bound, -1, graph.FIXED, 0 - count * step.by)
+  } else {
+    const less = put(g, entry, graph.ADD, step.wide, -1, graph.FIXED, -1)
+    const most = graph.put(g, entry, graph.CONST, graph.INT, -1, -1, 1 << 59, 0)
+    at = asked(g, at, less, most, graph.ULT, doors)
+    const all = put(g, at, graph.MUL, step.wide, graph.put(g, at, graph.CONST, graph.INT, -1, -1, count, 0), 0, 0)
+    lim = put(g, at, graph.SUB, edge, all, 0, 0)
+  }
+  if (!fixed || step.wide >= 0) { at = asked(g, at, lim, edge, step.wide >= 0 || step.by > 0 ? graph.LT : graph.GT, doors) }
+  at = asked(g, at, g.pool[g.x[step.phi] + from], lim, test, doors)
+  const f = graph.block(g)
+  const again = graph.block(g)
+  const out = graph.block(g)
+  const meet = graph.block(g)
+  g.preds[f] = [at, again]
+  g.s0[at] = f
+  graph.put(g, at, graph.JUMP, graph.VOID, -1, -1, 0, 0)
+  let t: Turn = { now: new Map(), far: new Map(), made: [], spots: [], block: f, door: at, arm: arm }
+  let heads: int[] = []
+  for (const id of phis) {
+    const phi = graph.put(g, f, graph.PHI, g.ty[id], -1, -1, g.n[id], g.at[id])
+    g.x[phi] = g.pool.length
+    g.k[phi] = 2
+    g.pool.push(g.pool[g.x[id] + from])
+    g.pool.push(-1)
+    heads.push(phi)
+    t.now.set(id, phi)
+    if (start.has(id)) { t.far.set(id, 0) }
+  }
+  let fixed: Map<int, bool> = new Map()
+  gather(g, w, fixed)
+  for (let turn = 0; turn < TURNS; turn += 1) { copied(g, w, t, phis, start, fixed, turn) }
+  let ends: int[] = []
+  for (let i = 0; i < phis.length; i += 1) {
+    const value = real(g, t, phis[i])
+    ends.push(value)
+    g.pool[g.x[heads[i]] + 1] = value
+  }
+  const close = graph.put(g, f, graph.BRANCH, graph.VOID, ends[phis.indexOf(step.phi)], lim, 0, 0)
+  g.f[close] = test
+  g.s0[f] = again
+  g.s1[f] = out
+  g.preds[again] = [f]
+  g.preds[out] = [f]
+  g.s0[again] = f
+  g.s0[out] = meet
+  graph.put(g, again, graph.JUMP, graph.VOID, -1, -1, 0, 0)
+  graph.put(g, out, graph.JUMP, graph.VOID, -1, -1, 0, 0)
+  g.preds[meet] = [out]
+  for (const door of doors) {
+    g.preds[meet].push(door)
+    g.s0[door] = meet
+    graph.put(g, door, graph.JUMP, graph.VOID, -1, -1, 0, 0)
+  }
+  for (let i = 0; i < phis.length; i += 1) {
+    const phi = graph.put(g, meet, graph.PHI, g.ty[phis[i]], -1, -1, g.n[phis[i]], g.at[phis[i]])
+    const first = g.pool[g.x[phis[i]] + from]
+    g.x[phi] = g.pool.length
+    g.k[phi] = 1 + doors.length
+    g.pool.push(ends[i])
+    for (const _ of doors) { g.pool.push(first) }
+    g.pool[g.x[phis[i]] + from] = phi
+  }
+  graph.put(g, meet, graph.JUMP, graph.VOID, -1, -1, 0, 0)
+  g.s0[meet] = h
+  g.preds[h][from] = meet
+}
+
+function asked(mut g: graph.Graph, at: int, a: int, b: int, test: int, mut doors: int[]): int {
+  const branch = graph.put(g, at, graph.BRANCH, graph.VOID, a, b, 0, 0)
+  g.f[branch] = test
+  const yes = graph.block(g)
+  const no = graph.block(g)
+  g.s0[at] = yes
+  g.s1[at] = no
+  g.preds[yes] = [at]
+  g.preds[no] = [at]
+  doors.push(no)
+  return yes
+}
+
+function gather(g: graph.Graph, w: Walk, mut fixed: Map<int, bool>) {
+  let writes: int[] = []
+  let doubted: Map<int, bool> = new Map()
+  for (const b of w.line) {
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      if (simplify.trap(g, id)) {
+        if (g.b[id] < 0 || g.op[g.b[id]] == graph.CONST) { doubted.set(g.a[id], true) }
+      } else if (simplify.writes(g.op[id])) { writes.push(id) }
+    }
+  }
+  for (const b of w.line) {
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      const op = g.op[id]
+      const load = op == graph.LOAD && g.b[id] < 0 && (g.f[id] >> graph.CLASS & 255) == graph.HEAD
+      if (!load && !(op >= graph.ADD && op <= graph.LEA && op != graph.DIV && op != graph.REM) || g.c[id] >= 0 || g.k[id] != 0) { continue }
+      let sure = !doubted.has(g.a[id])
+      for (const part of [g.a[id], g.b[id]]) {
+        if (part >= 0 && !still(g, part, w.h) && !fixed.has(part)) { sure = false }
+      }
+      for (const by of writes) {
+        if (load && sure && simplify.spoils(g, by, id)) { sure = false }
+      }
+      if (sure) { fixed.set(id, true) }
+    }
+  }
+}
+
+function copied(mut g: graph.Graph, w: Walk, mut t: Turn, phis: int[], mut start: Map<int, int>, fixed: Map<int, bool>, turn: int) {
+  for (const b of w.line) {
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      const op = g.op[id]
+      if (op == graph.PHI || op == graph.JUMP || op == graph.BRANCH || cheap(op) && turn > 0 || fixed.has(id) && turn > 0) { continue }
+      const from = g.a[id] < 0 ? null : start.get(g.a[id])
+      if (from != null && g.op[g.a[id]] == graph.PHI && g.pool[g.x[g.a[id]] + w.back] == id) {
+        t.now.set(id, t.now[g.a[id]])
+        t.far.set(id, t.far[g.a[id]] + from)
+        continue
+      }
+      if (turn > 0 && start.has(id)) {
+        t.far.set(id, turn * start[id])
+        continue
+      }
+      if (from != null && op == graph.ADD && g.f[id] == graph.FIXED) {
+        const by = t.far[g.a[id]] + g.m[id]
+        if (by > 0 - REACH && by < REACH) {
+          t.now.set(id, t.now[g.a[id]])
+          t.far.set(id, by)
+          continue
+        }
+      }
+      if (turn == 0 && (op == graph.ADD || op == graph.SUB) && g.f[id] == 0 && g.b[id] >= 0) {
+        const other = start.get(g.b[id])
+        if (from != null && still(g, g.b[id], w.h)) { start.set(id, from) }
+        if (other != null && still(g, g.a[id], w.h)) { start.set(id, op == graph.ADD ? other : 0 - other) }
+      }
+      const spot = op == graph.LOAD || op == graph.STORE
+      const a = spot ? -1 : real(g, t, g.a[id])
+      const other = spot ? -1 : real(g, t, g.b[id])
+      const third = real(g, t, g.c[id])
+      let args: int[] = []
+      for (let i = 0; i < g.k[id]; i += 1) { args.push(real(g, t, g.pool[g.x[id] + i])) }
+      const made = graph.node(g, op, g.ty[id], a, other, g.n[id], g.at[id])
+      g.c[made] = third
+      g.f[made] = g.f[id]
+      g.m[made] = g.m[id]
+      if (spot) { placed(g, t, id, made, start) }
+      if (fixed.has(id) || cheap(op)) { graph.before(g, g.last[t.door], made) } else { graph.append(g, t.block, made) }
+      t.now.set(id, made)
+      t.far.set(id, 0)
+      if (args.length > 0) {
+        g.x[made] = g.pool.length
+        g.k[made] = args.length
+        for (const arg of args) { g.pool.push(arg) }
+      }
+    }
+  }
+  let bases: int[] = []
+  let fars: int[] = []
+  for (const phi of phis) {
+    const next = g.pool[g.x[phi] + w.back]
+    const base = t.now.get(next)
+    const far = t.far.get(next)
+    bases.push(base == null ? next : base)
+    fars.push(far == null ? 0 : far)
+  }
+  for (let i = 0; i < phis.length; i += 1) {
+    t.now.set(phis[i], bases[i])
+    t.far.set(phis[i], fars[i])
+  }
+}

@@ -1,0 +1,548 @@
+type Loops = { dirty: bool[], moved: bool[], grown: bool[], fed: bool[], lists: int[][], places: int[][], exits: int[][], spots: int[] }
+
+type Facts = { top: int[], begin: int[], end: int[], spot: int[], first: int[], last: int[], born: int[], ends: bool[], sure: bool[], near: int[] }
+
+type Wish = { head: int, phi: int, place: int, from: int }
+
+type Twins = { old: int[], made: int[] }
+
+function asked(g: graph.Graph, id: int): bool {
+  return g.op[id] == graph.COLD && g.names[g.n[id]] == "rt_share.unique"
+}
+
+function owned(g: graph.Graph, id: int): bool {
+  return apart.answer(g, id) && g.op[apart.current(g, g.pool[g.x[id] + 1])] == graph.PARAM
+}
+
+function data(g: graph.Graph, x: int): bool {
+  return x >= 0 && g.op[x] == graph.LOAD && g.n[x] == layout.DATA && g.b[x] < 0 && (g.f[x] >> graph.CLASS & 255) == graph.HEAD
+}
+
+function holder(g: graph.Graph, x: int): bool {
+  return g.op[x] == graph.PARAM || owned(g, x) || asked(g, x) || owning.made(g, x)
+}
+
+function rooted(g: graph.Graph, x: int): bool {
+  if (g.op[x] != graph.PHI) { return holder(g, x) }
+  let work = [x]
+  for (let i = 0; i < work.length; i += 1) {
+    const phi = work[i]
+    for (let k = g.x[phi]; k < g.x[phi] + g.k[phi]; k += 1) {
+      const next = apart.current(g, g.pool[k])
+      if (g.op[next] != graph.PHI) {
+        if (!holder(g, next)) { return false }
+      } else if (work.indexOf(next) < 0) { work.push(next) }
+    }
+  }
+  return true
+}
+
+function inner(g: graph.Graph, value: int): bool {
+  let at = value
+  let deep = false
+  while (at >= 0 && (g.op[at] == graph.LOAD || g.op[at] == graph.ADD || g.op[at] == graph.LEA)) {
+    const base = apart.current(g, g.a[at])
+    if (g.op[at] != graph.LOAD) {
+      const other = g.b[at] < 0 ? -1 : apart.current(g, g.b[at])
+      at = data(g, base) ? base : data(g, other) ? other : -1
+      continue
+    }
+    const kind = g.f[at] >> graph.CLASS & 255
+    if (kind == graph.PLACE) { return deep && g.b[at] < 0 && g.op[base] == graph.PARAM }
+    if (kind != graph.WORD && kind != graph.HEAD && !known.inside(kind)) { return false }
+    deep = true
+    at = base
+  }
+  return deep && at >= 0 && rooted(g, at)
+}
+
+function shares(g: graph.Graph, id: int): bool {
+  const op = g.op[id]
+  if (op == graph.GAIN) {
+    const value = apart.current(g, g.a[id])
+    return !owning.permanent(g, value) && !inner(g, value)
+  }
+  if (op == graph.INVOKE || op == graph.SYSTEM) { return true }
+  if (op == graph.CALL) {
+    const name = g.names[g.n[id]]
+    return !g.pure[g.n[id]] && !known.makes(name) && !known.pops(name) && !known.watches(name)
+  }
+  return op == graph.COLD && !simplify.trap(g, id) && !asked(g, id) && !apart.answer(g, id) && !known.widens(g, id) && !g.pure[g.n[id]]
+}
+
+function placed(g: graph.Graph, id: int): bool {
+  return g.op[id] == graph.STORE && (g.f[id] >> graph.CLASS & 255) == graph.PLACE
+}
+
+function traced(g: graph.Graph, x: int, phi: int, mut seen: int[]): bool {
+  if (x == phi || asked(g, x) || owning.made(g, x) || seen.indexOf(x) >= 0) { return true }
+  if (g.op[x] != graph.PHI || !graph.inside(g, g.home[x], g.home[phi])) { return false }
+  seen.push(x)
+  for (let i = g.x[x]; i < g.x[x] + g.k[x]; i += 1) {
+    if (!traced(g, apart.current(g, g.pool[i]), phi, seen)) { return false }
+  }
+  return true
+}
+
+function steady(g: graph.Graph, x: int, phi: int): bool {
+  let seen: int[] = []
+  return traced(g, x, phi, seen)
+}
+
+function region(g: graph.Graph, b: int, top: int[], begin: int[], end: int[], anew: bool): int {
+  if (anew) { return b }
+  let found = -1
+  for (const p of g.preds[b]) {
+    if (g.rank[p] < 0 || g.rank[p] >= g.rank[b]) {
+      if (g.head[b] != b) { return b }
+      continue
+    }
+    const from = end[p] != begin[p] ? p : top[p]
+    if (found < 0 || graph.above(g, found, from)) { found = from } else if (!graph.above(g, from, found)) { return b }
+  }
+  return found >= 0 && graph.above(g, found, b) ? found : b
+}
+
+function answered(g: graph.Graph, f: Facts, x: int, b: int, now: int): bool {
+  if (x >= f.born.length) { return false }
+  const d = g.home[x]
+  if (f.sure[x] && graph.inside(g, b, d)) { return true }
+  if (f.born[x] < 0 || f.ends[x] && graph.inside(g, b, d)) { return false }
+  if (d == b) { return f.born[x] == now }
+  return now == f.begin[b] && f.born[x] == f.end[d] && graph.above(g, f.top[b], d) && graph.above(g, d, b)
+}
+
+function given(g: graph.Graph, l: Loops, place: int, b: int): bool {
+  let h = g.head[b]
+  while (h >= 0) {
+    if (l.places[h].indexOf(place) >= 0) { return true }
+    h = g.over[h]
+  }
+  return false
+}
+
+function stood(g: graph.Graph, f: Facts, l: Loops, k: int, p: int): bool {
+  const d = f.near[p * l.spots.length + k]
+  return given(g, l, l.spots[k], p) || d == p || d >= 0 && f.last[p] == f.first[p] && graph.above(g, f.spot[p], d)
+}
+
+function kept(g: graph.Graph, f: Facts, l: Loops, k: int, b: int, now: int, here: int): bool {
+  if (here == now || given(g, l, l.spots[k], b)) { return true }
+  const up = g.idom[b]
+  const d = up < 0 || up == b ? -1 : f.near[up * l.spots.length + k]
+  return d >= 0 && now == f.first[b] && graph.above(g, f.spot[b], d)
+}
+
+function ending(g: graph.Graph, l: Loops, h: int, phi: int): bool {
+  if (l.dirty[h] || l.exits[h].length > 0 || g.preds[h].length != 2 || g.k[phi] != 2) { return false }
+  const p = loops.entry(g, h)
+  if (p < 0) { return false }
+  const way = g.preds[h].indexOf(p)
+  if (!loops.starts(g, h, way, graph.inside(g, g.s0[h], h) ? g.s0[h] : g.s1[h])) { return false }
+  const back = apart.current(g, g.pool[g.x[phi] + 1 - way])
+  return asked(g, back) || owning.made(g, back)
+}
+
+function joined(g: graph.Graph, f: Facts, l: Loops, b: int, phi: int): bool {
+  const loop = g.head[b] == b
+  for (let i = 0; i < g.k[phi]; i += 1) {
+    const p = g.preds[b][i]
+    const x = apart.current(g, g.pool[g.x[phi] + i])
+    if (g.rank[p] >= 0 && g.rank[p] < g.rank[b]) {
+      if (!answered(g, f, x, p, f.end[p])) { return false }
+    } else if (!loop || l.dirty[b] || !steady(g, x, phi)) {
+      return false
+    }
+  }
+  return true
+}
+
+function flow(mut g: graph.Graph, mut f: Facts, l: Loops, origin: int[]): bool {
+  const count = l.spots.length
+  let changed = false
+  let lists = 0
+  let places = 0
+  for (const b of g.order) {
+    const head = g.head[b] == b
+    f.top[b] = region(g, b, f.top, f.begin, f.end, head && l.dirty[b])
+    f.spot[b] = region(g, b, f.spot, f.first, f.last, head && (l.dirty[b] || l.moved[b]))
+    f.begin[b] = lists
+    f.first[b] = places
+    let own = moduleEdges.filled(-1, count)
+    let id = g.first[b]
+    while (id >= 0) {
+      const next = g.next[id]
+      if (g.op[id] == graph.PHI) {
+        if (head && l.lists[b].indexOf(id) >= 0) { f.sure[id] = true }
+        if (joined(g, f, l, b, id)) {
+          f.born[id] = lists
+        } else if (head && ending(g, l, b, id)) {
+          f.born[id] = lists
+          f.ends[id] = true
+        }
+      } else if (asked(g, id)) {
+        const list = graph.find(g, g.c[id])
+        const alone = id < origin.length && origin[id] >= 0 && origin[id] != id
+        if ((alone || answered(g, f, list, b, lists)) && !l.grown[id]) {
+          graph.replace(g, id, list)
+          changed = true
+        } else {
+          f.born[id] = lists
+        }
+      } else if (owned(g, id)) {
+        const k = l.spots.indexOf(graph.find(g, g.pool[g.x[id] + 1]))
+        if (kept(g, f, l, k, b, places, own[k])) {
+          graph.replace(g, id, word(g, id, l.spots[k], 0, graph.PLACE))
+          changed = true
+        } else {
+          own[k] = places
+        }
+      } else if (owning.made(g, id)) {
+        f.born[id] = lists
+      } else if (shares(g, id)) {
+        lists += 1
+        places += 1
+      } else if (placed(g, id)) {
+        places += 1
+      }
+      id = next
+    }
+    f.end[b] = lists
+    f.last[b] = places
+    const up = g.idom[b]
+    for (let k = 0; k < count; k += 1) {
+      f.near[b * count + k] = own[k] == places ? b : up < 0 || up == b ? -1 : f.near[up * count + k]
+    }
+  }
+  return changed
+}
+
+function sure(g: graph.Graph, l: Loops, h: int, latch: int, at: int): bool {
+  if (!graph.above(g, at, latch)) { return false }
+  for (const b of l.exits[h]) {
+    if (!graph.above(g, at, b)) { return false }
+  }
+  return true
+}
+
+function early(g: graph.Graph, x: int, h: int, way: int, p: int): bool {
+  if (g.op[x] == graph.PHI && g.home[x] == h) { return graph.above(g, g.home[apart.current(g, g.pool[g.x[x] + way])], p) }
+  return graph.above(g, g.home[x], p) || g.op[x] == graph.CONST
+}
+
+function plain(g: graph.Graph, x: int): bool {
+  const op = g.op[x]
+  return ranges.length(g, x) || op == graph.PICK || (op >= graph.ADD && op <= graph.NOT || simplify.comparing(op)) && g.f[x] == 0
+}
+
+function reach(g: graph.Graph, x: int, h: int, way: int, p: int, mut seen: int[]): bool {
+  if (early(g, x, h, way, p) || seen.indexOf(x) >= 0) { return true }
+  if (g.home[x] != h || !plain(g, x)) { return false }
+  seen.push(x)
+  for (const part of [g.a[x], g.b[x], g.c[x]]) {
+    if (part >= 0 && !reach(g, apart.current(g, part), h, way, p, seen)) { return false }
+  }
+  for (let i = g.x[x]; i < g.x[x] + g.k[x]; i += 1) {
+    if (!reach(g, apart.current(g, g.pool[i]), h, way, p, seen)) { return false }
+  }
+  return true
+}
+
+function brought(mut g: graph.Graph, x: int, h: int, way: int, p: int, mut t: Twins): int {
+  return x < 0 ? -1 : bring(g, apart.current(g, x), h, way, p, t)
+}
+
+function bring(mut g: graph.Graph, x: int, h: int, way: int, p: int, mut t: Twins): int {
+  if (g.op[x] == graph.PHI && g.home[x] == h) { return apart.current(g, g.pool[g.x[x] + way]) }
+  if (graph.above(g, g.home[x], p)) { return x }
+  const had = t.old.indexOf(x)
+  if (had >= 0) { return t.made[had] }
+  const a = brought(g, g.a[x], h, way, p, t)
+  const b = brought(g, g.b[x], h, way, p, t)
+  const c = brought(g, g.c[x], h, way, p, t)
+  let more: int[] = []
+  for (let i = g.x[x]; i < g.x[x] + g.k[x]; i += 1) { more.push(brought(g, g.pool[i], h, way, p, t)) }
+  const spot = g.last[p]
+  const id = graph.node(g, g.op[x], g.ty[x], a, b, g.n[x], g.at[spot])
+  g.c[id] = c
+  g.f[id] = g.f[x]
+  g.m[id] = g.m[x]
+  if (more.length > 0) {
+    g.x[id] = g.pool.length
+    g.k[id] = more.length
+    for (const part of more) { g.pool.push(part) }
+  }
+  graph.before(g, spot, id)
+  t.old.push(x)
+  t.made.push(id)
+  return id
+}
+
+function tested(g: graph.Graph, h: int, way: int, p: int): bool {
+  const end = g.last[h]
+  if (g.op[end] != graph.BRANCH) { return false }
+  const test = apart.current(g, g.a[end])
+  if (!simplify.comparing(g.op[test]) || graph.inside(g, g.s0[h], h) == (g.s1[h] >= 0 && graph.inside(g, g.s1[h], h))) { return false }
+  for (let id = g.first[h]; id >= 0; id = g.next[id]) {
+    if (simplify.writes(g.op[id])) { return false }
+  }
+  let seen: int[] = []
+  return reach(g, apart.current(g, g.a[test]), h, way, p, seen) && reach(g, apart.current(g, g.b[test]), h, way, p, seen)
+}
+
+function word(mut g: graph.Graph, spot: int, base: int, offset: int, kind: int): int {
+  const id = graph.node(g, graph.LOAD, graph.INT, base, -1, offset, g.at[spot])
+  const size = kind == graph.HEAD && offset == layout.SHARED ? 2 : 3
+  g.f[id] = size | kind << graph.CLASS
+  graph.before(g, spot, id)
+  return id
+}
+
+function ask(mut g: graph.Graph, spot: int, kept: int, name: string, subject: int): int {
+  const count = word(g, spot, kept, layout.SHARED, graph.HEAD)
+  const zero = simplify.fresh(g, spot, graph.CONST, -1, -1)
+  const heap = simplify.fresh(g, spot, graph.HEAP, -1, -1)
+  const id = graph.node(g, graph.COLD, graph.INT, count, zero, graph.name(g, name), g.at[spot])
+  g.c[id] = kept
+  g.f[id] = graph.NE
+  g.x[id] = g.pool.length
+  g.k[id] = 2
+  g.pool.push(heap)
+  g.pool.push(subject)
+  graph.before(g, spot, id)
+  return id
+}
+
+function held(mut g: graph.Graph, spot: int, from: int, value: int) {
+  let store = g.next[from]
+  while (store >= 0 && (!simplify.kept(g, store) || apart.current(g, g.c[store]) != from)) { store = g.next[store] }
+  const place = store < 0 ? -1 : apart.current(g, g.a[store])
+  if (place < 0 || g.op[place] != graph.SLOT) { return }
+  const copy = graph.node(g, graph.SLOT, graph.INT, -1, -1, g.n[place], g.at[spot])
+  graph.before(g, spot, copy)
+  const kept = graph.node(g, graph.STORE, graph.VOID, copy, -1, 0, g.at[spot])
+  g.c[kept] = value
+  g.f[kept] = g.f[store]
+  graph.before(g, spot, kept)
+}
+
+function item(g: graph.Graph, at: int, list: int): bool {
+  if (g.op[at] != graph.LOAD || !known.inside(g.f[at] >> graph.CLASS & 255)) { return false }
+  const base = apart.current(g, g.a[at])
+  return data(g, base) && apart.current(g, g.a[base]) == list
+}
+
+function earliest(g: graph.Graph, id: int, list: int): int {
+  let spot = -1
+  for (let at = g.prev[id]; at >= 0 && at != list && g.op[at] != graph.PHI; at = g.prev[at]) {
+    const op = g.op[at]
+    if (simplify.writes(op) && !simplify.trap(g, at) && (op != graph.GAIN || apart.current(g, g.a[at]) == list || shares(g, at))) { break }
+    if (item(g, at, list)) { spot = at }
+  }
+  return spot
+}
+
+function following(g: graph.Graph, id: int): int {
+  for (let at = g.next[id]; at >= 0; at = g.next[at]) {
+    if (simplify.writes(g.op[at]) && !simplify.trap(g, at)) { break }
+    if (data(g, at) && apart.current(g, g.a[at]) == id) { return at }
+  }
+  return -1
+}
+
+function sooner(mut g: graph.Graph): bool {
+  if (!owning.plain(g)) { return false }
+  let changed = false
+  for (const b of g.order) {
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      if (!asked(g, id) && !owned(g, id)) { continue }
+      const after = following(g, id)
+      if (after < 0) { continue }
+      const list = apart.current(g, g.c[id])
+      const spot = earliest(g, id, list)
+      if (spot < 0) { continue }
+      for (let at = spot; at != id; at = g.next[at]) {
+        if (item(g, at, list)) { g.a[at] = after }
+      }
+      g.a[id] = word(g, spot, list, layout.SHARED, graph.HEAD)
+      g.b[id] = simplify.fresh(g, spot, graph.CONST, -1, -1)
+      g.pool[g.x[id]] = simplify.fresh(g, spot, graph.HEAP, -1, -1)
+      graph.remove(g, id)
+      graph.before(g, spot, id)
+      graph.remove(g, after)
+      graph.before(g, spot, after)
+      id = after
+      changed = true
+    }
+  }
+  return changed
+}
+
+function wanted(wishes: Wish[], h: int, phi: int, place: int): bool {
+  for (const w of wishes) {
+    if (w.head == h && w.phi == phi && w.place == place) { return true }
+  }
+  return false
+}
+
+function gather(g: graph.Graph, f: Facts, l: Loops, mut wishes: Wish[]) {
+  let fit = moduleEdges.filled(0, g.first.length)
+  let calm = moduleEdges.filled(0, g.op.length)
+  for (const b of g.order) {
+    const h = g.head[b]
+    if (h < 0 || l.dirty[h] || g.preds[h].length != 2 || fit[h] == 2) { continue }
+    const p = loops.entry(g, h)
+    const way = p < 0 ? -1 : g.preds[h].indexOf(p)
+    for (let id = g.first[b]; id >= 0 && fit[h] != 2; id = g.next[id]) {
+      if (g.op[id] != graph.COLD || !asked(g, id) && !owned(g, id)) { continue }
+      if (fit[h] == 0) { fit[h] = p >= 0 && tested(g, h, way, p) ? 1 : 2 }
+      if (fit[h] == 2 || !sure(g, l, h, g.preds[h][1 - way], b)) { continue }
+      if (asked(g, id)) {
+        const phi = apart.current(g, g.c[id])
+        if (g.op[phi] != graph.PHI || g.home[phi] != h || g.k[phi] != 2 || l.fed[phi] || wanted(wishes, h, phi, -1)) { continue }
+        if (calm[phi] == 0) { calm[phi] = steady(g, apart.current(g, g.pool[g.x[phi] + 1 - way]), phi) ? 1 : 2 }
+        if (calm[phi] == 2 || answered(g, f, apart.current(g, g.pool[g.x[phi] + way]), p, f.end[p])) { continue }
+        wishes.push({ head: h, phi: phi, place: -1, from: id })
+      } else if (!l.moved[h]) {
+        const place = apart.current(g, g.pool[g.x[id] + 1])
+        if (wanted(wishes, h, -1, place) || stood(g, f, l, l.spots.indexOf(place), p)) { continue }
+        wishes.push({ head: h, phi: -1, place: place, from: id })
+      }
+    }
+  }
+}
+
+function fork(mut g: graph.Graph, h: int, way: int, runs: int, list: int): int {
+  const p = g.preds[h][way]
+  const end = g.last[p]
+  const zero = simplify.fresh(g, end, graph.CONST, -1, -1)
+  const first = graph.block(g)
+  const spot = graph.put(g, first, graph.JUMP, graph.VOID, -1, -1, 0, g.at[end])
+  const skip = graph.block(g)
+  graph.put(g, skip, graph.JUMP, graph.VOID, -1, -1, 0, g.at[end])
+  const both = graph.block(g)
+  graph.put(g, both, graph.JUMP, graph.VOID, -1, -1, 0, g.at[end])
+  g.op[end] = graph.BRANCH
+  g.a[end] = simplify.fresh(g, end, graph.AND, runs, simplify.fresh(g, end, graph.NE, list, zero))
+  g.s0[p] = first
+  g.s1[p] = skip
+  g.preds[first] = [p]
+  g.s0[first] = both
+  g.preds[skip] = [p]
+  g.s0[skip] = both
+  g.preds[both] = [first, skip]
+  g.s0[both] = h
+  g.preds[h][way] = both
+  return spot
+}
+
+function build(mut g: graph.Graph, h: int, wishes: Wish[]) {
+  const p = loops.entry(g, h)
+  const way = g.preds[h].indexOf(p)
+  const test = apart.current(g, g.a[g.last[h]])
+  let twins: Twins = { old: [], made: [] }
+  const x = bring(g, apart.current(g, g.a[test]), h, way, p, twins)
+  const y = bring(g, apart.current(g, g.b[test]), h, way, p, twins)
+  const runs = simplify.fresh(g, g.last[p], graph.inside(g, g.s0[h], h) ? g.op[test] : simplify.opposite(g.op[test]), x, y)
+  for (const w of wishes) {
+    if (w.head != h) { continue }
+    if (w.phi < 0) {
+      const spot = fork(g, h, way, runs, word(g, g.last[g.preds[h][way]], w.place, 0, graph.PLACE))
+      ask(g, spot, word(g, spot, w.place, 0, graph.PLACE), "rt_share.own", w.place)
+      word(g, g.last[g.preds[h][way]], w.place, 0, graph.PLACE)
+      continue
+    }
+    const list = apart.current(g, g.pool[g.x[w.phi] + way])
+    const spot = fork(g, h, way, runs, list)
+    const sole = ask(g, spot, list, "rt_share.unique", list)
+    held(g, spot, w.from, sole)
+    const join = g.last[g.preds[h][way]]
+    const merged = graph.node(g, graph.PHI, graph.INT, -1, -1, 0, g.at[join])
+    g.x[merged] = g.pool.length
+    g.k[merged] = 2
+    g.pool.push(sole)
+    g.pool.push(list)
+    graph.before(g, join, merged)
+    g.pool[g.x[w.phi] + way] = merged
+  }
+}
+
+function scan(g: graph.Graph, mut l: Loops, growing: bool) {
+  for (let b = 0; b < g.first.length; b += 1) {
+    l.dirty.push(false)
+    l.moved.push(false)
+    l.lists.push([])
+    l.places.push([])
+    l.exits.push([])
+  }
+  l.grown = unset(g.op.length)
+  l.fed = unset(g.op.length)
+  for (const b of g.order) {
+    let h = g.head[b]
+    while (h >= 0) {
+      const leaves = g.s0[b] >= 0 && !graph.inside(g, g.s0[b], h) || g.s1[b] >= 0 && !graph.inside(g, g.s1[b], h)
+      if (b != h && leaves) { l.exits[h].push(b) }
+      h = g.over[h]
+    }
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      const list = g.op[id] == graph.PUSH ? apart.current(g, g.a[id]) : -1
+      if (growing && list >= 0) {
+        l.grown[list] = true
+        if (asked(g, list)) { l.fed[apart.current(g, g.c[list])] = true }
+      }
+      if (owned(g, id) && l.spots.indexOf(apart.current(g, g.pool[g.x[id] + 1])) < 0) { l.spots.push(apart.current(g, g.pool[g.x[id] + 1])) }
+      const all = shares(g, id)
+      if (!all && !placed(g, id)) { continue }
+      h = g.head[b]
+      while (h >= 0 && !(l.dirty[h] && l.moved[h])) {
+        if (all) { l.dirty[h] = true }
+        l.moved[h] = true
+        h = g.over[h]
+      }
+    }
+  }
+}
+
+function unset(count: int): bool[] {
+  let out: bool[] = []
+  while (out.length < count) { out.push(false) }
+  return out
+}
+
+function blank(g: graph.Graph, l: Loops): Facts {
+  const blocks = g.first.length
+  return { top: moduleEdges.filled(-1, blocks), begin: moduleEdges.filled(-1, blocks), end: moduleEdges.filled(-1, blocks), spot: moduleEdges.filled(-1, blocks), first: moduleEdges.filled(-1, blocks), last: moduleEdges.filled(-1, blocks),
+    born: moduleEdges.filled(-1, g.op.length), ends: unset(g.op.length), sure: unset(g.op.length), near: moduleEdges.filled(-1, blocks * l.spots.length) }
+}
+
+function empty(): Loops {
+  return { dirty: [], moved: [], grown: [], fed: [], lists: [], places: [], exits: [], spots: [] }
+}
+
+function run(mut g: graph.Graph, growing: bool): bool {
+  if (g.names.indexOf("rt_share.unique") < 0 && g.names.indexOf("rt_share.own") < 0) { return false }
+  const moved = sooner(g)
+  let l = empty()
+  scan(g, l, growing)
+  const origin = owning.origins(g)
+  let f = blank(g, l)
+  const changed = flow(g, f, l, origin) || moved
+  let wishes: Wish[] = []
+  gather(g, f, l, wishes)
+  if (wishes.length == 0) { return changed }
+  let built = unset(g.first.length)
+  for (const w of wishes) {
+    if (built[w.head]) { continue }
+    built[w.head] = true
+    build(g, w.head, wishes)
+  }
+  graph.shape(g)
+  let inside = empty()
+  scan(g, inside, growing)
+  for (const w of wishes) {
+    if (w.phi >= 0) { inside.lists[w.head].push(w.phi) } else { inside.places[w.head].push(w.place) }
+  }
+  let after = blank(g, inside)
+  flow(g, after, inside, origin)
+  return true
+}

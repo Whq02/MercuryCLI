@@ -1,5 +1,8 @@
 function owned(t: schema.Tree, id: int): bool {
   const convert = (t.nodes[id].m & 15)
+  if (t.snapshotShares.has(id)) {
+    return true
+  }
   if (convert == builtin.WRAP || convert == builtin.BOX || convert == builtin.WIDE_BOX || convert == builtin.UNBOX_WIDE_BOX || convert == builtin.COPY || convert == builtin.COPIES || convert == builtin.UNBOX && ast.home(t, id) >= 0) {
     return true
   }
@@ -21,17 +24,23 @@ function boxed(t: schema.Tree, id: int): bool {
   return (kind == tag.NAME || kind == tag.MEMBER) && ref >= 0 && (t.nodes[id].m & 15) == 0 && typekey.scalar(t.nodes[id].ty) && t.nodes[ref].ty == t.nulls[t.nodes[id].ty]
 }
 
+function splitPart(t: schema.Tree, id: int): bool {
+  const receiver = t.nodes[id].kids[0]
+  const offset = t.nodes[id].kids[1]
+  return t.nodes[receiver].target == builtin.SPLIT && t.nodes[receiver].tag == tag.CALL && (t.nodes[receiver].m & 15) == 0 && t.nodes[id].target != builtin.AT && (t.nodes[offset].tag == tag.INTEGER || t.nodes[offset].tag == tag.NAME)
+}
+
 function made(t: schema.Tree, id: int): bool {
   const ref = t.nodes[id].ref
   switch (t.nodes[id].tag) {
     case tag.NAME:
       return ref >= 0 && (t.nodes[ref].m & 15) == builtin.FOUND || t.nodes[id].target.startsWith("json.t")
     case tag.MEMBER:
-      return t.nodes[id].target.startsWith("json.t")
+      return t.nodes[id].target.startsWith("json.t") || t.nodes[id].target == "" && flat.inner(t, ref) >= 0
     case tag.OPTIONAL_MEMBER:
-      return t.nodes[id].target != "" || ref >= 0 && typekey.scalar(t.nodes[ref].ty)
+      return t.nodes[id].target != "" || ref >= 0 && (typekey.scalar(t.nodes[ref].ty) || flat.inner(t, ref) >= 0)
     case tag.INDEX:
-      return t.nodes[id].ref < 0 && (t.nodes[t.nodes[id].kids[0]].ty == typekey.STRING || t.nodes[id].target == builtin.GET && typekey.scalar(typekey.value(t, t.nodes[t.nodes[id].kids[0]].ty)) || t.nodes[id].target == builtin.AT && typekey.scalar(typekey.element(t, t.nodes[t.nodes[id].kids[0]].ty)))
+      return t.nodes[id].ref < 0 && (t.nodes[t.nodes[id].kids[0]].ty == typekey.STRING || splitPart(t, id) || t.nodes[id].target == builtin.GET && typekey.scalar(typekey.value(t, t.nodes[t.nodes[id].kids[0]].ty)) || t.nodes[id].target == builtin.AT && typekey.scalar(typekey.element(t, t.nodes[t.nodes[id].kids[0]].ty)) || flat.rows(t, t.nodes[t.nodes[id].kids[0]].ty))
     case tag.CALL:
       return called(t, id)
     case tag.BINARY:
@@ -71,7 +80,7 @@ function called(t: schema.Tree, id: int): bool {
     case builtin.FIND:
     case builtin.FIND_LAST:
     case builtin.AT:
-      return subject >= 0 && typekey.scalar(typekey.element(t, t.nodes[subject].ty))
+      return subject >= 0 && (typekey.scalar(typekey.element(t, t.nodes[subject].ty)) || flat.rows(t, t.nodes[subject].ty))
     case builtin.SORT:
     case builtin.REVERSE:
       return subject >= 0 && !rooted(t, subject)

@@ -111,7 +111,7 @@ door function forgetRepository(cwd: string) {
   digestCache.delete(cwd)
 }
 
-door function markTreeSuspectAfterTurn() {
+door function markTreeSuspect() {
   digestCache = new Map()
   for (const cwd of treeScanRecords.keys()) {
     const known = treeScanRecords.get(cwd)
@@ -182,6 +182,10 @@ function scanRecord(cwd: string): TreeScanRecord | null uses files, shell {
     return known.rec
   }
   let rec: TreeScanRecord | null = null
+  if (gitRoot.outside(cwd)) {
+    keepRecord(cwd, rec)
+    return rec
+  }
   try {
     const env = subprocessEnv.subprocessEnv("own", false)
     const lines = gitText(cwd, env, SHAPE_PROBE).split("\n").map(line => line.trim())
@@ -370,6 +374,17 @@ function nextInterval(rec: TreeScanRecord): int {
 }
 
 function computeWorkingTreeDigest(cwd: string, fresh: bool): string | null uses files, shell, clock, random, screen {
+  const key = `verify:${cachePaths.sanitizeDirName(cwd)}`
+  const ticket = oneAtATime.joined(key)
+  try {
+    if (ticket != 0) clock.wait(ticket, clock.NO_DEADLINE)
+    return measureTree(cwd, fresh)
+  } finally {
+    oneAtATime.left(key, ticket)
+  }
+}
+
+function measureTree(cwd: string, fresh: bool): string | null uses files, shell, clock, random, screen {
   const cached = cachedDigest(cwd)
   if (cached != null && !fresh) {
     return cached.digest

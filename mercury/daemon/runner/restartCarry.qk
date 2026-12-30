@@ -69,10 +69,10 @@ function heldByAnOlderVersion(record: string, moved: movedChat.Moved, rows: lean
   }
 }
 
-const CREWMATE_RELAUNCH_NOTE = "The session's runner restarted while you were working, and you were relaunched from your transcript. Continue from where your transcript ends — the work before the restart stands on disk; do not redo it. Read your own diff (git diff) and read a file again before you edit it: the restart emptied the record of what you had read, so an edit without a fresh read is refused."
+const CREWMATE_RELAUNCH_NOTE = "The session's runner restarted while you were working, and you were relaunched from your transcript. Continue from where your transcript ends — the work before the restart stands on disk; do not redo it. Read your own diff (git diff)."
 
 const MOVED = "Mercury started a new version of itself between two of your steps, and you go on in it."
-const MOVED_REST = "The last line of your transcript, `[Request interrupted by user]` or `[Request cut off: …]`, comes from that start and not from the user. Continue from where your transcript ends. Read a file again before you edit it: the start emptied the record of what you had read, so an edit without a fresh read is refused. The variables of `Eval`, a browser and a debugger that you had open are gone."
+const MOVED_REST = "The last line of your transcript, `[Request interrupted by user]` or `[Request cut off: …]`, comes from that start and not from the user. Continue from where your transcript ends. The variables of `Eval`, a browser and a debugger that you had open are gone."
 
 function goesOnBy(turn: dialog.Turn): bool {
   return turn.parts.some(part => part.kind == "text" && (part.text.includes(MOVED) || part.text.includes(CREWMATE_RELAUNCH_NOTE) || turnCut.turnCutOfText(part.text) != null))
@@ -155,10 +155,25 @@ function carriedCut(record: string, rows: leanRow.Queued[]): queueRow.Said | nul
   return null
 }
 
-function hisWordsWait(history: dialog.Turn[]): bool {
+function hisWordsWait(record: string, history: dialog.Turn[]): bool uses files, clock {
   if (holderThatLeft(history) == null) return false
+  let typed = false
   for (let at = history.length - 1; at >= 0 && history[at].role == "user"; at -= 1) {
     if (history[at].parts.some(part => part.kind == "text" && part.attachment == "queued_command" && wirecore.text(part.fields, "commandMode") == "prompt" && wirecore.text(wirecore.at(part.fields, "origin"), "kind") != "saturn")) return true
+    typed = typed || operatorTurns.isOperatorTurn(history[at])
+  }
+  return typed && neverAsked(record)
+}
+
+function neverAsked(record: string): bool uses files, clock {
+  try {
+    for (const line of recordLines.backwards(record, 0, recordLines.size(record))) {
+      if (line.text.trim() == "") continue
+      if (usageRollup.bills(line.text)) return false
+      if (transcriptDecode.head(line.text).named == "turn-start") return true
+    }
+  } catch (e: files.NotFound | files.Denied) {
+    return false
   }
   return false
 }
@@ -174,9 +189,9 @@ function staysStopped(record: string) uses files, shell, screen, clock, random {
   }
 }
 
-function closedAtWork(record: string, restart: string | null, held: CrewEnds, history: dialog.Turn[], byThePerson: bool): bool uses files, shell {
+function closedAtWork(record: string, restart: string | null, held: CrewEnds, history: dialog.Turn[], byThePerson: bool): bool uses files, shell, clock {
   if (!watchBuildBehind.concourseWorker() || restart != null && !["crash", "relaunch", "ended", launchReceipts.STOPPED_BY_THE_PERSON].includes(restart)) return false
-  if (hisWordsWait(history)) return true
+  if (hisWordsWait(record, history)) return true
   return crew.seatMetas(record).some(meta => byThePerson ? atWork(meta) && meta.cloud != null : atWork(meta) || unreadReport(held.get(meta.agentId)))
 }
 
@@ -263,13 +278,13 @@ function wasMoved(meta: crew.SeatMeta, moved: movedChat.Moved | null): bool {
 }
 
 function recoverLive(live: runnerPorts.Live, queued: leanRow.Queued[], held: CrewEnds, moved: movedChat.Moved | null, byThePerson: bool, now: int) uses files, shell, screen, network, clock, random, secrets {
-  let relaunched = 0
+  let relaunched = processBefore.agentsBehind().length
   let delivered = 0
   let stopped = 0
   let hisStopStands = false
-  let left: string | null = null
+  let left: string | null = relaunched > 0 ? AN_UPDATE : null
   for (const meta of crew.seatMetas(live.record)) {
-    if (crew.agentNamed(meta.name) != null) continue
+    if (crew.agentNamed(meta.name) != null || processBefore.hostOf(meta.agentId) != null) continue
     const notice = held.get(meta.agentId)
     const away = meta.cloud
     if (atWork(meta) && away != null) {
@@ -319,9 +334,10 @@ function recoverLive(live: runnerPorts.Live, queued: leanRow.Queued[], held: Cre
   const twice = before != "none"
   const crewed = relaunched + delivered + stopped > 0
   const startedAgain = moved != null || flagRegistry.flagEnv("MERCURY_RUNNER_RESTART_REASON") == launchReceipts.LIVE_CRASH
-  const waits = (byThePerson || startedAgain && (hisStopStands || !closedForMove && turnCut.stoppedByThePerson(holder))) && !hisWordsWait(history)
+  const hisWords = hisWordsWait(live.record, history)
+  const waits = (byThePerson || startedAgain && (hisStopStands || !closedForMove && turnCut.stoppedByThePerson(holder))) && !hisWords
   if (!goesOn && !cut && closed == null && last?.status == 130) runnerRows.awaitOperator()
-  if (!cut && !crewed && !goesOn && !hisWordsWait(history)) return
+  if (!cut && !crewed && !goesOn && !hisWords) return
   if (before == "once") {
     transcriptsWriter.recovered(live.record, [{ role: "user", parts: [{ kind: "text", id: "", text: CUT_AGAIN_WORDS, meta: true, virtual: true, level: "warning" }], at: now }])
     runnerRows.noticed("warning", CUT_AGAIN_WORDS, "", now)
@@ -341,7 +357,7 @@ function recoverLive(live: runnerPorts.Live, queued: leanRow.Queued[], held: Cre
 
 function restoreCrew(live: runnerPorts.Live, held: CrewEnds, now: int) uses files, shell, screen, network, clock, random, secrets from chatReturns {
   for (const meta of crew.seatMetas(live.record)) {
-    if (crew.agentNamed(meta.name) != null) continue
+    if (crew.agentNamed(meta.name) != null || processBefore.hostOf(meta.agentId) != null) continue
     const name = resumeCrewmateCall.restoreSeat(live.record, meta, live.allowed, true)
     if (name != null) {
       const status: "stopped" | "failed" | "ended" = meta.stoppedByUser == true || meta.running || meta.status == "stopped" ? "stopped" : meta.status == "failed" ? "failed" : "ended"

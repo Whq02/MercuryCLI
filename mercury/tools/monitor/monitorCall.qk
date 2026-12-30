@@ -139,12 +139,13 @@ function oneEvent(child: int, limitMs: int): shell.Output uses shell, clock fail
 
 function watching(w: Watch): int uses files, shell, clock, random, screen, secrets {
   const task = shellTaskState.look(w.id)
-  if (task == null) {
+  const launch = task?.launch
+  if (task == null || launch == null) {
     return 0
   }
   let child = -1
   try {
-    child = shellProcess.start(task)
+    child = shellProcess.start(task, launch)
   } catch (e: shell.NotStarted) {
     shellTaskState.settle(w.id, 1, "unstarted", clock.now())
     ended(w, "")

@@ -151,6 +151,7 @@ function detachRespawnConcourseSession(sessionId: string, mintedAtMs: int | null
     roster.kill(rec.runnerId, "SIGTERM")
     return { outcome: "refused", runnerId: "", pid: null, reason: "respawn-failed", detail: e.words }
   }
+  failedStart.clear(rec.sessionId)
   return { outcome: "applied", runnerId: rec.runnerId, pid: reg.pid, reason: "", detail: "" }
 }
 
@@ -256,7 +257,7 @@ function reviveConcourseWorker(sessionId: string, by: string, opts: ReviveOption
   })
   const reg = rosterSpawn.registerLongLived(rec.runnerId, built)
   if (!reg.ok) {
-    return refusedRevive("respawn-failed", reg.error ?? "")
+    return roster.has(rec.runnerId).alive ? { outcome: "noop", runnerId: rec.runnerId, pid: null, reason: "already-live", detail: "" } : refusedRevive("respawn-failed", reg.error ?? "")
   }
   const fields = concourseMarks.pidFieldsOf(reg.pid, reg.startInstant)
   const tree = concourseMarks.buildTreeFields().get("buildTree")
@@ -268,7 +269,7 @@ function reviveConcourseWorker(sessionId: string, by: string, opts: ReviveOption
       if (w == null) {
         return workers
       }
-      let next = concourseRecord.clearParkedFields({ ...w, stoppedAt: null, stoppedBy: null, retired: null, turnCutAt: null, turnCutBy: null, restartReason: null })
+      let next = saturn.resumePausedByAStop(concourseRecord.clearParkedFields({ ...w, stoppedAt: null, stoppedBy: null, retired: null, turnCutAt: null, turnCutBy: null, restartReason: null }), by)
       if (opts.clearCrash) {
         next = { ...next, crash: null }
       }
@@ -294,5 +295,6 @@ function reviveConcourseWorker(sessionId: string, by: string, opts: ReviveOption
     roster.kill(rec.runnerId, "SIGTERM")
     return refusedRevive("respawn-failed", e.words)
   }
+  failedStart.clear(rec.sessionId)
   return { outcome: "applied", runnerId: rec.runnerId, pid: reg.pid, reason: "", detail: "" }
 }

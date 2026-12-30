@@ -1,51 +1,370 @@
+function fieldEnd(text: text, start: number, sep: text): number {
+  const size = load(text + layout.LENGTH)
+  const byte = load8(sep + layout.TEXT)
+  if (size - start >= 8) {
+    const ones = 0x0101010101010101
+    const x = load(text + layout.TEXT + start) ^ (byte * ones)
+    const hits = (x - ones) & (x ^ -1) & 0x8080808080808080
+    if (hits != 0) return start + ((((hits & -hits) >> 7 & ones) * 0x0001020304050607) >> 56)
+    start += 8
+  }
+  const found = rt_bytes.find(text + layout.TEXT, size, byte, start)
+  return found < 0 ? size : found
+}
+
+function field(h: block, text: text, start: number, sep: text): text {
+  const end = fieldEnd(text, start, sep)
+  if (start == 0 && end == load(text + layout.LENGTH)) return rt_share.gain(text)
+  return rt_text.portion(h, text + layout.TEXT + start, end - start, true)
+}
+
+function byteEnd(text: text): block {
+  const length = load(text + layout.LENGTH)
+  return text + layout.TEXT + (length < 0xffffffff ? length : 0xffffffff)
+}
+
 function split(h: block, text: text, sep: text, limit: number): int {
+  return fields(h, text, sep, limit, 0)
+}
+
+function fields(h: block, text: text, sep: text, limit: number, replacement: text): int {
   const most = limit & 0xffffffff
   const gap = load(sep + layout.LENGTH)
   const size = load(text + layout.LENGTH)
   const base = text + layout.TEXT
   const first = load8(sep + layout.TEXT)
   const last = size - gap
-  const out = rt_list.make(h, 1, 0)
-  let count = gap > 0 ? 0 : size < most ? size : most
-  let items = rt_list.room(h, out, count)
+  if (gap == 0) {
+    const length = size < most ? size : most
+    if (replacement != 0) return interleave(h, text, length, replacement)
+    const bytes = rt_list.make(h, 1, length)
+    const data = load(bytes + layout.DATA)
+    const zero = rt_search.character(h, 0)
+    let i = 0
+    while (i + 8 <= length) {
+      const dst = data + i * 8
+      const word = load(base + i)
+      store(dst, zero + ((word & 255) * layout.CHARACTER))
+      store(dst + 8, zero + ((word >> 8 & 255) * layout.CHARACTER))
+      store(dst + 16, zero + ((word >> 16 & 255) * layout.CHARACTER))
+      store(dst + 24, zero + ((word >> 24 & 255) * layout.CHARACTER))
+      store(dst + 32, zero + ((word >> 32 & 255) * layout.CHARACTER))
+      store(dst + 40, zero + ((word >> 40 & 255) * layout.CHARACTER))
+      store(dst + 48, zero + ((word >> 48 & 255) * layout.CHARACTER))
+      store(dst + 56, zero + ((word >> 56 & 255) * layout.CHARACTER))
+      i += 8
+    }
+    while (i < length) {
+      store(data + i * 8, zero + (load8(base + i) * layout.CHARACTER))
+      i += 1
+    }
+    store(bytes + layout.LENGTH, length)
+    return bytes
+  }
+  if (most == 0) return rt_list.make(h, 1, 0)
+  const local = stackBytes(128)
+  let cuts = local
+  let room = 128
+  let used = 0
+  let previous = 0
+  let count = 0
   let start = 0
-  while (gap > 0 && count < most && start <= size) {
+  if (gap == 1) {
+    const ones = 0x0101010101010101
+    const lows = ones * 127
+    const repeat = first * ones
+    const pack = 0x0102040810204080
+    const order = literal("\x00\x01\x02\x05\x03\x09\x06\x0b\x0f\x04\x08\x0a\x0e\x07\x0d\x0c") + layout.TEXT
+    while (start + 16 <= size && count < most) {
+      const x = load(base + start) ^ repeat
+      const y = load(base + start + 8) ^ repeat
+      const lo = (((x & lows) + lows) | x | lows) ^ -1
+      const hi = (((y & lows) + lows) | y | lows) ^ -1
+      if ((lo | hi) != 0) {
+        if (used + 24 > room) {
+          cuts = wider(h, cuts, local, used, room)
+          room *= 2
+        }
+        let hits = ((((lo >> 7) & ones) * pack) >> 56 & 255) | ((((hi >> 7) & ones) * pack) >> 48 & 65280)
+        while (hits != 0) {
+          const bit = hits & -hits
+          const end = start + load8(order + (((bit * 0x09af) >> 12) & 15))
+          used += putLength(cuts + used, end - previous)
+          previous = end + 1
+          count += 1
+          hits -= bit
+        }
+      }
+      start += 16
+      if (start - previous >= 128 && start + 16 <= size) {
+        const found = rt_search.findFrom(text, sep, start)
+        start = found < 0 ? size : found
+      }
+    }
+  }
+  const short = gap <= 8 ? load(sep + layout.LENGTH + gap) : 0
+  const mask = gap <= 8 ? -1 << ((8 - gap) * 8) : 0
+  while (count < most && start <= size) {
     const stop = start + 12 < last ? start + 12 : last + 1
     let at = start
-    while (at < stop && (load8(base + at) != first || gap > 1 && rt_bytes.compare(base + at, sep + layout.TEXT, gap) != 0)) {
-      at += 1
+    if (gap <= 8) {
+      const probe = base + gap - 8
+      while (at < stop && (load(probe + at) & mask) != short) { at += 1 }
+    } else {
+      while (at < stop && (load8(base + at) != first || rt_bytes.compare(base + at, sep + layout.TEXT, gap) != 0)) { at += 1 }
     }
-    if (at == stop && at <= last) {
-      at = rt_search.findFrom(text, sep, at)
+    if (at == stop && at <= last) at = rt_search.findFrom(text, sep, at)
+    if (at < 0 || at > last) at = size
+    if (used + 9 > room) {
+      cuts = wider(h, cuts, local, used, room)
+      room *= 2
     }
-    if (at < 0 || at > last) {
-      at = size
-    }
-    if (count == load(out + layout.CAPACITY)) {
-      items = rt_list.room(h, out, count + 1)
-    }
-    store(items + count * 8, at)
+    used += putLength(cuts + used, at - previous)
     count += 1
     start = at + gap
+    previous = start
   }
-  start = 0
-  let i = 0
-  while (i < count) {
-    const end = gap > 0 ? load(items + i * 8) : i + 1
-    store(items + i * 8, rt_text.piece(h, base + start, end - start))
-    start = end + gap
-    i += 1
+  while (count > most) {
+    used -= 1
+    previous -= load8(cuts + used) + 1
+    count -= 1
   }
+  if (replacement != 0) {
+    const changed = substitute(h, text, gap, replacement, cuts, count, previous - gap)
+    if (cuts != local) rt_heap.free(h, cuts)
+    return changed
+  }
+  const out = rt_list.make(h, 1, count)
+  const items = load(out + layout.DATA)
+  if (count == 1 && previous > size) {
+    store(items, rt_share.gain(text))
+  } else {
+    start = 0
+    let cursor = cuts
+    for (let i = 0; i < count; i += 1) {
+      let length = load8(cursor)
+      cursor += 1
+      if (length == 255) {
+        length = load(cursor)
+        cursor += 8
+      }
+      if (length <= 1) {
+        store(items + i * 8, length == 0 ? literal("") : rt_search.character(h, load8(base + start)))
+      } else {
+        store(items + i * 8, rt_text.portion(h, base + start, length, true))
+      }
+      start += length + gap
+    }
+  }
+  if (cuts != local) rt_heap.free(h, cuts)
   store(out + layout.LENGTH, count)
   return out
 }
 
+function putLength(at: block, length: int): int {
+  if (length < 255) {
+    store8(at, length)
+    return 1
+  }
+  store8(at, 255)
+  store(at + 1, length)
+  return 9
+}
+
+function wider(h: block, cuts: block, local: block, used: int, room: int): block {
+  const out = rt_heap.spare(h, room * 2)
+  rt_bytes.copy(out, cuts, used)
+  if (cuts != local) rt_heap.free(h, cuts)
+  return out
+}
+
+function replace(text: text, sep: text, value: text): text {
+  const at = rt_search.find(text, sep)
+  if (at < 0) return rt_share.gain(text)
+  const start = at + load(sep + layout.LENGTH)
+  const rest = load(text + layout.LENGTH) - start
+  const out = rt_text.fresh(heap(), at + load(value + layout.LENGTH) + rest)
+  rt_bytes.copy(out + layout.TEXT, text + layout.TEXT, at)
+  const tail = write(out + layout.TEXT + at, value)
+  rt_bytes.copy(tail, text + layout.TEXT + start, rest)
+  return out
+}
+
+function replaceAll(text: text, sep: text, value: text): text {
+  if (load(sep + layout.LENGTH) == 1 && load(value + layout.LENGTH) == 1 && load(text + layout.LENGTH) < 0xffffffff) {
+    const before = load8(sep + layout.TEXT)
+    const after = load8(value + layout.TEXT)
+    if (before == after) return rt_share.gain(text)
+    const first = rt_search.find(text, sep)
+    if (first < 0) return rt_share.gain(text)
+    return replaceByte(text, first, before, after)
+  }
+  return fields(heap(), text, sep, 0xffffffff, value)
+}
+
+function replaceByte(text: text, first: int, before: int, after: int): text {
+  const size = load(text + layout.LENGTH)
+  const out = rt_text.fresh(heap(), size)
+  const src = text + layout.TEXT
+  const dest = out + layout.TEXT
+  if (first > 0) rt_bytes.copy(dest, src, first)
+  const ones = 0x0101010101010101
+  const lows = ones * 127
+  const repeat = before * ones
+  const change = before ^ after
+  let i = first
+  while (i + 16 <= size) {
+    const a = load(src + i)
+    const b = load(src + i + 8)
+    const x = a ^ repeat
+    const y = b ^ repeat
+    const lo = (((x & lows) + lows) | x | lows) ^ -1
+    const hi = (((y & lows) + lows) | y | lows) ^ -1
+    store(dest + i, a ^ (((lo >> 7) & ones) * change))
+    store(dest + i + 8, b ^ (((hi >> 7) & ones) * change))
+    i += 16
+  }
+  while (i < size) {
+    const c = load8(src + i)
+    store8(dest + i, c == before ? after : c)
+    i += 1
+  }
+  return out
+}
+
+function interleave(h: block, text: text, count: int, value: text): text {
+  const width = load(value + layout.LENGTH)
+  if (count == 0) return literal("")
+  if (width == 0 || count == 1) return rt_text.slice(h, text, 0, count)
+  const out = rt_text.fresh(h, count - 1 > (rt_text.MOST - count) / width ? rt_text.MOST : count + (count - 1) * width)
+  let dest = out + layout.TEXT
+  store8(dest, load8(text + layout.TEXT))
+  for (let i = 1; i < count; i += 1) {
+    dest = write(dest + 1, value)
+    store8(dest, load8(text + layout.TEXT + i))
+  }
+  return out
+}
+
+function substitute(h: block, text: text, gap: int, value: text, cuts: block, count: int, size: int): text {
+  if (count == 1) return rt_share.gain(text)
+  const width = load(value + layout.LENGTH)
+  const kept = size - (count - 1) * gap
+  const total = width > (rt_text.MOST - kept) / (count - 1) ? rt_text.MOST : kept + width * (count - 1)
+  const out = rt_text.fresh(h, total)
+  let source = text + layout.TEXT
+  let dest = out + layout.TEXT
+  let cursor = cuts
+  for (let i = 0; i < count; i += 1) {
+    let length = load8(cursor)
+    cursor += 1
+    if (length == 255) {
+      length = load(cursor)
+      cursor += 8
+    }
+    if (i > 0 && width != 0) {
+      if (width == 1) {
+        store8(dest, load8(value + layout.TEXT))
+      } else {
+        rt_bytes.copy(dest, value + layout.TEXT, width)
+      }
+      dest += width
+    }
+    if (length > 0) rt_bytes.copy(dest, source, length)
+    source += length + gap
+    dest += length
+  }
+  return out
+}
+
 function ends(text: text, suffix: text): int {
-  return rt_search.startsAt(text, suffix, load(text + layout.LENGTH) - load(suffix + layout.LENGTH))
+  const size = load(suffix + layout.LENGTH)
+  const start = load(text + layout.LENGTH) - size
+  if (start < 0) return 0
+  return rt_search.matches(text + layout.TEXT + start, suffix, size)
+}
+
+function collect(h: block, text: text, item: text, start: number, end: number, gap: text): text {
+  const length = load(item + layout.LENGTH)
+  const a = rt_text.clip(start, length)
+  const b = rt_text.clip(end, length)
+  const width = b > a ? b - a : 0
+  const more = width + load(gap + layout.LENGTH)
+  if (more == 0) return text
+  const at = layout.TEXT + load(text + layout.LENGTH)
+  const out = rt_text.reserve(h, text, at, more)
+  rt_bytes.copy(out + at, (text == item ? out : item) + layout.TEXT + a, width)
+  return rt_text.finished(out, write(out + at + width, gap))
+}
+
+function collected(text: text, gap: number): text {
+  const size = load(text + layout.LENGTH)
+  if (size != 0 && gap != 0) rt_text.finished(text, text + layout.TEXT + size - gap)
+  return rt_share.gain(text)
+}
+
+function unit(at: block, text: text, first: number): block {
+  if (load(text + layout.LENGTH) != 1) return write(at, text)
+  const byte = load8(text + layout.TEXT)
+  store8(at, first >= 0 && byte >= first && byte < first + 26 ? byte ^ 32 : byte)
+  return at + 1
+}
+
+function writeSlice(at: block, text: text, start: number, size: number): block {
+  if (size == 0) return at
+  const from = text + layout.TEXT + rt_text.clip(start, load(text + layout.LENGTH))
+  if (size == 1) {
+    store8(at, load8(from))
+  } else if (size <= 8) {
+    const dest = at + size - 8
+    const keep = (1 << ((8 - size) * 8)) - 1
+    store(dest, (load(dest) & keep) | (load(from + size - 8) & (keep ^ -1)))
+  } else {
+    rt_bytes.copy(at, from, size)
+  }
+  return at + size
 }
 
 function write(at: int, text: text): int {
   const size = load(text + layout.LENGTH)
-  rt_bytes.copy(at, text + layout.TEXT, size)
+  if (size == 1) {
+    store8(at, load8(text + layout.TEXT))
+  } else if (size > 8) {
+    rt_bytes.copy(at, text + layout.TEXT, size)
+  } else if (size != 0) {
+    const dest = at + size - 8
+    const keep = (1 << ((8 - size) * 8)) - 1
+    store(dest, (load(dest) & keep) | load(text + layout.LENGTH + size))
+  }
   return at + size
+}
+
+function splitPart(h: block, text: text, sep: text, limit: number, index: number): text {
+  const most = limit & 0xffffffff
+  const gap = load(sep + layout.LENGTH)
+  const size = load(text + layout.LENGTH)
+  const base = text + layout.TEXT
+  if (gap == 0) {
+    const length = size < most ? size : most
+    return index < 0 || index >= length ? rt_fail.bounds(index, length) : rt_text.piece(h, base + index, 1)
+  }
+  let start = 0
+  let count = 0
+  if (gap == 1) {
+    while (count < most && start <= size) {
+      const end = fieldEnd(text, start, sep)
+      if (count == index) { return rt_text.piece(h, base + start, end - start) }
+      count += 1
+      start = end + 1
+    }
+  } else {
+    while (count < most && start <= size) {
+      const end = start > size - gap ? -1 : rt_search.findFrom(text, sep, start)
+      if (count == index) { return rt_text.piece(h, base + start, (end < 0 ? size : end) - start) }
+      count += 1
+      if (end < 0) { break }
+      start = end + gap
+    }
+  }
+  return rt_fail.bounds(index, count)
 }

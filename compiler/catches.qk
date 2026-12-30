@@ -1,10 +1,9 @@
 const MOST = 12
 
 function check(t: schema.Tree, mut b: schema.Table) {
-  if (t.verified.size > 0) {
-    return
-  }
   let taken: Map<int, bool> = new Map()
+  let settled: Map<int, bool> = new Map()
+  if (t.verified.size > 0) { sure(t, b, settled) }
   for (const root of t.roots) {
     const made = t.nodes[root].tag == tag.FN ? t.nodes[root].ref : -1
     if (made >= 0 && t.nodes[made].tag == tag.GENERIC) {
@@ -33,18 +32,30 @@ function check(t: schema.Tree, mut b: schema.Table) {
   let found: string[] = []
   for (const handler of idle) {
     const at = t.nodes[handler].tok
+    if (t.verified.size > 0 && !settled.has(at)) { continue }
     if (!taken.has(at) && found.length < MOST) {
       taken.set(at, true)
       found.push(diag.at(t, at, "remove this catch, or write catch (e: Fault) to take a stop of the program in the lines that it guards, as an index outside a list or a key that a map lacks: no failure reaches it, and a catch without types takes no such stop"))
     }
   }
   for (const at of b.unmet.keys()) {
+    if (t.verified.size > 0 && !settled.has(at)) { continue }
     if (b.unmet.get(at) == true && !taken.has(at) && found.length < MOST) {
       found.push(diag.at(t, at, "remove this catch: nothing that it guards fails with a type that it names, so a call that gave this failure is no longer there or never was"))
     }
   }
   if (found.length > 0 && b.error == "") {
     b.error = found.join("\n")
+    b.localErrors.set(b.error, true)
+  }
+}
+
+function sure(t: schema.Tree, b: schema.Table, mut settled: Map<int, bool>) {
+  for (const fn of b.functions) {
+    if (t.nodes[fn].ref >= 0 || t.currentFiles.has(syntax.unit(t, t.nodes[fn].tok)) || freshcheck.retained(t, fn)) { continue }
+    let handed = false
+    for (const param of callers.paramsOf(t, fn)) { handed = handed || t.types[t.nodes[param].ty].indexOf("=>") >= 0 }
+    if (!handed) { copied(t, t.nodes[fn].kids[3], settled) }
   }
 }
 

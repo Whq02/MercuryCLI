@@ -1,0 +1,101 @@
+function keyed(t: schema.Tree, id: int): bool {
+  let at = id
+  while (t.nodes[at].tag == tag.INDEX || t.nodes[at].tag == tag.MEMBER) {
+    if (emitwrite.keyed(t, at)) { return true }
+    at = t.nodes[at].kids[0]
+  }
+  return false
+}
+
+function follow(mut marked: Map<int, bool>, links: int[]) {
+  let more = marked.size > 0
+  while (more) {
+    more = false
+    for (let i = 0; i < links.length; i += 2) {
+      if (marked.has(links[i]) && !marked.has(links[i + 1])) {
+        marked.set(links[i + 1], true)
+        more = true
+      }
+    }
+  }
+}
+
+function choose(mut t: schema.Tree, b: schema.Table) {
+  if (!t.target.own) { return }
+  let passed: int[] = []
+  for (const node of t.nodes) {
+    if (node.tag != tag.CALL || node.ref < 0 || t.nodes[node.ref].tag != tag.FN) { continue }
+    const params = t.nodes[t.nodes[node.ref].kids[0]].kids
+    for (let i = 1; i < node.kids.length && i <= params.length; i += 1) {
+      const param = params[i - 1]
+      const arg = node.kids[i]
+      if (arg < 0 || t.nodes[param].tag != tag.MUT_PARAM || rowviews.mode(t, param) == rowviews.LAID || ast.isDoor(t, node.ref)) { continue }
+      if (t.nodes[arg].tag == tag.NAME) {
+        const from = t.nodes[arg].ref
+        if (from >= 0 && t.nodes[from].tag == tag.MUT_PARAM) {
+          passed.push(from)
+          passed.push(param)
+        }
+      } else if (keyed(t, arg) && !flat.within(t, arg)) {
+        const root = emitcall.root(t, b, arg)
+        if (root >= 0 && !emitcall.loose(t, root)) { continue }
+        let part = arg
+        while (t.nodes[part].tag == tag.INDEX || t.nodes[part].tag == tag.MEMBER) {
+          if (flat.item(t, part)) { t.boxedLists.set(typekey.base(t, flat.holder(t, part)), true) }
+          part = t.nodes[part].kids[0]
+        }
+        t.live.set(arg, true)
+        t.live.set(param, true)
+      }
+    }
+  }
+  let live = t.live
+  follow(live, passed)
+  t.live = live
+}
+
+function lend(t: schema.Tree, b: schema.Table, mut p: schema.Piece, arg: int, taken: int, mut live: int[]) {
+  const parent = flat.start(t, t.nodes[arg].kids[0])
+  ilist.heap(p)
+  if (t.nodes[parent].tag == tag.NAME) {
+    emitwrite.address(t, p, parent, t.nodes[parent].ref)
+  } else {
+    lend(t, b, p, parent, taken, live)
+  }
+  const ref = typekey.heap(emitwrite.stored(t, arg)) ? 1 : 0
+  if (t.nodes[arg].tag == tag.MEMBER) {
+    const offset = emitwrite.settled(t, b, arg)
+    if (offset >= 0) {
+      ilist.number(p, offset)
+      ilist.number(p, 4 + ref)
+    } else {
+      ilist.field(p, b.fields[t.nodes[arg].text], t.nodes[arg].text)
+      ilist.number(p, 6 + ref)
+    }
+  } else {
+    ilist.load(p, taken + emitwrite.take(t, b, p, parent, -1))
+    ilist.number(p, emitwrite.keyed(t, arg) ? 0 : flat.form(t, flat.holder(t, arg)) == flat.BYTES ? 1 : 2 + ref)
+  }
+  rowviews.region(t, p, 8)
+  ilist.call(p, "rt_lookup.lend", 5)
+  const slot = ilist.temp(p)
+  ilist.dup(p)
+  ilist.save(p, slot)
+  live.push(slot)
+}
+
+function finish(mut p: schema.Piece, live: int[]) {
+  for (let k = live.length - 1; k >= 0; k -= 1) {
+    ilist.heap(p)
+    ilist.load(p, live[k])
+    ilist.call(p, "rt_lookup.finish", 2)
+    ilist.drop(p)
+  }
+}
+
+function resolve(t: schema.Tree, mut p: schema.Piece, decl: int, write: bool) {
+  if (!t.live.has(decl)) { return }
+  ilist.heap(p)
+  ilist.swap(p)
+  ilist.call(p, write ? "rt_lookup.change" : "rt_lookup.read", 2)
+}

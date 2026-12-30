@@ -1,11 +1,11 @@
 type LocalShellTaskState = {
   id: string, kind: "bash" | "monitor", command: string, description: string, seat: string, toolUseId: string,
-  launch: shellExec.Launch, confined: bool, outputFile: string, markFile: string,
+  launch?: shellExec.Launch, confined: bool, outputFile: string, markFile: string,
   status: string, backgrounded: bool, listed: bool, notified: bool,
   startTime: int, endTime: int, code: int,
   timeout: int, capAt: clock.Awake | null, stop: string, killedBy: string, pid: int,
   verifyCwd: string, verificationStart: verificationState.VerificationStart | null,
-  recorded?: bool, delivered?: bool, moveRequested?: bool
+  recorded?: bool, delivered?: bool, moveRequested?: bool, elsewhere?: int
 }
 
 type LiveView = { recent: string, all: string, lines: int, bytes: int, incomplete: bool, tail: string }
@@ -195,7 +195,7 @@ door function interruptLead() uses shell {
   }
 }
 
-door function stopping(id: string, why: string): bool uses shell {
+door function stopping(id: string, why: string): bool uses shell, files {
   const task = tasks.get(id)
   if (task == null || (task.status != "running" && task.status != "starting")) {
     return false
@@ -204,6 +204,8 @@ door function stopping(id: string, why: string): bool uses shell {
     tasks.set(id, { ...task, stop: why, notified: endsUnsaid(why) ? true : task.notified, delivered: why == "agent-end" ? true : task.delivered })
     const child = children.get(id)
     if (child != null) shell.stop(child)
+    const host = task.elsewhere
+    if (host != null) processBefore.asks(host, { stop: id, why })
   }
   return true
 }

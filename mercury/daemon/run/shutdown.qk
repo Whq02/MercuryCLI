@@ -55,4 +55,5 @@ function shutdownDaemon(signal: string, workspace: string) uses files, shell, sc
     }
   }
   sessionEndHooks.awaitLast(signal)
+  sessionReceipts.awaitCloses()
 }

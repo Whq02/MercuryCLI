@@ -115,6 +115,9 @@ function heard(seat: string, seen: string[]): "heard" | "ask" | "over" uses file
   while (true) {
     const ticket = sleepCall.sleepTicket()
     sleepCall.heeds(seat, ticket)
+    if (seat != "" && crewFollows.on(ticket)) {
+      crew.leavesWith(seat, turnCut.MERCURY_MOVED.words)
+    }
     if (crew.halted(seat, ticket)) {
       return "over"
     }

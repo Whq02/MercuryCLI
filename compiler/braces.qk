@@ -1,0 +1,698 @@
+type Shape = { kind: int, up: int, item: int, names: string[], parts: int[], marks: int }
+
+type Flow = { shapes: Shape[], words: int[], holds: int[], origins: int[], ready: bool[], prior: int[], last: Map<int, int>, sites: int[], owners: int[], tops: Map<int, int>, unit: int, from: int, gives: int }
+
+const NAMED = "named"
+
+const PLAIN = 0
+const OPEN = 1
+const LIST = 2
+const BRACES = 3
+const CLOSURE = 4
+
+const KEPT = 1
+const ASKED = 2
+const EITHER = 4
+const TESTED = 8
+const SOLID = 16
+const TRUTH = 32
+const CALLED = 64
+
+const ORDERS = ["sort", "sorted", "toSorted"]
+const TESTS = ["filter", "find", "findLast", "some", "every", "findIndex", "findLastIndex", "forEach"]
+const LISTS = ["filter", "sort", "sorted", "toSorted"]
+const ITEMS = ["find", "findLast"]
+const OWN = ["get", "set", "has", "delete", "clear", "keys", "values", "entries", "forEach", "hasOwnProperty", "size"]
+const COUNTED = ["+", "-", "*", "/", "%", "&", "|", "^", "<<", ">>", ">>>", "**"]
+const COMPARED = ["==", "!=", "<", "<=", ">", ">=", "&&"]
+
+function flow(): Flow {
+  let f: Flow = { shapes: [], words: [], holds: [], origins: [], ready: [], prior: [], last: new Map(), sites: [], owners: [], tops: new Map(), unit: 0, from: 0, gives: -1 }
+  made(f, PLAIN)
+  return f
+}
+
+function choose(mut t: schema.Tree, fn: int) {
+  const params = t.nodes[fn].kids[0]
+  if (t.nodes[fn].kids[3] < 0 || t.nodes[params].ref >= 0 || t.chosen.has(fn) || !between(t.untyped, params, fn)) { return }
+  let f = flow()
+  value(t, f, t.nodes[fn].kids[3])
+  decide(t, f)
+}
+
+function untyped(t: schema.Tree, type: int, value: int): bool {
+  if (type >= 0 || value < 0) { return false }
+  const kids = t.nodes[value].kids
+  switch (t.nodes[value].tag) {
+    case tag.RECORD_LIT:
+      return t.nodes[value].text == "" && kids.length > 0
+    case tag.LIST_LIT:
+      return kids.length == 0 || untyped(t, -1, kids[kids.length - 1])
+    case tag.TERNARY:
+      return untyped(t, -1, kids[1]) || untyped(t, -1, kids[2])
+    case tag.CALL:
+      return t.nodes[kids[kids.length - 1]].tag == tag.ARROW && untyped(t, -1, kids[kids.length - 1])
+    case tag.ARROW:
+      return kids.length < 3 && untyped(t, -1, kids[1])
+    case tag.BLOCK:
+      return true
+  }
+  return false
+}
+
+function global(t: schema.Tree, root: int): bool {
+  const kind = t.nodes[root].tag
+  return (kind == tag.GLOBAL || kind == tag.MEMORY) && untyped(t, t.nodes[root].kids[0], t.nodes[root].kids[1])
+}
+
+function globals(mut t: schema.Tree, b: schema.Table) {
+  let f = flow()
+  let wanted: bool[] = []
+  for (const root of t.roots) {
+    if (global(t, root) && bindings.meant(t, root) < 0) {
+      const word = ast.key(t, root)
+      const later = made(f, OPEN)
+      while (wanted.length <= word) { wanted.push(false) }
+      wanted[word] = true
+      f.tops.set(syntax.unit(t, t.nodes[root].tok) * bindings.SPAN + word, later)
+    }
+  }
+  if (f.tops.size == 0) { return }
+  let uses: int[] = []
+  for (let id = 0; id < t.nodes.length; id += 1) {
+    if (t.nodes[id].tag == tag.NAME || t.nodes[id].tag == tag.MEMBER) {
+      const word = ast.key(t, id)
+      if (word >= 0 && word < wanted.length && wanted[word]) { uses.push(id) }
+    }
+  }
+  let from = -1
+  for (const root of t.roots) {
+    const kind = t.nodes[root].tag
+    if ((kind == tag.GLOBAL || kind == tag.MEMORY) && (global(t, root) || between(uses, from, root))) {
+      f.unit = syntax.unit(t, t.nodes[root].tok)
+      const shape = value(t, f, t.nodes[root].kids[1])
+      const top = f.tops.get(f.unit * bindings.SPAN + ast.key(t, root))
+      if (top == null) { keep(f, shape) } else { join(f, top, shape) }
+    }
+    from = root
+  }
+  for (const fn of b.functions) {
+    if (between(uses, t.nodes[fn].kids[0], fn)) {
+      f.unit = syntax.unit(t, t.nodes[fn].tok)
+      value(t, f, fn)
+      t.chosen.set(fn, true)
+    }
+  }
+  decide(t, f)
+}
+
+function decide(mut t: schema.Tree, mut f: Flow) {
+  for (let i = 0; i < f.shapes.length; i += 1) {
+    if (f.shapes[i].up < 0 && f.shapes[i].kind == BRACES && refused(f, i)) { keep(f, i) }
+  }
+  for (let i = 0; i < f.sites.length; i += 1) {
+    if (!kept(f, f.owners[i])) { t.nodes[f.sites[i]].target = NAMED }
+  }
+  for (let i = 0; i < f.sites.length; i += 1) {
+    if (kept(f, f.owners[i]) && t.nodes[f.sites[i]].target == NAMED) { t.nodes[f.sites[i]].target = "" }
+  }
+}
+
+function between(ids: int[], from: int, to: int): bool {
+  let first = 0
+  let end = ids.length
+  while (first < end) {
+    const k = (first + end) / 2
+    if (ids[k] <= from) { first = k + 1 } else { end = k }
+  }
+  return first < ids.length && ids[first] < to
+}
+
+function refused(f: Flow, id: int): bool {
+  const marks = f.shapes[id].marks
+  const read = f.shapes[root(f, f.shapes[id].item)].marks
+  return (read & ASKED) != 0 || (read & EITHER) != 0 && (marks & TRUTH) == 0 || (read & TESTED) != 0 && (marks & SOLID) == 0
+}
+
+function made(mut f: Flow, kind: int): int {
+  f.shapes.push({ kind: kind, up: -1, item: 0, names: [], parts: [], marks: 0 })
+  return f.shapes.length - 1
+}
+
+function holding(mut f: Flow, kind: int, item: int): int {
+  const id = made(f, kind)
+  f.shapes[id].item = item
+  return id
+}
+
+function root(f: Flow, id: int): int {
+  let at = id
+  while (f.shapes[at].up >= 0) { at = f.shapes[at].up }
+  return at
+}
+
+function kindOf(f: Flow, id: int): int {
+  return f.shapes[root(f, id)].kind
+}
+
+function itemOf(f: Flow, id: int): int {
+  return f.shapes[root(f, id)].item
+}
+
+function kept(f: Flow, id: int): bool {
+  return (f.shapes[root(f, id)].marks & KEPT) != 0
+}
+
+function keep(mut f: Flow, id: int) {
+  const at = root(f, id)
+  if (f.shapes[at].kind == PLAIN || (f.shapes[at].marks & KEPT) != 0) { return }
+  f.shapes[at].marks = f.shapes[at].marks | KEPT
+  keep(f, f.shapes[at].item)
+  for (const part of f.shapes[at].parts) { keep(f, part) }
+}
+
+function place(names: string[], name: string, near: int): int {
+  return near < names.length && names[near] == name ? near : names.indexOf(name)
+}
+
+function same(some: string[], others: string[]): bool {
+  if (some.length != others.length) { return false }
+  for (let i = 0; i < some.length; i += 1) {
+    if (place(others, some[i], i) < 0) { return false }
+  }
+  return true
+}
+
+function alike(f: Flow, a: int, b: int): bool {
+  const x = root(f, a)
+  const y = root(f, b)
+  const kind = f.shapes[x].kind
+  return kind != PLAIN && kind == f.shapes[y].kind && (kind != BRACES || same(f.shapes[x].names, f.shapes[y].names))
+}
+
+function join(mut f: Flow, a: int, b: int): int {
+  let x = root(f, a)
+  let y = root(f, b)
+  if (x == y) { return x }
+  if (f.shapes[y].kind == OPEN) {
+    x = y
+    y = root(f, a)
+  }
+  const kind = f.shapes[x].kind
+  if (f.shapes[y].kind == PLAIN || kind != OPEN && !alike(f, x, y)) {
+    keep(f, x)
+    keep(f, y)
+    return 0
+  }
+  f.shapes[x].up = y
+  const marks = f.shapes[x].marks | f.shapes[y].marks
+  if (kind != OPEN) {
+    const item = kind == BRACES ? linked(f, f.shapes[x].item, f.shapes[y].item) : join(f, f.shapes[x].item, f.shapes[y].item)
+    f.shapes[y].item = item
+    const names = f.shapes[y].names
+    let parts: int[] = []
+    for (let i = 0; i < names.length; i += 1) {
+      parts.push(join(f, f.shapes[y].parts[i], f.shapes[x].parts[place(f.shapes[x].names, names[i], i)]))
+    }
+    f.shapes[y].parts = parts
+  }
+  f.shapes[y].marks = marks - (marks & KEPT)
+  if ((marks & KEPT) != 0) { keep(f, y) }
+  return y
+}
+
+function linked(mut f: Flow, a: int, b: int): int {
+  const x = root(f, a)
+  const y = root(f, b)
+  if (x == 0 || x == y) { return y }
+  if (y == 0) { return x }
+  f.shapes[x].up = y
+  f.shapes[y].marks = f.shapes[x].marks | f.shapes[y].marks
+  return y
+}
+
+function ask(mut f: Flow, how: int) {
+  if (f.from > 0) {
+    const read = root(f, f.from)
+    f.shapes[read].marks = f.shapes[read].marks | how
+  }
+  f.from = 0
+}
+
+function bind(mut f: Flow, word: int, shape: int, from: int, ready: bool) {
+  const at = f.words.length
+  const held = f.last.get(word)
+  f.words.push(word)
+  f.holds.push(shape)
+  f.origins.push(from)
+  f.ready.push(ready)
+  f.prior.push(held == null ? -1 : held)
+  f.last.set(word, at)
+}
+
+function drop(mut f: Flow, mark: int) {
+  while (f.words.length > mark) {
+    const word = f.words[f.words.length - 1]
+    f.last.set(word, f.prior[f.words.length - 1])
+    f.words.pop()
+    f.holds.pop()
+    f.origins.pop()
+    f.ready.pop()
+    f.prior.pop()
+  }
+}
+
+function held(mut f: Flow, word: int): int {
+  const newest = f.last.get(word)
+  let at = newest == null ? -1 : newest
+  while (at >= 0) {
+    if (f.ready[at]) {
+      f.from = f.origins[at]
+      return f.holds[at]
+    }
+    keep(f, f.holds[at])
+    at = f.prior[at]
+  }
+  return top(f, f.unit, word)
+}
+
+function top(f: Flow, unit: int, word: int): int {
+  const shape = f.tops.size == 0 ? null : f.tops.get(unit * bindings.SPAN + word)
+  return shape == null ? 0 : shape
+}
+
+function foreign(t: schema.Tree, mut f: Flow, id: int): int {
+  const owner = t.nodes[id].kids[0]
+  if (f.tops.size == 0 || t.nodes[owner].tag != tag.NAME) { return 0 }
+  const unit = bindings.meant(t, owner)
+  const shape = unit < 0 ? 0 : top(f, unit, ast.key(t, id))
+  const near = f.last.get(ast.key(t, owner))
+  if (near == null || near < 0) { return shape }
+  if (!f.ready[near]) { keep(f, shape) }
+  return 0
+}
+
+function value(t: schema.Tree, mut f: Flow, id: int): int {
+  if (id < 0) {
+    f.from = 0
+    return 0
+  }
+  const kind = t.nodes[id].tag
+  const found = read(t, f, id, kind)
+  if (kind != tag.NAME && kind != tag.MEMBER && kind != tag.OPTIONAL_MEMBER && kind != tag.TERNARY) { f.from = 0 }
+  return found
+}
+
+function each(t: schema.Tree, mut f: Flow, ids: int[], from: int) {
+  for (let i = from; i < ids.length; i += 1) {
+    const found = value(t, f, ids[i])
+    keep(f, found)
+  }
+}
+
+function read(t: schema.Tree, mut f: Flow, id: int, kind: int): int {
+  const kids = t.nodes[id].kids
+  const word = t.nodes[id].text
+  const mark = f.words.length
+  f.from = 0
+  switch (kind) {
+    case tag.NAME:
+      return held(f, ast.key(t, id))
+    case tag.NONE_LIT:
+      return made(f, OPEN)
+    case tag.RECORD_LIT:
+      return literal(t, f, id)
+    case tag.LIST_LIT:
+      return listed(t, f, id)
+    case tag.MEMBER:
+    case tag.OPTIONAL_MEMBER:
+      const other = foreign(t, f, id)
+      return other > 0 ? other : field(f, value(t, f, kids[0]), word)
+    case tag.INDEX:
+      const list = value(t, f, kids[0])
+      each(t, f, kids, 1)
+      if (kindOf(f, list) == LIST) { return itemOf(f, list) }
+      keep(f, list)
+      return 0
+    case tag.CALL:
+      return called(t, f, id)
+    case tag.ARROW:
+      const result = arrow(t, f, id, [])
+      return result == 0 ? 0 : holding(f, CLOSURE, result)
+    case tag.TERNARY:
+      test(t, f, kids[0])
+      const yes = value(t, f, kids[1])
+      const first = f.from
+      const no = value(t, f, kids[2])
+      f.from = kindOf(f, yes) == OPEN || kindOf(f, no) == OPEN ? 0 : linked(f, first, f.from)
+      return join(f, yes, no)
+    case tag.UNARY:
+      if (word == "!") {
+        test(t, f, kids[0])
+        return 0
+      }
+      if (word == casts.AS && kids.length == 1) { return value(t, f, kids[0]) }
+    case tag.BINARY:
+      if (word == "&&") {
+        test(t, f, kids[0])
+        test(t, f, kids[1])
+        return 0
+      }
+      if (word == "||" || word == "??") {
+        const left = value(t, f, kids[0])
+        ask(f, word == "||" ? EITHER : ASKED)
+        return join(f, left, value(t, f, kids[1]))
+      }
+      if ((word == "==" || word == "!=") && (stmtparse.nothing(t, kids[0]) || stmtparse.nothing(t, kids[1]))) {
+        value(t, f, kids[stmtparse.nothing(t, kids[0]) ? 1 : 0])
+        ask(f, ASKED)
+        return 0
+      }
+    case tag.CONST_DECL:
+    case tag.LET_DECL:
+      const given = kids.length < 2 ? 0 : value(t, f, kids[1])
+      const typed = kids.length > 0 && kids[0] >= 0
+      if (typed) { keep(f, given) }
+      bind(f, ast.key(t, id), typed ? 0 : given, typed ? 0 : f.from, true)
+      return 0
+    case tag.ASSIGN:
+      const target = value(t, f, kids[0])
+      const put = value(t, f, kids[1])
+      if (word == "=") {
+        join(f, target, put)
+      } else {
+        keep(f, target)
+        keep(f, put)
+      }
+      return 0
+    case tag.BLOCK:
+      block(t, f, kids)
+      drop(f, mark)
+      return 0
+    case tag.IF_STMT:
+    case tag.WHILE_STMT:
+      test(t, f, kids[0])
+      each(t, f, kids, 1)
+      return 0
+    case tag.FOR_STMT:
+      value(t, f, kids[0])
+      test(t, f, kids[1])
+      each(t, f, kids, 2)
+      drop(f, mark)
+      return 0
+    case tag.FOR_OF:
+      loop(t, f, id)
+      drop(f, mark)
+      return 0
+    case tag.CALL_STMT:
+      const done = value(t, f, kids[0])
+      if (word != "") { keep(f, done) }
+      return 0
+    case tag.RETURN_STMT:
+      const out = value(t, f, kids[0])
+      if (f.gives < 0) { keep(f, out) } else { f.gives = join(f, f.gives, out) }
+      return 0
+    case tag.FN:
+      const outer = f.gives
+      f.gives = -1
+      parameters(t, f, kids[0], [])
+      value(t, f, kids[3])
+      f.gives = outer
+      drop(f, mark)
+      return 0
+    case tag.CATCH:
+      bind(f, ast.key(t, id), 0, 0, true)
+  }
+  each(t, f, kids, 0)
+  drop(f, mark)
+  return 0
+}
+
+function test(t: schema.Tree, mut f: Flow, id: int) {
+  if (id >= 0 && t.nodes[id].tag == tag.BINARY && t.nodes[id].text == "||") {
+    test(t, f, t.nodes[id].kids[0])
+    test(t, f, t.nodes[id].kids[1])
+    return
+  }
+  value(t, f, id)
+  ask(f, TESTED)
+}
+
+function block(t: schema.Tree, mut f: Flow, items: int[]) {
+  const first = f.words.length
+  for (const item of items) {
+    const kind = item < 0 ? 0 : t.nodes[item].tag
+    if (kind == tag.CONST_DECL || kind == tag.LET_DECL) {
+      const later = made(f, OPEN)
+      bind(f, ast.key(t, item), later, 0, false)
+    } else if (kind == tag.FN) {
+      bind(f, ast.key(t, item), 0, 0, true)
+    }
+  }
+  let at = first
+  for (const item of items) {
+    const kind = item < 0 ? 0 : t.nodes[item].tag
+    if (kind == tag.CONST_DECL || kind == tag.LET_DECL) {
+      const mark = f.words.length
+      value(t, f, item)
+      const shape = f.holds[mark]
+      const from = f.origins[mark]
+      drop(f, mark)
+      f.holds[at] = join(f, f.holds[at], shape)
+      f.origins[at] = from
+      f.ready[at] = true
+      at += 1
+    } else {
+      value(t, f, item)
+      if (kind == tag.FN) { at += 1 }
+    }
+  }
+}
+
+function field(mut f: Flow, base: int, name: string): int {
+  const at = root(f, base)
+  const kind = f.shapes[at].kind
+  const slot = kind == BRACES ? f.shapes[at].names.indexOf(name) : -1
+  f.from = 0
+  if (slot < 0) {
+    if (kind != LIST || name != "length") { keep(f, at) }
+    return 0
+  }
+  f.from = f.shapes[at].item
+  return f.shapes[at].parts[slot]
+}
+
+function solid(t: schema.Tree, f: Flow, id: int): int {
+  const kind = t.nodes[id].tag
+  const word = t.nodes[id].text
+  if (kind == tag.ARROW || kind == tag.NAME && f.last.get(ast.key(t, id)) == null) { return CALLED }
+  if (kind == tag.BOOL_LIT || kind == tag.UNARY && word == "!" || kind == tag.BINARY && COMPARED.indexOf(word) >= 0) { return SOLID | TRUTH }
+  const plain = kind == tag.INTEGER || kind == tag.FLOAT_LIT || kind == tag.STRING_LIT || kind == tag.TEMPLATE || kind == tag.UNARY && word == "-" || kind == tag.BINARY && COUNTED.indexOf(word) >= 0
+  return plain ? SOLID : 0
+}
+
+function literal(t: schema.Tree, mut f: Flow, id: int): int {
+  const entries = t.nodes[id].kids
+  let seen: Map<string, bool> = new Map()
+  let names: string[] = []
+  let parts: int[] = []
+  let marks = 0
+  let base = 0
+  let whole = t.nodes[id].text != "" || entries.length == 0
+  for (let i = 0; i < entries.length; i += 1) {
+    const entry = entries[i]
+    const name = t.nodes[entry].text
+    const spread = (t.nodes[entry].tok & 7) == tokenkind.PUNCT
+    const part = value(t, f, t.nodes[entry].kids[0])
+    each(t, f, t.nodes[entry].kids, 1)
+    if (spread && i == 0 && kindOf(f, part) == BRACES) {
+      base = part
+      continue
+    }
+    whole = whole || spread || t.nodes[entry].kids.length > 1 || !syntax.plain(name) || seen.has(name)
+    seen.set(name, true)
+    names.push(name)
+    parts.push(part)
+    marks = marks | solid(t, f, t.nodes[entry].kids[0])
+  }
+  if (base > 0) {
+    const known = f.shapes[root(f, base)].names
+    for (const name of names) { whole = whole || known.indexOf(name) < 0 }
+  }
+  if (whole) {
+    keep(f, base)
+    for (const part of parts) { keep(f, part) }
+    return 0
+  }
+  if (base > 0) {
+    for (let i = 0; i < names.length; i += 1) {
+      const at = root(f, base)
+      join(f, f.shapes[at].parts[f.shapes[at].names.indexOf(names[i])], parts[i])
+    }
+    return base
+  }
+  let groups: int[] = []
+  for (const part of parts) {
+    let met = kindOf(f, part) == PLAIN
+    for (const group of groups) {
+      if (!met && alike(f, group, part)) {
+        join(f, group, part)
+        met = true
+      }
+    }
+    if (!met) { groups.push(part) }
+  }
+  const reads = made(f, OPEN)
+  const shape = holding(f, BRACES, reads)
+  f.shapes[shape].names = names
+  f.shapes[shape].parts = parts
+  f.shapes[shape].marks = marks
+  f.sites.push(id)
+  f.owners.push(shape)
+  return shape
+}
+
+function listed(t: schema.Tree, mut f: Flow, id: int): int {
+  const items = t.nodes[id].kids
+  if (items.length == 0) { return holding(f, LIST, made(f, OPEN)) }
+  let list = 0
+  for (let i = 0; i < items.length; i += 1) {
+    const spread = t.nodes[items[i]].tag == tag.ENTRY
+    const item = value(t, f, spread ? t.nodes[items[i]].kids[0] : items[i])
+    const kind = kindOf(f, item)
+    const next = spread ? item : kind == PLAIN || kind == OPEN ? 0 : holding(f, LIST, item)
+    if (kind == OPEN) { keep(f, item) }
+    list = i == 0 ? next : join(f, list, next)
+  }
+  if (t.nodes[id].text != "") { keep(f, list) }
+  return list
+}
+
+function parameters(t: schema.Tree, mut f: Flow, params: int, given: int[]) {
+  const items = t.nodes[params].kids
+  for (let i = 0; i < items.length; i += 1) {
+    const typed = t.nodes[items[i]].kids[0] >= 0
+    const shape = i < given.length ? given[i] : 0
+    if (typed) { keep(f, shape) }
+    bind(f, ast.key(t, items[i]), typed ? 0 : shape, 0, true)
+  }
+}
+
+function arrow(t: schema.Tree, mut f: Flow, id: int, given: int[]): int {
+  const kids = t.nodes[id].kids
+  const mark = f.words.length
+  const outer = f.gives
+  parameters(t, f, kids[0], given)
+  let result = 0
+  if (t.nodes[kids[1]].tag == tag.BLOCK) {
+    f.gives = made(f, OPEN)
+    value(t, f, kids[1])
+    result = f.gives
+  } else {
+    result = value(t, f, kids[1])
+  }
+  if (kids.length > 2 || kindOf(f, result) == OPEN) {
+    keep(f, result)
+    result = 0
+  }
+  f.gives = outer
+  drop(f, mark)
+  return kindOf(f, result) == PLAIN ? 0 : result
+}
+
+function loop(t: schema.Tree, mut f: Flow, id: int) {
+  const kids = t.nodes[id].kids
+  const second = ast.forOfSecond(t, id)
+  const over = t.nodes[kids[0]].tag == tag.CALL ? t.nodes[kids[0]].kids : t.emptyKids
+  const counted = second >= 0 && over.length == 1 && t.nodes[over[0]].tag == tag.MEMBER && t.nodes[over[0]].text == "entries"
+  const list = value(t, f, counted ? t.nodes[over[0]].kids[0] : kids[0])
+  const goes = kindOf(f, list) == LIST && (second < 0 || counted)
+  if (!goes) { keep(f, list) }
+  const item = goes ? itemOf(f, list) : 0
+  bind(f, ast.key(t, id), counted ? 0 : item, 0, true)
+  if (second >= 0) { bind(f, ast.key(t, second), counted ? item : 0, 0, true) }
+  value(t, f, kids[1])
+}
+
+function called(t: schema.Tree, mut f: Flow, id: int): int {
+  const kids = t.nodes[id].kids
+  const callee = kids[0]
+  const verb = t.nodes[callee].text
+  if (t.nodes[callee].tag != tag.MEMBER) {
+    const closure = value(t, f, callee)
+    each(t, f, kids, 1)
+    if (kindOf(f, closure) == CLOSURE) { return itemOf(f, closure) }
+    keep(f, closure)
+    return 0
+  }
+  const owner = t.nodes[callee].kids[0]
+  const base = value(t, f, owner)
+  if (kindOf(f, base) == LIST) { return method(t, f, id, verb, base) }
+  if (kindOf(f, base) == BRACES && OWN.indexOf(verb) < 0 && (f.shapes[root(f, base)].marks & CALLED) != 0) {
+    keep(f, field(f, base, verb))
+  } else {
+    keep(f, base)
+  }
+  const last = kids[kids.length - 1]
+  const maps = kids.length == 2 && verb == "map" || kids.length == 3 && verb == "from" && t.nodes[owner].text == "Array"
+  if (!maps || t.nodes[last].tag != tag.ARROW) {
+    each(t, f, kids, 1)
+    return 0
+  }
+  each(t, f, kids.slice(0, kids.length - 1), 1)
+  const item = arrow(t, f, last, [])
+  return item == 0 ? 0 : holding(f, LIST, item)
+}
+
+function method(t: schema.Tree, mut f: Flow, id: int, verb: string, list: int): int {
+  const kids = t.nodes[id].kids
+  const taken = kids.length > 1 && t.nodes[kids[1]].tag == tag.ARROW
+  const item = itemOf(f, list)
+  if (verb == "push" || verb == "unshift") {
+    for (const arg of kids.slice(1, kids.length)) {
+      const spread = t.nodes[arg].tag == tag.ENTRY
+      const given = value(t, f, spread ? t.nodes[arg].kids[0] : arg)
+      join(f, spread ? list : itemOf(f, list), given)
+    }
+    return 0
+  }
+  if (verb == "pop" || verb == "shift" || verb == "at") {
+    each(t, f, kids, 1)
+    return item
+  }
+  if (verb == "splice" && kids.length == 4) {
+    each(t, f, kids.slice(0, 3), 1)
+    join(f, item, value(t, f, kids[3]))
+    return list
+  }
+  if (verb == "slice" || verb == "splice" || verb == "reverse" || verb == "toReversed") {
+    each(t, f, kids, 1)
+    return list
+  }
+  if (verb == "concat") {
+    for (const arg of kids.slice(1, kids.length)) {
+      const given = value(t, f, arg)
+      join(f, kindOf(f, given) == LIST ? list : itemOf(f, list), given)
+    }
+    return list
+  }
+  if (taken && kids.length == 2 && ORDERS.indexOf(verb) >= 0) {
+    keep(f, arrow(t, f, kids[1], [item, item]))
+    return list
+  }
+  if (taken && kids.length == 2 && TESTS.indexOf(verb) >= 0) {
+    arrow(t, f, kids[1], [item, 0, list])
+    return LISTS.indexOf(verb) >= 0 ? list : ITEMS.indexOf(verb) >= 0 ? itemOf(f, list) : 0
+  }
+  if (taken && kids.length == 2 && (verb == "map" || verb == "flatMap")) {
+    const gives = arrow(t, f, kids[1], [item, 0, list])
+    return gives == 0 || verb == "flatMap" ? gives : holding(f, LIST, gives)
+  }
+  if (taken && kids.length == 3 && verb == "reduce") {
+    const start = value(t, f, kids[2])
+    return join(f, start, arrow(t, f, kids[1], [start, item, 0, list]))
+  }
+  keep(f, list)
+  each(t, f, kids, 1)
+  return 0
+}

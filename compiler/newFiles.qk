@@ -1,0 +1,113 @@
+type Shift = { units: int[], sites: int[] }
+
+function adopted(prior: freshcheck.Receipt, files: schema.Source[]): freshcheck.Receipt | null {
+  if (prior.starts.length < prior.files.length) { return null }
+  let units: int[] = []
+  let at = 0
+  for (const file of prior.files) {
+    while (at < files.length && (files[at].path != file.path || files[at].supplied != file.supplied)) { at += 1 }
+    if (at == files.length) { return null }
+    units.push(at)
+    at += 1
+  }
+  if (units.length == files.length) { return prior }
+  let next = prior
+  let starts: int[] = []
+  let start = 0
+  next.files = []
+  next.links = []
+  next.calls.sites = []
+  next.faces = []
+  next.observed = []
+  next.reach.paths = []
+  next.reach.packed = []
+  let old = 0
+  for (let unit = 0; unit < files.length; unit += 1) {
+    const held = old < units.length && units[old] == unit
+    let file = files[unit]
+    if (!held) { file.text = "" }
+    next.files.push(held ? prior.files[old] : file)
+    next.links.push(held ? pairs(units, prior.links[old]) : [])
+    next.calls.sites.push(held ? homes(units, prior.calls.sites[old]) : [])
+    next.faces.push(held ? prior.faces[old] : new Map())
+    next.observed.push(held ? prior.observed[old] : "")
+    next.reach.paths.push(held ? prior.reach.paths[old] : [])
+    if (prior.reach.packed.length > 0) { next.reach.packed.push(held ? reachProof.renumbered(prior.reach.packed[old], units) : []) }
+    starts.push(start)
+    start += next.files[unit].text.length + 1
+    if (held) { old += 1 }
+  }
+  let sites: int[] = []
+  for (let unit = 0; unit < prior.starts.length; unit += 1) {
+    if (unit < units.length) {
+      sites.push(starts[units[unit]] - prior.starts[unit])
+    } else {
+      starts.push(prior.starts[unit] - prior.starts[units.length] + start)
+      sites.push(start - prior.starts[units.length])
+    }
+  }
+  next.starts = starts
+  const by: Shift = { units: units, sites: sites }
+  next.bodies = []
+  for (let i = 0; i < prior.bodies.length; i += 3) {
+    next.bodies.push(units[prior.bodies[i]])
+    next.bodies.push(prior.bodies[i + 1])
+    next.bodies.push(prior.bodies[i + 2])
+  }
+  next.guardUnits = listed(units, prior.guardUnits)
+  next.jobUnits = new Map()
+  for (const unit of prior.jobUnits.keys()) { next.jobUnits.set(place(units, unit), true) }
+  for (const field of prior.fieldReaders.keys()) { next.fieldReaders.set(field, listed(units, prior.fieldReaders[field])) }
+  next.changing = marks(prior.starts, by, prior.changing)
+  next.shared = marks(prior.starts, by, prior.shared)
+  next.changed = marks(prior.starts, by, prior.changed)
+  next.waits = marks(prior.starts, by, prior.waits)
+  next.floated = new Map()
+  for (const site of prior.floated.keys()) { next.floated.set(moved(prior.starts, by, site), moved(prior.starts, by, prior.floated[site])) }
+  next.inferred = new Map()
+  for (const site of prior.inferred.keys()) { next.inferred.set(moved(prior.starts, by, site), prior.inferred[site]) }
+  next.reach.positions = new Map()
+  for (const unit of prior.reach.positions.keys()) { next.reach.positions.set(units[unit], prior.reach.positions[unit]) }
+  next.reach.guarded.paths.feeds = new Map()
+  for (const unit of prior.reach.guarded.paths.feeds.keys()) { next.reach.guarded.paths.feeds.set(units[unit], prior.reach.guarded.paths.feeds[unit]) }
+  return next
+}
+
+function place(units: int[], unit: int): int {
+  return unit < units.length ? units[unit] : unit
+}
+
+function listed(units: int[], from: int[]): int[] {
+  let out: int[] = []
+  for (const unit of from) { out.push(place(units, unit)) }
+  return out
+}
+
+function pairs(units: int[], links: int[]): int[] {
+  let out: int[] = []
+  for (let i = 0; i < links.length; i += 2) {
+    out.push(place(units, links[i]))
+    out.push(links[i + 1])
+  }
+  return out
+}
+
+function homes(units: int[], sites: int[]): int[] {
+  let out: int[] = []
+  for (let i = 0; i < sites.length; i += 2) {
+    const home = probe.home(sites[i])
+    out.push(sites[i] - home + place(units, home))
+    out.push(sites[i + 1])
+  }
+  return out
+}
+
+function moved(starts: int[], by: Shift, site: int): int {
+  return site < 0 ? site : site + (by.sites[receiptRows.owner(starts, site)] << 3)
+}
+
+function marks(starts: int[], by: Shift, from: Map<int, bool>): Map<int, bool> {
+  let out: Map<int, bool> = new Map()
+  for (const site of from.keys()) { out.set(moved(starts, by, site), from[site]) }
+  return out
+}

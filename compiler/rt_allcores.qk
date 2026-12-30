@@ -1,0 +1,183 @@
+const WORTH = 200000
+const STEPS = 8
+const QUANT = 1000000
+const MOST = 0x10000000000
+const BEGUN = 32
+const FIRST = 40
+const EACH = 16
+const FIT = 64
+const RATE = 72
+const SINCE = 80
+const FROM = 88
+const WAVE = 96
+const WON = 104
+const TRIAL = 4
+const ALONE = 1
+const CREW = 2
+const LOST = 3
+const BACK = 1024
+const CHUNK = 1000000
+const MEMBER = 2 * rt_heap.ROOMED + rt_os.TURN_THREAD + rt_heap.UNIT
+
+function halt(h: block): int {
+  const member = load(h + rt_arena.TEAM)
+  store(member + rt_arena.FAILURE, literal(""))
+  store(member + rt_arena.PLACE, 0)
+  return rt_fault.land(member + rt_arena.ESCAPE, 1)
+}
+
+function look(h: block): int {
+  return load(load(h + rt_arena.TEAM) + rt_arena.HALT) == 0 ? 0 : halt(h)
+}
+
+function won(h: block): int {
+  const crew = load(h + rt_heap.CREW)
+  return crew == 0 ? 0 : load(crew + rt_arena.WON)
+}
+
+function pace(h: block, base: block, index: int, end: int): int {
+  const crowd = load(base + layout.TURN_STATE)
+  if (crowd == ALONE || crowd == LOST) { return end }
+  const now = rt_os.steady(h)
+  if (crowd == TRIAL) {
+    store(base + layout.TURN_STATE, CREW)
+    store(base + SINCE, now)
+    store(base + FROM, index)
+    return index
+  }
+  if (crowd == CREW) {
+    if (!paid(base, index, now)) {
+      store(base + layout.TURN_STATE, LOST)
+      return end
+    }
+    store(load(h + rt_heap.CREW) + rt_arena.WON, won(h) + 1)
+    return index
+  }
+  if (load(base + BEGUN) == 0) {
+    store(base + WON, won(h))
+    store(base + BEGUN, now)
+    store(base + FIRST, index)
+    store(base + SINCE, now)
+    store(base + FROM, index)
+    return index + load(base + layout.TURN_WIDTH)
+  }
+  const gone = index - load(base + FIRST)
+  const left = end - index
+  const spent = now - load(base + BEGUN)
+  const last = index - load(base + FROM)
+  const rate = (now - load(base + SINCE) + 1) * 1024 / (last < 0 ? 0 - last : last)
+  store(base + SINCE, now)
+  store(base + FROM, index)
+  if (spent * 4 >= WORTH && worth(left / gone, left, gone, spent)) {
+    const free = rt_heap.room(h)
+    const cores = rt_os.matrixCores(h, stackBytes(24))
+    const alone = load(h + layout.GIVEN) != 0 || cores < 2 || free < layout.TURN_ROOM || header(cores) >= layout.TURN_ROOM
+    const inner = won(h) != load(base + WON)
+    const plain = alone || inner && left / load(base + layout.TURN_WIDTH) < cores
+    store(base + layout.TURN_STATE, alone ? ALONE : plain ? LOST : TRIAL)
+    store(base + FIT, fitting(gone / load(base + layout.TURN_WIDTH) * CHUNK / (spent + 1)))
+    store(base + RATE, rate)
+    return plain ? end : index
+  }
+  return left / gone < 1 ? end : index + gone
+}
+
+function paid(base: block, index: int, now: int): bool {
+  const made = index - load(base + FROM)
+  return made == 0 || (now - load(base + SINCE)) * 1024 / (made < 0 ? 0 - made : made) < load(base + RATE)
+}
+
+function fitting(turns: int): int {
+  return turns < 1 ? 1 : turns > layout.TURN_CHUNK ? layout.TURN_CHUNK : turns
+}
+
+function worth(times: int, left: int, gone: int, spent: int): bool {
+  return times > WORTH / spent || left * spent / gone > WORTH
+}
+
+function settle(h: block, base: block): int {
+  const storage = load(base + layout.TURN_POOL)
+  if (storage != 0) { rt_os.unreserve(storage, load(base + layout.TURN_BYTES)) }
+  const cell = h + load(base + layout.TURN_CELL)
+  const whole = load(base + 8) - load(base + (load(base + BEGUN) == 0 ? 0 : FIRST))
+  const turns = whole < 0 ? 0 - whole : whole
+  const crowd = load(base + layout.TURN_STATE)
+  if ((crowd == CREW || crowd == TRIAL) && paid(base, load(base), rt_os.steady(h))) {
+    store(load(h + rt_heap.CREW) + rt_arena.WON, won(h) + 1)
+    store(cell, 0)
+    return 0
+  }
+  if (crowd != 0) {
+    store(cell, crowd != ALONE && turns < MOST / BACK ? turns * BACK : MOST)
+    return 0
+  }
+  const spent = rt_os.steady(h) - load(base + BEGUN) + 1
+  const runs = QUANT / spent
+  store(cell, turns < MOST ? turns * runs : MOST)
+  return 0
+}
+
+function stop(base: block): int {
+  store(base + layout.TURN_STATE, LOST)
+  return 0
+}
+
+function header(cores: number): int {
+  return (rt_arena.MEMBERS + cores * rt_arena.MEMBER + rt_heap.UNIT - 1) & -rt_heap.UNIT
+}
+
+function run(h: block, base: block, width: number, size: number, work: int, entry: block): int {
+  const turns = 1 + (load(base + 8) - load(base) + (width > 0 ? -1 : 1)) / width
+  const crew = rt_arena.crewed(h, entry)
+  if (load(crew + rt_arena.LIVE) != 0 && load(crew + rt_arena.KIND) != rt_arena.TURNS) { return stop(base) }
+  const all = load(crew + rt_arena.CORES)
+  const stack = load(h + layout.FLOOR) - rt_fault.sp()
+  const available = layout.TURN_ROOM - header(all) - (stack > layout.FAULT_STACK ? stack : layout.FAULT_STACK)
+  const seats = available / (MEMBER + size + 8)
+  const cores = all < seats ? all : seats
+  if (cores < 2 || load(crew + rt_arena.HELPERS) >= cores) { return stop(base) }
+  if (load(base + layout.TURN_POOL) == 0) {
+    const room = (available - cores * MEMBER) & -rt_heap.UNIT
+    if (room / cores < size + 8) { return stop(base) }
+    const storage = rt_os.reserve(room)
+    if (storage == 0) { return stop(base) }
+    store(base + layout.TURN_POOL, storage)
+    store(base + layout.TURN_BYTES, room)
+  }
+  const space = load(base + layout.TURN_BYTES)
+  const storage = load(base + layout.TURN_POOL)
+  const begun = rt_os.steady(h)
+  const wave = load(base + WAVE)
+  const chunks = wave == 0 ? cores : wave
+  const even = 1 + (turns - 1) / chunks
+  const fit = wave == 0 ? fitting(load(base + FIT) * WORTH / CHUNK) : load(base + FIT)
+  const goal = even < fit ? even : fit
+  const capacity = (space / cores - 8) / size
+  const each = goal < capacity ? goal : capacity
+  const parts = 1 + (turns - 1) / each
+  const wanted = parts < chunks ? parts : chunks
+  const stride = each * size
+  const limit = space / (stride + 8)
+  const count = wanted < limit ? wanted : limit
+  const most = cores < count ? cores : count
+  store(base + EACH, each * width)
+  store(base + layout.TURN_STRIDE, stride)
+  store(base + layout.TURN_WORDS, storage + count * 8)
+  rt_arena.clear(storage, storage + count * 8)
+  const helpers = rt_arena.gathered(h, crew, most - 1)
+  store(crew + rt_arena.WORK, work)
+  store(crew + rt_arena.INPUT, base)
+  store(crew + rt_arena.MARKS, storage)
+  rt_arena.round(h, crew, rt_arena.TURNS, 0, count, 1)
+  if (helpers > 0) { rt_arena.woken(crew, helpers, 1) }
+  let got = 1
+  while (got == 1) { got = rt_arena.took(h, crew, crew + rt_arena.MEMBERS + rt_arena.SLOT) }
+  if (got == 0) { rt_arena.heard(crew) }
+  let done = 0
+  while (done < count && rt_arena.claim(storage + done * 8, 0) > 0) { done += 1 }
+  rt_arena.rested(h, crew)
+  if (done < count) { stop(base) }
+  store(base + FIT, fitting(each * CHUNK / ((rt_os.steady(h) - begun) * most / count + 1)))
+  store(base + WAVE, wave == 0 ? cores * STEPS : count * 2)
+  return done
+}

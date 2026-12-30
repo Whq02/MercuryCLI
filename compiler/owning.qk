@@ -1,0 +1,409 @@
+const FLAT = 1
+
+function place(g: graph.Graph, id: int): int {
+  return g.pool[g.x[id] + 1]
+}
+
+function block(mut g: graph.Graph, b: int): bool {
+  let root = -1
+  let item = -1
+  let changed = false
+  let id = g.first[b]
+  while (id != g.last[b]) {
+    const next = g.next[id]
+    const op = g.op[id]
+    if (op == graph.LOAD && g.n[id] == 0 && g.b[id] < 0 && g.f[id] >> graph.CLASS == graph.PLACE) {
+      const at = g.a[id]
+      if (root >= 0 && place(g, root) == at) {
+        graph.replace(g, id, root)
+        changed = true
+      } else if (item >= 0 && place(g, item) == at) {
+        graph.replace(g, id, item)
+        changed = true
+      }
+    } else if (own(g, id)) {
+      const at = place(g, id)
+      if (root >= 0 && place(g, root) == at) {
+        graph.replace(g, id, root)
+        changed = true
+      } else if (item >= 0 && place(g, item) == at) {
+        graph.replace(g, id, item)
+        changed = true
+      } else if (g.op[at] == graph.PARAM) {
+        root = id
+        item = -1
+      } else if (g.op[at] == graph.ADD && g.f[at] >> graph.CLASS == graph.ITEM) {
+        item = id
+      } else {
+        root = -1
+        item = -1
+      }
+    } else if (op == graph.STORE && !simplify.outside(g, id) && !simplify.kept(g, id)) {
+      const kind = g.f[id] >> graph.CLASS
+      const value = graph.find(g, g.c[id])
+      if (kind != graph.WORD && kind != graph.HEAD && !known.inside(kind) || value == root) { root = -1 }
+      if (kind != graph.WORD && kind != graph.HEAD || value == item) { item = -1 }
+    } else if (simplify.writes(op) && !simplify.outside(g, id) && !simplify.kept(g, id) && !simplify.trap(g, id) && !known.widens(g, id)) {
+      root = -1
+      item = -1
+    }
+    id = next
+  }
+  return changed
+}
+
+function run(mut g: graph.Graph): int {
+  if (g.name.startsWith("rt_")) { return -1 }
+  cleanup(g)
+  if (g.names.indexOf("rt_share.own") < 0) { return -1 }
+  const kept = parameter(g)
+  for (let pass = 0; pass < 2; pass += 1) {
+    let changed = pass == 0 && propagate(g, kept)
+    for (const b of g.order) {
+      if (block(g, b)) { changed = true }
+    }
+    if (!changed) { break }
+    simplify.sweep(g)
+    simplify.round(g)
+    simplify.sweep(g)
+  }
+  transfers(g)
+  return kept
+}
+
+function made(g: graph.Graph, id: int): bool {
+  return g.op[id] == graph.CALL && known.makes(g.names[g.n[id]])
+}
+
+function fixed(g: graph.Graph, x: int): bool {
+  return g.op[x] == graph.DATA || g.op[x] == graph.CONST && g.n[x] == 0 || simplify.letter(g, x) >= 0
+}
+
+function permanent(g: graph.Graph, x: int): bool {
+  if (g.op[x] != graph.PHI || g.k[x] > 16) { return fixed(g, x) }
+  for (let i = g.x[x]; i < g.x[x] + g.k[x]; i += 1) {
+    if (!fixed(g, g.pool[i])) { return false }
+  }
+  return true
+}
+
+function cleanup(mut g: graph.Graph) {
+  for (const b of g.order) {
+    let gain = -1
+    let id = g.first[b]
+    while (id != g.last[b]) {
+      const next = g.next[id]
+      const op = g.op[id]
+      if (op == graph.GAIN || op == graph.LOSE) {
+        if (permanent(g, g.a[id])) {
+          graph.remove(g, id)
+        } else if (op == graph.GAIN) {
+          gain = id
+        } else {
+          if (gain >= 0 && g.a[gain] == g.a[id]) {
+            graph.remove(g, gain)
+            graph.remove(g, id)
+          }
+          gain = -1
+        }
+      } else if (gain >= 0 && (simplify.writes(op) || op == graph.LOAD && simplify.spoils(g, gain, id))) {
+        gain = -1
+      }
+      id = next
+    }
+  }
+}
+
+function root(mut links: int[], id: int): int {
+  let at = id
+  while (links[at] != at) {
+    links[at] = links[links[at]]
+    at = links[at]
+  }
+  return at
+}
+
+function merge(mut links: int[], x: int, y: int) {
+  const a = root(links, x)
+  const b = root(links, y)
+  if (a != b) { links[a] = b }
+}
+
+function unique(g: graph.Graph, id: int): bool {
+  return g.op[id] == graph.COLD && g.names[g.n[id]] == "rt_share.unique"
+}
+
+function origins(g: graph.Graph): int[] {
+  let links: int[] = []
+  let base: int[] = []
+  let uses: int[] = []
+  for (let id = 0; id < g.op.length; id += 1) {
+    links.push(id)
+    base.push(-1)
+  }
+  for (const b of g.order) {
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      const op = g.op[id]
+      if (op == graph.PHI) {
+        for (let i = g.x[id]; i < g.x[id] + g.k[id]; i += 1) { merge(links, id, g.pool[i]) }
+      } else if (unique(g, id)) {
+        const from = g.c[id]
+        if (g.op[from] == graph.PHI || unique(g, from) || made(g, from)) { merge(links, id, from) }
+      } else if (!simplify.kept(g, id) && !simplify.comparing(op)) {
+        if (g.a[id] >= 0 && op != graph.LOAD && op != graph.PUSH && !known.resizes(g, id) && !(op == graph.LOSE && g.s0[b] < 0) && !(op == graph.STORE && g.f[id] >> graph.CLASS == graph.WORD && g.n[id] >= layout.FIELDS)) { uses.push(g.a[id]) }
+        if (g.b[id] >= 0) { uses.push(g.b[id]) }
+        if (g.c[id] >= 0) { uses.push(g.c[id]) }
+        const pop = op == graph.CALL && known.pops(g.names[g.n[id]]) || known.widens(g, id)
+        for (let i = g.x[id]; i < g.x[id] + g.k[id]; i += 1) {
+          if (!pop || i != g.x[id] + 1) { uses.push(g.pool[i]) }
+        }
+      }
+    }
+  }
+  for (const x of uses) { base[root(links, x)] = -2 }
+  for (const b of g.order) {
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      if (g.op[id] == graph.PHI) { continue }
+      const key = root(links, id)
+      if (unique(g, id) && root(links, g.c[id]) == key) { continue }
+      const alone = unique(g, id) || made(g, id)
+      base[key] = alone && base[key] == -1 ? id : -2
+    }
+  }
+  let origin: int[] = []
+  for (let id = 0; id < g.op.length; id += 1) { origin.push(base[root(links, id)]) }
+  return origin
+}
+
+function isolated(mut g: graph.Graph): bool[] {
+  const origin = origins(g)
+  let live: bool[] = []
+  for (let id = 0; id < g.op.length; id += 1) { live.push(false) }
+  let changed = false
+  for (const b of g.order) {
+    let id = g.first[b]
+    while (id != g.last[b]) {
+      const next = g.next[id]
+      if (g.op[id] == graph.PHI || unique(g, id)) {
+        const by = origin[id]
+        if (by >= 0) { live[by] = true }
+        if (by >= 0 && by != id && g.home[by] != b && graph.above(g, g.home[by], b)) {
+          graph.replace(g, id, by)
+          changed = true
+        }
+      }
+      id = next
+    }
+  }
+  if (changed) { simplify.sweep(g) }
+  return live
+}
+
+function own(g: graph.Graph, id: int): bool {
+  return g.op[id] == graph.COLD && g.names[g.n[id]] == "rt_share.own"
+}
+
+function item(g: graph.Graph, x: int): bool {
+  return g.op[x] == graph.PARAM || g.op[x] == graph.LOAD && known.inside(g.f[x] >> graph.CLASS) || g.op[x] == graph.CALL && known.pops(g.names[g.n[x]])
+}
+
+function separate(g: graph.Graph, x: int): bool {
+  if (g.op[x] != graph.PHI || g.k[x] > 16) { return item(g, x) }
+  for (let i = g.x[x]; i < g.x[x] + g.k[x]; i += 1) {
+    if (!item(g, g.pool[i])) { return false }
+  }
+  return true
+}
+
+function parameter(g: graph.Graph): int {
+  let kept = -1
+  for (const b of g.order) {
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      const op = g.op[id]
+      if (op == graph.GAIN) {
+        if (!separate(g, g.a[id])) { return -1 }
+      } else if (op == graph.STORE) {
+        if (g.op[g.a[id]] != graph.SLOT && !known.inside(g.f[id] >> graph.CLASS) && !simplify.outside(g, id) && !known.resizes(g, id)) { return -1 }
+      } else if (op == graph.CALL) {
+        if (!known.pops(g.names[g.n[id]]) && !known.watches(g.names[g.n[id]])) { return -1 }
+      } else if (op == graph.INVOKE || op == graph.SYSTEM) {
+        return -1
+      } else if (op == graph.COLD && !simplify.trap(g, id) && !known.widens(g, id)) {
+        if (!own(g, id) || g.op[place(g, id)] != graph.PARAM) { return -1 }
+        if (kept < 0 && g.depth[b] == 0) { kept = id }
+      }
+    }
+  }
+  return kept
+}
+
+function propagate(mut g: graph.Graph, kept: int): bool {
+  if (kept < 0) { return false }
+  const at = place(g, kept)
+  let changed = false
+  for (const b of g.order) {
+    if (!graph.above(g, g.home[kept], b)) { continue }
+    let id = b == g.home[kept] ? g.next[kept] : g.first[b]
+    while (id != g.last[b]) {
+      const next = g.next[id]
+      if (own(g, id) && place(g, id) == at || g.op[id] == graph.LOAD && g.a[id] == at && g.f[id] >> graph.CLASS == graph.PLACE && g.n[id] == 0 && g.b[id] < 0) {
+        graph.replace(g, id, kept)
+        changed = true
+      }
+      id = next
+    }
+  }
+  return changed
+}
+
+function itemAddress(g: graph.Graph, left: int, right: int): bool {
+  if (g.op[left] != graph.LOAD || g.op[right] != graph.LOAD) { return false }
+  if (g.f[left] != (3 | 3 << graph.SCALE | graph.ITEM << graph.CLASS) || g.f[right] != (3 | graph.PLACE << graph.CLASS)) { return false }
+  if (g.n[left] != g.n[right] || g.b[right] >= 0) { return false }
+  const address = g.a[right]
+  if (g.op[address] != graph.ADD || g.a[address] != g.a[left]) { return false }
+  const shift = g.b[address]
+  return g.op[shift] == graph.SHL && g.a[shift] == g.b[left] && simplify.value(g, g.b[shift]) == 3
+}
+
+function unchanged(g: graph.Graph, gain: int, lose: int): bool {
+  const left = g.a[gain]
+  const right = g.a[lose]
+  if (left == right) { return true }
+  if (!itemAddress(g, left, right)) { return false }
+  let id = g.prev[right]
+  for (let i = 0; i < 32 && id >= 0; i += 1) {
+    if (id == left) { return true }
+    const op = g.op[id]
+    if (op == graph.STORE) {
+      if (g.f[id] >> graph.CLASS != graph.ITEM || g.c[id] != left) { return false }
+    } else if (simplify.writes(op) && op != graph.GAIN && op != graph.LOSE && !simplify.trap(g, id)) {
+      return false
+    }
+    id = g.prev[id]
+  }
+  return false
+}
+
+function balanced(mut g: graph.Graph, start: int): int {
+  let plus = -1
+  let minus = -1
+  let id = g.next[start]
+  for (let i = 0; i < 24 && id >= 0; i += 1) {
+    const op = g.op[id]
+    if (op == graph.GAIN) {
+      if (plus >= 0) { break }
+      plus = id
+    } else if (op == graph.LOSE) {
+      if (minus < 0) {
+        minus = id
+      } else {
+        if (plus < 0) { break }
+        if (unchanged(g, start, id) && unchanged(g, plus, minus) || unchanged(g, start, minus) && unchanged(g, plus, id)) {
+          const next = g.next[id]
+          graph.remove(g, start)
+          graph.remove(g, plus)
+          graph.remove(g, minus)
+          graph.remove(g, id)
+          return next
+        }
+        break
+      }
+    } else if (op == graph.LOAD) {
+      if (g.f[id] >> graph.CLASS != graph.PLACE || g.n[id] != 0) { break }
+    } else if (op == graph.STORE) {
+      if (g.f[id] >> graph.CLASS != graph.ITEM) { break }
+    } else if (simplify.writes(op)) {
+      break
+    }
+    id = g.next[id]
+  }
+  return g.next[start]
+}
+
+function partner(g: graph.Graph, start: int): int {
+  const value = apart.current(g, g.a[start])
+  for (let id = g.next[start]; id >= 0; id = g.next[id]) {
+    const op = g.op[id]
+    if (op == graph.LOSE) { return apart.current(g, g.a[id]) == value ? id : -1 }
+    if (op == graph.CALL || op == graph.INVOKE || op == graph.SYSTEM || op == graph.PUSH || op == graph.MARK || op == graph.COLD && !simplify.trap(g, id)) { return -1 }
+    if (op == graph.LOAD && g.n[id] == layout.SHARED && (g.f[id] >> graph.CLASS & 255) == graph.HEAD) { return -1 }
+  }
+  return -1
+}
+
+function plain(g: graph.Graph): bool {
+  return g.names.indexOf(holds.WATCH) < 0 && g.names.indexOf(landing.ARM) < 0 && !g.name.endsWith("#")
+}
+
+function carried(g: graph.Graph, x: int, latch: int): int {
+  if (g.op[x] != graph.PHI || g.k[x] != 2 || g.s1[latch] >= 0) { return -1 }
+  const h = g.home[x]
+  if (g.head[h] != h || g.s0[latch] != h || g.preds[h].length != 2 || loops.entry(g, h) < 0) { return -1 }
+  const way = g.preds[h].indexOf(latch)
+  const value = apart.current(g, g.pool[g.x[x] + way])
+  if (g.op[value] != graph.LOAD || g.home[value] != latch || !known.inside(g.f[value] >> graph.CLASS & 255)) { return -1 }
+  return permanent(g, apart.current(g, g.pool[g.x[x] + 1 - way])) ? value : -1
+}
+
+function ends(mut g: graph.Graph) {
+  let drops: int[] = []
+  for (const b of g.order) {
+    if (g.head[b] < 0 || g.s0[b] != g.head[b]) { continue }
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      if (g.op[id] == graph.LOSE && carried(g, apart.current(g, g.a[id]), b) >= 0) { drops.push(id) }
+    }
+  }
+  if (drops.length == 0) { return }
+  let busy = graph.zeros(g, g.op.length)
+  let left = graph.blanks(g, g.op.length)
+  for (const b of g.order) {
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      const op = g.op[id]
+      const a = g.a[id] < 0 ? -1 : apart.current(g, g.a[id])
+      if (op == graph.LOSE) {
+        if (g.op[a] == graph.PHI) {
+          if (graph.inside(g, b, g.home[a]) || left[a] >= 0) { busy[a] += 1 } else { left[a] = id }
+        } else if (g.home[a] != b) { busy[a] += 1 }
+        continue
+      }
+      if (a >= 0 && (op != graph.GAIN || g.op[a] != graph.LOAD || g.home[a] != b)) { busy[a] += 1 }
+      if (g.b[id] >= 0) { busy[apart.current(g, g.b[id])] += 1 }
+      if (g.c[id] >= 0) {
+        const c = apart.current(g, g.c[id])
+        if (op != graph.STORE || g.op[c] != graph.LOAD || g.home[c] != b || !known.inside(g.f[id] >> graph.CLASS & 255)) { busy[c] += 1 }
+      }
+      for (let i = g.x[id]; i < g.x[id] + g.k[id]; i += 1) { busy[apart.current(g, g.pool[i])] += 1 }
+    }
+  }
+  for (const drop of drops) {
+    const x = apart.current(g, g.a[drop])
+    const latch = g.home[drop]
+    const value = carried(g, x, latch)
+    if (busy[x] != 1 || left[x] < 0 || busy[value] != 1) { continue }
+    graph.remove(g, left[x])
+    graph.remove(g, drop)
+    g.a[drop] = value
+    graph.before(g, g.last[latch], drop)
+  }
+}
+
+function transfers(mut g: graph.Graph) {
+  if (g.name.startsWith("rt_")) { return }
+  const free = plain(g)
+  if (free) { ends(g) }
+  for (const b of g.order) {
+    let id = g.first[b]
+    while (id >= 0) {
+      const lose = free && g.op[id] == graph.GAIN ? partner(g, id) : -1
+      if (lose >= 0) {
+        const after = g.next[id] == lose ? g.next[lose] : g.next[id]
+        graph.remove(g, id)
+        graph.remove(g, lose)
+        id = after
+      } else {
+        id = g.op[id] == graph.GAIN ? balanced(g, id) : g.next[id]
+      }
+    }
+  }
+}

@@ -31,14 +31,16 @@ function rewind(id: string, req: connectorTypes.RewindRequestV1, now: int): conn
     frame.set("dryRun", true)
   }
   const reply = controlCarrier.carrierRpc(frame, controlCarrier.RPC_TIMEOUT_MS)
-  if (reply.code == "ENOCONN") {
-    return { outcome: "refused", refusal: "restore-failed", detail: `the daemon is not answering \u{2014} nothing is assumed restored (${reply.error})` }
+  if (reply.code == "ENOCONN" || reply.code == "ETIMEOUT") {
+    return reply.frameWritten == true
+      ? { outcome: "refused", refusal: "no-answer", detail: `the daemon did not answer the rewind \u{2014} it can still finish (${reply.error})` }
+      : { outcome: "refused", refusal: "restore-failed", detail: `the daemon is not answering (${reply.error})` }
   }
   if (!reply.ok) {
     if (controlCarrier.said(reply, "refusal") == "daemon-older") {
       return { outcome: "refused", refusal: "daemon-older", detail: reply.error }
     }
-    return { outcome: "refused", refusal: "restore-failed", detail: `${controlCarrier.errorOr(reply, "the daemon refused the rewind")} \u{2014} nothing is assumed restored` }
+    return { outcome: "refused", refusal: "restore-failed", detail: controlCarrier.errorOr(reply, "the daemon refused the rewind") }
   }
   const outcome = controlCarrier.said(reply, "outcome")
   if (outcome != "applied" && outcome != "refused" && outcome != "noop") {

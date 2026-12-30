@@ -1,65 +1,247 @@
 function index(ptr: int, key: text): int {
-  if (load(ptr + layout.CAPACITY) > layout.LINEAR_KEYS) {
-    return (load(find(ptr, key, 0)) & 4294967295) - 1
-  }
-  const keys = load(ptr + layout.DATA)
+  if (load(ptr + layout.CAPACITY) <= layout.LINEAR_KEYS) return small(ptr, key)
+  const last = load(ptr + layout.LAST_KEY)
+  if (last < 0 && last > SEEDED && matches(ptr, key, -last)) return -last - 1
+  const entry = load(find(ptr, key, 0)) & 4294967295
+  if (last > SEEDED && load(heap() + rt_arena.TEAM) == 0) store(ptr + layout.LAST_KEY, entry)
+  return entry - 1
+}
+
+function small(ptr: int, key: text): int {
   const count = load(ptr + layout.LENGTH)
-  const text = load(ptr + layout.STRING_KEYS)
+  const keys = load(ptr + layout.DATA)
+  if (load(ptr + layout.STRING_KEYS) != 0) {
+    const size = load(key + layout.LENGTH)
+    return few(keys, count, key, size, load(key + size + layout.TEXT - 8)) - 1
+  }
   for (let i = 0; i < count; i += 1) {
-    const stored = load(keys + i * 8)
-    if (stored == key || text != 0 && rt_text.alike(stored, key) != 0) return i
+    if (load(keys + i * 8) == key) return i
   }
   return -1
 }
 
-function find(ptr: int, key: text, claim: int): int {
-  const k = 6364136223846793005
-  const text = load(ptr + layout.STRING_KEYS)
-  let value = key
-  if (text != 0) {
-    let at = key + layout.TEXT
-    const end = at + load(key + layout.LENGTH)
-    value = end - at
-    while (at + 8 <= end) {
-      value = (value ^ load(at)) * k
-      value = value ^ (value >> 32)
-      at += 8
-    }
-    if (at < end) {
-      value = (value ^ (load(at) & ((1 << ((end - at) * 8)) - 1))) * k
-      value = value ^ (value >> 32)
-    }
-  }
-  value = value * k
-  const tag = (value ^ (value >> 32)) >> 32
-  const mask = load(ptr + layout.CAPACITY) * 2 - 1
-  const buckets = load(ptr + layout.BUCKETS)
-  let slot = tag & mask
-  let entry = load(buckets + slot * 8)
+function number(ptr: int, key: int, claim: int): int {
+  const tag = (key * FACTOR) >> 32
+  const bytes = load(ptr + layout.CAPACITY) * 16
+  const keys = load(ptr + layout.DATA)
+  const buckets = keys + bytes
+  let bucket = buckets + ((tag * 8) & (bytes - 8))
+  let entry = load(bucket)
   while (entry != 0) {
-    if (entry >> 32 == tag) {
-      const stored = load(load(ptr + layout.DATA) + (entry & 4294967295) * 8 - 8)
-      if (stored == key || text != 0 && rt_text.alike(stored, key) != 0) {
-        return buckets + slot * 8
-      }
-    }
-    slot = (slot + 1) & mask
-    entry = load(buckets + slot * 8)
+    if (load(keys + (entry & 4294967295) * 8 - 8) == key) return bucket
+    bucket += 8
+    if (bucket == buckets + bytes) bucket = buckets
+    entry = load(bucket)
   }
-  if (claim != 0) {
-    store(buckets + slot * 8, tag << 32)
-  }
-  return buckets + slot * 8
+  return claim == 0 ? bucket : vacant(ptr, bucket, buckets, bytes, tag, FACTOR, claim)
 }
 
-function place(ptr: map, key: text, pos: number): int {
-  if (load(ptr + layout.CAPACITY) <= layout.LINEAR_KEYS) return index(ptr, key)
-  const bucket = find(ptr, key, 1)
-  const entry = load(bucket)
-  if ((entry & 4294967295) == 0) {
-    store(bucket, entry + pos + 1)
+function matches(ptr: map, key: text, last: number): bool {
+  const stored = load(load(ptr + layout.DATA) + last * 8 - 8)
+  return stored == key || load(ptr + layout.STRING_KEYS) != 0 && alike(stored, key)
+}
+
+function alike(stored: text, key: text): bool {
+  const size = load(key + layout.LENGTH)
+  if (load(stored + layout.LENGTH) != size) return false
+  if (size <= TWO_WORDS) return load(stored + size + layout.TEXT - 8) == load(key + size + layout.TEXT - 8) && (size <= 8 || load(stored + layout.TEXT) == load(key + layout.TEXT))
+  return rt_text.alike(stored, key) != 0
+}
+
+function table(ptr: map): int {
+  return load(ptr + layout.VALUES) + load(ptr + layout.CAPACITY) * 8
+}
+
+const TWO_WORDS = 16
+const FACTOR = 6364136223846793005
+
+const SEEDED = -4294967296
+
+function longer(at: int, size: number, factor: int, last: int): int {
+  const end = at + size - 8
+  let value = size
+  while (at + 8 < end) {
+    value = (value ^ load(at)) * factor
+    value = value ^ (value >> 32)
+    value = (value ^ load(at + 8)) * factor
+    value = value ^ (value >> 32)
+    at += 16
   }
-  return (entry & 4294967295) - 1
+  if (at < end) {
+    value = (value ^ load(at)) * factor
+    value = value ^ (value >> 32)
+  }
+  value = (value ^ last) * factor
+  return value ^ (value >> 32)
+}
+
+const APPEND = 4294967296
+const PROBE = -1
+
+function probe(ptr: map, key: text, strings: int): int {
+  if (load(ptr + layout.CAPACITY) <= layout.LINEAR_KEYS) return small(ptr, key) + 1
+  if (strings == 0 && load(ptr + layout.LAST_KEY) > SEEDED) return number(ptr, key, PROBE)
+  return find(ptr, key, PROBE)
+}
+
+function row(probe: int): int {
+  if (probe <= 0) return -1
+  return probe <= layout.LINEAR_KEYS ? probe - 1 : (load(probe) & 4294967295) - 1
+}
+
+function claim(ptr: map, probe: int): int {
+  const known = load(ptr + layout.LAST_KEY)
+  const factor = known > SEEDED ? FACTOR : known
+  const bytes = load(ptr + layout.CAPACITY) * 16
+  const buckets = load(ptr + layout.DATA) + bytes
+  const bucket = buckets + ((probe >> 32) & 2147483647) * 8
+  const tag = (probe << 32) >> 32
+  return vacant(ptr, bucket, buckets, bytes, tag, factor, APPEND)
+}
+
+function short(ptr: map, size: number, last: int, claim: int): int {
+  const known = load(ptr + layout.LAST_KEY)
+  const factor = known > SEEDED ? FACTOR : known
+  const mixed = (size ^ last) * factor
+  const tag = ((mixed ^ (mixed >> 32)) * factor) >> 32
+  return word(ptr, size, last, claim, tag, factor)
+}
+
+function word(ptr: map, size: number, last: int, claim: int, tag: int, factor: int): int {
+  const bytes = load(ptr + layout.CAPACITY) * 16
+  const keys = load(ptr + layout.DATA)
+  const buckets = keys + bytes
+  let bucket = buckets + ((tag * 8) & (bytes - 8))
+  let entry = load(bucket)
+  while (entry != 0) {
+    if (entry >> 32 == tag) {
+      const stored = load(keys + (entry & 4294967295) * 8 - 8)
+      if (load(stored + layout.LENGTH) == size && load(stored + size + layout.TEXT - 8) == last) return bucket
+    }
+    bucket += 8
+    if (bucket == buckets + bytes) bucket = buckets
+    entry = load(bucket)
+  }
+  return claim == 0 ? bucket : vacant(ptr, bucket, buckets, bytes, tag, factor, claim)
+}
+
+function suffix(key: text, size: number): int {
+  const word = load(key + size + layout.TEXT - 8)
+  return size >= 8 ? word : size == 0 ? 0 : word & (-1 << ((8 - size) * 8))
+}
+
+function span(ptr: map, key: text, size: number, insert: bool): int {
+  const word = suffix(key, size)
+  if (load(ptr + layout.CAPACITY) <= layout.LINEAR_KEYS) return few(load(ptr + layout.DATA), load(ptr + layout.LENGTH), key, size, word)
+  const claim = insert ? APPEND : 0
+  const bucket = size <= 8 ? short(ptr, size, word, claim) : wide(ptr, key, size, claim)
+  return bucket <= 0 ? bucket : load(bucket) & 4294967295
+}
+
+function few(keys: block, count: number, key: text, size: number, word: int): int {
+  if (size > TWO_WORDS) return linear(keys, count, key, size)
+  for (let i = 0; i < count; i += 1) {
+    const stored = load(keys + i * 8)
+    if (load(stored + layout.LENGTH) == size && load(stored + size + layout.TEXT - 8) == word) {
+      if (size <= 8 || load(stored + layout.TEXT) == load(key + layout.TEXT)) return i + 1
+    }
+  }
+  return 0
+}
+
+function linear(keys: block, count: number, key: text, size: number): int {
+  const end = layout.TEXT + size - 8
+  const first = load(key + layout.TEXT)
+  const tail = load(key + end)
+  for (let i = 0; i < count; i += 1) {
+    const stored = load(keys + i * 8)
+    if (load(stored + layout.LENGTH) == size && load(stored + end) == tail && load(stored + layout.TEXT) == first) {
+      if (stored == key) return i + 1
+      let at = layout.TEXT + 8
+      while (at < end && load(stored + at) == load(key + at)) at += 8
+      if (at >= end) return i + 1
+    }
+  }
+  return 0
+}
+
+function find(ptr: int, key: text, claim: int): int {
+  if (load(ptr + layout.STRING_KEYS) == 0) {
+    return load(ptr + layout.LAST_KEY) > SEEDED ? number(ptr, key, claim) : wide(ptr, key, -1, claim)
+  }
+  const size = load(key + layout.LENGTH)
+  return size <= 8 ? short(ptr, size, load(key + size + layout.TEXT - 8), claim) : wide(ptr, key, size, claim)
+}
+
+function wide(ptr: map, key: text, size: number, claim: int): int {
+  const known = load(ptr + layout.LAST_KEY)
+  const factor = known > SEEDED ? FACTOR : known
+  let value = key
+  let last = 0
+  if (size < 0) {
+    value = (key ^ (key >> 31)) * factor
+    value = value ^ (value >> 29)
+  } else {
+    last = load(key + size + layout.TEXT - 8)
+    if (size <= TWO_WORDS) {
+      value = ((size ^ load(key + layout.TEXT)) * factor) ^ last
+      value = value ^ (value >> 32)
+    } else {
+      value = longer(key + layout.TEXT, size, factor, last)
+    }
+  }
+  const tag = (value * factor) >> 32
+  const bytes = load(ptr + layout.CAPACITY) * 16
+  const keys = load(ptr + layout.DATA)
+  const buckets = keys + bytes
+  let bucket = buckets + ((tag * 8) & (bytes - 8))
+  let entry = load(bucket)
+  while (entry != 0) {
+    if (entry >> 32 == tag) {
+      const stored = load(keys + (entry & 4294967295) * 8 - 8)
+      if (size < 0) {
+        if (stored == key) return bucket
+      } else if (load(stored + layout.LENGTH) == size && load(stored + size + layout.TEXT - 8) == last) {
+        if (size <= TWO_WORDS ? load(stored + layout.TEXT) == load(key + layout.TEXT) : stored == key || rt_bytes.compare(stored + layout.TEXT, key + layout.TEXT, size) == 0) return bucket
+      }
+    }
+    bucket += 8
+    if (bucket == buckets + bytes) bucket = buckets
+    entry = load(bucket)
+  }
+  return vacant(ptr, bucket, buckets, bytes, tag, factor, claim)
+}
+
+function vacant(ptr: int, bucket: int, buckets: int, bytes: int, tag: int, factor: int, claim: int): int {
+  if (claim == PROBE) {
+    const slot = (bucket - buckets) >> 3
+    return slot > 2147483647 ? 0 : ((slot | 2147483648) << 32) | (tag & 4294967295)
+  }
+  if (claim == APPEND) {
+    const used = load(ptr + layout.LENGTH) + load(ptr + layout.HOLES)
+    if (used == load(ptr + layout.CAPACITY)) return 0
+    claim = used + 1
+  }
+  if (claim > 0) {
+    if (factor == FACTOR && ((bucket - buckets - tag * 8) & (bytes - 8)) >= 256) return 0
+    store(bucket, (tag << 32) + claim)
+    return -claim
+  }
+  return bucket
+}
+
+function reseed(ptr: map) {
+  const zero = rt_map.zeroKey(ptr)
+  const slot = ptr + layout.LAST_KEY
+  const factor = rt_os.randomFill(slot, 8) == 0 ? load(slot) : (ptr ^ literal("")) * FACTOR
+  store(slot, (factor & 0x3fffffffffffffff) | 0x8000000000000001)
+  rt_heap.clear(table(ptr), load(ptr + layout.CAPACITY) * 16 + 8)
+  const keys = load(ptr + layout.DATA)
+  const used = load(ptr + layout.LENGTH) + load(ptr + layout.HOLES)
+  for (let i = 0; i < used; i += 1) {
+    const key = load(keys + i * 8)
+    if (key != 0 || i == zero) find(ptr, key, i + 1)
+  }
 }
 
 function drop(ptr: map, key: text): int {
@@ -69,8 +251,9 @@ function drop(ptr: map, key: text): int {
   if (found < 0) {
     return -1
   }
-  const mask = load(ptr + layout.CAPACITY) * 2 - 1
-  const buckets = load(ptr + layout.BUCKETS)
+  const bytes = load(ptr + layout.CAPACITY) * 16
+  const mask = (bytes >> 3) - 1
+  const buckets = load(ptr + layout.DATA) + bytes
   let hole = (bucket - buckets) >> 3
   let at = (hole + 1) & mask
   let entry = load(buckets + at * 8)
@@ -87,12 +270,13 @@ function drop(ptr: map, key: text): int {
 }
 
 function grow(ptr: int, old: int, oldCapacity: number): int {
-  const mask = load(ptr + layout.CAPACITY) * 2 - 1
-  const buckets = load(ptr + layout.BUCKETS)
+  const bytes = load(ptr + layout.CAPACITY) * 16
+  const mask = (bytes >> 3) - 1
+  const buckets = load(ptr + layout.DATA) + bytes
   if (oldCapacity <= layout.LINEAR_KEYS) {
     const keys = load(ptr + layout.DATA)
     for (let i = 0; i < load(ptr + layout.LENGTH); i += 1) {
-      place(ptr, load(keys + i * 8), i)
+      find(ptr, load(keys + i * 8), i + 1)
     }
     return 0
   }
@@ -100,7 +284,7 @@ function grow(ptr: int, old: int, oldCapacity: number): int {
   const end = old + oldCapacity * 16
   while (slot < end) {
     const entry = load(slot)
-    if (entry > 0) {
+    if (entry != 0) {
       let at = (entry >> 32) & mask
       while (load(buckets + at * 8) != 0) {
         at = (at + 1) & mask

@@ -31,7 +31,7 @@ function kickHeldNotices(now: int, boardWakes: bool, mut settleAt: int, ticket: 
     parts = parts.concat(attachmentDrain.wakingParts(kept, now))
   }
   if (parts.length == 0) return null
-  return { item: { id: "", kind: "notification", notices: posts.concat(commandQueue.noticesOf(things)), parts }, consumed: commandQueue.rowsOver(""), stage: "taken" }
+  return { item: { id: "", kind: "notification", notices: posts.concat(commandQueue.noticesOf(things)), parts }, lines: [], consumed: commandQueue.rowsOver(""), stage: "taken" }
 }
 
 function keepHostNotices(things: queueRow.Kept[], now: int) uses files, shell, screen, clock, random {
@@ -51,7 +51,9 @@ function keepHostNotices(things: queueRow.Kept[], now: int) uses files, shell, s
 
 type Stage = "taken" | "acts" | "stands" | "done"
 
-type Work = { item: runnerPorts.Queued, consumed: string[], stage: Stage }
+type Back = "queue" | "again"
+
+type Work = { item: runnerPorts.Queued, lines: queueRow.Kept[], consumed: string[], stage: Stage, twice?: bool, back?: Back }
 
 type Stopped = { work: Work | null, times: int }
 
@@ -61,8 +63,8 @@ let atWork: Work | null = null
 let again: Work | null = null
 ring(16) let stops: string[] = []
 
-door function begins(item: runnerPorts.Queued, consumed: string[]) {
-  atWork = { item, consumed, stage: "taken" }
+door function begins(work: Work) {
+  atWork = { ...work, back: null }
 }
 
 door function reached(stage: Stage) {
@@ -73,13 +75,30 @@ door function reached(stage: Stage) {
   atWork = { ...work, stage }
 }
 
-door function ends() {
+door function ends(): Back | null {
+  const back = atWork?.back
   atWork = null
   stops = []
+  return back
+}
+
+door function unbegun(): bool {
+  return atWork?.stage == "taken"
+}
+
+door function comesBack(closed: bool): bool {
+  const work = atWork
+  if (work == null || !closed && work.twice == true) return false
+  atWork = { ...work, back: closed ? "queue" : "again" }
+  return true
+}
+
+door function beginsAgain(work: Work, back: Back) {
+  if (back == "queue" && work.lines.length > 0) commandQueue.back(work.lines) else again = { ...work, twice: back == "again" }
 }
 
 door function beginsWith(item: runnerPorts.Queued) {
-  again = { item, consumed: [], stage: "taken" }
+  again = { item, lines: [], consumed: [], stage: "taken" }
 }
 
 door function takeAgain(): Work | null {
@@ -104,6 +123,7 @@ function drive(p: int): int uses files, shell, screen, network, clock, random, s
     const loop = spawn driveLoop(p)
     try {
       const status = await loop
+      transcriptsWriter.caughtUp(runnerPorts.state().record)
       cacheLife.closed()
       hostNotices.stopHostNotices()
       return status
@@ -145,7 +165,7 @@ function goesOnAfter(e: Fault): bool uses files, shell, screen, network, clock, 
       chatNews.tellPerson(record, apiErrorRows.ownFault(e.what, e.at))
     case "stands":
       conversationRecovery.opensAgain(record)
-      restartCarry.recoverLive(runnerPorts.state(), queueRow.rowsOf(record), new Map(), null, false, now)
+      restartCarry.recoverLive(runnerPorts.state(), chatReturns.queueOf(record), new Map(), null, false, now)
     case "done":
       break
   }
@@ -223,10 +243,7 @@ function driveLoop(p: int): int uses files, shell, screen, network, clock, rando
       if (batch != null) {
         runnerRows.agentsWaiting(0, crew.working() == 0, clock.now())
         quietFrom = 0
-        begins(batch.item, batch.consumed)
-        runTurn(batch.item, batch.consumed)
-        ends()
-        structuredIO.flush(p)
+        turned(p, batch)
         continue
       }
       const agents = crew.working(ticket)
@@ -284,16 +301,32 @@ function driveLoop(p: int): int uses files, shell, screen, network, clock, rando
       structuredOutputCall.beginTurn(schema)
       structuredOutput.registerStructuredOutputGuard(processState.getSessionId(), structuredOutputCall.inForm(runnerPorts.state().selector))
     }
-    begins(item, next.consumed)
-    runTurn(item, next.consumed)
-    ends()
-    if (schema != null) {
-      structuredOutput.releaseStructuredOutputGuard(processState.getSessionId())
-      structuredOutputCall.beginTurn(null)
-    }
-    structuredIO.flush(p)
+    turned(p, next)
+    if (schema == null) continue
+    structuredOutput.releaseStructuredOutputGuard(processState.getSessionId())
+    structuredOutputCall.beginTurn(null)
   }
   return 0
+}
+
+function turned(p: int, work: Work) uses files, shell, screen, network, clock, random, secrets, memory {
+  begins(work)
+  runTurn(work.item, work.consumed)
+  const back = ends()
+  if (back != null) beginsAgain(work, back)
+  structuredIO.flush(p)
+  if (back != "queue") return
+  const record = runnerPorts.state().record
+  const waiting = commandQueue.all().length
+  chatReturns.whenOpen(record, false, () => chatReturns.touched(record), () => commandQueue.all().length != waiting)
+}
+
+function goesBack(record: string): bool uses files, shell {
+  return !chatReturns.leaving() && comesBack(!chatReturns.openNow(record))
+}
+
+function withdrawn() uses shell, clock {
+  if (watchBuildBehind.concourseWorker()) runnerRows.settled("completed", null, clock.now(), crew.working()) else runnerRows.withdrawn()
 }
 
 function nextUp(ticket: int): Work | null uses clock {
@@ -302,7 +335,7 @@ function nextUp(ticket: int): Work | null uses clock {
     return null
   }
   const things = commandQueue.takeNext(now)
-  return things.length == 0 ? null : { item: itemOf(things, now), consumed: things.map(kept => queueRow.row(kept, "dequeue", now)), stage: "taken" }
+  return things.length == 0 ? null : { item: itemOf(things, now), lines: things.filter(kept => kept.thing.value.kind == "operator"), consumed: things.map(kept => queueRow.row(kept, "dequeue", now)), stage: "taken" }
 }
 
 function itemOf(things: queueRow.Kept[], now: int): runnerPorts.Queued {
@@ -475,7 +508,7 @@ function runTurn(item: runnerPorts.Queued, consumed: string[]) uses files, shell
   }
   let opened = conversationRecovery.open(live.record, modelCommand.setting(target, live.selector, live.allowed))
   if (opened == null) {
-    runnerRows.settled("failed", project.outcomeError("the session's record could not be opened", "load"), clock.now(), crew.working())
+    if (goesBack(live.record)) withdrawn() else runnerRows.settled("failed", project.outcomeError("the session's record could not be opened", "load"), clock.now(), crew.working())
     runnerPorts.landed()
     return
   }
@@ -535,7 +568,7 @@ function runTurn(item: runnerPorts.Queued, consumed: string[]) uses files, shell
   chatMode.heard(kept.record, due)
   const said: chatMode.Said | null = mode == null ? chatMode.cameWith(kept.record) : { mode: mode.mode, chosen: mode.chosen }
   const ran = startTurn.run(target, live.selector, live.allowed, kept, input, asked, id, item.kind == "input" ? item.at : null, snapshot, due == null ? rows : rows.concat([chatMode.note(due)]), said == null ? "" : said.mode, said?.chosen)
-  reached("done")
+  if (!unbegun()) reached("done")
   if (ran == null && due != null) {
     chatMode.forgotten(kept.record)
   }
@@ -549,7 +582,9 @@ function runTurn(item: runnerPorts.Queued, consumed: string[]) uses files, shell
   const refused = runnerPorts.promptRefusal()
   const completed = status == 0 && limit == null && cut == null && !runnerPorts.interrupted()
   idleRefresh.settled(turnId, completed)
-  if (refused != null) {
+  if (unbegun() && goesBack(live.record)) {
+    withdrawn()
+  } else if (refused != null) {
     runnerRows.settled("refused", project.outcomeError(refused, "hook"), clock.now(), crew.working())
   } else if (limit != null) {
     runnerRows.settled(limit.status, project.outcomeError(limit.sentence, limit.status, limit.detail ?? []), clock.now(), crew.working())

@@ -1,8 +1,10 @@
-function loader(program: schema.Program): bool {
+function headers(program: schema.Program): int {
+  let data = false
   for (const p of program.functions) {
-    if (p.name == "rt_os.library" || p.name == "rt_os.symbol") { return true }
+    if (p.name == "rt_os.library" || p.name == "rt_os.symbol") { return 280 }
+    if (p.name == "rt_os.lookup") { data = true }
   }
-  return false
+  return data || callbackAbi.rooted(program) ? 56 : 0
 }
 
 function segment(mut out: int[], kind: int, flags: int, at: int, size: int, memory: int, align: int) {
@@ -16,7 +18,7 @@ function dynamic(mut a: schema.Code, mut out: int[], target: schema.Target, size
   const start = bytebuf.align(a.size, page)
   callbackAbi.bind(a, target, start)
   let data: int[] = []
-  bytebuf.pad(data, callbackAbi.SIZE + 16)
+  bytebuf.pad(data, callbackAbi.SIZE + 24)
   const interpreter = arm ? "/lib/ld-linux-aarch64.so.1" : "/lib64/ld-linux-x86-64.so.2"
   const interp = start + data.length
   bytebuf.text(data, interpreter)
@@ -92,7 +94,7 @@ function write(mut a: schema.Code, target: schema.Target): schema.Image {
       callbackAbi.bind(a, target, data)
       bytebuf.u32(out, 1)
       bytebuf.u32(out, 6)
-      for (const field of [0, data, data, 0, callbackAbi.SIZE, page]) { bytebuf.u64(out, field) }
+      for (const field of [0, data, data, 0, callbackAbi.SIZE + 24, page]) { bytebuf.u64(out, field) }
     }
   }
   const error = bytebuf.front(a, out, target.start)

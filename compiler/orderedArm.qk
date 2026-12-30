@@ -1,0 +1,130 @@
+const LEFT = 0
+const RIGHT = 1
+const OUTPUT = 2
+const ROWS = 3
+const COLS = 4
+const DEPTH = 5
+const STRIDE = 6
+const SINGLE = 7
+const COLUMN = 8
+const REMAINING = 9
+const X = 10
+const Y = 11
+const COUNT = 12
+
+function copy(mut a: schema.Code, dst: int, src: int) {
+  arm64.word(a, 0xaa0003e0 | (src << 16) | dst)
+}
+
+function advance(mut a: schema.Code, base: int, stride: int) {
+  arm64.word(a, 0x8b000800 | (stride << 16) | (base << 5) | base)
+}
+
+function zero(mut a: schema.Code, reg: int) {
+  arm64.word(a, 0x4f000400 | reg)
+}
+
+function branch(mut a: schema.Code, op: int, to: int) {
+  arm64.fixup(a, assembly.BRANCH19, to, op)
+}
+
+function test(mut a: schema.Code, reg: int, n: int) {
+  arm64.word(a, 0xf100001f | (n << 10) | (reg << 5))
+}
+
+function decrement(mut a: schema.Code, reg: int, n: int) {
+  arm64.word(a, 0xf1000000 | (n << 10) | (reg << 5) | reg)
+}
+
+function fma(mut a: schema.Code, sum: int, x: int, y: int) {
+  arm64.word(a, 0x4e20cc00 | (y << 16) | (x << 5) | sum)
+}
+
+function endVector(mut a: schema.Code, sum: int, done: int) {
+  const short = assembly.fresh(a, 2)
+  branch(a, 0xb4000000 | COUNT, done)
+  test(a, COUNT, 4)
+  branch(a, 0x5400000b, short)
+  arm64.word(a, 0x3cc10400 | (X << 5) | 4)
+  arm64.word(a, 0x3cc10400 | (Y << 5) | 5)
+  decrement(a, COUNT, 4)
+  arm64.fixup(a, assembly.BRANCH26, short + 1, 0x14000000)
+  assembly.place(a, short)
+  zero(a, 4)
+  zero(a, 5)
+  for (const lane of [0x0ddf8000, 0x0ddf9000, 0x4ddf8000]) {
+    arm64.word(a, lane | (X << 5) | 4)
+    arm64.word(a, lane | (Y << 5) | 5)
+    decrement(a, COUNT, 1)
+    branch(a, 0x54000000, short + 1)
+  }
+  assembly.place(a, short + 1)
+  fma(a, sum, 4, 5)
+}
+
+function products(mut a: schema.Code, chains: int) {
+  const row = assembly.fresh(a, 5)
+  const column = row + 1
+  const inner = row + 2
+  const tail = row + 3
+  const reduce = row + 4
+  assembly.place(a, row)
+  copy(a, REMAINING, COLS)
+  copy(a, COLUMN, RIGHT)
+  assembly.place(a, column)
+  copy(a, X, LEFT)
+  copy(a, Y, COLUMN)
+  copy(a, COUNT, DEPTH)
+  for (let i = 0; i < chains; i += 1) { zero(a, i) }
+  test(a, COUNT, 16)
+  branch(a, 0x5400000b, tail)
+  assembly.place(a, inner)
+  arm64.word(a, 0x4cdf2800 | (X << 5) | 16)
+  arm64.word(a, 0x4cdf2800 | (Y << 5) | 20)
+  for (let i = 0; i < 4; i += 1) { fma(a, i % chains, 16 + i, 20 + i) }
+  decrement(a, COUNT, 16)
+  test(a, COUNT, 16)
+  branch(a, 0x5400000a, inner)
+  assembly.place(a, tail)
+  for (let i = 0; i < 4; i += 1) { endVector(a, i % chains, reduce) }
+  assembly.place(a, reduce)
+  if (chains == 4) {
+    arm64.word(a, 0x4e22d400)
+    arm64.word(a, 0x4e23d421)
+    arm64.word(a, 0x4e21d400)
+  }
+  arm64.word(a, 0x6e20d400)
+  arm64.word(a, 0x7e30d800)
+  arm64.word(a, 0xbc004400 | (OUTPUT << 5))
+  advance(a, COLUMN, STRIDE)
+  decrement(a, REMAINING, 1)
+  branch(a, 0x54000001, column)
+  advance(a, LEFT, DEPTH)
+  decrement(a, ROWS, 1)
+  branch(a, 0x54000001, row)
+}
+
+function emit(mut a: schema.Code) {
+  const decline = assembly.fresh(a, 3)
+  const single = decline + 1
+  const done = decline + 2
+  for (const size of [ROWS, COLS, DEPTH]) {
+    test(a, size, 0)
+    branch(a, 0x5400000d, decline)
+  }
+  for (const save of [0xa9bd27e8, 0xa9012fea, 0xa90237ec]) { arm64.word(a, save) }
+  branch(a, 0xb5000000 | SINGLE, single)
+  products(a, 4)
+  arm64.fixup(a, assembly.BRANCH26, done, 0x14000000)
+  assembly.place(a, single)
+  products(a, 1)
+  assembly.place(a, done)
+  for (const restore of [0xa9412fea, 0xa94237ec, 0xa8c327e8]) { arm64.word(a, restore) }
+  arm64.move(a, 0, 1)
+  arm64.move(a, 1, 0)
+  arm64.word(a, 0xd65f03c0)
+  assembly.place(a, decline)
+  arm64.move(a, 0, 0)
+  arm64.move(a, 1, 0)
+  arm64.word(a, 0xd65f03c0)
+}

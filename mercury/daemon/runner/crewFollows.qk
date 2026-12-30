@@ -1,0 +1,189 @@
+type Task = { id: string, command: string, description: string, seat: string, toolUseId: string, outputFile: string, startTime: int, pid: int }
+
+type Behind = { pid: int, born: string, agents: string[], tasks: Task[], services: serviceManager.Owned[], heard: int }
+
+type Ask = { stop?: string, why?: string, halt?: string, comes?: string, closes?: string }
+
+const TASK_OVER = "taskOver"
+const CREW_LOOK_MS = 50
+const WORK_LOOK_MS = 500
+const START_IN_THE_CHAT = ["Crewmate", "ResumeCrewmate", "TaskStop", "CrewBoard", "Monitor", "Service"]
+
+let asked = false
+let left = ""
+
+door function asks() {
+  asked = true
+}
+
+door function isAsked(): bool {
+  return asked
+}
+
+door function on(ticket: int = 0): bool {
+  jobs.heeds(ticket)
+  return left != ""
+}
+
+door function gave(record: string): bool {
+  return left != "" && left == record
+}
+
+door function gaveUp(record: string) {
+  left = record
+}
+
+function behindPathOf(record: string): string {
+  return `${record}.behind.json`
+}
+
+function newsPathOf(record: string, pid: int): string {
+  return `${record}.behind-${pid}`
+}
+
+function asksPathOf(record: string, pid: int): string {
+  return `${record}.behind-${pid}.asks`
+}
+
+function startsInTheChat(part: dialog.Part): bool {
+  const name = dialog.nameOf(part)
+  return START_IN_THE_CHAT.includes(name) || name.startsWith("mcp__") || (name == "Bash" || name == "PowerShell") && jsonvalue.isTrue(wirecore.at(wirecore.parse(dialog.textOf(part)), "run_in_background"))
+}
+
+function waitsForTheChat(seat: string, parts: dialog.Part[]): bool {
+  return seat != "" && on() && parts.some(startsInTheChat)
+}
+
+function hands(record: string, notes: string): string uses files, shell {
+  files.append(newsPathOf(record, shell.self()), `${notes}\n`) catch (e: files.NotFound | files.Denied) {
+    return `${e.path} could not be written`
+  }
+  return ""
+}
+
+function taskOver(id: string) uses files, shell {
+  const task = shellTaskState.look(id)
+  if (!on() || task == null || !task.backgrounded) {
+    return
+  }
+  hands(runnerPorts.state().record, json.stringify({ kind: TASK_OVER, id, code: task.code, stop: task.stop, at: task.endTime }))
+}
+
+function comesOver(name: string): bool {
+  return crew.agentNamed(name)?.fork != true
+}
+
+function stays(task: shellTaskState.LocalShellTaskState): bool {
+  return task.kind == "bash" && task.backgrounded && task.elsewhere == null && (task.status == "running" || task.status == "starting")
+}
+
+function unsaid(task: shellTaskState.LocalShellTaskState): bool {
+  return task.kind == "bash" && task.backgrounded && task.elsewhere == null && !task.notified && !shellTaskState.endsUnsaid(task.stop)
+}
+
+function leaves(record: string) uses files, shell, clock, random, screen, network, secrets {
+  const before = processBefore.leaves()
+  boardSeam.leaves()
+  crewmateLifecycle.leaves()
+  for (const task of shellTaskState.all()) {
+    if (task.kind == "monitor") shellTaskState.stopping(task.id, "closing")
+  }
+  for (const row of serviceTasks.due()) {
+    serviceTasks.leave(row.name)
+  }
+  const names = crew.names().filter(comesOver)
+  const own: Behind = {
+    pid: shell.self(), born: ownerWatch.getProcessStartToken(shell.self()) ?? "", agents: names.filter(name => !governor.waitsTurn(name)).concat(names.filter(name => governor.waitsTurn(name))).map(name => crew.agentOf(name)),
+    tasks: shellTaskState.all().filter(stays).map(task => ({ id: task.id, command: task.command, description: task.description, seat: task.seat, toolUseId: task.toolUseId, outputFile: task.outputFile, startTime: task.startTime, pid: task.pid })),
+    services: serviceManager.owned(), heard: 0
+  }
+  const told = catch files.write(behindPathOf(record), json.stringify(before.concat([own])))
+  gaveUp(record)
+  transcriptsWriter.settled(record)
+  if (!told.ok) {
+    for (const name of names) crew.leavesWith(name, turnCut.MERCURY_MOVED.words)
+  }
+  crew.handOverForegroundCrewmates("moved")
+  runnerRows.disarm()
+  sessionWriter.releaseAll()
+}
+
+function linesSince(path: string, from: int): recordLines.Line[] uses files, clock {
+  let lines: recordLines.Line[] = []
+  try {
+    if (files.stat(path).size <= from) {
+      return lines
+    }
+    let rows = recordLines.over(path, from, recordLines.finished(path))
+    for (let row = recordLines.next(rows); row != null; row = recordLines.next(rows)) {
+      lines.push(row)
+    }
+  } catch (e: files.NotFound | files.Denied) {
+    return lines
+  }
+  return lines
+}
+
+type Heard = { end: int, closes: string }
+
+function heardAsks(record: string, from: int): Heard uses files, shell, screen, clock, random {
+  let heard: Heard = { end: from, closes: "" }
+  for (const line of linesSince(asksPathOf(record, shell.self()), from)) {
+    heard.end = line.end
+    const ask = json.parse<Ask>(line.text) catch {
+      continue
+    }
+    const task = ask.stop
+    if (task != null) {
+      shellTaskState.stopping(task, ask.why ?? "operator")
+    }
+    const halted = crew.seatOf(ask.halt ?? "")
+    if (halted != "") {
+      crew.stopRequested(halted)
+    }
+    const called = crew.seatOf(ask.comes ?? "")
+    if (called != "") {
+      crew.leavesWith(called, turnCut.MERCURY_MOVED.words)
+    }
+    heard.closes = ask.closes ?? heard.closes
+  }
+  return heard
+}
+
+function waitsOnly(name: string): bool uses clock {
+  const seat = crew.seatFacts(name)
+  return toolExecution.standing().some(ask => ask.use.seat == name) || comesOver(name) && seat != null && (seat.phase?.phase == "retry" || seat.wait != "")
+}
+
+function finishes(record: string, p: int) uses files, shell, screen, network, clock, random, secrets {
+  leaves(record)
+  ownerLifecycle.disposePrograms("")
+  mcpClient.leavesUncalled()
+  let heard: Heard = { end: 0, closes: "" }
+  let crewed = true
+  while (heard.closes == "" && ownSignals.signalled() == 0 && shell.asked() == null) {
+    heard = heardAsks(record, heard.end)
+    for (const name of crew.names().filter(waitsOnly)) {
+      crew.leavesWith(name, turnCut.MERCURY_MOVED.words)
+    }
+    if (crewed && crew.names().length == 0) {
+      crewed = false
+      dapActor.reap()
+      lspActor.reap()
+      mcpClient.leavesAll()
+    }
+    if (!crewed && !shellTaskState.all().some(unsaid) && serviceManager.liveServiceChildren().length == 0 && !peer.answers(p, sessionVerbs.runnerName("crewFollows"))) {
+      structuredIO.flush(p)
+      return
+    }
+    pace.beat(crewed ? CREW_LOOK_MS : WORK_LOOK_MS, "the crew ends its steps in the version before")
+  }
+  for (const name of crew.names()) {
+    crew.leavesWith(name, heard.closes == "" ? turnCut.DAEMON_ENDED.words : heard.closes)
+    crew.writeSeatMeta(name)
+  }
+  for (const task of shellTaskState.all().filter(stays)) {
+    shellTaskState.stopping(task.id, "closing")
+  }
+  interruptArm.haltedCrewEnds()
+}

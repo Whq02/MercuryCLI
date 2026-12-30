@@ -23,13 +23,9 @@ const STATED = 144
 const ASKED = 152
 const BROKEN = 160
 const STATES = 168
-const INDEX = 176
-const ENTRIES = 184
-const CURSOR = 192
-const OWNER = 200
-const SINCE = 208
-const CACHE = 216
-const EVERY = 128
+const OWNER = 176
+const SINCE = 184
+const CACHE = 192
 const FLUSH = 5000000000
 const WAYS = 256
 const WAY = 32
@@ -504,113 +500,8 @@ function place(h: block, site: int): text {
       return literal("yield")
   }
   if (site == 0) { return literal("?") }
-  const found = where(h, load(h + layout.SEGMENTS), site)
-  return found == 0 ? literal("?") : found
-}
-
-function where(h: block, r: block, pc: block): text {
-  const table = literal("@places")
-  const size = load(table + layout.LENGTH)
-  const text = table + layout.TEXT
-  if (size < 16) { return 0 }
-  const target = pc - (text - load(text))
-  if (target < 0 || target > load(text)) { return 0 }
-  const cell = r + CURSOR
-  store(cell, text + 8)
-  const files = rt_fault.uleb(cell)
-  const names = load(cell)
-  for (let i = 0; i < files; i += 1) {
-    const n = rt_fault.uleb(cell)
-    store(cell, load(cell) + n)
-  }
-  const first = load(cell)
-  const end = text + size
-  if (load(r + INDEX) == 0) { indexed(h, r, first, end) }
-  const index = load(r + INDEX)
-  let low = 0
-  let high = load(r + ENTRIES) - 1
-  while (low < high) {
-    const mid = (low + high + 1) / 2
-    if (load(index + mid * 32 + 8) <= target) { low = mid } else { high = mid - 1 }
-  }
-  const entry = index + low * 32
-  store(cell, load(entry))
-  let offset = load(entry + 8)
-  let file = load(entry + 16)
-  let line = load(entry + 24)
-  let foundFile = file
-  let foundLine = line
-  while (load(cell) < end) {
-    offset += rt_fault.uleb(cell)
-    if (offset > target) { break }
-    const code = rt_fault.uleb(cell)
-    if ((code & 1) != 0) {
-      file = rt_fault.uleb(cell)
-      line = rt_fault.uleb(cell)
-    } else {
-      const step = code >> 1
-      line += (step & 1) != 0 ? 0 - ((step + 1) >> 1) : step >> 1
-    }
-    foundFile = file
-    foundLine = line
-  }
-  if (foundFile == 0) { return 0 }
-  store(cell, names)
-  let length = 0
-  for (let i = 0; i < foundFile; i += 1) {
-    length = rt_fault.uleb(cell)
-    if (i + 1 < foundFile) { store(cell, load(cell) + length) }
-  }
-  const path = rt_text.from(h, load(cell), length)
-  return rt_text.joined(h, rt_text.joined(h, path, literal(":")), rt_num.text(h, foundLine))
-}
-
-function indexed(h: block, r: block, first: number, end: block) {
-  const cell = r + CURSOR
-  let rows = 0
-  store(cell, first)
-  while (load(cell) < end) {
-    rt_fault.uleb(cell)
-    if ((rt_fault.uleb(cell) & 1) != 0) {
-      rt_fault.uleb(cell)
-      rt_fault.uleb(cell)
-    }
-    rows += 1
-  }
-  const entries = rows / EVERY + 1
-  const index = rt_heap.alloc(h, entries * 32)
-  let offset = 0
-  let file = 0
-  let line = 0
-  let at = 0
-  store(cell, first)
-  for (let k = 0; k < rows; k += 1) {
-    if (k % EVERY == 0) {
-      store(index + at * 32, load(cell))
-      store(index + at * 32 + 8, offset)
-      store(index + at * 32 + 16, file)
-      store(index + at * 32 + 24, line)
-      at += 1
-    }
-    offset += rt_fault.uleb(cell)
-    const code = rt_fault.uleb(cell)
-    if ((code & 1) != 0) {
-      file = rt_fault.uleb(cell)
-      line = rt_fault.uleb(cell)
-    } else {
-      const step = code >> 1
-      line += (step & 1) != 0 ? 0 - ((step + 1) >> 1) : step >> 1
-    }
-  }
-  if (at == 0) {
-    store(index, first)
-    store(index + 8, 0)
-    store(index + 16, 0)
-    store(index + 24, 0)
-    at = 1
-  }
-  store(r + ENTRIES, at)
-  store(r + INDEX, index)
+  const found = rt_fault.place(h, site, 0)
+  return load(found + layout.LENGTH) == 0 ? literal("?") : found
 }
 
 function millis(h: block, nanos: number): text {
@@ -643,18 +534,11 @@ const C_SINCE = 56
 const C_WRITTEN = 64
 const C_CODE = 72
 const C_CODE_END = 80
-const C_INDEX = 88
-const C_ENTRIES = 96
-const C_FILES = 112
-const C_END = 120
-const C_CURSOR = 128
-const C_NAMED = 136
-const C_FD = 144
-const C_WANTED = 152
-const C_SPANS = 160
-const C_SPANS_USED = 168
-const C_SPANS_LIVE = 176
-const C_ROOMS = 184
+const C_FD = 88
+const C_WANTED = 96
+const C_SPANS = 104
+const C_SPANS_USED = 112
+const C_SPANS_LIVE = 120
 const C_NAME = 256
 const C_TOP = 2048
 const C_GROUP = 4096
@@ -801,7 +685,6 @@ function censusOpen(h: block): int {
     store(r + C_CODE_END, text)
   }
   store(r + C_TABLE, table)
-  indexPlaces(r)
   const now = rt_os.steady(h)
   store(r + C_SINCE, now)
   store(r + C_DUE, now + CENSUS_EVERY)
@@ -844,13 +727,13 @@ function returns(h: block, r: block, into: block) {
   const sp = rt_fault.sp()
   const floor = load(h + layout.FLOOR)
   let found = 0
-  if (load(r + C_INDEX) != 0 && sp != 0 && floor > sp) {
+  if (high != 0 && sp != 0 && floor > sp) {
+    const location = stackBytes(24)
     const end = floor - sp > CENSUS_DEPTH ? sp + CENSUS_DEPTH : floor
     for (let at = sp; at < end && found < CENSUS_RETURNS; at += 8) {
       const pc = load(at) - 4
       if (pc >= low && pc < high) {
-        const place = resolve(r, pc)
-        if (place != 0 && !runtimeFile(r, place >> 32) && (found == 0 || load(into + (found - 1) * 8) != pc)) {
+        if (rt_fault.spot(pc, location) && !runtimeFile(location) && (found == 0 || load(into + (found - 1) * 8) != pc)) {
           store(into + found * 8, pc)
           found += 1
         }
@@ -864,6 +747,7 @@ function returns(h: block, r: block, into: block) {
 }
 
 function census(h: block, r: block, now: int) {
+  rt_heap.flush(h)
   store(r + C_BUSY, 1)
   const table = load(r + C_TABLE)
   let kept = 0
@@ -943,7 +827,7 @@ function census(h: block, r: block, now: int) {
     out = said(out, literal("  "))
     out = figure(out, load(at + 8) >> 10)
     out = said(out, literal(" KB "))
-    out = chained(r, said(out, kind(h, at)), at + 16, CENSUS_RETURNS)
+    out = chained(r, said(out, kind(at)), at + 16, CENSUS_RETURNS)
     out = spill(r, said(out, literal("\n")))
   }
   out = said(out, literal("\n"))
@@ -967,9 +851,9 @@ function spill(r: block, out: block): block {
   return r + C_LINE
 }
 
-function kind(h: block, at: block): text {
+function kind(at: block): text {
   const value = load(at) + 8
-  if (load(value + layout.SHAPE) == h + layout.STRING_SHAPE) {
+  if (load32(value + layout.SHAPE) == layout.STRING_SHAPE) {
     return literal("text ")
   }
   for (let i = 0; i < 64; i += 1) {
@@ -1017,10 +901,11 @@ function gathered(r: block, room: int) {
 }
 
 function grouped(r: block, entry: block, size: number, live: number, depth: number) {
+  const location = stackBytes(24)
   let key = 0
   for (let k = 0; k < depth; k += 1) {
     const pc = load(entry + 16 + k * 8)
-    key = key * 31 + (pc == 0 ? 1 : resolve(r, pc))
+    key = key * 31 + (pc == 0 ? 1 : resolve(r, pc, location))
   }
   let g = ((key >> 32) * 31 + key) & (CENSUS_GROUPS - 1)
   for (let probes = 0; probes < CENSUS_GROUPS; probes += 1) {
@@ -1063,12 +948,13 @@ function ranked(r: block, line: block, depth: number): block {
 }
 
 function chained(r: block, line: block, places: block, depth: number): block {
+  const location = stackBytes(24)
   let out = line
   let last = 0
   for (let k = 0; k < depth && load(places + k * 8) != 0; k += 1) {
-    const place = resolve(r, load(places + k * 8))
+    const place = resolve(r, load(places + k * 8), location)
     if (place != last) {
-      out = placed(r, said(out, last == 0 ? literal("  ") : literal(" < ")), load(places + k * 8))
+      out = placed(said(out, last == 0 ? literal("  ") : literal(" < ")), place, location)
       last = place
     }
   }
@@ -1080,137 +966,22 @@ function amount(at: block, bytes: number): block {
   return said(out, bytes >= 10485760 ? literal(" MB") : literal(" KB"))
 }
 
-function runtimeFile(r: block, file: int): bool {
-  const named = load(r + C_NAMED) + (file - 1) * 16
+function runtimeFile(named: block): bool {
   const at = load(named)
   return load(named + 8) > 9 && load8(at) == 99 && load8(at + 1) == 111 && load8(at + 2) == 109 && load8(at + 3) == 112 && load8(at + 4) == 105 && load8(at + 5) == 108 && load8(at + 6) == 101 && load8(at + 7) == 114 && load8(at + 8) == 47
 }
 
-function placed(r: block, out: block, pc: block): block {
-  const found = pc <= 1 ? 0 : resolve(r, pc)
-  if (found == 0) {
-    return said(out, literal("?"))
-  }
-  const named = load(r + C_NAMED) + ((found >> 32) - 1) * 16
+function placed(out: block, place: int, named: block): block {
+  if (place == 0) { return said(out, literal("?")) }
   const length = load(named + 8) < 300 ? load(named + 8) : 300
   rt_bytes.copy(out, load(named), length)
   store8(out + length, 58)
-  return figure(out + length + 1, found & 0xffffffff)
+  return figure(out + length + 1, load(named + 16))
 }
 
-function resolve(r: block, pc: block): int {
-  const index = load(r + C_INDEX)
-  const target = pc - load(r + C_CODE)
-  if (index == 0 || target < 0 || pc >= load(r + C_CODE_END)) {
-    return 0
-  }
-  let low = 0
-  let high = load(r + C_ENTRIES) - 1
-  while (low < high) {
-    const mid = (low + high + 1) / 2
-    if (load(index + mid * 32 + 8) <= target) {
-      low = mid
-    } else {
-      high = mid - 1
-    }
-  }
-  const entry = index + low * 32
-  const cell = r + C_CURSOR
-  store(cell, load(entry))
-  let offset = load(entry + 8)
-  let file = load(entry + 16)
-  let line = load(entry + 24)
-  const end = load(r + C_END)
-  while (load(cell) < end) {
-    const next = offset + rt_fault.uleb(cell)
-    if (next > target) {
-      break
-    }
-    offset = next
-    const code = rt_fault.uleb(cell)
-    if ((code & 1) != 0) {
-      file = rt_fault.uleb(cell)
-      line = rt_fault.uleb(cell)
-    } else {
-      const step = code >> 1
-      line += (step & 1) != 0 ? 0 - ((step + 1) >> 1) : step >> 1
-    }
-  }
-  return file <= 0 || file > load(r + C_FILES) ? 0 : (file << 32) | (line & 0xffffffff)
-}
-
-function indexPlaces(r: block) {
-  if (load(r + C_INDEX) != 0 || load(r + C_CODE_END) == 0) {
-    return
-  }
-  const table = literal("@places")
-  const text = table + layout.TEXT
-  const cell = r + C_CURSOR
-  store(cell, text + 8)
-  const files = rt_fault.uleb(cell)
-  const named = rt_os.reserve(files * 16 + 16)
-  if (named == 0) {
-    store(r + C_CODE_END, 0)
-    return
-  }
-  for (let i = 0; i < files; i += 1) {
-    const n = rt_fault.uleb(cell)
-    store(named + i * 16, load(cell))
-    store(named + i * 16 + 8, n)
-    store(cell, load(cell) + n)
-  }
-  const first = load(cell)
-  const end = text + load(table + layout.LENGTH)
-  let rows = 0
-  while (load(cell) < end) {
-    rt_fault.uleb(cell)
-    if ((rt_fault.uleb(cell) & 1) != 0) {
-      rt_fault.uleb(cell)
-      rt_fault.uleb(cell)
-    }
-    rows += 1
-  }
-  const entries = rows / EVERY + 1
-  const index = rt_os.reserve(entries * 32)
-  if (index == 0) {
-    store(r + C_CODE_END, 0)
-    return
-  }
-  let offset = 0
-  let file = 0
-  let line = 0
-  let at = 0
-  store(cell, first)
-  for (let k = 0; k < rows; k += 1) {
-    if (k % EVERY == 0) {
-      store(index + at * 32, load(cell))
-      store(index + at * 32 + 8, offset)
-      store(index + at * 32 + 16, file)
-      store(index + at * 32 + 24, line)
-      at += 1
-    }
-    offset += rt_fault.uleb(cell)
-    const code = rt_fault.uleb(cell)
-    if ((code & 1) != 0) {
-      file = rt_fault.uleb(cell)
-      line = rt_fault.uleb(cell)
-    } else {
-      const step = code >> 1
-      line += (step & 1) != 0 ? 0 - ((step + 1) >> 1) : step >> 1
-    }
-  }
-  if (at == 0) {
-    store(index, first)
-    store(index + 8, 0)
-    store(index + 16, 0)
-    store(index + 24, 0)
-    at = 1
-  }
-  store(r + C_FILES, files)
-  store(r + C_NAMED, named)
-  store(r + C_END, end)
-  store(r + C_ENTRIES, at)
-  store(r + C_INDEX, index)
+function resolve(r: block, pc: block, location: block): int {
+  if (!rt_fault.spot(pc, location)) { return 0 }
+  return (load(location) - load(r + C_CODE_END)) << 32 | (load(location + 16) & 0xffffffff)
 }
 
 function said(at: block, text: text): block {

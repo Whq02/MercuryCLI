@@ -1,0 +1,454 @@
+type Part = { kind: int, from: int, general: int, real: int, stack: int }
+type Call = { parts: Part[], stack: int, floats: int, windows: bool, result: int }
+
+const PREFIX = "@native:"
+const GATE = "@gate:"
+const SYSV = [7, 6, 2, 1, 8, 9]
+const POSITIONS = [1, 2, 8, 9]
+const LIVE = [0, 7, 6, 2, 1, 8, 9, 10]
+const FN = 10
+const REALS = 8
+const WORD = 112
+const SINGLE = 102
+const DOUBLE = 100
+const ARM = 97
+const APPLE = 109
+const WINDOWS = 119
+const RBX = 3
+
+function fits(shape: string, words: int, reals: int): bool {
+  const size = shape.length - 2
+  if (size != words + reals || shape.charCodeAt(size) != 62 || "vpiuhbfd".indexOf(shape.slice(size + 1, size + 2)) < 0) { return false }
+  for (let i = 0; i < size; i += 1) {
+    const kind = shape.charCodeAt(i)
+    if (kind != WORD && kind != SINGLE && kind != DOUBLE) { return false }
+  }
+  return true
+}
+
+function named(shape: string, target: schema.Target): string {
+  if (target.chip == "arm64") { return PREFIX + (target.system == "macos" ? "m" : "a") + shape }
+  return PREFIX + (target.system == "windows" ? "w" : "s") + shape
+}
+
+function handmade(name: string): bool {
+  return name.startsWith(PREFIX) || name.startsWith(GATE)
+}
+
+function read(name: string): Call {
+  const at = PREFIX.length
+  const abi = name.charCodeAt(at)
+  const all = parts(name.slice(at + 1, name.length), abi)
+  let stack = 0
+  let floats = 0
+  for (const part of all) {
+    if (part.stack >= 0) { stack = (part.stack >> 3) + 1 }
+    if (part.real >= 0) { floats += 1 }
+  }
+  return { parts: all, stack: stack, floats: floats, windows: abi == WINDOWS, result: name.charCodeAt(name.length - 1) }
+}
+
+function words(shape: string): int {
+  let count = 0
+  for (let i = 0; i < shape.length - 2; i += 1) {
+    if (shape.charCodeAt(i) == WORD) { count += 1 }
+  }
+  return count
+}
+
+function parts(shape: string, abi: int): Part[] {
+  const positional = abi == WINDOWS
+  const most = abi == ARM || abi == APPLE ? 8 : SYSV.length
+  const first = 1 + words(shape)
+  let general = 0
+  let real = 0
+  let stack = 0
+  let read = 0
+  let out: Part[] = []
+  for (let i = 0; i < shape.length - 2; i += 1) {
+    const kind = shape.charCodeAt(i)
+    const floating = kind != WORD
+    let part: Part = { kind: kind, from: floating ? first + read : 1 + i - read, general: -1, real: -1, stack: -1 }
+    if (floating) { read += 1 }
+    if (positional && i < POSITIONS.length) {
+      part.general = i
+      if (floating) { part.real = i }
+    } else if (!positional && floating && real < REALS) {
+      part.real = real
+      real += 1
+    } else if (!positional && !floating && general < most) {
+      part.general = general
+      general += 1
+    } else {
+      const width = abi == APPLE && kind == SINGLE ? 4 : 8
+      part.stack = (stack + width - 1) & -width
+      stack = part.stack + width
+    }
+    out.push(part)
+  }
+  return out
+}
+
+function piece(name: string): schema.Piece {
+  if (name.startsWith(PREFIX)) {
+    const call = read(name)
+    let p = lower.piece(name, call.parts.length + 1, call.parts.length + 1)
+    ilist.call(p, GATE + String(call.stack), 0)
+    ilist.finish(p)
+    return p
+  }
+  let p = lower.piece(name, 0, 0)
+  for (const each of ["rt_native.warned", "rt_native.calmed", "rt_fault.elsewhere", "rt_epoch.strayed"]) {
+    ilist.heap(p)
+    ilist.call(p, each, 1)
+    ilist.drop(p)
+  }
+  ilist.number(p, 0)
+  ilist.finish(p)
+  return p
+}
+
+function homes(name: string): int[] {
+  const abi = name.charCodeAt(PREFIX.length)
+  const arm = abi == ARM || abi == APPLE
+  const call = read(name)
+  let out = [arm ? -1 : FN]
+  while (out.length <= call.parts.length) { out.push(-1) }
+  for (const part of call.parts) {
+    if (part.real >= 0) {
+      out[part.from] = (arm ? armCode.REALS : intelCode.FIRST) + part.real
+    } else if (part.general >= 0) {
+      out[part.from] = arm ? part.general : call.windows ? POSITIONS[part.general] : SYSV[part.general]
+    }
+  }
+  return out
+}
+
+function typed(mut g: graph.Graph, b: int, mut args: int[], name: string, at: int) {
+  for (const part of read(name).parts) {
+    if (part.kind != WORD) { args[part.from] = known.real(g, b, args[part.from], at) }
+  }
+}
+
+function count(name: string): int {
+  let n = 0
+  for (let i = GATE.length; i < name.length; i += 1) { n = n * 10 + name.charCodeAt(i) - 48 }
+  return n
+}
+
+function intel(mut a: schema.Code, p: schema.Piece, target: schema.Target) {
+  const rows = a.rows.length
+  a.frame = 0
+  a.depth = 0
+  if (p.name.startsWith(GATE)) { intelGate(a, count(p.name), target.system == "windows") } else { intelStub(a, read(p.name)) }
+  a.depth = 0
+  places.close(a, rows)
+}
+
+function root(mut a: schema.Code, field: int, label: int) {
+  x64.rel(a, 0x11d8d4c, assembly.named(a, callbackAbi.ROOT))
+  x64.move(a, 0x183, 7, x64.R11, field)
+  a.stage.push(0)
+  x64.rel(a, 0x1850f, label)
+}
+
+function intelCalls(mut a: schema.Code, name: string) {
+  x64call.lay(a, x64.cell(x64.REG, x64.HEAP))
+  dwarf.frame(a, a.depth, 8)
+  x64call.direct(a, name)
+  a.depth -= 8
+}
+
+function intelGate(mut a: schema.Code, more: int, windows: bool) {
+  const labels = assembly.fresh(a, 3)
+  x64call.lay(a, x64.cell(x64.REG, x64.RBP))
+  x64.pair(a, 0x189, x64.RSP, x64.RBP)
+  x64call.lay(a, x64.cell(x64.REG, RBX))
+  x64.move(a, 0x183, 7, x64.HEAP, layout.HURT)
+  a.stage.push(0)
+  x64.rel(a, 0x1850f, labels)
+  intelBody(a, more, windows, false, labels)
+  assembly.place(a, labels)
+  a.depth = 16
+  for (const r of LIVE) { x64call.lay(a, x64.cell(x64.REG, r)) }
+  x64.stack(a, -8 * REALS)
+  a.depth += 8 * REALS
+  for (let i = 0; i < REALS; i += 1) { intelCode.scalar(a, 0xf2, 0x11, i, { kind: x64.SLOT, n: 0, k: 8 * i - a.depth }) }
+  intelCalls(a, "rt_native.warned")
+  for (let i = 0; i < REALS; i += 1) { intelCode.scalar(a, 0xf2, 0x10, i, { kind: x64.SLOT, n: 0, k: 8 * i - a.depth }) }
+  x64.stack(a, 8 * REALS)
+  a.depth -= 8 * REALS
+  for (let i = LIVE.length - 1; i >= 0; i -= 1) { intelCode.regain(a, LIVE[i]) }
+  intelBody(a, more, windows, true, labels)
+  for (let i = 0; i < 2; i += 1) {
+    assembly.place(a, labels + 1 + i)
+    a.depth = 16
+    intelCalls(a, i == 0 ? "rt_fault.elsewhere" : "rt_epoch.strayed")
+    x64.out(a, 0x10b0f)
+  }
+}
+
+function intelBody(mut a: schema.Code, more: int, windows: bool, warned: bool, labels: int) {
+  a.depth = 16
+  root(a, layout.FELL, labels + 1)
+  x64.move(a, 0x18b, RBX, x64.HEAP, layout.NATIVE)
+  x64.move(a, 0x189, x64.RBP, x64.HEAP, layout.NATIVE)
+  x64.out(a, 0x1f0e48348)
+  if (more % 2 != 0) { x64.out(a, 0x150) }
+  for (let i = more - 1; i >= 0; i -= 1) {
+    a.stage.push(0xff)
+    x64.memory(a, 6, x64.RBP, 16 + 8 * i)
+  }
+  if (windows) { x64.stack(a, -32) }
+  x64.out(a, 0x1d2ff41)
+  x64.move(a, 0x189, RBX, x64.HEAP, layout.NATIVE)
+  x64.move(a, 0x18d, x64.RSP, x64.RBP, -8)
+  if (warned) {
+    x64call.lay(a, x64.cell(x64.REG, x64.RAX))
+    intelCode.bits(a, 0, x64.R11)
+    x64call.lay(a, x64.cell(x64.REG, x64.R11))
+    intelCalls(a, "rt_native.calmed")
+    intelCode.regain(a, x64.R11)
+    intelCode.unbits(a, x64.R11, 0)
+    intelCode.regain(a, x64.RAX)
+  }
+  root(a, layout.STRAYS, labels + 2)
+  x64.out(a, 0x15d5b)
+  if (more > 0) { x64.out(a, 0x10000c2 + (8 * more << 8)) } else { x64.out(a, 0x1c3) }
+}
+
+function intelStub(mut a: schema.Code, call: Call) {
+  const all = call.parts
+  const argc = all.length + 1
+  for (let i = all.length - 1; i >= 0; i -= 1) {
+    const part = all[i]
+    if (part.stack < 0) { continue }
+    const at: x64.Cell = { kind: x64.SLOT, n: 0, k: 8 * (argc - part.from) }
+    if (part.kind == SINGLE) {
+      intelCode.scalar(a, 0xf2, 0x5a, 0, at)
+      intelCode.bits(a, 0, x64.R11)
+      x64call.lay(a, x64.cell(x64.REG, x64.R11))
+    } else {
+      x64call.lay(a, at)
+    }
+  }
+  const registers = call.windows ? POSITIONS : SYSV
+  for (const part of all) {
+    const at: x64.Cell = { kind: x64.SLOT, n: 0, k: 8 * (argc - part.from) }
+    if (part.real >= 0) { intelCode.scalar(a, 0xf2, part.kind == SINGLE ? 0x5a : 0x10, part.real, at) }
+    if (part.general >= 0 && part.real < 0) { x64.move(a, 0x18b, registers[part.general], x64.RSP, at.k + a.depth) }
+  }
+  x64.move(a, 0x18b, FN, x64.RSP, 8 * argc + a.depth)
+  dwarf.frame(a, a.depth, 8)
+  intelLast(a, call)
+  x64.out(a, 0x1d231)
+  x64.out(a, 0x10000c2 + (8 * argc << 8))
+}
+
+function intelLast(mut a: schema.Code, call: Call) {
+  if (call.windows) {
+    for (const part of call.parts) {
+      if (part.real >= 0) { intelCode.bits(a, part.real, POSITIONS[part.general]) }
+    }
+  } else {
+    x64.constant(a, x64.RAX, call.floats)
+  }
+  x64call.direct(a, GATE + String(call.stack))
+  if (call.result == SINGLE) { intelCode.scalar(a, 0xf3, 0x5a, 0, x64.cell(x64.REG, 0)) }
+  if (call.result == SINGLE || call.result == DOUBLE) { intelCode.bits(a, 0, x64.RAX) }
+}
+
+function intelMade(mut a: schema.Code, mut e: intelCode.Emit, id: int) {
+  const g = e.g
+  const first = g.x[id]
+  const call = read(g.names[g.n[id]])
+  const all = call.parts
+  for (let i = all.length - 1; i >= 0; i -= 1) {
+    const part = all[i]
+    if (part.stack < 0) { continue }
+    const from = g.pool[first + part.from]
+    if (part.kind == WORD) {
+      intelCode.pushed(a, e, from)
+      continue
+    }
+    const x = intelCode.real(a, e, from, intelCode.X15)
+    if (part.kind == SINGLE) { intelCode.scalar(a, 0xf2, 0x5a, intelCode.X15, x64.cell(x64.REG, x)) }
+    intelCode.bits(a, part.kind == SINGLE ? intelCode.X15 : x, x64.R11)
+    x64call.lay(a, x64.cell(x64.REG, x64.R11))
+  }
+  const registers = call.windows ? POSITIONS : SYSV
+  let moves: intelCall.Move[] = []
+  for (const part of all) {
+    if (part.real >= 0) {
+      moves.push(intelCall.value(intelCode.FIRST + part.real, g.pool[first + part.from]))
+    } else if (part.general >= 0) {
+      moves.push(intelCall.value(registers[part.general], g.pool[first + part.from]))
+    }
+  }
+  moves.push(intelCall.value(FN, g.pool[first]))
+  intelCall.run(a, e, moves)
+  for (const part of all) {
+    if (part.real >= 0 && part.kind == SINGLE) { intelCode.scalar(a, 0xf2, 0x5a, part.real, x64.cell(x64.REG, part.real)) }
+  }
+  intelCode.line(a, e, id)
+  intelLast(a, call)
+}
+
+function arm(mut a: schema.Code, p: schema.Piece) {
+  const rows = a.rows.length
+  a.frame = 0
+  a.depth = 0
+  if (p.name.startsWith(GATE)) { armGate(a, count(p.name)) } else { armStub(a, read(p.name)) }
+  a.depth = 0
+  places.close(a, rows)
+}
+
+function armCalls(mut a: schema.Code, name: string, over: int, up: int) {
+  arm64.word(a, 0xaa1c03e0)
+  dwarf.frame(a, over, up)
+  arm64.call(a, name)
+}
+
+function armTest(mut a: schema.Code, base: int, field: int, label: int) {
+  arm64.word(a, armCode.LOADS | field >> 3 << 10 | base << 5 | armCode.S1)
+  arm64.fixup(a, assembly.BRANCH19, label, 0xb5000000 | armCode.S1)
+}
+
+function armRoot(mut a: schema.Code, field: int, label: int) {
+  arm64.locate(a, assembly.named(a, callbackAbi.ROOT), armCode.S1)
+  armTest(a, armCode.S1, field, label)
+}
+
+function armEnter(mut a: schema.Code) {
+  arm64.word(a, 0xa9be7bfd)
+  arm64.word(a, 0x910003fd)
+}
+
+function armLeave(mut a: schema.Code) {
+  arm64.word(a, 0xa8c27bfd)
+  arm64.word(a, 0xd65f03c0)
+}
+
+function armGate(mut a: schema.Code, more: int) {
+  const labels = assembly.fresh(a, 3)
+  armEnter(a)
+  armTest(a, armCode.HEAP, layout.HURT, labels)
+  armBody(a, more, false, labels)
+  assembly.place(a, labels)
+  const kept = [0xa9000000 | 1 << 10 | 31 << 5, 0xa9010000 | 3 << 10 | 31 << 5 | 2, 0xa9020000 | 5 << 10 | 31 << 5 | 4, 0xa9030000 | 7 << 10 | 31 << 5 | 6, 0xa9040000 | 16 << 10 | 31 << 5 | 8, 0x6d050000 | 1 << 10 | 31 << 5, 0x6d060000 | 3 << 10 | 31 << 5 | 2, 0x6d070000 | 5 << 10 | 31 << 5 | 4, 0x6d080000 | 7 << 10 | 31 << 5 | 6]
+  arm64.stack(a, 0xd1000000, 16 * kept.length)
+  for (const each of kept) { arm64.word(a, each) }
+  armCalls(a, "rt_native.warned", 16 * kept.length + 8, 24)
+  for (const each of kept) { arm64.word(a, each | 0x400000) }
+  arm64.stack(a, 0x91000000, 16 * kept.length)
+  armBody(a, more, true, labels)
+  for (let i = 0; i < 2; i += 1) {
+    assembly.place(a, labels + 1 + i)
+    armCalls(a, i == 0 ? "rt_fault.elsewhere" : "rt_epoch.strayed", 8, 24)
+    arm64.word(a, 0xd4200000)
+  }
+}
+
+function armBody(mut a: schema.Code, more: int, warned: bool, labels: int) {
+  armRoot(a, layout.FELL, labels + 1)
+  arm64.word(a, armCode.LOADS | layout.NATIVE >> 3 << 10 | armCode.HEAP << 5 | armCode.S1)
+  arm64.word(a, 0xf9000bf1)
+  arm64.word(a, armCode.STORES | layout.NATIVE >> 3 << 10 | armCode.HEAP << 5 | 29)
+  if (more > 0) { arm64.stack(a, 0xd1000000, 8 * (more + 1 & -2)) }
+  for (let i = 0; i < more; i += 1) {
+    arm64.word(a, armCode.LOADS | 4 + i << 10 | 29 << 5 | armCode.S1)
+    arm64.word(a, armCode.STORES | i << 10 | armCode.SP << 5 | armCode.S1)
+  }
+  arm64.word(a, 0xd63f0200)
+  if (more > 0) { arm64.word(a, 0x910003bf) }
+  arm64.word(a, 0xf9400bf1)
+  arm64.word(a, armCode.STORES | layout.NATIVE >> 3 << 10 | armCode.HEAP << 5 | armCode.S1)
+  if (warned) {
+    arm64.word(a, 0xf81f0fe0)
+    arm64.word(a, 0xfd0007e0)
+    armCalls(a, "rt_native.calmed", 24, 24)
+    arm64.word(a, 0xfd4007e0)
+    arm64.word(a, 0xf84107e0)
+  }
+  armRoot(a, layout.STRAYS, labels + 2)
+  armLeave(a)
+}
+
+function single(mut a: schema.Code, to: int, from: int) {
+  arm64.word(a, 0x1e624000 | from << 5 | to)
+}
+
+function stacked(mut a: schema.Code, part: Part, reg: int) {
+  armCode.memory(a, part.kind == SINGLE ? 0xbd000000 : 0xfd000000, reg, armCode.SP, part.stack, armCode.S0)
+}
+
+function armStub(mut a: schema.Code, call: Call) {
+  const argc = call.parts.length + 1
+  const area = 8 * (call.stack + 1 & -2)
+  const loose = argc > 8
+  arm64.word(a, 0xf81f0ffe)
+  if (area > 0) { arm64.stack(a, 0xd1000000, area) }
+  for (const part of call.parts) {
+    const at = 2 * (argc - 1 - part.from) + 2 + (area >> 3)
+    if (part.general >= 0) { continue }
+    const to = part.real >= 0 ? part.real : 16
+    arm64.word(a, loose ? 0xfd400000 | at << 10 | armCode.SP << 5 | to : 0x9e670000 | part.from << 5 | to)
+    if (part.kind == SINGLE) { single(a, to, to) }
+    if (part.stack >= 0) { stacked(a, part, to) }
+  }
+  arm64.word(a, loose ? armCode.LOADS | 2 * (argc - 1) + 2 + (area >> 3) << 10 | armCode.SP << 5 | armCode.S0 : 0xaa0003e0 | armCode.S0)
+  for (const part of call.parts) {
+    const at = 2 * (argc - 1 - part.from) + 2 + (area >> 3)
+    if (part.general >= 0) { arm64.word(a, loose ? armCode.LOADS | at << 10 | armCode.SP << 5 | part.general : 0xaa0003e0 | part.from << 16 | part.general) }
+  }
+  dwarf.frame(a, area, 16)
+  armLast(a, call)
+  if (area > 0) { arm64.stack(a, 0x91000000, area) }
+  arm64.word(a, 0xf84107fe)
+  if (loose) { arm64.stack(a, 0x91000000, 16 * argc) }
+  arm64.word(a, 0xd2800001)
+  arm64.word(a, 0xd65f03c0)
+}
+
+function armLast(mut a: schema.Code, call: Call) {
+  arm64.call(a, GATE + String(call.stack))
+  if (call.result == SINGLE) { arm64.word(a, 0x1e22c000) }
+  if (call.result == SINGLE || call.result == DOUBLE) { arm64.word(a, 0x9e660000) }
+}
+
+function armMade(mut a: schema.Code, mut e: armCode.Emit, id: int) {
+  const g = e.g
+  const first = g.x[id]
+  const call = read(g.names[g.n[id]])
+  const keep = armCode.saved(e, id)
+  const area = armCode.shelve(a, keep)
+  const more = 8 * (call.stack + 1 & -2)
+  armCode.deepen(e, area + more)
+  if (more > 0) { arm64.stack(a, 0xd1000000, more) }
+  a.depth = area + more
+  let moves: armCode.Move[] = []
+  for (const part of call.parts) {
+    const from = g.pool[first + part.from]
+    if (part.stack < 0) {
+      moves.push(armCode.argument(e, from, part.real >= 0 ? armCode.REALS + part.real : part.general))
+    } else if (part.kind == WORD) {
+      armCode.memory(a, armCode.STORES, armCode.valued(a, e, from, armCode.S1), armCode.SP, part.stack, armCode.S0)
+    } else {
+      const x = armCode.register(a, e, from, armCode.F0)
+      if (part.kind == SINGLE) { single(a, armCode.F1 - armCode.REALS, x - armCode.REALS) }
+      stacked(a, part, (part.kind == SINGLE ? armCode.F1 : x) - armCode.REALS)
+    }
+  }
+  armCode.into(a, e, g.pool[first], armCode.S0)
+  armCode.shuffle(a, e, moves)
+  for (const part of call.parts) {
+    if (part.real >= 0 && part.kind == SINGLE) { single(a, part.real, part.real) }
+  }
+  armCode.line(a, e, id, armCode.linked(e) ? a.depth : a.depth - area, armCode.linked(e) ? e.size : area + e.size)
+  armLast(a, call)
+  if (more > 0) { arm64.stack(a, 0x91000000, more) }
+  a.depth = area
+  if (!armCode.bare(e, id)) { armCode.carry(a, armCode.place(e, id), 0) }
+  armCode.unshelve(a, keep, area)
+  a.depth = 0
+}

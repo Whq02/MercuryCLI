@@ -1,3 +1,5 @@
+const SITES = 1 << tag.TEMPLATE | 1 << tag.IF_STMT | 1 << tag.TERNARY | 1 << tag.BINARY
+
 type Look = { calls: callers.Calls, owners: Map<int, int>, body: int, number: int, byteReads: Map<int, bool>, found: string[] }
 
 const MOST = 12
@@ -13,21 +15,18 @@ function check(t: schema.Tree, mut b: schema.Table, graph: callers.Calls) {
       look.owners.set(param, fn)
     }
   }
-  for (const fn of b.functions) {
-    if (t.nodes[fn].text.indexOf("<") < 0) {
-      look.body = t.nodes[fn].kids[3]
-      walk(t, look, t.nodes[fn].kids[3], fn, -1)
-    }
+  for (let i = 0; i < graph.letterSites.length; i += 2) {
+    const site = graph.letterSites[i]
+    const place = graph.letterSites[i + 1]
+    look.body = t.nodes[site >> 32].kids[3]
+    visit(t, look, site & 0xffffffff, place >> 32, (place & 0xffffffff) - 1)
   }
   if (look.found.length > 0 && b.error == "") {
     b.error = look.found.slice(0, MOST).join("\n")
   }
 }
 
-function walk(t: schema.Tree, mut look: Look, id: int, parent: int, index: int) {
-  if (id < 0) {
-    return
-  }
+function visit(t: schema.Tree, mut look: Look, id: int, parent: int, index: int) {
   const kids = t.nodes[id].kids
   if (t.nodes[id].tag == tag.TEMPLATE) {
     for (let i = 1; i + 1 < kids.length; i += 2) {
@@ -39,9 +38,6 @@ function walk(t: schema.Tree, mut look: Look, id: int, parent: int, index: int) 
   } else if (joined(t, id)) {
     head(t, look, joined(t, kids[0]) ? t.nodes[kids[0]].kids[1] : kids[0], dots(t, kids[1], true))
     tail(t, look, kids[1], dots(t, joined(t, kids[0]) ? t.nodes[kids[0]].kids[1] : kids[0], false))
-  }
-  for (let i = 0; i < kids.length; i += 1) {
-    walk(t, look, kids[i], id, i)
   }
 }
 

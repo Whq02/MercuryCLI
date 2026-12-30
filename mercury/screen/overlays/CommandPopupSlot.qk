@@ -1,11 +1,11 @@
-type Raised = { rows: string[], popup: PopupGutter.PopupGeometry }
+type Raised = { rows: string[], popup: PopupOverlay.PopupGeometry }
 
-function commandPopupGeometry(host: PopupGutter.PopupBounds, terminalRows: int, claim: commandPopup.CommandPopupClaim, now: int, tokens: mercuryTokens.Tokens): PopupGutter.PopupGeometry {
+function commandPopupGeometry(host: PopupOverlay.PopupBounds, terminalRows: int, claim: commandPopup.CommandPopupClaim, now: int, tokens: mercuryTokens.Tokens): PopupOverlay.PopupGeometry {
   const width = geometry.panelWidth(host.columns, claim.shape.cap, claim.shape.reserve, claim.shape.least)
   const requested = commandPopup.rowsOf(claim, terminalRows)
   const height = claim.shape.view == McpPopup.VIEW ? max(requested, McpPopup.rosterRows()) : claim.shape.view == BtwPopup.BTW_POPUP_VIEW ? max(requested, min(terminalRows - 4, BtwPopup.wanted(width, now, tokens, useMercuryTokens.theme()))) : requested
-  const rows = max(0, min(height, host.rows - 2 * PopupGutter.POPUP_GUTTER))
-  return PopupGutter.popupGeometry(host, width, rows, null, true)
+  const rows = max(0, min(height, host.rows - 2 * PopupOverlay.HOST_INSET))
+  return PopupOverlay.popupGeometry(host, width, rows, null, true)
 }
 
 function body(view: string, width: int, rows: int, now: int, plain: bool, tokens: mercuryTokens.Tokens): string[] {
@@ -21,7 +21,7 @@ function body(view: string, width: int, rows: int, now: int, plain: bool, tokens
   }
 }
 
-function CommandPopupSlot(under: string[], host: PopupGutter.PopupBounds, terminalRows: int, now: int, plain: bool, tokens: mercuryTokens.Tokens): Raised | null {
+function CommandPopupSlot(under: string[], host: PopupOverlay.PopupBounds, terminalRows: int, now: int, plain: bool, tokens: mercuryTokens.Tokens): Raised | null {
   const claim = commandPopup.commandPopupClaim()
   if (claim == null) {
     return null
@@ -31,11 +31,11 @@ function CommandPopupSlot(under: string[], host: PopupGutter.PopupBounds, termin
   if (drawn.length == 0) {
     return null
   }
-  const popup = PopupGutter.shown(drawn, placed)
-  return { rows: PopupGutter.PopupGutter(under, drawn, popup), popup }
+  const popup = PopupOverlay.shown(drawn, placed)
+  return { rows: PopupOverlay.PopupOverlay(under, drawn, popup), popup }
 }
 
-function pressed(key: keys.Key, raised: PopupGutter.PopupGeometry | null, outside: bool): string {
+function pressed(key: keys.Key, raised: PopupOverlay.PopupGeometry | null, outside: bool): string {
   const claim = commandPopup.commandPopupClaim()
   if (claim != null && claim.shape.view == McpPopup.VIEW) {
     return raised == null ? "" : McpPopup.pressed(key, raised.width, raised.rows, outside)

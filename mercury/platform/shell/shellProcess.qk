@@ -24,19 +24,19 @@ door function begin(id: string) uses files, shell, clock, random, screen, networ
   jobs.kept(spawn watched(id))
 }
 
-function start(task: shellTaskState.LocalShellTaskState): int uses files, shell, secrets fails shell.NotStarted {
-  if (task.launch.pump) {
+function start(task: shellTaskState.LocalShellTaskState, launch: shellExec.Launch): int uses files, shell, secrets fails shell.NotStarted {
+  if (launch.pump) {
     files.append(task.outputFile, "") catch {}
   }
-  return readyShell.start(task.launch, task.confined, subprocessEnv.handedOnSecrets("window", false))
+  return readyShell.start(launch, task.confined, subprocessEnv.handedOnSecrets("window", false))
 }
 
-function startedPlainly(task: shellTaskState.LocalShellTaskState): int uses files, shell, secrets {
-  if (task.launch.plain == null || !readyShell.reads(task.launch.kind) || !shellExec.unread(task.markFile)) {
+function startedPlainly(task: shellTaskState.LocalShellTaskState, launch: shellExec.Launch): int uses files, shell, secrets {
+  if (launch.plain == null || !readyShell.reads(launch.kind) || !shellExec.unread(task.markFile)) {
     return -1
   }
   readyShell.didNotRead()
-  return start(task) catch {
+  return start(task, launch) catch {
     return -1
   }
 }
@@ -63,7 +63,8 @@ function toldOfCut(task: shellTaskState.LocalShellTaskState) uses files, clock, 
 
 function watched(id: string): int uses files, shell, clock, random, screen, network, secrets {
   const task = shellTaskState.look(id)
-  if (task == null) {
+  const launch = task?.launch
+  if (task == null || launch == null) {
     return 0
   }
   if (task.stop != "" || crew.halted(task.seat)) {
@@ -71,9 +72,8 @@ function watched(id: string): int uses files, shell, clock, random, screen, netw
     return 0
   }
   let child = -1
-  const launch = task.launch
   try {
-    child = start(task)
+    child = start(task, launch)
   } catch (e: shell.NotStarted) {
     shellTaskState.settle(id, 1, "unstarted", clock.now())
     return 0
@@ -118,7 +118,7 @@ function watched(id: string): int uses files, shell, clock, random, screen, netw
     } catch (e: shell.Closed) {
       code = 1
     }
-    const plainly = code == -1 ? -1 : startedPlainly(task)
+    const plainly = code == -1 ? -1 : startedPlainly(task, launch)
     if (plainly != -1) {
       child = plainly
       code = -1
@@ -145,6 +145,7 @@ function watched(id: string): int uses files, shell, clock, random, screen, netw
   const settled = shellTaskState.settle(id, code, killedBy, clock.now())
   readyShell.follows(launch.kind, launch.ahead, task.confined, subprocessEnv.handedOnSecrets("window", false))
   if (settled != null && settled.backgrounded) {
+    crewFollows.taskOver(id)
     if (task.seat == "") {
       hostAskLiveness.tick(true)
     } else {

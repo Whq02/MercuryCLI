@@ -151,7 +151,7 @@ function completeBranchSession(branchTranscriptPath: string): int uses files, sh
   if (owed.length == 0) {
     return 0
   }
-  let tail = transcriptsWriter.tailOf(branchTranscriptPath)
+  let tail = transcriptsWriter.tailOf(branchTranscriptPath) catch { return 0 }
   for (const entry of owed) {
     let stamped = entry
     stamped.set("sessionId", branchSessionId)

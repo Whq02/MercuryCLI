@@ -1,0 +1,448 @@
+const CREW_LOOK_MS = 100
+const WORK_LOOK_MS = 500
+const ENDS_WITHIN_MS = interruptArm.CREW_LAST_WORDS_MS + serviceManager.STOP_WAIT_MS + serviceManager.KILL_WAIT_MS
+const STILL_THERE = "ends its step in the version before"
+const AT_ONCE = 4
+
+let hosts: crewFollows.Behind[] = []
+let behind: Map<string, int> = new Map()
+let shown: Map<string, crew.SeatMeta> = new Map()
+let at = ""
+let following = false
+let ending = false
+let ticket = 0
+
+door function found(record: string, listed: crewFollows.Behind[]) {
+  at = record
+  hosts = listed
+}
+
+door function recordNow(): string {
+  return at
+}
+
+door function hostsNow(): crewFollows.Behind[] {
+  return hosts
+}
+
+door function heardTo(pid: int, end: int) {
+  hosts = hosts.map(one => one.pid == pid ? { ...one, heard: end } : one)
+}
+
+door function over(pid: int) {
+  hosts = hosts.filter(one => one.pid != pid)
+}
+
+door function worksThere(agent: string, pid: int) {
+  behind.set(agent, pid)
+}
+
+door function agentsBehind(): string[] {
+  return [...behind.keys()]
+}
+
+door function agentsAt(pid: int): string[] {
+  return [...behind.keys()].filter(agent => behind.get(agent) == pid)
+}
+
+door function hostOf(agent: string): int | null {
+  return behind.get(agent)
+}
+
+door function cameOver(agent: string): bool {
+  return behind.delete(agent)
+}
+
+door function shownAs(agent: string, meta: crew.SeatMeta) {
+  shown.set(agent, meta)
+}
+
+door function takeShown(agent: string): crew.SeatMeta | null {
+  const meta = shown.get(agent)
+  shown.delete(agent)
+  return meta
+}
+
+door function begins(): bool {
+  if (following || hosts.length == 0) {
+    return false
+  }
+  following = true
+  return true
+}
+
+door function followed() {
+  following = false
+  if (ticket != 0) jobs.wake(ticket)
+}
+
+door function endsAll(): int {
+  ending = true
+  if (ticket != 0) jobs.wake(ticket)
+  ticket = following ? jobs.signal() : 0
+  return ticket
+}
+
+door function rest(): int {
+  if (ending) {
+    return 0
+  }
+  ticket = jobs.signal()
+  return ticket
+}
+
+function lives(one: crewFollows.Behind): bool uses files, shell {
+  return pidAlive.pidAlive(one.pid) && (one.born == "" || ownerWatch.getProcessStartToken(one.pid) == one.born)
+}
+
+function standing(): crewFollows.Behind[] {
+  return hostsNow().map(one => ({ ...one, agents: agentsAt(one.pid) }))
+}
+
+function keeps() uses files, shell, clock, random, screen {
+  const path = crewFollows.behindPathOf(recordNow())
+  files.write(path, json.stringify(standing())) catch (e: files.NotFound | files.Denied) {
+    debugLog.logForDebugging(`[runner] ${path} was not written: ${e}`, "warn")
+  }
+}
+
+function newsOf(one: crewFollows.Behind): recordLines.Line[] uses files, clock {
+  return crewFollows.linesSince(crewFollows.newsPathOf(recordNow(), one.pid), one.heard)
+}
+
+function brings(record: string) uses files, shell, screen, clock, random {
+  const text = files.read(crewFollows.behindPathOf(record)) catch {
+    return
+  }
+  const listed = json.parse<crewFollows.Behind[]>(text) catch {
+    return
+  }
+  found(record, listed)
+  for (const one of listed) {
+    heardTo(one.pid, toTheRecord(one, false))
+  }
+}
+
+function toTheRecord(one: crewFollows.Behind, whole: bool): int uses files, shell, screen, clock, random {
+  let heard = one.heard
+  for (const line of newsOf(one)) {
+    const kind = wirecore.text(wirecore.parse(line.text), "kind")
+    if (kind == crewFollows.TASK_OVER && !whole) {
+      return heard
+    }
+    if (kind != "" && kind != crewFollows.TASK_OVER && !transcriptsWriter.keep(recordNow(), line.text) && !whole) {
+      return heard
+    }
+    heard = line.end
+  }
+  return heard
+}
+
+function takes(live: runnerPorts.Live) uses files, shell, screen, network, clock, random, secrets {
+  const standingNow = hostsNow().filter(lives)
+  if (standingNow.length == 0) {
+    return
+  }
+  scratchpad.takenOver()
+  const metas = crew.seatMetas(live.record)
+  for (const one of standingNow) {
+    for (const task of one.tasks) {
+      shellTaskState.enrol({
+        ...task, kind: "bash", confined: false, markFile: "", status: "running", backgrounded: true, listed: true, notified: false, endTime: 0, code: 0, timeout: 0, capAt: null, stop: "", killedBy: "", verifyCwd: "", verificationStart: null, recorded: true, elsewhere: one.pid
+      })
+    }
+    for (const service of one.services) {
+      serviceManager.own(serviceManager.childKey(service.cwd, service.name), service)
+    }
+    for (const agent of one.agents) {
+      const meta = metas.find(each => each.agentId == agent)
+      if (meta == null) {
+        continue
+      }
+      worksThere(agent, one.pid)
+      governor.reserveTurn(meta.name, crew.mostAtWork(meta.selector))
+      shows(live, meta)
+    }
+  }
+  keeps()
+}
+
+function shows(live: runnerPorts.Live, meta: crew.SeatMeta) uses files, shell, screen, network, clock, random, secrets {
+  const name = resumeCrewmateCall.restoreSeat(live.record, meta, live.allowed, true) ?? resumeCrewmateCall.restoreSeat(live.record, meta, live.allowed)
+  if (name == null) {
+    return
+  }
+  crew.claimed(name)
+  crew.standsAs(name, "running")
+  leaseDoor.began(meta.agentId)
+  chat.crewed(crew.change(name, { state: "running", doing: STILL_THERE, since: meta.launchedAt, ended: 0, tokens: meta.contextTokens ?? 0, input: meta.inputTokens ?? 0, output: meta.outputTokens ?? 0, spent: meta.spentTokens ?? 0 }))
+  const now = crew.seatMetaNow(name)
+  if (now == null) {
+    return
+  }
+  shownAs(meta.agentId, now)
+}
+
+door function followsAll(live: runnerPorts.Live) uses files, shell, screen, network, clock, random, secrets {
+  if (begins()) {
+    jobs.kept(spawn follows(live))
+  }
+}
+
+function follows(live: runnerPorts.Live): int uses files, shell, screen, network, clock, random, secrets {
+  try {
+    while (hostsNow().length > 0 && !runnerPorts.state().inputClosed) {
+      const next = rest()
+      if (next == 0) {
+        return 0
+      }
+      for (const one of hostsNow()) {
+        looks(live, one)
+      }
+      pace.within(next, agentsBehind().length > 0 ? CREW_LOOK_MS : WORK_LOOK_MS, "a crewmate ends its step in the version before")
+    }
+  } finally {
+    followed()
+  }
+  return 0
+}
+
+type Step = { agent: string, meta: crew.SeatMeta | null }
+
+function looks(live: runnerPorts.Live, one: crewFollows.Behind) uses files, shell, screen, network, clock, random, secrets {
+  const stands = lives(one)
+  const steps: Step[] = agentsAt(one.pid).map(agent => ({ agent, meta: metaOf(live.record, crew.seatOf(agent)) }))
+  const lines = newsOf(one)
+  for (const line of lines) {
+    takesNote(live, line.text)
+    heardTo(one.pid, line.end)
+  }
+  const coming = steps.map(step => comingOver(live, step, stands)).filter(meta => meta != null)
+  if (lines.length > 0 || coming.length > 0) {
+    keeps()
+  }
+  for (let i = 0; i < coming.length; i += AT_ONCE) {
+    const starts = coming.slice(i, i + AT_ONCE).map(meta => spawn goesOn(live, meta))
+    for (const start of starts) {
+      await start catch (e: Fault) {
+        chatReturns.leftOut(live.record, e)
+      }
+    }
+  }
+  if (!stands && agentsAt(one.pid).length == 0) {
+    endsWithIt(live, one)
+    forgets(one)
+  }
+}
+
+function takesNote(live: runnerPorts.Live, note: string) uses files, shell, screen, network, clock, random, secrets {
+  const fields = wirecore.parse(note)
+  const kind = wirecore.text(fields, "kind")
+  const now = clock.now()
+  if (kind == crewFollows.TASK_OVER) {
+    const id = wirecore.text(fields, "id")
+    const stop = wirecore.text(fields, "stop")
+    shellTaskState.settle(id, wirecore.number(fields, "code"), stop, wirecore.number(fields, "at"))
+    if (shellTaskState.endsUnsaid(stop)) shellTaskState.notify(id)
+    return
+  }
+  if (kind == "queue") {
+    const thing = wirecore.text(fields, "operation") == "enqueue" ? queueRow.handedOver(fields) : null
+    if (thing != null) {
+      tells(live, thing, now)
+      return
+    }
+    commandQueue.remove([wirecore.text(fields, "commandUuid")], now)
+  } else if (kind == "fileHistory") {
+    fileHistory.joined(wirecore.at(fields, "snapshot"))
+  } else if (kind == "spend") {
+    usageRollup.spentThere(wirecore.at(fields, "reply"))
+  }
+  if (kind != "") transcriptsWriter.keep(live.record, note)
+}
+
+function tells(live: runnerPorts.Live, thing: queueRow.Thing, now: int) uses files, shell, screen, network, clock, random, secrets {
+  const value = thing.value
+  const said = value.text
+  for (const id of value.kind == "notice" ? value.ends ?? [] : []) {
+    shellTaskState.notify(id)
+  }
+  const ended = queueRow.crewEnd(said)
+  const name = ended == null ? "" : crew.seatOf(ended.agentId)
+  const meta = name == "" ? null : metaOf(live.record, name)
+  if (meta != null && !meta.running) {
+    ends(live, meta, now)
+    boardSeam.settled(meta.agentId, name, meta.status, text.extractTag(said, "result") ?? "", meta.description)
+    boardSeam.saved()
+  }
+  commandQueue.takes(thing, now)
+}
+
+function metaOf(record: string, name: string): crew.SeatMeta | null uses files {
+  const text = files.read(crew.seatMetaFile(record, name)) catch {
+    return null
+  }
+  return json.parse<crew.SeatMeta>(text) catch {
+    return null
+  }
+}
+
+function ends(live: runnerPorts.Live, meta: crew.SeatMeta, now: int) uses files, shell, screen, network, clock, random, secrets {
+  if (!comes(live, meta.agentId, meta.name)) {
+    return
+  }
+  governor.leaveReserved(meta.name)
+  takeShown(meta.agentId)
+  leaseDoor.finished(meta.agentId, meta.status == "stopped")
+  const state: "ended" | "failed" | "stopped" = meta.status == "completed" ? "ended" : meta.status == "failed" ? "failed" : "stopped"
+  chat.crewed(crew.change(meta.name, { state, doing: "", wait: "", ended: meta.endedAt ?? now, tokens: meta.contextTokens ?? 0, input: meta.inputTokens ?? 0, output: meta.outputTokens ?? 0, spent: meta.spentTokens ?? 0 }))
+  crew.standsAs(meta.name, meta.status)
+  crewmateLifecycle.restore(live.record, meta.name)
+  crewmateLifecycle.lookForStandstill()
+}
+
+function comes(live: runnerPorts.Live, agent: string, name: string): bool uses files, shell, screen, clock, random, secrets {
+  if (!cameOver(agent)) {
+    return false
+  }
+  crew.drop(name)
+  usageRollup.countsLate(crewmateTranscriptReader.crewmateTranscriptFileIn(live.record, name))
+  keeps()
+  return true
+}
+
+function comingOver(live: runnerPorts.Live, step: Step, stands: bool): crew.SeatMeta | null uses files, shell, screen, network, clock, random, secrets {
+  const { agent, meta } = step
+  const name = crew.seatOf(agent)
+  if (meta == null) {
+    if (!stands) comes(live, agent, name)
+    return null
+  }
+  if (!meta.running) {
+    ends(live, meta, clock.now())
+    return null
+  }
+  if (meta.left == null && stands || pauseGate.holds(name)) {
+    return null
+  }
+  const wanted = changedHere(meta)
+  if (!cameOver(agent)) {
+    return null
+  }
+  crew.drop(name)
+  return wanted
+}
+
+function goesOn(live: runnerPorts.Live, meta: crew.SeatMeta): int uses files, shell, screen, network, clock, random, secrets {
+  const name = meta.name
+  usageRollup.countsLate(crewmateTranscriptReader.crewmateTranscriptFileIn(live.record, name))
+  const note = meta.left == null ? restartCarry.CREWMATE_RELAUNCH_NOTE : restartCarry.movedNote(live.record, name)
+  const words = meta.unbegun == null ? commandQueue.takeSeatTurn(name, true, clock.now()) : null
+  if (!restartCarry.relaunch(live.record, meta, live.allowed, words == null ? note : `${note}\n\n${words.text}`)) {
+    governor.leaveReserved(name)
+    crewmateTask.enqueueCrewmateReceiptRow(meta.agentId, `Crewmate "${meta.description}" could not be resumed automatically — ${prompts.RESUME_DOOR}`, "failed")
+  } else if (crew.queuedFor(name)) {
+    crew.cut(name)
+  }
+  return 0
+}
+
+function changedHere(meta: crew.SeatMeta): crew.SeatMeta {
+  const was = takeShown(meta.agentId)
+  const now = crew.seatMetaNow(meta.name)
+  if (was == null || now == null) {
+    return meta
+  }
+  const tuned = now.selector != was.selector || now.effort != was.effort || now.effortChosen != was.effortChosen
+  return {
+    ...meta, folder: now.folder != was.folder ? now.folder : meta.folder, compactOnResume: now.compactOnResume == true ? true : meta.compactOnResume,
+    selector: tuned ? now.selector : meta.selector, effort: tuned ? now.effort : meta.effort, effortChosen: tuned ? now.effortChosen : meta.effortChosen
+  }
+}
+
+function endsWithIt(live: runnerPorts.Live, one: crewFollows.Behind) uses files, shell, screen, clock, random, secrets {
+  const lost = shellTaskState.all().filter(task => task.elsewhere == one.pid && !task.notified)
+  if (lost.length == 0) {
+    return
+  }
+  for (const task of lost) {
+    shellTaskState.forget(task.id)
+  }
+  const liveIds = shellTaskState.all().map(task => task.id).concat(commandQueue.endsWaiting())
+  watchReceipts.tellOnResume(transcriptReader.past(live.record).history, liveIds, "crash", taskLaunchLedger.reconcileTaskLaunchesOnResume(live.sessionId, liveIds).unheard)
+}
+
+function forgets(one: crewFollows.Behind) uses files, shell, clock, random, screen {
+  const record = recordNow()
+  over(one.pid)
+  removes(crewFollows.newsPathOf(record, one.pid))
+  removes(crewFollows.asksPathOf(record, one.pid))
+  if (hostsNow().length > 0) {
+    keeps()
+  } else {
+    removes(crewFollows.behindPathOf(record))
+  }
+}
+
+function removes(path: string) uses files, shell, clock, random, screen {
+  try {
+    files.remove(path)
+  } catch (e: files.NotFound) {
+    return
+  } catch (e: files.Denied) {
+    debugLog.logForDebugging(`[runner] ${path} could not be removed: ${e.code}`, "warn")
+  }
+}
+
+function asks(host: int, ask: crewFollows.Ask): bool uses files {
+  files.append(crewFollows.asksPathOf(recordNow(), host), `${json.stringify(ask)}\n`) catch {
+    return false
+  }
+  return true
+}
+
+function asksOf(agent: string, ask: crewFollows.Ask): bool uses files {
+  const host = hostOf(agent)
+  return host != null && asks(host, ask)
+}
+
+function leaves(): crewFollows.Behind[] uses files, shell, clock {
+  const last = endsAll()
+  if (last != 0) {
+    clock.wait(last, clock.NO_DEADLINE)
+  }
+  const still = standing().filter(lives)
+  for (const agent of agentsBehind()) {
+    crew.drop(crew.seatOf(agent))
+  }
+  return still
+}
+
+function closes() uses files, shell, screen, clock, random {
+  const still = leaves()
+  if (hostsNow().length == 0) {
+    return
+  }
+  const words = hostCut.hostCutWords(watchBuildBehind.concourseWorker()) ?? turnCut.DAEMON_ENDED.words
+  for (const one of still) {
+    asks(one.pid, { closes: words })
+  }
+  const until = clock.awake() + ENDS_WITHIN_MS
+  while (still.some(lives) && clock.awake() < until) {
+    pace.beat(50, "the version before ends what it still did for this chat")
+  }
+  for (const one of still.filter(lives)) {
+    processGroup.endProcessTree(one.pid, "SIGKILL")
+  }
+  for (const agent of agentsBehind()) {
+    const meta = metaOf(recordNow(), crew.seatOf(agent))
+    if (meta == null || !meta.running) {
+      continue
+    }
+    crew.leftSeatMeta(recordNow(), meta, words)
+  }
+  for (const one of hostsNow()) {
+    toTheRecord(one, true)
+    forgets(one)
+  }
+}

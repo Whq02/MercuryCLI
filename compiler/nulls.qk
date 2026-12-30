@@ -2,34 +2,28 @@ const SPAN = 2147483648
 const MASKS = 2147483648
 
 function tested(t: schema.Tree, mut s: schema.Scope, subject: int) {
-  if (key(t, s, subject) == -1) {
-    return
-  }
-  let step = subject
-  while (member(t, step)) {
-    const path = key(t, s, step)
-    narrow(t, s, path, declared(t, step))
-    step = t.nodes[step].kids[0]
-  }
-  const decl = key(t, s, step)
-  narrow(t, s, decl, t.nodes[decl].ty)
+  present(t, s, subject, false)
 }
 
 function matched(t: schema.Tree, mut s: schema.Scope, subject: int) {
-  if (key(t, s, subject) == -1) {
-    return
-  }
+  present(t, s, subject, true)
+}
+
+function present(t: schema.Tree, mut s: schema.Scope, subject: int, keep: bool) {
+  const decl = root(t, s, subject)
+  if (decl < 0) { return }
   let step = subject
   while (member(t, step)) {
-    const path = key(t, s, step)
-    if (!s.narrow.has(path)) {
-      narrow(t, s, path, declared(t, step))
+    const ty = declared(t, step)
+    if (t.forms[ty] == typekey.OPTIONAL) {
+      const key = path(decl, first(t, s.fn, step))
+      if (!keep || !s.narrow.has(key)) { s.narrow.set(key, typekey.base(t, ty)) }
     }
     step = t.nodes[step].kids[0]
   }
-  const decl = key(t, s, step)
-  if (!s.narrow.has(decl)) {
-    narrow(t, s, decl, t.nodes[decl].ty)
+  const ty = t.nodes[decl].ty
+  if (t.forms[ty] == typekey.OPTIONAL && (!keep || !s.narrow.has(decl))) {
+    s.narrow.set(decl, typekey.base(t, ty))
   }
 }
 
@@ -59,7 +53,9 @@ function declared(t: schema.Tree, id: int): int {
 }
 
 function sure(t: schema.Tree, s: schema.Scope, id: int, ty: int): bool {
-  const held = t.forms[ty] != typekey.OPTIONAL ? ty : s.narrow.get(key(t, s, id))
+  if (t.forms[ty] != typekey.OPTIONAL) { return true }
+  if (s.narrow.size == 0) { return false }
+  const held = s.narrow.get(key(t, s, id))
   return held != null && t.forms[held] != typekey.OPTIONAL
 }
 
@@ -68,7 +64,7 @@ function unsure(t: schema.Tree, s: schema.Scope, given: int, ty: int, step: stri
   const id = decl >= 0 && t.nodes[decl].tag == tag.CONST_DECL && t.nodes[decl].kids[1] >= 0 ? t.nodes[decl].kids[1] : given
   const named = measures.spelled(t, id, 0)
   const x = named.indexOf("…") < 0 ? named : ""
-  const tested = key(t, s, id) != -1 && x != ""
+  const tested = root(t, s, id) != -1 && x != ""
   const other = instead == "" || x == "" || changes && !tested ? "" : `; or ${instead} ${x}${step.startsWith("[") ? "?." : "?"}${step}`
   const why = `${t.types[ty]} can be null here${other}`
   if (tested) {
@@ -79,8 +75,11 @@ function unsure(t: schema.Tree, s: schema.Scope, given: int, ty: int, step: stri
 }
 
 function lends(t: schema.Tree, s: schema.Scope, arg: int, given: int, wanted: int): bool {
+  if (given != t.nulls[wanted] || typekey.scalar(wanted) || s.narrow.size == 0) {
+    return false
+  }
   const narrowed = s.narrow.get(t.nodes[arg].tag == tag.NAME ? t.nodes[arg].ref : key(t, s, arg))
-  return given == t.nulls[wanted] && !typekey.scalar(wanted) && narrowed != null && narrowed == wanted
+  return narrowed != null && narrowed == wanted
 }
 
 function assigned(t: schema.Tree, mut s: schema.Scope, destination: int, ty: int, present: bool) {
@@ -106,6 +105,9 @@ function forget(mut s: schema.Scope, decl: int) {
 }
 
 function loosen(t: schema.Tree, mut s: schema.Scope, destination: int) {
+  if (s.narrow.size == 0) {
+    return
+  }
   let step = destination
   while (member(t, step)) {
     step = t.nodes[step].kids[0]
@@ -126,7 +128,7 @@ function loosen(t: schema.Tree, mut s: schema.Scope, destination: int) {
   }
 }
 
-function key(t: schema.Tree, s: schema.Scope, id: int): int {
+function root(t: schema.Tree, s: schema.Scope, id: int): int {
   let step = id
   while (member(t, step)) {
     const field = t.nodes[step].ref
@@ -137,11 +139,12 @@ function key(t: schema.Tree, s: schema.Scope, id: int): int {
   }
   const own = t.nodes[step].tag == tag.NAME ? scopes.local(t, s, ast.key(t, step)) : -1
   const set = own < 0 && t.nodes[step].tag == tag.NAME ? t.nodes[step].ref : -1
-  const decl = set >= 0 && t.nodes[set].tag == tag.GLOBAL ? set : own
-  if (decl < 0) {
-    return -1
-  }
-  return step == id ? decl : path(decl, first(t, s.fn, id))
+  return set >= 0 && t.nodes[set].tag == tag.GLOBAL ? set : own
+}
+
+function key(t: schema.Tree, s: schema.Scope, id: int): int {
+  const decl = root(t, s, id)
+  return decl < 0 || !member(t, id) ? decl : path(decl, first(t, s.fn, id))
 }
 
 function path(decl: int, node: int): int {
@@ -204,12 +207,6 @@ function paths(s: schema.Scope): bool {
     }
   }
   return false
-}
-
-function narrow(t: schema.Tree, mut s: schema.Scope, path: int, ty: int) {
-  if (t.forms[ty] == typekey.OPTIONAL) {
-    s.narrow.set(path, typekey.base(t, ty))
-  }
 }
 
 function member(t: schema.Tree, id: int): bool {

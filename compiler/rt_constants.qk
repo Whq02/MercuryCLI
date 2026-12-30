@@ -18,9 +18,9 @@ function fix(h: block, value: int): int {
   rt_list.push(h, pending, value)
   while (load(pending + layout.LENGTH) > 0) {
     const at = rt_list.pop(h, pending, 0)
-    const shape = at == 0 ? 0 : load(at + layout.SHAPE)
-    if (shape != 0 && load(at + layout.SHARED) >= 0) {
-      store(at + layout.SHARED, layout.PINNED)
+    const shape = at == 0 ? forms() : forms() + load32(at + layout.SHAPE)
+    if (shape != forms() && load32(at + layout.SHARED) >= 0) {
+      store32(at + layout.SHARED, layout.PINNED)
       const kind = load(shape)
       if (kind > 0) {
         for (let i = 0; i < kind; i += 1) {
@@ -30,6 +30,11 @@ function fix(h: block, value: int): int {
         }
       } else if (kind == layout.REFS_TAG) {
         each(h, pending, load(at + layout.DATA), load(at + layout.LENGTH))
+      } else if (kind == layout.ROWS_TAG) {
+        const count = load(shape + 8)
+        for (let k = 0; k < load(at + layout.LENGTH) * count; k += 1) {
+          if (load(shape + 24 + k % count * 16) != 0) { rt_list.push(h, pending, load(load(at + layout.DATA) + k * 8)) }
+        }
       } else if (kind == layout.MAP_INTS_TAG || kind == layout.MAP_REFS_TAG) {
         if (load(rt_map.settle(at) + layout.STRING_KEYS) != 0) {
           each(h, pending, load(at + layout.DATA), load(at + layout.LENGTH))

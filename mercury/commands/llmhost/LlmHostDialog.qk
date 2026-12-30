@@ -144,8 +144,12 @@ function published(props: MercuryModelPicker.Props, state: MercuryModelPicker.St
   return modelPickerFrame.useFramePublish(frame, MercuryModelPicker.lineAt(v.lines, v.i), v.headings, state.filterFocus, v.filtering)
 }
 
+function shownAs(question: llmHost.LlmHostQuestion): string {
+  return `${question.step}\n${question.title}`
+}
+
 door function asked(question: llmHost.LlmHostQuestion) {
-  const again = hosting.shown == `${question.step}\n${question.title}`
+  const again = hosting.shown == shownAs(question)
   const search = question.search
   const query = search == null ? "" : hosting.question?.search != null ? hosting.query : search.query
   const visible = visibleRows(question, query)
@@ -154,7 +158,7 @@ door function asked(question: llmHost.LlmHostQuestion) {
   const kept = (search != null && hosting.question?.search != null) || again ? visible.find(row => row.value == was) : null
   const initialRow = initial != null ? visible.find(row => row.value == initial) : null
   const first = search != null && query != "" ? visible.at(0) : null
-  hosting = { ...hosting, question, value: initial ?? "", query, chosen: (kept ?? initialRow ?? first)?.value, logOffset: question.tail == true && again ? hosting.logOffset : 0, answer: null, answered: false, shown: `${question.step}\n${question.title}` }
+  hosting = { ...hosting, question, value: initial ?? "", query, chosen: (kept ?? initialRow ?? first)?.value, logOffset: question.tail == true && again ? hosting.logOffset : 0, answer: null, answered: false, shown: shownAs(question) }
 }
 
 door function taken(): Taken {
@@ -300,8 +304,13 @@ function settledSearch(question: llmHost.LlmHostQuestion, query: string, typedAt
 }
 
 function ask(question: llmHost.LlmHostQuestion): string | null uses clock, screen, files, shell {
-  if (taken().stopped) {
+  const early = taken()
+  if (early.stopped) {
     return null
+  }
+  if (early.answered && current().shown == shownAs(question)) {
+    chat.repaint(clock.now())
+    return early.answer
   }
   asked(question)
   if (question.step == HuggingfaceConnect.STEP) {

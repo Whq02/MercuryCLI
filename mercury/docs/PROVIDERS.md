@@ -82,7 +82,8 @@ Mercury can also get a key from a command, for example from a password manager. 
 
 | Command | Result |
 | --- | --- |
-| `mercury auth login` | signs in to a Claude subscription in the browser |
+| `mercury auth login` | signs in to OpenAI with your ChatGPT account in the browser |
+| `mercury auth login anthropic` | asks for a Claude subscription or an Anthropic API key |
 | `mercury auth login openai` | asks for the type of sign-in: the browser, an API key or a code |
 | `mercury auth login groq` | asks for the key and hides it |
 | `mercury auth login groq --key KEY` | stores the key without a question, for a script |

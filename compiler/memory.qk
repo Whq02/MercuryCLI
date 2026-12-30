@@ -20,43 +20,47 @@ function held(t: schema.Tree, b: schema.Table, s: schema.Scope, id: int): int {
 }
 
 function check(mut t: schema.Tree, mut b: schema.Table) {
-  let any = false
+  let any = t.currentFiles.size > 0
   for (const root of t.roots) {
     any = any || t.nodes[root].tag == tag.MEMORY
   }
   if (!any) {
     return
   }
+  doors(t, b)
+  if (b.error == "") { retention.check(t, b) }
+  if (b.error == "") {
+    growth.mark(t, b)
+    growth.review(t, b)
+  }
+}
+
+function doors(mut t: schema.Tree, mut b: schema.Table) {
   let known: Map<int, Facts> = new Map()
   for (const root of t.roots) {
     if (t.nodes[root].tag == tag.FN && ast.isDoor(t, root) && b.error == "") {
       alone(t, b, root, known)
     }
   }
-  if (b.error == "") { retention.check(t, b) }
-  if (b.error == "") {
-    b.named = growth.reached(t, b)
-    b.error = arena growth.check(t, b)
-  }
 }
 
-function callable(t: schema.Tree, b: schema.Table, ty: int, mut seen: Map<int, bool>): bool {
+function holds(t: schema.Tree, b: schema.Table, ty: int, wanted: int, mut seen: Map<int, bool>): bool {
   if (ty == 0 || seen.has(ty)) {
     return false
   }
   seen.set(ty, true)
   const form = t.forms[ty]
-  if (form == typekey.FUNCTION) {
+  if (form == wanted) {
     return true
   }
   if (form == typekey.LIST) {
-    return callable(t, b, typekey.element(t, ty), seen)
+    return holds(t, b, typekey.element(t, ty), wanted, seen)
   }
   if (form == typekey.OPTIONAL) {
-    return callable(t, b, typekey.base(t, ty), seen)
+    return holds(t, b, typekey.base(t, ty), wanted, seen)
   }
   if (form == typekey.MAP) {
-    return callable(t, b, typekey.key(t, ty), seen) || callable(t, b, typekey.value(t, ty), seen)
+    return holds(t, b, typekey.key(t, ty), wanted, seen) || holds(t, b, typekey.value(t, ty), wanted, seen)
   }
   const decl = b.symbols.get(t.types[ty])
   if (form != typekey.NAMED || decl == null || t.nodes[decl].tag != tag.TYPE_DECL) {
@@ -64,7 +68,7 @@ function callable(t: schema.Tree, b: schema.Table, ty: int, mut seen: Map<int, b
   }
   for (const arm of ast.typeDeclArms(t, decl)) {
     for (const field of t.nodes[arm].kids) {
-      if (callable(t, b, t.nodes[field].ty, seen)) {
+      if (holds(t, b, t.nodes[field].ty, wanted, seen)) {
         return true
       }
     }
@@ -86,12 +90,21 @@ function alone(mut t: schema.Tree, mut b: schema.Table, door: int, mut known: Ma
   let seen: Map<int, bool> = new Map()
   for (let i = 0; i < own.calls.length && b.error == ""; i += 1) {
     const callee = own.calls[i]
+    if (freshcheck.retained(t, callee)) {
+      const start = t.nodes[t.nodes[callee].kids[3]].tok >> 3
+      const unit = syntax.unit(t, t.nodes[callee].tok)
+      if (t.currentFiles.has(unit) && freshcheck.mentioned(t.files[unit].text.slice(start - t.starts[unit], t.verified[start] - t.starts[unit]), "await")) {
+        receiptRows.reopen(t, b, unit)
+        b.tracing = true
+      }
+    }
     const found = reach(t, b, callee, own.names, seen, known)
     if (found >= 0) {
       const via = found == callee ? `${t.nodes[callee].text} ` : `${t.nodes[callee].text} reaches ${t.nodes[found].text}, which `
       const shared = common(t, b, found, own.names, known)
       const why = shared >= 0 ? `${via}names ${t.nodes[shared].text} too, and ${name} runs alone with it` : `${via}awaits, and ${name} names ${memory} and runs alone`
-      diag.reject(t, b, own.sites[i], `call ${t.nodes[callee].text} outside door function ${name}: ${why}`)
+      const helper = shared < 0 ? "" : `, or pass ${t.nodes[shared].text} to a mut parameter of a plain function`
+      diag.local(t, b, own.sites[i], `call ${t.nodes[callee].text} outside door function ${name}${helper}: ${why}`, found == callee)
     }
   }
 }

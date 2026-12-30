@@ -1,0 +1,239 @@
+const OPEN = -2
+const SEVERAL = -1
+
+const READS = [builtin.STRING, builtin.CHAR, builtin.CODES, builtin.FROM_POINT, builtin.PARSE, builtin.NUMBER, builtin.NUMERAL, builtin.NUMERIC, builtin.REAL, builtin.MAYBE_REAL, builtin.TO_REAL, builtin.TO_NUMBER, builtin.NAN, builtin.DECIMAL, builtin.SURE, builtin.ROUND, builtin.FLOOR, builtin.CEIL, builtin.TRUNC, builtin.BITS, builtin.OF, builtin.UMULH, builtin.SLICE, builtin.CODE, builtin.BYTES, builtin.CHAR_AT, builtin.STRING_AT, builtin.POINT, builtin.LOWER, builtin.UPPER, builtin.STARTS, builtin.ENDS, builtin.INDEX, builtin.LAST, builtin.INCLUDES, builtin.POSITION, builtin.CONTAINS, builtin.SAME_UNTIL, builtin.TRIM, builtin.TRIM_START, builtin.TRIM_END, builtin.SPLIT, builtin.JOIN, builtin.CONCAT, builtin.TIMES, builtin.REPEAT, builtin.RANGE, builtin.AT, builtin.GET, builtin.HAS, builtin.KEYS, builtin.VALUES, builtin.ENTRIES, builtin.OBJECT_KEYS, builtin.ARRAY_TEST, builtin.TYPEOF, builtin.MAP, builtin.FLATMAP, builtin.FILTER, builtin.REDUCE, builtin.FIND, builtin.FIND_INDEX, builtin.FIND_LAST, builtin.FIND_LAST_INDEX, builtin.SOME, builtin.EVERY, builtin.FOR_EACH]
+
+function choose(mut t: schema.Tree, b: schema.Table) {
+  if (t.orders.length == 0) { return }
+  let given: Map<int, int[]> = new Map()
+  let sorts: int[] = []
+  for (let id = 0; id < t.nodes.length; id += 1) {
+    const call = t.nodes[id]
+    if (call.tag != tag.CALL || call.kids.length < 2) { continue }
+    if (call.target == builtin.SORT) {
+      sorts.push(id)
+    } else if (call.ref >= 0 && t.nodes[call.ref].tag == tag.FN) {
+      const params = t.nodes[t.nodes[call.ref].kids[0]].kids
+      for (let i = 0; i < params.length && i + 1 < call.kids.length; i += 1) {
+        const param = params[i]
+        if (t.nodes[param].ty <= 0) { continue }
+        const kind = t.forms[typekey.base(t, t.nodes[param].ty)]
+        if (kind != typekey.FUNCTION && kind != typekey.NAMED) { continue }
+        if (!given.has(param)) { given.set(param, []) }
+        given[param].push(call.kids[i + 1])
+      }
+    }
+  }
+  for (const id of sorts) {
+    const arg = t.nodes[id].kids[1]
+    let seen: Map<int, string> = new Map()
+    let found: int[] = []
+    const all = sources(t, given, arg, [], seen, found) && found.length > 0
+    let runs = all ? found : alike(t, arg)
+    const still = quiet(t, b, given, runs, false) && all
+    let selected = still ? found[0] : OPEN
+    if (still) {
+      for (const arrow of found) { if (arrow != selected) { selected = SEVERAL } }
+    }
+    t.comparisons.set(arg, selected)
+    if (!still) { asBefore(t, b, id, runs) }
+  }
+}
+
+function asBefore(mut t: schema.Tree, b: schema.Table, id: int, runs: int[]) {
+  const list = emitbuiltin.held(t, id)
+  t.observed = true
+  if (flat.rows(t, list)) { t.boxedLists.set(list, true) }
+  for (const unit of runs) {
+    if (t.nodes[unit].tag != tag.ARROW) { continue }
+    t.isolated.set(unit, true)
+    for (const decl of closures.captures(t, b, unit)) { t.isolated.set(decl, true) }
+  }
+}
+
+function alike(t: schema.Tree, value: int): int[] {
+  const ty = typekey.base(t, t.nodes[value].ty)
+  let found: int[] = []
+  for (const arrow of t.arrows) {
+    if (closures.lifted(t, arrow) && typekey.base(t, t.nodes[arrow].ty) == ty) { found.push(arrow) }
+  }
+  return found
+}
+
+function sources(t: schema.Tree, given: Map<int, int[]>, id: int, path: string[], mut seen: Map<int, string>, mut found: int[]): bool {
+  if (id < 0) { return false }
+  const trail = path.join(".")
+  const asked = seen.get(id)
+  if (asked != null) { return asked == trail }
+  const node = t.nodes[id]
+  if (node.tag == tag.ARROW && path.length == 0 && closures.lifted(t, id)) {
+    found.push(id)
+    return true
+  }
+  seen.set(id, trail)
+  let visible = false
+  if (node.tag == tag.MEMBER && node.target == "" && node.ref >= 0 && t.nodes[node.ref].tag == tag.FIELD) {
+    let nested = path
+    nested.push(node.text)
+    visible = sources(t, given, node.kids[0], nested, seen, found)
+  } else if (node.tag == tag.RECORD_LIT && path.length > 0 && records.spread(t, node.kids) < 0) {
+    const entry = records.find(t, node.kids, path[path.length - 1])
+    if (entry >= 0) { visible = sources(t, given, t.nodes[entry].kids[0], path.slice(0, path.length - 1), seen, found) }
+  } else if ((node.tag == tag.NAME || node.tag == tag.MEMBER) && node.ref >= 0 && !t.written.has(node.ref)) {
+    const decl = t.nodes[node.ref]
+    if ((decl.tag == tag.LET_DECL || decl.tag == tag.CONST_DECL || decl.tag == tag.GLOBAL) && decl.kids.length == 2) {
+      visible = sources(t, given, decl.kids[1], path, seen, found)
+    } else if (decl.tag == tag.PARAM && given.has(node.ref)) {
+      visible = true
+      for (const arg of given[node.ref]) {
+        if (!sources(t, given, arg, path, seen, found)) { visible = false }
+      }
+    }
+  } else if (node.tag == tag.TERNARY) {
+    const yes = sources(t, given, node.kids[1], path, seen, found)
+    visible = sources(t, given, node.kids[2], path, seen, found) && yes
+  } else if (node.tag == tag.CALL && node.ref >= 0 && t.nodes[node.ref].tag == tag.FN) {
+    const body = t.nodes[node.ref].kids[3]
+    if (body >= 0 && t.nodes[body].kids.length == 1) {
+      const step = t.nodes[t.nodes[body].kids[0]]
+      if (step.tag == tag.RETURN_STMT) { visible = sources(t, given, step.kids[0], path, seen, found) }
+    }
+  }
+  seen.delete(id)
+  return visible
+}
+
+const COMPARE = 0
+const EARLY = 1
+const OBSERVE = 2
+const SUPPLIED = 3
+const FORMS = [tag.TYPE_NAME, tag.KIND_TYPE, tag.BLOCK, tag.LET_DECL, tag.CONST_DECL, tag.ASSIGN, tag.IF_STMT, tag.WHILE_STMT, tag.FOR_STMT, tag.SWITCH_STMT, tag.CASE_STMT, tag.BREAK_STMT, tag.CONTINUE_STMT, tag.RETURN_STMT, tag.CALL_STMT, tag.NAME, tag.INTEGER, tag.STRING_LIT, tag.BOOL_LIT, tag.NONE_LIT, tag.LIST_LIT, tag.RECORD_LIT, tag.ENTRY, tag.MAP_LIT, tag.TEMPLATE, tag.BINARY, tag.TERNARY, tag.MEMBER, tag.OPTIONAL_MEMBER, tag.INDEX, tag.CALL, tag.FAIL_STMT, tag.TRY_STMT, tag.CATCH, tag.MATCH, tag.MATCH_ARM, tag.FLOAT_LIT, tag.LIFT, tag.HOLE]
+const VALUES = [builtin.JSON_TOKEN, builtin.JSON_DYNAMIC, builtin.JSON_ROWS, builtin.JSON_PLAIN, builtin.INVALID_FROM, builtin.CIPHER, builtin.CIPHERS, builtin.DIGEST, builtin.ADLER, builtin.UNPACK, builtin.PIXELS, builtin.SCANNED, builtin.NEEDS, "#vow.broken"]
+
+function quiet(t: schema.Tree, b: schema.Table, given: Map<int, int[]>, mut runs: int[], early: bool): bool {
+  return checked(t, b, given, runs, early ? EARLY : COMPARE)
+}
+
+function direct(t: schema.Tree, b: schema.Table, unit: int, scope: int): bool {
+  let runs = [unit]
+  return checked(t, b, new Map(), runs, scope)
+}
+
+function checked(t: schema.Tree, b: schema.Table, given: Map<int, int[]>, mut runs: int[], scope: int): bool {
+  let queued: Map<int, bool> = new Map()
+  for (const unit of runs) { queued.set(unit, true) }
+  let still = true
+  for (let i = 0; i < runs.length; i += 1) {
+    const unit = runs[i]
+    const node = t.nodes[unit]
+    if (scope >= OBSERVE && node.tag == tag.FN) {
+      if (ast.isDoor(t, unit) || t.nodes[node.kids[2]].kids.length > 0) { return false }
+      if (scope == OBSERVE) {
+        for (const param of t.nodes[node.kids[0]].kids) {
+          if (t.nodes[param].tag != tag.PARAM) { return false }
+        }
+      }
+    }
+    const body = node.tag == tag.CALL ? unit : sortkeys.body(t, unit)
+    if (body < 0 || !local(t, b, given, unit, body, runs, queued, scope)) {
+      if (scope >= OBSERVE) { return false }
+      still = false
+    }
+  }
+  return still
+}
+
+function later(mut runs: int[], mut queued: Map<int, bool>, unit: int) {
+  if (!queued.has(unit)) {
+    queued.set(unit, true)
+    runs.push(unit)
+  }
+}
+
+function follow(t: schema.Tree, given: Map<int, int[]>, value: int, mut runs: int[], mut queued: Map<int, bool>): bool {
+  let seen: Map<int, string> = new Map()
+  let found: int[] = []
+  const all = sources(t, given, value, [], seen, found) && found.length > 0
+  for (const arrow of all ? found : alike(t, value)) { later(runs, queued, arrow) }
+  return all
+}
+
+function passed(t: schema.Tree, id: int): bool {
+  const node = t.nodes[id]
+  if (node.tag == tag.ARROW || node.ty <= 0 || t.forms[typekey.base(t, node.ty)] != typekey.FUNCTION) { return false }
+  return node.ref < 0 || t.nodes[node.ref].tag != tag.FN
+}
+
+function visible(t: schema.Tree, id: int): bool {
+  const node = t.nodes[id]
+  if (node.tag == tag.FOR_OF) { return node.ref < 0 }
+  if (node.tag == tag.UNARY) { return node.text == "!" || node.text == "-" || node.text == "+" || node.text == "~" || node.text == arenas.WORD && node.target == arenas.RUNTIME }
+  if (node.ty > 0) {
+    const form = t.forms[typekey.base(t, node.ty)]
+    if (form == typekey.FUNCTION || form == typekey.JOB) { return false }
+  }
+  return FORMS.indexOf(node.tag) >= 0
+}
+
+function destination(t: schema.Tree, b: schema.Table, unit: int, id: int, scope: int): bool {
+  const decl = emitcall.root(t, b, id)
+  if (decl < 0 || closures.captured(t, unit, decl)) { return false }
+  const kind = t.nodes[decl].tag
+  if (scope >= OBSERVE) { return kind == tag.LET_DECL || scope == SUPPLIED && kind == tag.MUT_PARAM }
+  return kind != tag.MUT_PARAM && kind != tag.MEMORY && kind != tag.GLOBAL
+}
+
+function local(t: schema.Tree, b: schema.Table, given: Map<int, int[]>, unit: int, id: int, mut runs: int[], mut queued: Map<int, bool>, scope: int): bool {
+  const node = t.nodes[id]
+  const closed = scope >= OBSERVE
+  let still = closed ? visible(t, id) : node.text != "await" && !(node.tag == tag.UNARY && (node.text == "spawn" || node.text == "arena")) && !(node.tag == tag.FOR_OF && node.ref >= 0)
+  if (node.tag == tag.CALL) {
+    if (node.target == closures.ARROW && (closed || !follow(t, given, node.kids[0], runs, queued))) { still = false }
+    for (let i = 1; i < node.kids.length; i += 1) {
+      if (node.kids[i] >= 0 && passed(t, node.kids[i]) && (closed || !follow(t, given, node.kids[i], runs, queued))) { still = false }
+    }
+  }
+  if ((node.tag == tag.NAME || node.tag == tag.MEMBER) && node.ref >= 0) {
+    const kind = t.nodes[node.ref].tag
+    if (kind == tag.GLOBAL || kind == tag.FN) { later(runs, queued, node.ref) }
+    if (scope != COMPARE && (kind == tag.MEMORY || scope == EARLY && kind == tag.MUT_PARAM || closures.shared(t, node.ref))) { still = false }
+  }
+  if (node.tag == tag.ASSIGN) {
+    if (!destination(t, b, unit, node.kids[0], scope)) { still = false }
+  } else if (node.tag == tag.CALL && node.target != closures.ARROW) {
+    if (node.ref >= 0 && t.nodes[node.ref].tag == tag.FN) {
+      if (closed) {
+        const params = t.nodes[t.nodes[node.ref].kids[0]].kids
+        if (node.kids.length != params.length + 1) { return false }
+        for (let i = 0; i < params.length; i += 1) {
+          if (t.nodes[params[i]].tag == tag.MUT_PARAM && (node.kids[i + 1] < 0 || !destination(t, b, unit, node.kids[i + 1], scope))) { return false }
+        }
+      }
+      later(runs, queued, node.ref)
+    } else if (node.ref >= 0) {
+      still = false
+    } else if (scope == SUPPLIED && builtin.changes(node.target)) {
+      const method = t.nodes[node.kids[0]]
+      if (method.tag != tag.MEMBER || !destination(t, b, unit, method.kids[0], scope)) { still = false }
+    } else if (READS.indexOf(node.target) < 0 && !(closed && VALUES.indexOf(node.target) >= 0)) {
+      still = false
+    }
+  }
+  if (closed && !still) { return false }
+  for (const kid of node.kids) {
+    if (kid < 0) { continue }
+    if (closed && t.nodes[kid].tag == tag.ARROW) {
+      if (node.tag != tag.CALL || node.ref >= 0 || READS.indexOf(node.target) < 0 && node.target != builtin.SORT) { return false }
+      later(runs, queued, kid)
+    } else if (!local(t, b, given, unit, kid, runs, queued, scope)) {
+      if (closed) { return false }
+      still = false
+    }
+  }
+  return still
+}
+
+function arrow(t: schema.Tree, argument: int): int {
+  const found = t.comparisons.get(argument)
+  return found == null ? OPEN : found
+}

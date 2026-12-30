@@ -84,6 +84,11 @@ door function isArmed(): bool {
   return armed
 }
 
+door function disarm() {
+  armed = false
+  movedSince = ""
+}
+
 door function sessionId(): string {
   return session
 }
@@ -736,6 +741,11 @@ door function settled(status: vocabulary.OutcomeStatus, error: json.Value, now: 
     held = []
     emitRow(rows, outcome)
   }
+  flight = null
+}
+
+door function withdrawn() {
+  hostAskLiveness.stop()
   flight = null
 }
 

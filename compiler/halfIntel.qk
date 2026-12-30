@@ -1,0 +1,272 @@
+const FRAME = 216
+const STRIDE = 3
+const OUTPUT = 5
+const DEST = 6
+const ROWS = 7
+const WEIGHT = 8
+const COLS = 12
+const PITCH = 13
+const END = 14
+const PREFETCH_LINES = 16
+
+function argument(mut a: schema.Code, reg: int, index: int) {
+  x64.move(a, 0x18b, reg, x64.RSP, FRAME + 8 * (8 - index))
+}
+
+function preserve(mut a: schema.Code, save: bool) {
+  let offset = 160
+  for (const reg of [STRIDE, OUTPUT, DEST, ROWS, COLS, PITCH, END]) {
+    x64.move(a, save ? 0x189 : 0x18b, reg, x64.RSP, offset)
+    offset += 8
+  }
+}
+
+function add(mut a: schema.Code, reg: int, n: int) {
+  x64.immediate(a, 0x83, 0, x64.cell(x64.REG, reg), n)
+}
+
+function compare(mut a: schema.Code, reg: int, n: int) {
+  x64.immediate(a, 0x83, 7, x64.cell(x64.REG, reg), n)
+}
+
+function supported(mut a: schema.Code, decline: int) {
+  argument(a, ROWS, 4)
+  argument(a, COLS, 5)
+  argument(a, STRIDE, 6)
+  for (const reg of [ROWS, COLS, STRIDE]) {
+    compare(a, reg, 0)
+    x64.rel(a, 0x18e0f, decline)
+  }
+  x64.pair(a, 0x1f7, 0, STRIDE)
+  x64.imm(a, 31, 4)
+  x64.rel(a, 0x1850f, decline)
+  x64.constant(a, x64.RAX, 1)
+  x64.out(a, 0x1a20f)
+  const avxHalfFmaOs = 0x38001000
+  x64.immediate(a, 0x83, 4, x64.cell(x64.REG, x64.RCX), avxHalfFmaOs)
+  compare(a, x64.RCX, avxHalfFmaOs)
+  x64.rel(a, 0x1850f, decline)
+  x64.constant(a, x64.RCX, 0)
+  x64.out(a, 0x1d0010f)
+  x64.immediate(a, 0x83, 4, x64.cell(x64.REG, x64.RAX), 6)
+  compare(a, x64.RAX, 6)
+  x64.rel(a, 0x1850f, decline)
+  argument(a, STRIDE, 6)
+  x64.pair(a, 0x103, STRIDE, STRIDE)
+}
+
+function vex(mut a: schema.Code, map: int, flags: int, op: int, reg: int, src: int, rm: int) {
+  a.stage.push(0xc4)
+  a.stage.push(0xe0 + map - ((reg >> 3) << 7) - ((rm >> 3) << 5))
+  a.stage.push(((15 - src) << 3) + flags)
+  a.stage.push(op)
+}
+
+function vector(mut a: schema.Code, map: int, flags: int, op: int, reg: int, src: int, rm: int) {
+  vex(a, map, flags, op, reg, src, rm)
+  a.stage.push(0xc0 + (reg & 7) * 8 + (rm & 7))
+}
+
+function floats(mut a: schema.Code, store: bool, flags: int, reg: int, base: int, offset: int) {
+  vex(a, 1, flags, store ? 0x11 : 0x10, reg, 0, base)
+  x64.memory(a, reg, base, offset)
+}
+
+function preserveVectors(mut a: schema.Code, save: bool) {
+  for (let reg = 6; reg < 16; reg += 1) {
+    floats(a, save, 0, reg, x64.RSP, (reg - 6) * 16)
+  }
+}
+
+function roundInputs(mut a: schema.Code) {
+  const loop = assembly.fresh(a, 1)
+  argument(a, x64.RAX, 1)
+  argument(a, x64.RCX, 7)
+  argument(a, x64.RDX, 6)
+  x64.pair(a, 0x1af0f, x64.RDX, ROWS)
+  assembly.place(a, loop)
+  floats(a, false, 4, 0, x64.RAX, 0)
+  vector(a, 3, 5, 0x1d, 0, 0, 0)
+  a.stage.push(0)
+  vector(a, 2, 5, 0x13, 0, 0, 0)
+  floats(a, true, 4, 0, x64.RCX, 0)
+  add(a, x64.RAX, 32)
+  add(a, x64.RCX, 32)
+  add(a, x64.RDX, -8)
+  x64.rel(a, 0x1850f, loop)
+}
+
+function widen(mut a: schema.Code, reg: int, base: int, offset: int) {
+  vex(a, 2, 5, 0x13, reg, 0, base)
+  x64.memory(a, reg, base, offset)
+}
+
+function reduce(mut a: schema.Code, first: int, count: int) {
+  for (let i = first; i < first + count; i += 1) {
+    vector(a, 3, 5, 0x19, i, 0, 15)
+    a.stage.push(1)
+    vector(a, 1, 0, 0x58, i, i, 15)
+  }
+  if (count == 4) {
+    vector(a, 1, 3, 0x7c, first, first, first + 1)
+    vector(a, 1, 3, 0x7c, first + 2, first + 2, first + 3)
+    vector(a, 1, 3, 0x7c, first, first, first + 2)
+  } else {
+    vector(a, 1, 3, 0x7c, first, first, first)
+    vector(a, 1, 3, 0x7c, first, first, first)
+  }
+  floats(a, true, count == 4 ? 0 : 2, first, DEST, 0)
+}
+
+function promptSum(mut a: schema.Code, first: int, count: int) {
+  for (let i = first; i < first + count; i += 1) {
+    vector(a, 1, 4, 0xc6, i, i, i)
+    a.stage.push(0xd8)
+  }
+  reduce(a, first, count)
+}
+
+function decode(mut a: schema.Code) {
+  const column = assembly.fresh(a, 1)
+  const chunk = assembly.fresh(a, 1)
+  x64.pair(a, 0x18b, DEST, OUTPUT)
+  assembly.place(a, column)
+  argument(a, x64.RAX, 7)
+  x64.pair(a, 0x18b, END, WEIGHT)
+  x64.pair(a, 0x103, END, STRIDE)
+  for (let i = 0; i < 4; i += 1) {
+    vector(a, 1, 4, 0x57, i, i, i)
+  }
+  assembly.place(a, chunk)
+  for (let i = 0; i < 4; i += 1) {
+    widen(a, 4 + i, WEIGHT, i * 16)
+    vex(a, 2, 5, 0xb8, i, 4 + i, x64.RAX)
+    x64.memory(a, i, x64.RAX, i * 32)
+  }
+  x64.move(a, 0x1180f, 1, WEIGHT, 64 * PREFETCH_LINES)
+  add(a, x64.RAX, 128)
+  add(a, WEIGHT, 64)
+  x64.pair(a, 0x13b, WEIGHT, END)
+  x64.rel(a, 0x1850f, chunk)
+  vector(a, 1, 4, 0x58, 0, 0, 2)
+  vector(a, 1, 4, 0x58, 1, 1, 3)
+  vector(a, 1, 4, 0x58, 0, 0, 1)
+  reduce(a, 0, 1)
+  add(a, DEST, 4)
+  add(a, COLS, -1)
+  x64.rel(a, 0x1850f, column)
+}
+
+function tile(mut a: schema.Code, rows: int, cols: int) {
+  const chunk = assembly.fresh(a, 1)
+  for (let i = 1; i < rows; i += 1) {
+    x64.pair(a, 0x18b, i, i - 1)
+    x64.pair(a, 0x103, i, STRIDE)
+    x64.pair(a, 0x103, i, STRIDE)
+  }
+  for (let j = 1; j < cols; j += 1) {
+    x64.pair(a, 0x18b, WEIGHT + j, WEIGHT + j - 1)
+    x64.pair(a, 0x103, WEIGHT + j, STRIDE)
+  }
+  for (let k = 0; k < rows * cols; k += 1) {
+    vector(a, 1, 4, 0x57, k, k, k)
+  }
+  assembly.place(a, chunk)
+  for (let i = 0; i < rows; i += 1) {
+    floats(a, false, 4, 12 + i, i, 0)
+    add(a, i, 32)
+  }
+  for (let j = 0; j < cols; j += 1) {
+    widen(a, 15, WEIGHT + j, 0)
+    for (let i = 0; i < rows; i += 1) {
+      vector(a, 2, 5, 0xb8, i * cols + j, 15, 12 + i)
+    }
+    add(a, WEIGHT + j, 16)
+  }
+  x64.pair(a, 0x13b, WEIGHT, END)
+  x64.rel(a, 0x1850f, chunk)
+  if (rows > 1) { x64.pair(a, 0x18b, x64.RAX, rows - 1) }
+  x64.pair(a, 0x12b, WEIGHT, STRIDE)
+  for (let i = 0; i < rows; i += 1) {
+    promptSum(a, i * cols, cols)
+    x64.pair(a, 0x103, DEST, PITCH)
+  }
+  add(a, ROWS, 0 - rows)
+}
+
+function prompt(mut a: schema.Code, cols: int) {
+  const columns = assembly.fresh(a, 1)
+  const triples = assembly.fresh(a, 1)
+  const tail = assembly.fresh(a, 1)
+  const single = assembly.fresh(a, 1)
+  const advance = assembly.fresh(a, 1)
+  assembly.place(a, columns)
+  x64.pair(a, 0x18b, END, WEIGHT)
+  x64.pair(a, 0x103, END, STRIDE)
+  x64.pair(a, 0x18b, DEST, OUTPUT)
+  argument(a, x64.RAX, 7)
+  argument(a, ROWS, 4)
+  assembly.place(a, triples)
+  compare(a, ROWS, 3)
+  x64.rel(a, 0x18c0f, tail)
+  tile(a, 3, cols)
+  x64.rel(a, 0x1850f, triples)
+  x64.rel(a, 0x1e9, advance)
+  assembly.place(a, tail)
+  compare(a, ROWS, 1)
+  x64.rel(a, 0x1840f, single)
+  tile(a, 2, cols)
+  x64.rel(a, 0x1e9, advance)
+  assembly.place(a, single)
+  tile(a, 1, cols)
+  assembly.place(a, advance)
+  for (let j = 0; j < cols; j += 1) {
+    x64.pair(a, 0x103, WEIGHT, STRIDE)
+  }
+  add(a, OUTPUT, 4 * cols)
+  add(a, COLS, 0 - cols)
+  compare(a, COLS, cols)
+  x64.rel(a, 0x18d0f, columns)
+}
+
+function emit(mut a: schema.Code) {
+  const decline = assembly.fresh(a, 1)
+  const batch = assembly.fresh(a, 1)
+  const tail = assembly.fresh(a, 1)
+  const done = assembly.fresh(a, 1)
+  const leave = assembly.fresh(a, 1)
+  x64.stack(a, 0 - FRAME)
+  preserve(a, true)
+  supported(a, decline)
+  preserveVectors(a, true)
+  roundInputs(a)
+  argument(a, WEIGHT, 2)
+  argument(a, OUTPUT, 3)
+  compare(a, ROWS, 1)
+  x64.rel(a, 0x1850f, batch)
+  decode(a)
+  x64.rel(a, 0x1e9, done)
+  assembly.place(a, batch)
+  x64.pair(a, 0x18b, PITCH, COLS)
+  x64.pair(a, 0x103, PITCH, PITCH)
+  x64.pair(a, 0x103, PITCH, PITCH)
+  compare(a, COLS, 4)
+  x64.rel(a, 0x18c0f, tail)
+  prompt(a, 4)
+  compare(a, COLS, 0)
+  x64.rel(a, 0x1840f, done)
+  assembly.place(a, tail)
+  prompt(a, 1)
+  assembly.place(a, done)
+  preserveVectors(a, false)
+  x64.out(a, 0x177f8c5)
+  x64.constant(a, x64.RAX, 1)
+  x64.rel(a, 0x1e9, leave)
+  assembly.place(a, decline)
+  x64.constant(a, x64.RAX, 0)
+  assembly.place(a, leave)
+  preserve(a, false)
+  x64.stack(a, FRAME)
+  x64.constant(a, x64.RDX, 0)
+  x64.out(a, 0x10040c2)
+}

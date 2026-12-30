@@ -976,6 +976,10 @@ door function notificationHandlerOf(p: int, method: string): NotificationHandler
   return s == null ? null : s.notificationHandlers.get(method)
 }
 
+door function answers(p: int, method: string): bool {
+  return peers.get(p)?.inFlight.values().some(entry => entry.method == method) == true
+}
+
 door function stillAsked(p: int, id: int): bool {
   const found = peers.get(p)
   if (found == null) {

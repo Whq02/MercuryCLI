@@ -1,0 +1,555 @@
+const CHANGED = 0x7fff03c7
+
+function copy(mut a: schema.Code) {
+  if (a.checked.has("") || a.checked.has("rt_bytes.copy")) { x64.out(a, 0x1d231) }
+  for (const step of [
+    0x11824448b48, 0x11024748b48, 0x108244c8b48, 0x101f98348, 0x1097f, 0x13175,
+    0x10e8a, 0x10888, 0x10018c2, 0x108f98348, 0x13e73, 0x104f98348,
+    0x10b7f, 0x11f7c, 0x1068b44, 0x1008944, 0x10018c2, 0x1068b44,
+    0x1fc0e4c8b44, 0x1008944, 0x1fc084c8944, 0x10018c2, 0x10018c2, 0x1068b4466,
+    0x1fe0e4c8b4466, 0x100894466, 0x1fe084c894466, 0x10018c2, 0x110f98348, 0x11377,
+    0x1068b4c, 0x1f80e4c8b4c, 0x100894c, 0x1f8084c894c, 0x10018c2, 0x120f98348,
+    0x11777, 0x1066f0ff3, 0x1f00e4c6f0ff3, 0x1007f0ff3, 0x1f0084c7f0ff3, 0x10018c2,
+    0x140f98348, 0x12d77, 0x1066f0ff3, 0x1104e6f0ff3, 0x1e00e546f0ff3, 0x1f00e5c6f0ff3,
+    0x1007f0ff3, 0x110487f0ff3, 0x1e008547f0ff3, 0x1f0085c7f0ff3, 0x10018c2, 0x1c78948,
+    0x1c08949, 0x1f02949, 0x100000100f98148
+  ]) { x64.out(a, step) }
+  const wide = assembly.fresh(a, 3)
+  x64.rel(a, 0x1830f, wide)
+  assembly.place(a, wide + 1)
+  for (const step of [
+    0x1c83949, 0x14273, 0x1f88948, 0x1f00e446f0ff3, 0x1f00f447f0ff3, 0x1e00e446f0ff3,
+    0x1e00f447f0ff3, 0x1d00e446f0ff3, 0x1d00f447f0ff3, 0x1c00e446f0ff3, 0x1c00f447f0ff3, 0x140e98348,
+    0x140f98348, 0x1c677, 0x1fffffee7e9
+  ]) { x64.out(a, step) }
+  copyNarrow(a)
+  assembly.place(a, wide)
+  x64avx.capabilities(a)
+  x64.out(a, 0x1d231)
+  x64.move(a, 0x18b, x64.RCX, x64.RSP, 8)
+  x64.out(a, 0x102f883)
+  x64.rel(a, 0x1820f, wide + 1)
+  x64.out(a, 0x1c83949)
+  x64.rel(a, 0x1830f, wide + 2)
+  for (const step of [
+    0x1f88948, 0x1066ffec5, 0x1204e6ffec5, 0x100000080e98148, 0x1600e546ffec5, 0x1600f547ffec5,
+    0x1400e546ffec5, 0x1400f547ffec5, 0x1200e546ffec5, 0x1200f547ffec5, 0x10e146ffec5, 0x10f147ffec5,
+    0x100000080e98148, 0x1c973, 0x140c18348, 0x11678, 0x1200e546ffec5, 0x1200f547ffec5,
+    0x10e146ffec5, 0x10f147ffec5, 0x1077ffec5, 0x1204f7ffec5, 0x177f8c5, 0x10018c2
+  ]) { x64.out(a, step) }
+  assembly.place(a, wide + 2)
+  copyWide(a)
+}
+
+function steps(mut a: schema.Code, size: int, width: int, copy: bool) {
+  for (let at = 0; at < size; at += width) {
+    if (copy) {
+      x64.out(a, width == 32 ? 0x16ffec5 : 0x16f0ff3)
+      x64.memory(a, 0, 6, at)
+    }
+    x64.out(a, width == 32 ? 0x17ffec5 : 0x17f0ff3)
+    x64.memory(a, 0, 7, at)
+  }
+}
+
+function copyNarrow(mut a: schema.Code) {
+  for (const step of [
+    0x10f048d4c, 0x1c00e4c6f0ff3, 0x1d00e546f0ff3, 0x1e00e5c6f0ff3, 0x1f00e646f0ff3,
+    0x100000080f98148, 0x16c72
+  ]) { x64.out(a, step) }
+  steps(a, 128, 16, true)
+  for (const step of [
+    0x100000080c68148, 0x100000080c78148, 0x100000080e98148, 0x100000080f98148, 0x19473, 0x140f98348, 0x13876
+  ]) { x64.out(a, step) }
+  steps(a, 64, 16, true)
+  for (const step of [
+    0x140c68348, 0x140c78348, 0x140e98348, 0x140f98348, 0x1c877, 0x1c0487f0f41f3,
+    0x1d0507f0f41f3, 0x1e0587f0f41f3, 0x1f0607f0f41f3, 0x11824448b48, 0x10018c2
+  ]) { x64.out(a, step) }
+}
+
+function copyWide(mut a: schema.Code) {
+  for (const step of [
+    0x10f048d4c, 0x1c00e4c6ffec5, 0x1e00e546ffec5, 0x100000400e98148, 0x100000201820f
+  ]) { x64.out(a, step) }
+  for (let at = 0; at < 1024; at += 64) {
+    x64.out(a, 0x16ffec5)
+    x64.memory(a, 3, 6, at)
+    x64.out(a, 0x16ffec5)
+    x64.memory(a, 4, 6, at + 32)
+    x64.out(a, 0x17ffec5)
+    x64.memory(a, 3, 7, at)
+    x64.out(a, 0x17ffec5)
+    x64.memory(a, 4, 7, at + 32)
+  }
+  for (const step of [
+    0x100000400c68148, 0x100000400c78148, 0x100000400e98148, 0x1fffffdff830f, 0x100000400c18148, 0x140f98348,
+    0x12476
+  ]) { x64.out(a, step) }
+  steps(a, 64, 32, true)
+  for (const step of [
+    0x140c68348, 0x140c78348, 0x140e98348, 0x140f98348, 0x1dc77, 0x1c0487f7ec1c4,
+    0x1e0507f7ec1c4, 0x177f8c5, 0x11824448b48, 0x10018c2
+  ]) { x64.out(a, step) }
+}
+
+function order(mut a: schema.Code) {
+  if (a.checked.has("") || a.checked.has("rt_text.compare")) { x64.out(a, 0x1d231) }
+  for (const step of [
+    0x11024748b48, 0x108247c8b48, 0x1fe3948, 0x17a74, 0x10046b60f | layout.TEXT << 24, 0x1004fb60f | layout.TEXT << 24,
+    0x1c82948, 0x16a75, 0x100468b48 | layout.LENGTH << 24, 0x1004f8b48 | layout.LENGTH << 24, 0x1c08949, 0x1c82948,
+    0x1c8420f49, 0x101f98348, 0x15276, 0x108f98348, 0x12f77, 0x1000e448b4c | layout.LENGTH << 32,
+    0x1000f44334c | layout.LENGTH << 32, 0x1f8c96b, 0x1e8d349, 0x1c0854d, 0x13774, 0x1c0bc0f4d,
+    0x103e8c149, 0x1000644b60f42 | layout.TEXT << 40, 0x100074cb60f42 | layout.TEXT << 40, 0x1c82948, 0x10010c2, 0x1c9ff48,
+    0x100c68348 | (layout.TEXT + 1) << 24, 0x100c78348 | (layout.TEXT + 1) << 24, 0x150, 0x156, 0x157, 0x151
+  ]) { x64.out(a, step) }
+  x64.rel(a, 0x1e8, assembly.named(a, "rt_bytes.compare"))
+  for (const step of [
+    0x15841, 0x1c08548, 0x1c0440f49, 0x10010c2, 0x1c031, 0x10010c2
+  ]) { x64.out(a, step) }
+}
+
+function compare(mut a: schema.Code) {
+  if (a.checked.has("") || a.checked.has("rt_bytes.compare")) { x64.out(a, 0x1d231) }
+  for (const step of [
+    0x11824748b48, 0x110247c8b48, 0x108244c8b48, 0x101f98348, 0x10e7f, 0x14e7c,
+    0x106b60f, 0x10fb60f, 0x1c82948, 0x10018c2, 0x104f98348, 0x11b74,
+    0x1227c, 0x108f98348, 0x13973, 0x1068b, 0x10733, 0x16575,
+    0x1fc0e448b, 0x1fc0f4433, 0x14a75, 0x10018c2, 0x1068b, 0x10733,
+    0x15275, 0x10018c2, 0x106b70f, 0x1073366, 0x14775, 0x1ff0e44b60f,
+    0x1ff0f4cb60f, 0x1c82948, 0x10018c2, 0x1c031, 0x10018c2, 0x110f98348,
+    0x14477, 0x1068b48, 0x1073348, 0x12475, 0x1f80e448b48, 0x1f80f443348,
+    0x10375, 0x10018c2, 0x104e98348, 0x104e98348, 0x1c0bc0f4c, 0x103e8c149,
+    0x1c80149, 0x108eb, 0x1c0bc0f4c, 0x103e8c149, 0x10604b60f42, 0x1070cb60f42,
+    0x1c82948, 0x10018c2, 0x100000080f98148, 0x1000000b8830f
+  ]) { x64.out(a, step) }
+  const narrow = assembly.fresh(a, 4)
+  assembly.place(a, narrow)
+  for (const step of [
+    0x120f98348, 0x14c72, 0x1066f0ff3, 0x10f6f0ff3, 0x1c1740f66, 0x1c0d70f66,
+    0x10000ffff35, 0x100000081850f, 0x110466f0ff3, 0x1104f6f0ff3, 0x1c1740f66, 0x1c0d70f66,
+    0x10000ffff35, 0x17175, 0x120c68348, 0x120c78348, 0x120e98348, 0x120f98348,
+    0x1ba73, 0x110f98348, 0x12376, 0x1066f0ff3, 0x10f6f0ff3, 0x1c1740f66,
+    0x1c0d70f66, 0x10000ffff35, 0x13975, 0x110c68348, 0x110c78348, 0x110e98348
+  ]) { x64.out(a, step) }
+  assembly.place(a, narrow + 3)
+  for (const step of [
+    0x1f00e446f0ff3, 0x1f00f4c6f0ff3, 0x1c1740f66, 0x1c0d70f66, 0x10000ffff35, 0x1ffffff12840f,
+    0x1c0bc0f44, 0x1f008448d4d, 0x1ffffff41e9, 0x1c0bc0f44, 0x1ffffff38e9, 0x1c0bc0f44,
+    0x110c08349, 0x1ffffff2be9
+  ]) { x64.out(a, step) }
+  common(a, narrow, 0, 128)
+  x64.out(a, 0x110f98348)
+  x64.rel(a, 0x1860f, narrow + 3)
+  x64.rel(a, 0x1e9, narrow)
+  assembly.place(a, narrow + 2)
+  x64.out(a, 0x177f8c5)
+  x64.rel(a, 0x1e9, narrow)
+}
+
+function common(mut a: schema.Code, narrow: int, offset: int, size: int) {
+  x64.out(a, 0x1c88949)
+  x64avx.capabilities(a)
+  x64.out(a, 0x1d231)
+  x64.out(a, 0x1c1894c)
+  x64.out(a, 0x103f883)
+  x64.rel(a, 0x1820f, narrow)
+  assembly.place(a, narrow + 1)
+  for (let at = offset; at < offset + size; at += 32) {
+    const reg = at == offset ? 0 : 1
+    x64.out(a, 0x16ffec5)
+    x64.memory(a, reg, 6, at)
+    x64.out(a, at == offset ? 0x1effdc5 : 0x1eff5c5)
+    x64.memory(a, reg, 7, at)
+    if (at != offset) { x64.out(a, 0x1c1ebfdc5) }
+  }
+  x64.out(a, 0x1c0177de2c4)
+  x64.rel(a, 0x1850f, narrow + 2)
+  x64.out(a, 0x1c68148)
+  x64.imm(a, size, 4)
+  x64.out(a, 0x1c78148)
+  x64.imm(a, size, 4)
+  x64.out(a, 0x1e98148)
+  x64.imm(a, size, 4)
+  x64.out(a, 0x1f98148)
+  x64.imm(a, size, 4)
+  x64.rel(a, 0x1830f, narrow + 1)
+  x64.out(a, 0x177f8c5)
+}
+
+function clear(mut a: schema.Code) {
+  if (a.checked.has("") || a.checked.has("rt_heap.clear")) { x64.out(a, 0x1d231) }
+  for (const step of [
+    0x11024448b48, 0x108244c8b48, 0x128f98348, 0x11d74, 0x1437f, 0x110f98348,
+    0x10874, 0x1237f, 0x108f98348, 0x10a7e, 0x10000000000c748, 0x10010c2,
+    0x10010c2, 0x1c0ef0f66, 0x1007f0ff3, 0x110407f0ff3, 0x10010c2, 0x1c9ff48,
+    0x1f8e18348, 0x1c0ef0f66, 0x1007f0ff3, 0x1f008447f0ff3, 0x10010c2, 0x1c9ff48,
+    0x1f8e18348, 0x1c0ef0f66, 0x140f98348, 0x11877, 0x1007f0ff3, 0x110407f0ff3,
+    0x1e008447f0ff3, 0x1f008447f0ff3, 0x10010c2, 0x100000200f98148
+  ]) { x64.out(a, step) }
+  const narrow = assembly.fresh(a, 1)
+  x64.rel(a, 0x1820f, narrow)
+  x64.out(a, 0x1c88949)
+  x64avx.capabilities(a)
+  x64.out(a, 0x1d231)
+  x64.out(a, 0x1c1894c)
+  x64.out(a, 0x102f883)
+  x64.move(a, 0x18b, x64.RAX, x64.RSP, 16)
+  x64.rel(a, 0x1820f, narrow)
+  clearLoop(a, 32)
+  assembly.place(a, narrow)
+  clearLoop(a, 16)
+}
+
+function clearLoop(mut a: schema.Code, width: int) {
+  const start = assembly.fresh(a, 4)
+  const size = width * 16
+  x64.out(a, 0x1c78948)
+  if (width == 32) { x64.out(a, 0x1c057fcc5) }
+  x64.out(a, 0x1e98148)
+  x64.imm(a, size, 4)
+  if (width == 16) { x64.rel(a, 0x1820f, start + 1) }
+  assembly.place(a, start)
+  steps(a, size, width, false)
+  x64.out(a, 0x1c78148)
+  x64.imm(a, size, 4)
+  x64.out(a, 0x1e98148)
+  x64.imm(a, size, 4)
+  x64.rel(a, 0x1830f, start)
+  assembly.place(a, start + 1)
+  x64.out(a, 0x1c18148)
+  x64.imm(a, size - 64, 4)
+  x64.rel(a, 0x18e0f, start + 3)
+  assembly.place(a, start + 2)
+  steps(a, 64, width, false)
+  x64.out(a, 0x140c78348)
+  x64.out(a, 0x140e98348)
+  x64.rel(a, 0x18f0f, start + 2)
+  assembly.place(a, start + 3)
+  x64.out(a, width == 32 ? 0x10f047ffec5 : 0x10f047f0ff3)
+  for (let at = width; at < 64; at += width) {
+    x64.out(a, width == 32 ? 0x10f447ffec5 : 0x10f447f0ff3)
+    a.stage.push(at)
+  }
+  if (width == 32) { x64.out(a, 0x177f8c5) }
+  x64.out(a, 0x10010c2)
+}
+
+const FIRST_BYTES = 32
+
+function find(mut a: schema.Code) {
+  if (a.checked.has("") || a.checked.has("rt_bytes.find")) { x64.out(a, 0x1d231) }
+  const start = assembly.fresh(a, 2)
+  for (const step of [0x12024748b48, 0x118244c8b48, 0x110247cb60f, 0x10824448b48, 0x1c12948, 0x1f98348]) { x64.out(a, step) }
+  a.stage.push(FIRST_BYTES)
+  x64.rel(a, 0x18c0f, start)
+  for (const step of [0x101010101ff69, 0x1c76e0f66, 0x100c0700f66]) { x64.out(a, step) }
+  for (let at = 0; at < FIRST_BYTES; at += 16) {
+    x64.out(a, at == 0 ? 0x1060c6f0ff3 : 0x1064c6f0ff3)
+    if (at != 0) { a.stage.push(at) }
+    for (const step of [0x1c8740f66, 0x1f9d70f66, 0x1ff85]) { x64.out(a, step) }
+    x64.out(a, at == 0 ? 0x10974 : 0x10d74)
+    if (at != 0) {
+      x64.out(a, 0x1c08348)
+      a.stage.push(at)
+    }
+    for (const step of [0x1ffbc0f, 0x1f80148, 0x10020c2]) { x64.out(a, step) }
+  }
+  x64.rel(a, 0x1e9, start + 1)
+  assembly.place(a, start)
+  for (const step of [
+    0x1c98548, 0x1227e,
+    0x1063c3840, 0x12374, 0x1c0ff48, 0x1c9ff48, 0x11474, 0x104f98348,
+    0x11873, 0x1063c3840, 0x10f74, 0x1c0ff48, 0x1c9ff48, 0x1f275,
+    0x1ffffffffc0c748, 0x10020c2, 0x101010101ff69, 0x1c76e0f66, 0x100c0700f66, 0x110f98348,
+    0x17473, 0x108f98348, 0x13273, 0x1060c6e0f66, 0x1c8740f66, 0x1f9d70f66,
+    0x10fe783, 0x1000000f3850f, 0x1fc08448d48, 0x1060c6e0f66, 0x1c8740f66, 0x1f9d70f66,
+    0x10fe783, 0x1ae74, 0x1000000d7e9, 0x1060c7e0ff3, 0x1c8740f66, 0x1f9d70f66,
+    0x1000000ffe781, 0x1000000be850f, 0x1f808448d48, 0x1060c7e0ff3, 0x1c8740f66, 0x1f9d70f66,
+    0x1000000ffe781, 0x1ffffff72840f, 0x10000009be9
+  ]) { x64.out(a, step) }
+  assembly.place(a, start + 1)
+  x64.out(a, 0x100000200f98148)
+  x64.out(a, 0x1000000c3830f)
+  const narrow = assembly.fresh(a, 1)
+  assembly.place(a, narrow)
+  for (const step of [
+    0x140f98348, 0x14972, 0x1060c6f0ff3, 0x1c8740f66, 0x11006546f0ff3, 0x1d0740f66,
+    0x120065c6f0ff3, 0x1d8740f66, 0x13006646f0ff3, 0x1e0740f66, 0x1e3eb0f66, 0x1e1eb0f66,
+    0x1e2eb0f66, 0x1fcd70f66, 0x1ff85, 0x15675, 0x140c08348, 0x140e98348,
+    0x140f98348, 0x1b773, 0x110f98348, 0x11f76, 0x1060c6f0ff3, 0x1c8740f66,
+    0x1f9d70f66, 0x1ff85, 0x12875, 0x110c08348, 0x110e98348, 0x110f98348,
+    0x1e177, 0x1f008448d48, 0x1060c6f0ff3, 0x1c8740f66, 0x1f9d70f66, 0x1ff85,
+    0x1fffffed2840f, 0x1ffbc0f, 0x1f80148, 0x10020c2, 0x1f88941, 0x1f9d70f66,
+    0x1ff85, 0x1ec75, 0x1fad70f66, 0x1ff85, 0x11375, 0x1fbd70f66,
+    0x1ff85, 0x10775, 0x1c78944, 0x110c08348, 0x110c08348, 0x110c08348,
+    0x1cbeb
+  ]) { x64.out(a, step) }
+  x64.out(a, 0x1c88949)
+  x64.out(a, 0x1c18949)
+  x64avx.capabilities(a)
+  x64.out(a, 0x1d231)
+  x64.out(a, 0x1c1894c)
+  x64.out(a, 0x103f883)
+  x64.out(a, 0x1c8894c)
+  x64.rel(a, 0x1820f, narrow)
+  x64.out(a, 0x1c0787de2c4)
+  x64.out(a, 0x1060c74fdc5)
+  for (let at = 32; at < 256; at += 32) {
+    x64.out(a, at < 128 ? 0x1065474fdc5 : 0x1069474fdc5)
+    x64.imm(a, at, at < 128 ? 1 : 4)
+    x64.out(a, 0x1caebf5c5)
+  }
+  for (const step of [
+    0x1f9d7fdc5, 0x1ff85, 0x11675, 0x1000001000548, 0x100000100e98148, 0x100000100f98148,
+    0x18b73, 0x177f8c5
+  ]) { x64.out(a, step) }
+  x64.rel(a, 0x1e9, narrow)
+}
+
+function alike(mut a: schema.Code) {
+  if (a.checked.has("") || a.checked.has("rt_text.alike")) { x64.out(a, 0x1d231) }
+  for (const step of [
+    0x11024748b48, 0x108247c8b48, 0x1fe3948, 0x12c74, 0x1004e8b48 | layout.LENGTH << 24, 0x1004f3b48 | layout.LENGTH << 24,
+    0x12a75, 0x108f98348, 0x11076, 0x110f98348, 0x12377, 0x100468b48 | layout.TEXT << 24,
+    0x100473b48 | layout.TEXT << 24, 0x11475, 0x1000e448b48 | layout.LENGTH << 32, 0x1000f443b48 | layout.LENGTH << 32, 0x10875, 0x100000001b8,
+    0x10010c2, 0x1c031, 0x10010c2, 0x100468b48 | layout.TEXT << 24, 0x100473b48 | layout.TEXT << 24, 0x1f175,
+    0x100000200f98148
+  ]) { x64.out(a, step) }
+  const narrow = assembly.fresh(a, 3)
+  x64.rel(a, 0x1820f, narrow)
+  common(a, narrow, layout.TEXT, 512)
+  x64.rel(a, 0x1e9, narrow)
+  assembly.place(a, narrow + 2)
+  x64.out(a, 0x177f8c5)
+  x64.out(a, 0x1c031)
+  x64.out(a, 0x10010c2)
+  assembly.place(a, narrow)
+  for (const step of [
+    0x100000080f98148, 0x1000000bf820f
+  ]) { x64.out(a, step) }
+  for (let at = layout.TEXT; at < layout.TEXT + 128; at += 16) {
+    const reg = at == layout.TEXT ? 0 : 1
+    x64.out(a, 0x16f0ff3)
+    x64.memory(a, reg, 6, at)
+    x64.out(a, 0x16f0ff3)
+    x64.memory(a, 2, 7, at)
+    x64.out(a, at == layout.TEXT ? 0x1c2740f66 : 0x1ca740f66)
+    if (at != layout.TEXT) { x64.out(a, 0x1c1db0f66) }
+  }
+  for (const step of [
+    0x1c0d70f66, 0x10000ffff3d, 0x17675, 0x100000080c68148, 0x100000080c78148, 0x100000080e98148,
+    0x100000080f98148, 0x1ffffff41830f, 0x110f98348, 0x12b76, 0x100466f0ff3 | layout.TEXT << 32, 0x100576f0ff3 | layout.TEXT << 32,
+    0x1c2740f66, 0x1c0d70f66, 0x10000ffff3d, 0x13575, 0x110c68348, 0x110c78348,
+    0x110e98348, 0x110f98348, 0x1d577, 0x1000e446f0ff3 | (layout.TEXT - 16) << 40, 0x1000f4c6f0ff3 | (layout.TEXT - 16) << 40, 0x1c1740f66,
+    0x1c0d70f66, 0x10000ffff3d, 0x10875, 0x100000001b8, 0x10010c2, 0x1c031,
+    0x10010c2
+  ]) { x64.out(a, step) }
+}
+
+function letters(mut a: schema.Code) {
+  if (a.checked.has("") || a.checked.has("rt_bytes.letters")) { x64.out(a, 0x1d231) }
+  for (const step of [
+    0x120247c8b48, 0x11824748b48, 0x110244c8b48, 0x10824448b44, 0x1c031, 0x1c98548,
+    0x1217e, 0x104f98348, 0x14273, 0x1ff8548, 0x11975, 0x1060cb60f44,
+    0x1c12945, 0x11af98341, 0x10872, 0x1c0ff48, 0x1c83948, 0x1ea72,
+    0x10020c2, 0x1060cb60f44, 0x1ca8945, 0x1c22945, 0x11afa8341, 0x10473,
+    0x120f18341, 0x1070c8844, 0x1c0ff48, 0x1c83948, 0x1df72, 0x10020c2,
+    0x100000066b941, 0x1c12945, 0x101010101c96945, 0x1c16e0f4166, 0x100c0700f66, 0x165656565b941,
+    0x1c96e0f4166, 0x100c9700f66
+  ]) { x64.out(a, step) }
+  const narrow = assembly.fresh(a, 2)
+  x64.out(a, 0x100000100f98148)
+  x64.rel(a, 0x1820f, narrow)
+  x64.out(a, 0x1c88949)
+  x64avx.capabilities(a)
+  x64.out(a, 0x1d231)
+  x64.out(a, 0x1c1894c)
+  x64.out(a, 0x103f883)
+  x64.out(a, 0x100000000b8)
+  x64.rel(a, 0x1830f, narrow + 1)
+  assembly.place(a, narrow)
+  for (const step of [
+    0x1ff8548, 0x1000000d5850f, 0x108f98348, 0x14173, 0x1061c6e0f66, 0x1d8fc0f66,
+    0x1d9640f66, 0x1cbd70f4466, 0x1c98545, 0x1000000aa850f, 0x1fc418d48, 0x1061c6e0f66,
+    0x1d8fc0f66, 0x1d9640f66, 0x1cbd70f4466, 0x1c98545, 0x10000008b850f, 0x104c08348,
+    0x10020c2, 0x110f98348, 0x13973, 0x1061c7e0ff3, 0x1d8fc0f66, 0x1d9640f66,
+    0x1cbd70f4466, 0x1c98545, 0x16775, 0x1f8418d48, 0x1061c7e0ff3, 0x1d8fc0f66,
+    0x1d9640f66, 0x1cbd70f4466, 0x1c98545, 0x14c75, 0x108c08348, 0x10020c2,
+    0x110e98348, 0x1061c6f0ff3, 0x1d8fc0f66, 0x1d9640f66, 0x1cbd70f4466, 0x1c98545,
+    0x12a75, 0x110c08348, 0x1c83948, 0x1e072, 0x1c88948, 0x1061c6f0ff3,
+    0x1d8fc0f66, 0x1d9640f66, 0x1cbd70f4466, 0x1c98545, 0x10775, 0x110c08348,
+    0x10020c2, 0x1c9bc0f45, 0x1c8014c, 0x10020c2, 0x120202020b941, 0x1d16e0f4166,
+    0x100d2700f66, 0x108f98348, 0x14673, 0x1061c6e0f66, 0x1e36f0f66, 0x1d8fc0f66,
+    0x1d9640f66, 0x1dadb0f66, 0x1dcef0f66, 0x1071c7e0f66, 0x1fc418d48, 0x1061c6e0f66,
+    0x1e36f0f66, 0x1d8fc0f66, 0x1d9640f66, 0x1dadb0f66, 0x1dcef0f66, 0x1071c7e0f66,
+    0x1c88948, 0x10020c2, 0x110f98348, 0x14673, 0x1061c7e0ff3, 0x1e36f0f66,
+    0x1d8fc0f66, 0x1d9640f66, 0x1dadb0f66, 0x1dcef0f66, 0x1071cd60f66, 0x1f8418d48,
+    0x1061c7e0ff3, 0x1e36f0f66, 0x1d8fc0f66, 0x1d9640f66, 0x1dadb0f66, 0x1dcef0f66,
+    0x1071cd60f66, 0x1c88948, 0x10020c2, 0x100000080f98148, 0x100000118820f, 0x1061c6f0ff3,
+    0x1e36f0f66, 0x1d8fc0f66, 0x1d9640f66, 0x1dadb0f66, 0x1dcef0f66, 0x1071c7f0ff3
+  ]) { x64.out(a, step) }
+  for (let offset = 16; offset < 128; offset += 16) {
+    x64.out(a, 0x100065c6f0ff3 + (offset << 40))
+    for (const step of [0x1e36f0f66, 0x1d8fc0f66, 0x1d9640f66, 0x1dadb0f66, 0x1dcef0f66]) { x64.out(a, step) }
+    x64.out(a, 0x100075c7f0ff3 + (offset << 40))
+  }
+  for (const step of [
+    0x1000000800548, 0x100000080e98148, 0x100000080f98148, 0x1fffffee8830f, 0x110f98348, 0x12c76,
+    0x1061c6f0ff3, 0x1e36f0f66, 0x1d8fc0f66, 0x1d9640f66, 0x1dadb0f66, 0x1dcef0f66,
+    0x1071c7f0ff3, 0x110c08348, 0x110e98348, 0x110f98348, 0x1d477, 0x1f008448d48,
+    0x1061c6f0ff3, 0x1e36f0f66, 0x1d8fc0f66, 0x1d9640f66, 0x1dadb0f66, 0x1dcef0f66,
+    0x1071c7f0ff3, 0x110c08348, 0x10020c2
+  ]) { x64.out(a, step) }
+  assembly.place(a, narrow + 1)
+  for (const step of [
+    0x1c0787de2c4, 0x1c9787de2c4, 0x1ff8548, 0x1000000ca850f, 0x1ffffff00898d4c, 0x1061cfcfdc5
+  ]) { x64.out(a, step) }
+  for (let at = 32; at < 256; at += 32) {
+    x64.out(a, at < 128 ? 0x10664fcfdc5 : 0x106a4fcfdc5)
+    x64.imm(a, at, at < 128 ? 1 : 4)
+    x64.out(a, 0x1dc3c65e2c4)
+  }
+  for (const step of [
+    0x1d964e5c5, 0x1db177de2c4, 0x10b75, 0x1000001000548, 0x1c8394c, 0x18c76,
+    0x1e0498d4c, 0x1c8394c, 0x11b73, 0x1061cfcfdc5, 0x1d964e5c5, 0x1c3d77dc5,
+    0x1c08545, 0x12775, 0x120c08348, 0x1c8394c, 0x1e572, 0x1c8894c,
+    0x1061cfcfdc5, 0x1d964e5c5, 0x1c3d77dc5, 0x1c08545, 0x10975, 0x1c88948,
+    0x177f8c5, 0x10020c2, 0x1c0bc0f45, 0x1c0014c, 0x177f8c5, 0x10020c2,
+    0x100000020b941, 0x1d16e79c1c4, 0x1d2787de2c4, 0x1ffffff00898d4c
+  ]) { x64.out(a, step) }
+  letterGroup(a)
+  for (let at = 32; at < 256; at += 32) {
+    x64.out(a, at < 128 ? 0x1065c6ffec5 : 0x1069c6ffec5)
+    x64.imm(a, at, at < 128 ? 1 : 4)
+    letterMask(a)
+    x64.out(a, at < 128 ? 0x1075c7ffec5 : 0x1079c7ffec5)
+    x64.imm(a, at, at < 128 ? 1 : 4)
+  }
+  for (const step of [
+    0x1000001000548, 0x1c8394c, 0x1fffffefb860f, 0x1e0498d4c, 0x1c8394c, 0x12373
+  ]) { x64.out(a, step) }
+  letterGroup(a)
+  for (const step of [
+    0x120c08348, 0x1c8394c, 0x1dd72, 0x1c8894c
+  ]) { x64.out(a, step) }
+  letterGroup(a)
+  for (const step of [
+    0x1c88948, 0x177f8c5, 0x10020c2
+  ]) { x64.out(a, step) }
+}
+
+function letterGroup(mut a: schema.Code) {
+  x64.out(a, 0x1061c6ffec5)
+  letterMask(a)
+  x64.out(a, 0x1071c7ffec5)
+}
+
+function letterMask(mut a: schema.Code) {
+  x64.out(a, 0x1e0fce5c5)
+  x64.out(a, 0x1e164ddc5)
+  x64.out(a, 0x1e2dbddc5)
+  x64.out(a, 0x1dcefe5c5)
+}
+
+function fields(mut a: schema.Code) {
+  if (a.checked.has("") || a.checked.has("rt_bytes.fields")) { x64.out(a, 0x1d231) }
+  const narrow = assembly.fresh(a, 3)
+  for (const step of [
+    0x11024748b48, 0x108247cb60f, 0x1004e8b48 | layout.LENGTH << 24, 0x100c68348 | layout.TEXT << 24, 0x100000200f98148
+  ]) { x64.out(a, step) }
+  x64.rel(a, 0x1820f, narrow)
+  x64.out(a, 0x1c88949)
+  x64avx.capabilities(a)
+  x64.out(a, 0x1d231)
+  x64.out(a, 0x1c1894c)
+  x64.out(a, 0x103f883)
+  x64.rel(a, 0x1820f, narrow)
+  for (const step of [
+    0x1c76ef9c5, 0x1c0787de2c4, 0x1c9eff5c5, 0x1d2efedc5, 0x100000200f98148, 0x1000000da820f,
+    0x1e4efddc5
+  ]) { x64.out(a, step) }
+  for (let at = 0; at < 512; at += 32) {
+    x64.out(a, 0x174fdc5)
+    x64.memory(a, 3, 6, at)
+    x64.out(a, 0x1e3f8ddc5)
+  }
+  for (const step of [
+    0x1e1f6ddc5, 0x1d4d4edc5, 0x100000200c68148, 0x100000200e98148, 0x100000200f98148, 0x1ffffff26830f,
+    0x120f98348, 0x12272, 0x1e4efddc5, 0x11e74fdc5, 0x1e3f8ddc5, 0x120c68348,
+    0x120e98348, 0x120f98348, 0x1ea73, 0x1e1f6ddc5, 0x1d4d4edc5, 0x101d3397de3c4,
+    0x1d3d4e9c5, 0x1da12e0c5, 0x1d3d4e9c5, 0x1d07ef9e1c4, 0x1c0ff48, 0x1e00e5c74fdc5,
+    0x1c3d77dc5, 0x177f8c5, 0x1c985
+  ]) { x64.out(a, step) }
+  x64.rel(a, 0x1840f, narrow + 2)
+  x64.out(a, 0x1d9f7)
+  x64.rel(a, 0x1e9, narrow + 1)
+  assembly.place(a, narrow)
+  for (const step of [
+    0x101010101c76944, 0x1c06e0f4166, 0x100c0700f66, 0x1c9ef0f66, 0x1d2ef0f66, 0x100000100f98148,
+    0x10000010e820f, 0x1e4ef0f66
+  ]) { x64.out(a, step) }
+  for (let at = 0; at < 256; at += 16) {
+    x64.out(a, 0x16f0ff3)
+    x64.memory(a, 3, 6, at)
+    x64.out(a, 0x1d8740f66)
+    x64.out(a, 0x1e3f80f66)
+  }
+  for (const step of [
+    0x1e1f60f66, 0x1d4d40f66, 0x100000100c68148, 0x100000100e98148, 0x100000100f98148, 0x1fffffef2830f,
+    0x110f98348, 0x12672, 0x1e4ef0f66, 0x11e6f0ff3, 0x1d8740f66, 0x1e3f80f66,
+    0x110c68348, 0x110e98348, 0x110f98348, 0x1e673, 0x1e1f60f66, 0x1d4d40f66,
+    0x1da120f, 0x1d3d40f66, 0x1d07e0f4866, 0x1c0ff48, 0x1c985, 0x12574,
+    0x1f00e5c6f0ff3, 0x1d8740f66, 0x1c3d70f4466, 0x1d9f7, 0x110c183
+  ]) { x64.out(a, step) }
+  assembly.place(a, narrow + 1)
+  for (const step of [
+    0x1e8d341, 0x10c74, 0x1ff488d45, 0x1c0ff48, 0x1c82145, 0x1f475
+  ]) { x64.out(a, step) }
+  assembly.place(a, narrow + 2)
+  for (const step of [
+    0x1ffffffffb841, 0x1c0394c, 0x1c0470f49, 0x10010c2
+  ]) { x64.out(a, step) }
+}
+
+function invalidFrom(mut a: schema.Code) {
+  const ready = assembly.fresh(a, 1)
+  for (const step of [
+    0x11024748b48, 0x1000200007e8148 | layout.LENGTH << 24, 0x100
+  ]) { x64.out(a, step) }
+  x64.rel(a, 0x1820f, ready)
+  x64avx.capabilities(a)
+  x64.out(a, 0x1c28941)
+  assembly.place(a, ready)
+  x64.out(a, 0x1d231)
+  for (const step of [
+    0x10824448b48, 0x1004e8b48 | layout.LENGTH << 24, 0x100c68348 | layout.TEXT << 24, 0x1ff31, 0x1c08548, 0x1c7480f48,
+    0x1c83948, 0x10000016c830f, 0x1c12948, 0x1063cb60f, 0x1ff8440, 0x100000173880f,
+    0x1c0ff48, 0x1c9ff48, 0x100000150840f, 0x110f98348, 0x1e172, 0x106046f0ff3,
+    0x1f8d70f66, 0x1ff85, 0x100000143850f, 0x100000200f98148, 0x1000000c1820f, 0x103fa8341,
+    0x1000000b7820f, 0x106046ffec5
+  ]) { x64.out(a, step) }
+  for (let at = 32; at < 512; at += 32) {
+    x64.out(a, at < 128 ? 0x10644ebfdc5 : 0x10684ebfdc5)
+    x64.imm(a, at, at < 128 ? 1 : 4)
+  }
+  for (const step of [
+    0x1f8d7fdc5, 0x1ff85, 0x11a75, 0x1000002000548, 0x100000200e98148, 0x100000200f98148,
+    0x1ffffff5b830f, 0x177f8c5, 0x1c98548, 0x17574, 0x110f98348, 0x1ffffff02820f,
+    0x140f98348, 0x13972, 0x106046f0ff3, 0x110064c6f0ff3, 0x1c1eb0f66, 0x120064c6f0ff3,
+    0x1c1eb0f66, 0x130064c6f0ff3, 0x1c1eb0f66, 0x1f8d70f66, 0x1ff85, 0x11675,
+    0x140c08348, 0x140e98348, 0x140f98348, 0x1c773, 0x110f98348, 0x10274,
+    0x11b72, 0x106046f0ff3, 0x1f8d70f66, 0x1ff85, 0x12175, 0x110c08348,
+    0x110e98348, 0x110f98348, 0x1e573, 0x1c98548, 0x1fffffe97850f, 0x1ffffffffc0c748,
+    0x10010c2, 0x1ffbc0f, 0x1f80148, 0x1f92948, 0x1063cb60f, 0x1000000e0ff81,
+    0x13473, 0x1000000c2ff81, 0x1e072, 0x102f98348, 0x1da72, 0x1010644b60f44,
+    0x1000000c0e08141, 0x100000080f88141, 0x1c475, 0x102c08348, 0x102e98348, 0x1fffffe46850f,
+    0x1adeb, 0x1000000f0ff81, 0x15173, 0x103f98348, 0x1a672, 0x1010644b70f44,
+    0x10000c0c0e08141, 0x100008080f88141, 0x19075, 0x1000000e0ff81, 0x10775, 0x1a001067c80,
+    0x18172, 0x1000000edff81, 0x10b75, 0x19f01067c80, 0x1ffffff6e870f, 0x103c08348,
+    0x103e98348, 0x1fffffdf0850f, 0x1ffffff54e9, 0x1000000f4ff81, 0x1ffffff4f870f, 0x104f98348,
+    0x1ffffff45820f, 0x106048b44, 0x1c0c0c000e08141, 0x180808000f88141, 0x1ffffff2d850f, 0x1000000f0ff81,
+    0x10b75, 0x19001067c80, 0x1ffffff1a820f, 0x1000000f4ff81, 0x10b75, 0x18f01067c80,
+    0x1ffffff07870f, 0x104c08348, 0x104e98348, 0x1fffffd89850f, 0x1fffffeede9
+  ]) { x64.out(a, step) }
+}

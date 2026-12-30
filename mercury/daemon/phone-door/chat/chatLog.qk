@@ -121,6 +121,11 @@ function later(place: chatKnown.ReplyPlace, than: chatKnown.ReplyPlace): bool {
   return place.record > than.record || (place.record == than.record && place.reply > than.reply)
 }
 
+function startNotice(entry: json.Value): bool {
+  const row = wirecore.at(entry, "row")
+  return wirecore.text(row, "type") == "told" && wirecore.isTrue(row, "startFailed")
+}
+
 function placedOf(line: string): Placed | null {
   const row = json.parse(line) catch {
     return null
@@ -129,7 +134,7 @@ function placedOf(line: string): Placed | null {
   const is = wirecore.text(read.value, "is")
   const after = wirecore.at(row, "after")
   const at = wirecore.at(row, "at")
-  if (!read.ok || (is != "ask" && is != "settled") || after == null || after.kind != "int" || at == null || at.kind != "string") {
+  if (!read.ok || (is != "ask" && is != "settled" && !startNotice(read.value)) || after == null || after.kind != "int" || at == null || at.kind != "string") {
     return null
   }
   return { after: after.int, at: at.string, entry: read.value }
@@ -439,6 +444,7 @@ function place(mut log: ChatLog) uses files, shell {
     log.placed += 1
     append(log, line.at, fromTheOwner(log, line.entry), null)
     const is = wirecore.text(line.entry, "is")
+    if (is == "row") log.projection.rows += 1
     if (is == "ask") {
       const id = wirecore.text(line.entry, "id")
       log.unnamedOpen.push(id)
@@ -467,6 +473,14 @@ function write(mut log: ChatLog, entry: json.Value, now: int): bool uses files, 
   log.journal = lines
   place(log)
   return true
+}
+
+function reportStart(mut log: ChatLog, failure: directory.StartFailure): bool uses files, shell {
+  if (log.standing != null || !log.caughtUp) return false
+  const at = dates.format(failure.at) ?? ""
+  if (journal(log).some(line => line.at == at && startNotice(line.entry))) return false
+  const row: json.Value = jsonvalue.map({ type: jsonvalue.text("told"), text: jsonvalue.text(failure.words), bad: jsonvalue.flag(true), startFailed: jsonvalue.flag(true), session_id: jsonvalue.text(log.session), seq: jsonvalue.number(log.projection.rows + 1), timestamp: jsonvalue.text(at) })
+  return write(log, jsonvalue.map({ is: jsonvalue.text("row"), row }), failure.at)
 }
 
 function admit(mut log: ChatLog, now: int) uses files, shell {

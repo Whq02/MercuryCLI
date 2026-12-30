@@ -6,7 +6,7 @@ type MissionGoal = { source: "run-objective" | "mission-card" | "none", text: st
 
 type MissionCardView = { sessionId: string, goal: string, state: string, nextStep: string | null, iterations: int, updatedAt: string }
 
-type MissionFingerprint = { available: bool, workspace: string, treeDigest: string | null, headSha: string | null, branch: string | null, changedCount: int, provenance: string | null }
+type MissionFingerprint = { available: bool, workspace: string, headSha: string | null, branch: string | null, changedCount: int }
 
 type MissionMemoryRef = { refId: string, status: string, why: string }
 

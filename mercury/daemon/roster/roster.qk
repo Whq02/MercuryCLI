@@ -346,7 +346,7 @@ door function noteSlow(short: string, generation: int, words: string | null): bo
   return true
 }
 
-door function endUnresponsive(short: string, generation: int, child: int) uses shell {
+door function endUnresponsive(short: string, generation: int, child: int) uses files, shell {
   const h = handles.get(short)
   let ll = currentSeat(h, generation)
   if (h == null || ll == null || child != checkableChild(h, generation)) return
@@ -354,7 +354,7 @@ door function endUnresponsive(short: string, generation: int, child: int) uses s
   ll.lastErrorText = "The chat did not answer."
   h.longLived = ll
   handles.set(short, h)
-  shell.stop(child)
+  rosterEnd.killGroup(child, shell.pid(child), "KILL")
 }
 
 door function noteConnected(short: string, generation: int, startInstant: string | null) {
@@ -996,13 +996,13 @@ function drainDispatch(child: int, limit: int): FireResult uses files, shell, cl
   while (true) {
     const left = until - clock.awake()
     if (left <= 0) {
-      if (timedOut || !processes.supportsGracefulSigterm()) {
+      if (!processes.supportsGracefulSigterm()) {
         shell.stop(child)
         return { code: -1, killed: true }
       }
+      rosterEnd.killGroup(child, shell.pid(child), timedOut ? "KILL" : "TERM")
+      until = clock.awake() + (timedOut ? clock.NO_DEADLINE : RUN_KILL_GRACE_MS)
       timedOut = true
-      rosterEnd.killGroup(child, shell.pid(child), "TERM")
-      until = clock.awake() + RUN_KILL_GRACE_MS
       continue
     }
     const piece = shell.read(child, left) catch {

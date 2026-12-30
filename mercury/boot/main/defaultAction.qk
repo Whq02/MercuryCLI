@@ -187,6 +187,15 @@ function defaultAction(inputPromptArg: string | null, opts: Map<string, string[]
       sessionDoors.refuse(runMode ? opts : new Map(), rowsRefused.message, "option")
       return rowsRefused.code
     }
+    if (resumed.moves == true) {
+      const moved = relocatedChat.move(record)
+      if (moved.refusal != "") {
+        sessionDoors.refuse(runMode ? opts : new Map(), moved.refusal, "load")
+        return 1
+      }
+      record = moved.record
+      screen.error(`This chat moved to ${filesCwd.getOriginalCwd()}.`)
+    }
     startupProfiler.profileCheckpoint("run_options_ready")
     return main.ended(runLaunch.rows(opts, said, record, resumeOf, null))
   }
@@ -207,7 +216,7 @@ function defaultAction(inputPromptArg: string | null, opts: Map<string, string[]
         return 1
       }
     }
-    return main.ended(session(said, named != null, resumed.record, opts))
+    return main.ended(session(said, named != null, resumed, opts))
   }
   if (prompt == null) {
     const swallowed = bootFlags.refuseSwallowedPrompt(opts, argv.at(-1) ?? "")
@@ -234,10 +243,11 @@ function endedWith(words: string, status: int): int uses screen {
   return status
 }
 
-function session(prompt: string | null, named: bool, resumed: string, opts: Map<string, string[]>): int uses files, shell, screen, network, clock, random, secrets, memory {
+function session(prompt: string | null, named: bool, choice: Resumed, opts: Map<string, string[]>): int uses files, shell, screen, network, clock, random, secrets, memory {
   bootFlags.armSession(opts)
+  let resumed = choice.record
   const drawn = resumed != "" && screen.isTerminal()
-  if (drawn) {
+  if (drawn && choice.moves != true) {
     Chat.warmOpening(resumed, "", named ? processState.getEngineModelOverride() ?? "" : "", "")
   }
   const preview = commandLine.list(opts, "providerPreview")
@@ -248,6 +258,13 @@ function session(prompt: string | null, named: bool, resumed: string, opts: Map<
   const setup = setupScreens.projectScreens(commandLine.on(opts, "allowSovereign"))
   if (setup != "done") {
     return setup == "exit" ? 0 : 1
+  }
+  if (choice.moves == true) {
+    const moved = relocatedChat.move(resumed)
+    if (moved.refusal != "") return endedWith(moved.refusal, 1)
+    resumed = moved.record
+    bootNotes.addBootNote("warn", `This chat moved to ${filesCwd.getOriginalCwd()}.`)
+    if (drawn) Chat.warmOpening(resumed, "", named ? processState.getEngineModelOverride() ?? "" : "", "")
   }
   startupProfiler.profileCheckpoint("workspace_setup_done")
   foldAtStart.recoverFoldsAtStart(filesCwd.getOriginalCwd())
@@ -311,6 +328,12 @@ function session(prompt: string | null, named: bool, resumed: string, opts: Map<
       if (!back.ok) {
         return endedWith(hopIntoSession.resumeFailedLine(resumedId, back.reason), 1)
       }
+      if (choice.record != "") {
+        for (const notice of failedStart.pending()) {
+          if (notice.session == resumedId) continue
+          daemonConnector.addDisplayRow(resumedId, { kind: "seat_receipt", content: failedStart.words(notice), level: "warning", previous: "", applied: "", atMs: clock.now() })
+        }
+      }
     } else {
       bornSession.startBirth(bornSession.newHere(), true)
     }
@@ -334,7 +357,7 @@ function bare(word: string): bool {
   return word != ""
 }
 
-type Resumed = { record: string, refusal: string, status: int, chooser: string | null }
+type Resumed = { record: string, refusal: string, status: int, chooser: string | null, moves?: bool }
 
 function resumedRecord(opts: Map<string, string[]>, runMode: bool, headless: bool, folders: string[]): Resumed uses files, shell, clock, random {
   if (commandLine.on(opts, "continue")) {
@@ -370,11 +393,8 @@ function resumedRecord(opts: Map<string, string[]>, runMode: bool, headless: boo
         return { record: "", refusal: `No conversation could be loaded from: ${given}`, status: 1 }
       }
     }
-    const record = file != null ? file : sessionListings.findSessionRecord(parsed.sessionId)
-    if (record == null || (file == null && !stores.includes(paths.dirname(filesPath.style(), record)))) {
-      return { record: "", refusal: file != null ? `No conversation could be loaded from: ${given}` : resumeMiss.resumeMissMessage(parsed.sessionId, null), status: 1 }
-    }
-    return { record, refusal: "", status: 0 }
+    if (file != null) return { record: file, refusal: "", status: 0 }
+    return byId(parsed.sessionId, given, opts, stores)
   }
   const direct = sessionStoragePortable.validateUuid(given) ?? sessionIdentifier.resolveSessionIdPrefix(given, stores)
   if (direct == null) {
@@ -384,9 +404,16 @@ function resumedRecord(opts: Map<string, string[]>, runMode: bool, headless: boo
     }
     return { record: "", refusal: "", status: 0, chooser: given }
   }
+  return byId(direct, given, opts, stores)
+}
+
+function byId(direct: string, given: string, opts: Map<string, string[]>, stores: string[]): Resumed uses files, shell {
   const record = sessionListings.findSessionRecord(direct)
-  if (record == null || !stores.includes(paths.dirname(filesPath.style(), record))) {
-    return { record: "", refusal: resumeMiss.resumeMissMessage(direct, null), status: 1, chooser: null }
+  if (record != null && stores.includes(paths.dirname(filesPath.style(), record))) {
+    return { record, refusal: "", status: 0 }
   }
-  return { record, refusal: "", status: 0 }
+  if (record != null && direct == given && !commandLine.on(opts, "fork") && !processState.isSessionPersistenceDisabled() && relocatedChat.canMove(record)) {
+    return { record, refusal: "", status: 0, chooser: null, moves: true }
+  }
+  return { record: "", refusal: resumeMiss.resumeMissMessage(direct, null), status: 1, chooser: null }
 }

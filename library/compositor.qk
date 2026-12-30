@@ -542,6 +542,10 @@ type RowCells = { old: PenCell[], now: PenCell[], nowAt: int[], same: bool[] }
 
 function rowCells(before: string, after: string): RowCells | null {
   const old = penCells(before, CLEAN_PEN)?.cells ?? null
+  return compared(old, after, true)
+}
+
+function compared(old: PenCell[] | null, after: string, keepOld: bool): RowCells | null {
   const now = penCells(after, CLEAN_PEN)?.cells ?? null
   if (old == null || now == null || old.length == 0 || now.length == 0) {
     return null
@@ -556,7 +560,12 @@ function rowCells(before: string, after: string): RowCells | null {
       beforeColumn += old[j].width
       j += 1
     }
-    nowAt.push(column)
+    if (keepOld || cell.width != 1 || nowAt.length != 0) {
+      if (nowAt.length == 0) {
+        for (let i = 0; i < column; i += 1) nowAt.push(i)
+      }
+      nowAt.push(column)
+    }
     same.push(j < old.length && beforeColumn == column && samePenCell(old[j], cell))
     column += cell.width
   }
@@ -564,7 +573,7 @@ function rowCells(before: string, after: string): RowCells | null {
     beforeColumn += old[j].width
     j += 1
   }
-  return column == beforeColumn ? { old, now, nowAt, same } : null
+  return column == beforeColumn ? { old: keepOld ? old : [], now, nowAt, same } : null
 }
 
 function rowChange(before: string, after: string, row: int, width: int, probe: Measured, start: Pen): RowChange | null {
@@ -587,6 +596,10 @@ function blanksAtEnd(text: string): int {
 }
 
 function changeWithin(cells: RowCells, from: int, to: int, row: int, width: int, probe: Measured, start: Pen, fills: bool = false): RowChange {
+  return paintChange(cells, from, to, row, width, probe, start, fills, false)
+}
+
+function paintChange(cells: RowCells, from: int, to: int, row: int, width: int, probe: Measured, start: Pen, fills: bool, unit: bool): RowChange {
   const { now, nowAt, same } = cells
   let out = ""
   let pen = start
@@ -622,7 +635,7 @@ function changeWithin(cells: RowCells, from: int, to: int, row: int, width: int,
         last = gapEnd
         continue
       }
-      const skip = `\x1b[${nowAt[gapEnd] + 1}G`.length + penMove(pen, blankPen(pen, now[gapEnd])).length
+      const skip = `\x1b[${(unit ? gapEnd : nowAt[gapEnd]) + 1}G`.length + penMove(pen, blankPen(pen, now[gapEnd])).length
       let through = 0
       let ahead = pen
       for (let g = last + 1; g < gapEnd && through <= skip; g += 1) {
@@ -642,7 +655,8 @@ function changeWithin(cells: RowCells, from: int, to: int, row: int, width: int,
     }
     const blanks = fills && link == "" && !blankShows(pen) ? blanksAtEnd(text) : 0
     if (blanks >= ERASE_LEAST) text = `${text.slice(0, text.length - blanks + 1)}\x1b[${blanks - 1}X`
-    out += (first ? `\x1b[${row + 1};${nowAt[k] + 1}H` : `\x1b[${nowAt[k] + 1}G`) + anchored(text + linkMove(link, ""), width, probe, nowAt[k])
+    const column = unit ? k : nowAt[k]
+    out += (first ? `\x1b[${row + 1};${column + 1}H` : `\x1b[${column + 1}G`) + anchored(text + linkMove(link, ""), width, probe, column)
     first = false
     k = last + 1
   }
@@ -665,11 +679,16 @@ function textWithin(cells: PenCell[], left: int, right: int): string {
 }
 
 function partsOf(before: string, after: string, row: int): Part[] {
-  const cells = rowCells(before, after)
-  if (cells == null) {
-    return [{ row, left: 0, cells, from: 0, to: 0, goes: wrap.plain(before).trim(), comes: wrap.plain(after).trim(), as: "change" }]
+  return rowParts(before, after, row, true)
+}
+
+function rowParts(before: string, after: string, row: int, keepOld: bool): Part[] {
+  const old = penCells(before, CLEAN_PEN)?.cells ?? null
+  const cells = compared(old, after, keepOld)
+  if (cells == null || old == null) {
+    return [{ row, left: 0, cells: null, from: 0, to: 0, goes: wrap.plain(before).trim(), comes: wrap.plain(after).trim(), as: "change" }]
   }
-  const { old, now, nowAt, same } = cells
+  const { now, nowAt, same } = cells
   const bare = old.every(cell => cell.text.trim() == "")
   let parts: Part[] = []
   let from = 0
@@ -682,9 +701,11 @@ function partsOf(before: string, after: string, row: int): Part[] {
       to += 1
     }
     if (changed) {
-      const left = nowAt[from]
-      const right = nowAt[to - 1] + now[to - 1].width
-      parts.push({ row, left, cells, from, to, goes: textWithin(old, left, right), comes: textWithin(now, nowAt[inside] ?? right, right), as: "change" })
+      const unit = nowAt.length == 0
+      const left = unit ? from : nowAt[from]
+      const right = unit ? to : nowAt[to - 1] + now[to - 1].width
+      const start = inside == now.length ? right : unit ? inside : nowAt[inside]
+      parts.push({ row, left, cells, from, to, goes: textWithin(old, left, right), comes: textWithin(now, start, right), as: "change" })
     }
     from = to < now.length && !same[to] ? to : to + 1
   }
@@ -883,6 +904,10 @@ function changedParts(before: string[], after: string[], rows: int[]): Part[] {
   return rows.flatMap(row => partsOf(before[row], after[row], row))
 }
 
+function paintParts(before: string[], after: string[], rows: int[]): Part[] {
+  return rows.flatMap(row => rowParts(before[row], after[row], row, false))
+}
+
 function wholeRow(row: int): Part {
   return { row, left: 0, cells: null, from: 0, to: 0, goes: "", comes: "", as: "change" }
 }
@@ -895,9 +920,9 @@ function compose(previous: Frame, next: Frame, measured: Measured | null = null,
   const slide = moving && rows.length >= SLIDE_LEAST ? slideOf(previous.rows, next.rows, rows) : null
   const ground = slide == null || !fills ? "" : groundOf(next.rows[slide.by > 0 ? slide.bottom : slide.top])
   const moved = slide == null ? previous.rows : slid(previous.rows, slide, next.width, ground)
-  const order = slide == null ? null : slideOrder(changedParts(moved, next.rows, changedRows(moved, next.rows)), slide, previous.rows, next.rows)
+  const order = slide == null ? null : slideOrder(paintParts(moved, next.rows, changedRows(moved, next.rows)), slide, previous.rows, next.rows)
   const was = order == null ? previous.rows : moved
-  const parts = order != null ? [...order.first, ...order.rest] : moving ? moveOrder(changedParts(was, next.rows, rows)) : rows.map(wholeRow)
+  const parts = order != null ? [...order.first, ...order.rest] : moving ? moveOrder(paintParts(was, next.rows, rows)) : rows.map(wholeRow)
   let body: string[] = []
   let pen = UNKNOWN_PEN
   for (let n = 0; n <= parts.length; n += 1) {
@@ -909,7 +934,7 @@ function compose(previous: Frame, next: Frame, measured: Measured | null = null,
     const part = parts[n]
     const i = part.row
     const cells = part.cells
-    const change = whole || part.as != "change" ? null : cells == null ? rowChange(was[i], next.rows[i], i, next.width, probe, pen) : changeWithin(cells, part.from, part.to, i, next.width, probe, pen, fills)
+    const change = whole || part.as != "change" ? null : cells == null ? rowChange(was[i], next.rows[i], i, next.width, probe, pen) : paintChange(cells, part.from, part.to, i, next.width, probe, pen, fills, cells.nowAt.length == 0)
     if (change == null) {
       if (pen.known) {
         body.push(penMove(pen, CLEAN_PEN))

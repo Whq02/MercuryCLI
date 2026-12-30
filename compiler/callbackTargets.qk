@@ -16,7 +16,7 @@ function carries(t: schema.Tree, b: schema.Table, ty: int, mut types: Map<int, b
   const known = types.get(ty)
   if (known != null) { return known }
   let seen: Map<int, bool> = new Map()
-  const found = memory.callable(t, b, ty, seen)
+  const found = memory.holds(t, b, ty, typekey.FUNCTION, seen)
   types.set(ty, found)
   return found
 }
@@ -186,6 +186,7 @@ function emitted(p: schema.Piece, proofs: Map<string, Proof>): Proof | null {
   let name = p.name
   if (name.endsWith("#")) { name = name.slice(0, name.length - 1) }
   if (name.endsWith(arenas.HERE)) { name = name.slice(0, name.length - arenas.HERE.length) }
+  if (name.startsWith(closures.ARROW) && name.endsWith(sortkeys.ROW)) { name = name.slice(0, name.length - sortkeys.ROW.length) }
   const proof = proofs.get(name)
   if (proof == null) { return null }
   let calls = 0

@@ -1,38 +1,38 @@
 type SettingsPopupPlacement = { width: int, inner: int, rowBudget: int, compact: bool, rows: int }
 
-type Raised = { rows: string[], popup: PopupGutter.PopupGeometry, slot: PopupGutter.PopupGeometry, cursor: settingsPopup.Spot | null }
+type Raised = { rows: string[], popup: PopupOverlay.PopupGeometry, slot: PopupOverlay.PopupGeometry, cursor: settingsPopup.Spot | null }
 
 function centredTop(height: int, terminalRows: int): int {
   return max(0, (terminalRows - min(height, terminalRows) + 1) / 2)
 }
 
-function sized(popup: PopupGutter.PopupGeometry): SettingsPopupPlacement {
+function sized(popup: PopupOverlay.PopupGeometry): SettingsPopupPlacement {
   const fullBudget = max(0, popup.rows - settingsPopupChrome.SETTINGS_POPUP_CHROME_ROWS)
   const compact = settingsPopup.settingsPopupCompact(fullBudget)
   const rowBudget = compact ? max(0, popup.rows - settingsPopupChrome.SETTINGS_POPUP_COMPACT_CHROME_ROWS) : fullBudget
   return { width: popup.width, inner: max(0, popup.width - 4), rowBudget, compact, rows: popup.rows }
 }
 
-function settingsPopupGeometry(request: settingsPopup.SettingsPopupRequest, host: PopupGutter.PopupBounds, terminalRows: int): PopupGutter.PopupGeometry {
+function settingsPopupGeometry(request: settingsPopup.SettingsPopupRequest, host: PopupOverlay.PopupBounds, terminalRows: int): PopupOverlay.PopupGeometry {
   if (request.door == "crew") {
     return CrewViewSlot.crewPopupGeometry(host, terminalRows, request.width)
   }
   if (request.door == "picker") {
     return ModelPickerPopupSlot.modelPickerPopupGeometry(host, terminalRows, mercuryModel.centred())
   }
-  const available = PopupGutter.popupWidth(host.columns, host.columns)
+  const available = PopupOverlay.popupWidth(host.columns, host.columns)
   const requested = request.view == healthCommand.VIEW ? healthCommand.frameRows(terminalRows) : request.rows
-  const tall = max(0, min(requested, host.rows - 2 * PopupGutter.POPUP_GUTTER))
-  return PopupGutter.popupGeometry(host, min(request.width, available), requested, centredTop(tall, terminalRows), true)
+  const tall = max(0, min(requested, host.rows - 2 * PopupOverlay.HOST_INSET))
+  return PopupOverlay.popupGeometry(host, min(request.width, available), requested, centredTop(tall, terminalRows), true)
 }
 
-function SettingsPopupSlot(under: string[], request: settingsPopup.SettingsPopupRequest, state: AppStateStore.AppState, host: PopupGutter.PopupBounds, terminalRows: int, plain: bool): Raised uses files, shell, clock {
+function SettingsPopupSlot(under: string[], request: settingsPopup.SettingsPopupRequest, state: AppStateStore.AppState, host: PopupOverlay.PopupBounds, terminalRows: int, plain: bool): Raised uses files, shell, clock {
   if (request.view == MercuryFilesMenu.VIEW) {
     return FilesMenuSlot.FilesMenuSlot(under, host, plain)
   }
   const drawn = Settings.Settings(request, sized(settingsPopupGeometry(request, host, terminalRows)), state, plain)
   const slot = settingsPopupGeometry(request, host, terminalRows)
-  const popup = PopupGutter.shown(drawn.rows, slot)
+  const popup = PopupOverlay.shown(drawn.rows, slot)
   const spot = drawn.cursor
-  return { rows: PopupGutter.PopupGutter(under, drawn.rows, popup), popup, slot, cursor: spot != null ? { row: popup.top + spot.row, column: popup.left + spot.column } : null }
+  return { rows: PopupOverlay.PopupOverlay(under, drawn.rows, popup), popup, slot, cursor: spot != null ? { row: popup.top + spot.row, column: popup.left + spot.column } : null }
 }

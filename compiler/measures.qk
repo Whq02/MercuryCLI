@@ -1,3 +1,5 @@
+const SITES = 1 << tag.CALL | 1 << tag.RECORD_LIT | 1 << tag.ENTRY | 1 << tag.CONST_DECL | 1 << tag.LET_DECL | 1 << tag.ASSIGN | 1 << tag.RETURN_STMT | 1 << tag.BINARY
+
 type Look = { names: Map<string, int>, spoken: Map<int, bool>, limits: Map<int, int>, seats: Map<int, int>, givers: Map<int, int>, links: int[], claims: int[], found: string[] }
 
 const MOST = 12
@@ -36,13 +38,10 @@ const STAT = "rt_fileops.Stat"
 
 const RENAME = "If a name is not correct, use a different name"
 
-function check(t: schema.Tree, mut b: schema.Table) {
+function check(t: schema.Tree, mut b: schema.Table, graph: callers.Calls) {
   let look: Look = { names: new Map(), spoken: new Map(), limits: new Map(), seats: new Map(), givers: new Map(), links: [], claims: [], found: [] }
-  for (const fn of b.functions) {
-    const body = t.nodes[fn].kids[3]
-    if (body >= 0 && !bindings.moduleOf(t, fn).startsWith("rt_")) {
-      walk(t, look, fn, body)
-    }
+  for (const site of graph.measureSites) {
+    visit(t, look, site >> 32, site & 0xffffffff)
   }
   follow(t, look)
   if (look.found.length > 0 && b.error == "") {
@@ -50,10 +49,7 @@ function check(t: schema.Tree, mut b: schema.Table) {
   }
 }
 
-function walk(t: schema.Tree, mut look: Look, fn: int, id: int) {
-  if (id < 0) {
-    return
-  }
+function visit(t: schema.Tree, mut look: Look, fn: int, id: int) {
   const kind = t.nodes[id].tag
   const kids = t.nodes[id].kids
   if (kind == tag.CALL && t.nodes[id].ref >= 0 && t.nodes[t.nodes[id].ref].tag == tag.FN) {
@@ -70,9 +66,6 @@ function walk(t: schema.Tree, mut look: Look, fn: int, id: int) {
     agrees(t, look, t.nodes[fn].text, t.nodes[fn].ty, kids[0])
   } else if (kind == tag.BINARY && SUMS.indexOf(t.nodes[id].text) >= 0) {
     meets(t, look, id, kids[0], kids[1])
-  }
-  for (const kid of kids) {
-    walk(t, look, fn, kid)
   }
 }
 

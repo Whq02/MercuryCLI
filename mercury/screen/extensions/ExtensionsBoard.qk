@@ -431,7 +431,7 @@ function paneTapped(modal: panes.Modal, verb: string, index: int, now: int): pan
   if (modal.kind != "extensions") {
     return { modal, act: "none", text: "" }
   }
-  const box = PopupGutter.placedNow()
+  const box = PopupOverlay.placedNow()
   const boarded = clicked(modal.extensions, verb, index, now, box?.width ?? 80, box?.rows ?? 24)
   const board = boarded.state
   return { modal: board == null ? null : { kind: "extensions", extensions: board }, act: boarded.act, text: boarded.text }

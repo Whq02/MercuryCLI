@@ -4,7 +4,7 @@ type Boundary = { closed: bool, callback: string, targets?: Map<string, callback
 
 const NATIVE = 1
 const JOB = 2
-const SORT = "rt_sequence.sort"
+const SORTS = ["rt_sequence.sort", "rt_sequence.guarded", "rt_sequence.observed", "rt_flags.sort", "rt_rows.sort", "rt_rows.arrange", "rt_ranks.sort"]
 const GUARD = "rt_fault.entered"
 
 function requested(t: schema.Tree, b: schema.Table): bool {
@@ -63,10 +63,10 @@ function crossing(t: schema.Tree, b: schema.Table, live: Map<int, bool>): Bounda
       const root = offered[i]
       if (!implicit(t, root)) { continue }
       crossed = true
-      if (memory.callable(t, b, t.nodes[root].ty, types)) { return callback(t, caller, root) }
+      if (memory.holds(t, b, t.nodes[root].ty, typekey.FUNCTION, types)) { return callback(t, caller, root) }
       if (t.nodes[root].tag == tag.FN) {
         for (const param of callers.paramsOf(t, root)) {
-          if (memory.callable(t, b, t.nodes[param].ty, types)) { return callback(t, caller, root) }
+          if (memory.holds(t, b, t.nodes[param].ty, typekey.FUNCTION, types)) { return callback(t, caller, root) }
         }
       }
     }
@@ -112,7 +112,7 @@ function text(native: int, job: int, checked: int): string {
   return `native ${native} bytes${first}, job ${job} bytes${second}`
 }
 
-type Dispatch = { word: int, depths: Map<int, int>, order: int }
+type Dispatch = { word: int, near: int, depths: Map<int, int>, order: int }
 
 function runtime(program: schema.Program, frames: Map<string, int>, mut dispatch: Dispatch): string {
   let names: Map<string, int> = new Map()
@@ -132,17 +132,26 @@ function runtime(program: schema.Program, frames: Map<string, int>, mut dispatch
   for (const name of names.keys()) {
     const at = named(names, name) * 2
     deepest(program, frames, names, entries, at, depth, next, path, issues, dispatch)
-    if (name == SORT) { dispatch.order = slot(dispatch.depths, at) }
+    const copy = orders.base(name)
+    if (SORTS.indexOf(copy == "" ? name : copy) >= 0 && slot(dispatch.depths, at) > dispatch.order) { dispatch.order = slot(dispatch.depths, at) }
     if (worst < 0 || slot(depth, at) > slot(depth, worst)) { worst = at }
   }
-  if (worst >= 0 && slot(depth, worst) > layout.FAULT_STACK) {
+  let room = layout.FAULT_STACK - 2 * dispatch.near
+  if (dispatch.near > 0) {
+    let most = 0
+    for (const at of dispatch.depths.keys()) {
+      if (slot(dispatch.depths, at) > most) { most = slot(dispatch.depths, at) }
+    }
+    room -= most
+  }
+  if (worst >= 0 && slot(depth, worst) > room) {
     let chain: string[] = []
     let at = worst
     while (at >= 0) {
       chain.push(`${label(program, at)} ${own(frames, program.functions[at >> 1].name)}`)
       at = next.has(at) ? slot(next, at) : -1
     }
-    issues.push(`the runtime call chain ${chain.join(" -> ")} needs ${slot(depth, worst)} stack bytes, more than the ${layout.FAULT_STACK} kept below every checked frame: take its large buffers from the heap with rt_heap.scratch, or call less deep`)
+    issues.push(`the runtime call chain ${chain.join(" -> ")} needs ${slot(depth, worst)} stack bytes, more than the ${room} kept below every checked frame: take its large buffers from the heap with rt_heap.scratch, or call less deep`)
   }
   return issues.join("\n")
 }
@@ -214,6 +223,11 @@ function deepest(program: schema.Program, frames: Map<string, int>, names: Map<s
     for (let k = 0; k < p.ops.length; k += 1) {
       const op = p.ops[k]
       if (held < 0 && (op & 127) == opcode.INTR && ilist.text(p, op) == closures.INVOKE) { held = 0 }
+      if ((op & 127) == opcode.CALL && ilist.text(p, op).startsWith(closures.ARROW)) {
+        const target = ilist.text(p, op)
+        const need = target.endsWith(sortkeys.MARK) || target.endsWith(sortkeys.ROW) ? own(frames, target) : 0
+        if (need > held) { held = need }
+      }
       if ((p.ops[k] & 127) == opcode.CALL) {
         const to = names.get(ilist.text(p, p.ops[k]))
         if (to != null) {
@@ -241,7 +255,8 @@ function unknown(p: schema.Piece, where: string, edge: Boundary | null): string 
 function report(program: schema.Program, target: schema.Target, frames: Map<string, int>): Bound {
   const edge = program.boundary
   const closed = edge != null && edge.closed
-  let dispatch: Dispatch = { word: target.chip == "arm64" ? 16 : 8, depths: new Map(), order: 0 }
+  const arm = target.chip == "arm64"
+  let dispatch: Dispatch = { word: arm ? 16 : 8, near: assemblyBatch.optimized(program, target) ? armCode.NEAR : 0, depths: new Map(), order: 0 }
   const chains = runtime(program, frames, dispatch)
   if (chains != "") {
     return refused(chains)
@@ -311,7 +326,7 @@ function report(program: schema.Program, target: schema.Target, frames: Map<stri
         checked = checked | (intrinsic ? NATIVE : JOB)
         continue
       }
-      const suspended = call == "rt_job.enter"
+      const suspended = call == "rt_job.enter" || call.startsWith("rt_job.enter") && jobs.DIRECT.indexOf(call) >= 0
       if (!suspended && call.startsWith("rt_")) { continue }
       if (suspended && entered[i] >= p.jobCalls.length) { return refused(`${place(p, k)}: missing job call target`) }
       const name = suspended ? p.jobCalls[entered[i]] : call

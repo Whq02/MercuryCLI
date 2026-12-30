@@ -62,7 +62,7 @@ function payload(t: schema.Tree, b: schema.Table, given: int): Size {
   if (ty == typekey.STRING) { return { bytes: layout.TEXT + 1, unknown: "text bytes" } }
   const arm = t.forms[ty] == typekey.NAMED ? records.only(t, b, ty) : -1
   if (arm < 0) { return { bytes: 0, unknown: t.types[given] } }
-  const fields = t.nodes[arm].kids
+  const fields = flat.leaves(t, arm)
   let variable = ""
   for (const field of fields) {
     if (field >= 0 && typekey.heap(t.nodes[field].ty)) { variable = "referenced fields" }
@@ -70,8 +70,8 @@ function payload(t: schema.Tree, b: schema.Table, given: int): Size {
   return { bytes: layout.FIELDS + fields.length * 8, unknown: variable }
 }
 
-function storage(map: bool, limit: int): int {
-  if (map) {
+function storage(t: schema.Tree, ty: int, limit: int): int {
+  if (t.forms[ty] == typekey.MAP) {
     if (limit <= layout.LINEAR_KEYS) {
       return layout.MAP_ITEMS + (limit <= 2 ? 2 : limit <= 5 ? 5 : layout.LINEAR_KEYS) * 16
     }
@@ -79,23 +79,24 @@ function storage(map: bool, limit: int): int {
     while (slots * 3 <= (limit - 1) * 4) { slots *= 2 }
     return layout.MAP_ITEMS + slots * 32
   }
-  let slots = layout.FIRST_ITEMS
+  const kind = flat.form(t, ty)
+  let slots = kind == flat.BYTES ? 8 : layout.FIRST_ITEMS
   let inline = 0
   while (slots < limit) {
     inline = slots
-    slots = layout.listSpace(slots)
+    slots = kind == flat.WORDS ? layout.listSpace(slots) : slots * 2 + (kind == flat.BYTES ? 8 : 0)
   }
-  return layout.ITEMS + (slots + inline) * 8
+  return layout.ITEMS + (slots + inline) * flat.size(t, ty)
 }
 
 function row(t: schema.Tree, b: schema.Table, owner: Owner, mut total: Sum, ty: int, path: string, repeated: bool) {
   const map = t.forms[ty] == typekey.MAP
   const spec = t.retention.get(owner.root)
   const header = map ? layout.MAP_ITEMS : layout.ITEMS
-  const slot = !map ? 8 : spec != null && spec.maximum > 0 && spec.maximum <= layout.LINEAR_KEYS && path == t.nodes[owner.root].text ? 16 : 32
+  const slot = !map ? flat.size(t, ty) : spec != null && spec.maximum > 0 && spec.maximum <= layout.LINEAR_KEYS && path == t.nodes[owner.root].text ? 16 : 32
   const value = payload(t, b, map ? typekey.value(t, ty) : typekey.element(t, ty))
   const textKey = map && typekey.key(t, ty) == typekey.STRING
-  const content = value.bytes + (textKey ? layout.TEXT + 1 : 0)
+  const content = flat.rows(t, ty) ? 0 : value.bytes + (textKey ? layout.TEXT + 1 : 0)
   const entry = slot + content
   let missing = textKey ? "key bytes" : ""
   if (value.unknown != "") { missing = missing == "" ? value.unknown : missing + ", " + value.unknown }
@@ -105,7 +106,7 @@ function row(t: schema.Tree, b: schema.Table, owner: Owner, mut total: Sum, ty: 
   if (spec != null && spec.maximum > 0 && path == t.nodes[owner.root].text) {
     count = String(spec.maximum)
     policy = spec.kind
-    const base = storage(map, spec.maximum)
+    const base = storage(t, ty, spec.maximum)
     if (content > 0 && spec.maximum > (0x7fffffffffffffff - base) / content) {
       known = "overflow"
       total.overflow += 1

@@ -62,6 +62,7 @@ function sleepCall(given: json.Value, use: tool.Use): dialog.Part uses shell, cl
   const seen = boardSeam.seenIds(use.history)
   let interrupted = false
   let newInput = false
+  let moved = false
   let woken = false
   let armed = false
   if (use.seat == "") hostAskLiveness.noteParked()
@@ -70,6 +71,11 @@ function sleepCall(given: json.Value, use: tool.Use): dialog.Part uses shell, cl
     heeds(use.seat, ticket)
     if (crew.halted(use.seat, ticket)) {
       interrupted = true
+      break
+    }
+    if (use.seat == "" ? pauseGate.holdsLead(ticket) : crewFollows.on(ticket)) {
+      interrupted = true
+      moved = true
       break
     }
     if (newInputWatch.newInputForTurn(use.seat)) {
@@ -95,7 +101,7 @@ function sleepCall(given: json.Value, use: tool.Use): dialog.Part uses shell, cl
   const sleptSeconds = Math.round(elapsedFloat / 1000.0)
   const settledEarly = armed && !interrupted && elapsed < ms - SETTLED_EARLY_MS
   let out: Map<string, json.Value> = new Map()
-  out.set("message", jsonvalue.text(interrupted ? newInput ? prompts.sleepInterruptedBy(sleptSeconds, prompts.SLEEP_NEW_INPUT_REASON) : prompts.sleepInterrupted(sleptSeconds) : woken ? prompts.sleepWoken(sleptSeconds) : settledEarly ? prompts.sleepSettledEarly(sleptSeconds) : prompts.sleptFor(sleptSeconds)))
+  out.set("message", jsonvalue.text(interrupted ? newInput || moved ? prompts.sleepInterruptedBy(sleptSeconds, moved ? prompts.SLEEP_MOVED_REASON : prompts.SLEEP_NEW_INPUT_REASON) : prompts.sleepInterrupted(sleptSeconds) : woken ? prompts.sleepWoken(sleptSeconds) : settledEarly ? prompts.sleepSettledEarly(sleptSeconds) : prompts.sleptFor(sleptSeconds)))
   out.set("slept_seconds", jsonvalue.number(sleptSeconds))
   out.set("interrupted", { kind: "bool", bool: interrupted })
   if (clamped != "") {

@@ -147,6 +147,7 @@ function restoreSeat(record: string, meta: crew.SeatMeta, allowed: bool, resting
     restoreSkills(name, file, turns)
     crew.penned(name, turns.length)
     chat.talked(name, turns)
+    filesReadInMessages.seedReadFileCache(name, turns)
   }
   crew.linkOutput(name)
   if (away != null) {
@@ -301,7 +302,7 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
   if (running && crew.enqueue(name, `${notice}${moved(name, agent.id, directory).text}`)) {
     accept(use, input, agent, name, next)
     crew.stopping(name, prompts.CREWMATE_CUT_BY_LEAD)
-    crew.cut(name)
+    crew.cutNow(name)
     return answer(use, true, crewResult.join([resumed(named, "stopped", crew.outputFile(name)), movedLead(directory)], ""))
   }
   const ended = endedWords(agent.id)

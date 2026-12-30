@@ -1,4 +1,4 @@
-type Front = { program: schema.Program, error: string, lacks: string, claims: bool, meter: times.Meter, doors: string[], uses?: probe.Uses[], receipt?: freshcheck.Receipt, origin?: relink.Origin, copyNotes?: string, seat?: string, partial?: bool, links?: int[][] }
+type Front = { program: schema.Program, error: string, lacks: string, claims: bool, meter: times.Meter, doors: string[], uses?: probe.Uses[], receipt?: freshcheck.Receipt, origin?: relink.Origin, copyNotes?: string, seat?: string, partial?: bool, inspection?: bool, debt?: callAhead.Change[], traceUnits?: int[], links?: int[][] }
 
 type Outcome = { pieces: schema.Piece[], whole: bool, claims: bool, notes: string[] }
 
@@ -63,9 +63,19 @@ function pass(t: schema.Tree, check: bool, counting: bool, meter: times.Meter, a
   tree.skimming = !tree.whole
   let led = false
   for (let unit = 0; unit < tree.files.length && tree.error == "" && tree.slips.length < 12 && !led; unit += 1) {
+    if (tree.projection.size > 0 && !tree.projection.has(unit)) {
+      lexer.start(tree, unit)
+      if (tree.lexed == 0) { tree.kept.push([]) }
+      continue
+    }
     const began = timing.detail ? clock.ticks() : 0
     const roots = tree.roots.length
     lexer.begin(tree, unit)
+    if (tree.projection.size > 0 && tree.projection.get(unit) == false && !headerFacts.clip(tree)) {
+      let next = t
+      next.projection = new Map()
+      return again(next, tree, timing)
+    }
     if (tree.error == "") {
       declparse.file(tree, b, unit)
     }
@@ -98,6 +108,7 @@ function pass(t: schema.Tree, check: bool, counting: bool, meter: times.Meter, a
   bindings.finish(tree, b)
   times.mark(timing, "bind")
   const parsed = tree.nodes.length
+  tree.parsed = parsed
   if (b.error == "") {
     specialize.expand(tree, b)
   }
@@ -112,7 +123,7 @@ function pass(t: schema.Tree, check: bool, counting: bool, meter: times.Meter, a
     return again(next, tree, timing)
   }
   if (!tree.whole) {
-    tree.stamp = jobemit.fingerprint(tree)
+    if (!check) { tree.stamp = jobemit.fingerprint(tree) }
     lower.place(tree, b)
     let jobs: Range[] = []
     let pieces: schema.Piece[] = []
@@ -183,6 +194,7 @@ function pass(t: schema.Tree, check: bool, counting: bool, meter: times.Meter, a
       propagate(tree, b)
     }
     times.mark(timing, "check")
+    if (b.error == "" && ask.glance == true) { return last(t, { program: program, error: "", lacks: "", claims: b.claims, meter: timing, doors: [] }) }
   }
   const moved = tree.changing.size > t.changing.size || tree.waits.size > t.waits.size || tree.shared.size > t.shared.size || tree.changed.size > t.changed.size || b.floating.size > 0
   if (moved || b.inferred.size > 0) {
@@ -212,12 +224,29 @@ function pass(t: schema.Tree, check: bool, counting: bool, meter: times.Meter, a
     return again(next, tree, timing)
   }
   let partial = false
+  const ripple = ask.ripple != null && b.owed.size > 0
   if (b.error == "" && b.deferred < 0) {
-    inspect(tree, b)
+    if (ripple) { memory.doors(tree, b) } else { inspect(tree, b) }
     times.mark(timing, "check")
-    partial = b.error != "" && tree.verified.size > 0
+    partial = b.error != "" && tree.verified.size > 0 && !b.localErrors.has(b.error)
   }
+  if (!b.tracing && (b.error != b.asking || b.owed.size > 0)) { b.traceUnits = [] }
+  if (b.traceUnits.length > 0) {
+    return last(t, { program: program, error: b.error, lacks: "", claims: b.claims, meter: timing, doors: [], traceUnits: b.traceUnits })
+  }
+  let inspection = partial
+  const resolved = ripple && b.error == "" && b.effectError == ""
+  if (resolved) {
+    b.lacks = ""
+    stale.check(tree, b)
+  }
+  const localIssue = b.localErrors.has(b.error)
   needs.publish(tree, b)
+  let debt: callAhead.Change[] | null = null
+  if (tree.verified.size > 0 && b.owed.size > 0) {
+    debt = callAhead.debts(tree, b, t.files.length)
+    if (debt == null) { partial = true }
+  }
   if (b.error == "") {
     arenas.verify(tree, b)
     constants.verify(tree, b)
@@ -231,16 +260,18 @@ function pass(t: schema.Tree, check: bool, counting: bool, meter: times.Meter, a
   }
   if (b.error == "" && b.deferred < 0) {
     uncalled.check(tree, b)
+    inspection = b.error != "" && b.guarded.unsure
     times.mark(timing, "check")
   }
   if (b.error == "" && ask.seat) {
+    flat.choose(tree, b)
     const rows = arena seatTable.report(tree, b)
     return last(t, { program: program, error: tree.error, lacks: "", claims: b.claims, meter: timing, doors: [], seat: rows })
   }
-  const links = b.error == "" && ask.links == true ? probe.links(tree, b, parsed, t.files.length) : null
+  const links = b.error == "" && ask.links == true ? probe.links(tree, b, parsed, t.files.length, []).links : null
   let lowered = program
   if (b.error == "") {
-    tree.stamp = jobemit.fingerprint(tree)
+    if (!check) { tree.stamp = jobemit.fingerprint(tree) }
     lowered = lower.program(tree, b, timing)
     times.mark(timing, "lower")
   }
@@ -251,7 +282,11 @@ function pass(t: schema.Tree, check: bool, counting: bool, meter: times.Meter, a
       uses.push(probe.uses(tree, b, path))
     }
     checked.uses = uses
-    checked.partial = partial
+    checked.debt = debt
+    checked.inspection = inspection
+    if (b.error != "" && b.traceUnits.length > 0) { checked.traceUnits = b.traceUnits }
+    const local = b.localErrors.has(checked.error) || debt != null && (localIssue || resolved || checked.error == b.effectError)
+    checked.partial = partial || checked.error != "" && (receiptRows.incomplete(tree) || tree.projection.size > 0 && !local)
     if (b.error == "") {
       checked.doors = doors(tree, b)
       checked.receipt = freshcheck.record(tree, b, parsed, t.files.length)
@@ -281,16 +316,22 @@ function inspections(t: schema.Tree, table: schema.Table): Base {
   if (b.error == "") { stale.check(tree, b) }
   if (b.error == "") {
     readings.place(tree, b)
-    readings.check(tree, b)
+    if (doorProviders.active(b)) {
+      if (tree.reviewing) { tree.lines = [] }
+      b.error = arena doorProviders.check(tree, b)
+    }
   }
-  if (b.error == "") { measures.check(tree, b) }
-  if (b.error == "") { spans.check(tree, b) }
-  if (b.error == "") { twins.check(tree, b) }
-  if (b.error == "") { seals.check(tree, b) }
   if (b.error == "") {
     const graph = callers.gathered(tree, b)
+    readings.check(tree, b, graph)
+    if (b.error == "") { measures.check(tree, b, graph) }
+    if (b.error == "") { spans.check(tree, b, graph) }
+    if (b.error == "") { twins.check(tree, b) }
+    if (b.error == "") { seals.check(tree, b) }
+    if (b.error != "") { return { tree: tree, table: b } }
+    tree.fieldReaders = graph.fieldReaders
     if (tree.recordPaths.size > 0) { recordpaths.check(tree, b, graph) }
-    if (b.error == "") { ledgers.check(tree, b) }
+    if (b.error == "") { ledgers.check(tree, b, graph) }
     if (b.error == "" && graph.cancelled.length > 0) { jobresults.check(tree, b, graph) }
     if (b.error == "") { losses.check(tree, b, graph) }
     if (b.error == "") { overtakes.check(tree, b, graph) }
@@ -299,7 +340,7 @@ function inspections(t: schema.Tree, table: schema.Table): Base {
     if (b.error == "") { firsts.check(tree, b, graph) }
     if (b.error == "") { letters.check(tree, b, graph) }
     if (b.error == "") { lineends.check(tree, b, graph) }
-    if (b.error == "") { kinds.check(tree, b) }
+    if (b.error == "") { kinds.check(tree, b, graph) }
     if (b.error == "") { catches.check(tree, b) }
     if (b.error == "") { seals.guard(tree, b, graph) }
     if (b.error == "") { repeats.check(tree, b, graph) }
@@ -317,7 +358,7 @@ function doors(t: schema.Tree, b: schema.Table): string[] {
 function leads(t: schema.Tree, from: int): bool {
   for (let k = from; k < t.roots.length; k += 1) {
     const root = t.roots[k]
-    if (t.recordPaths.has(root) || t.nodes[root].tag == tag.MEMORY || t.nodes[root].tag == tag.FN && ast.isDoor(t, root) || t.nodes[root].tag == tag.GLOBAL && constants.computed(t, t.nodes[root].kids[1])) {
+    if (t.recordPaths.has(root) || braces.global(t, root) || t.nodes[root].tag == tag.MEMORY || t.nodes[root].tag == tag.FN && ast.isDoor(t, root) || t.nodes[root].tag == tag.GLOBAL && constants.computed(t, t.nodes[root].kids[1])) {
       return true
     }
   }
@@ -348,8 +389,9 @@ function unit(t: schema.Tree, b: schema.Table, from: int, to: int, first: int, l
     return { pieces: pieces, whole: true, claims: false, notes: [] }
   }
   arenas.verify(tree, table)
+  allcores.prepare(tree)
   for (let i = from; i < to; i += 1) {
-    pieces.push(lower.lowered(tree, table, table.functions[i]))
+    lower.whole(tree, table, table.functions[i], pieces)
   }
   return { pieces: pieces, whole: false, claims: table.claims, notes: copied.notes(tree, table) }
 }

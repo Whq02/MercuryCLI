@@ -32,7 +32,6 @@ function dot(t: schema.Tree, mut p: schema.Piece, loop: int[], pair: int[]): boo
 }
 
 function loop(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int): bool {
-  if (t.nodes[id].tag == tag.FOR_OF && parallel.map(t, b, p, id)) { return true }
   const each = t.nodes[id].tag == tag.FOR_OF
   const kids = t.nodes[id].kids
   if (each && closures.shared(t, id)) { return false }
@@ -43,8 +42,8 @@ function loop(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int): bo
     body = statements[0]
   }
   const act = t.nodes[body]
-  if (!each && act.tag == tag.ASSIGN && act.text == "+=") {
-    return dot(t, p, kids, act.kids)
+  if (!each && act.tag == tag.ASSIGN && (act.text == "+=" || act.text == "-=")) {
+    return act.text == "+=" && dot(t, p, kids, act.kids) || t.target.chip == "arm64" && spanGate.add(t, b, p, kids, act.kids, act.text == "-=")
   }
   if (!each && act.tag == tag.ASSIGN && act.text == "=") {
     return overwriteCodes(t, b, p, kids, act.kids) || update(t, b, p, kids, act.kids)
@@ -71,7 +70,7 @@ function loop(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int): bo
   ilist.heap(p)
   emitwrite.mutable(t, b, p, receiver, -1)
   ilist.load(p, held)
-  ilist.call(p, syntax.named("rt_list", each ? "extend" : "codes"), 3)
+  flat.call(t, p, into, each ? "extend" : "codes", 3)
   ilist.drop(p)
   return true
 }
@@ -116,7 +115,7 @@ function place(t: schema.Tree, id: int, decl: int): bool {
 
 function limit(t: schema.Tree, kids: int[], start: string): int {
   const init = kids[0]
-  if (init == -1 || kids[1] == -1 || kids[2] == -1 || t.nodes[init].tag != tag.LET_DECL || closures.shared(t, init) || !integer(t, t.nodes[init].kids[1], start)) { return -1 }
+  if (init == -1 || kids[1] == -1 || kids[2] == -1 || t.nodes[init].tag != tag.LET_DECL || closures.shared(t, init) || start != "" && !integer(t, t.nodes[init].kids[1], start)) { return -1 }
   const step = t.nodes[kids[2]]
   const test = t.nodes[kids[1]]
   if (step.tag != tag.ASSIGN || step.text != "+=" || !named(t, step.kids[0], init) || !integer(t, step.kids[1], "1")) { return -1 }
@@ -232,7 +231,8 @@ function update(t: schema.Tree, b: schema.Table, mut p: schema.Piece, loop: int[
   emitop.test(t, b, p, loop[1], done, false)
   emitwrite.current(t, p, list)
   copies.keep(p, cursor)
-  ilist.fetch(p, layout.SHARED)
+  copies.apply(p, "+", layout.SHARED)
+  ilist.intr(p, "load32", 1)
   ilist.unary(p, "!")
   ilist.zero(p, slow)
   const count = emitwrite.slot(t, end)
@@ -240,7 +240,7 @@ function update(t: schema.Tree, b: schema.Table, mut p: schema.Piece, loop: int[
   traverse.length(p, cursor)
   ilist.binary(p, "<=")
   ilist.zero(p, slow)
-  traverse.item(p, cursor, count)
+  traverse.item(p, cursor, count, 8)
   if (back) { copies.apply(p, "-", 8) }
   ilist.save(p, stop)
   ilist.load(p, cursor)

@@ -32,6 +32,7 @@ function observeToolStart(event: ToolStartEvent) uses files, shell, clock, rando
 
 function observeToolTerminal(event: ToolTerminalEvent) uses files, shell, clock, random, screen, network, secrets {
   const effect = event.effect
+  verificationState.markTreeSuspect()
   if (effect != null) {
     if (verificationState.verifyEvidenceEnabled() && effect.outcome == "succeeded" && effect.changedPaths.length > 0) {
       verificationState.markMutation(event.owner, effect.changedPaths, event.cwd)

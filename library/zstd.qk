@@ -73,18 +73,7 @@ function unpackInto(mut words: int[], from: int, data: string, limit: int = 1152
 }
 
 function text(words: int[], from: int, size: int): string {
-  let parts: string[] = []
-  let at = from
-  while (at < from + size) {
-    const end = min(at + 65536, from + size)
-    let codes: int[] = []
-    while (at < end) {
-      codes.push(wasm.read(words, at, 1))
-      at += 1
-    }
-    parts.push(String.fromCharCode(...codes))
-  }
-  return parts.join("")
+  return String.fromCharCode(...wasm.span(words, from, size))
 }
 
 function little(data: string, at: int, width: int): int {
@@ -131,8 +120,7 @@ function laid(mut s: State, end: int) {
   }
   let i = 0
   while (i + 8 <= size) {
-    const at = from + i
-    input[i >> 3] = data.charCodeAt(at) | data.charCodeAt(at + 1) << 8 | data.charCodeAt(at + 2) << 16 | data.charCodeAt(at + 3) << 24 | data.charCodeAt(at + 4) << 32 | data.charCodeAt(at + 5) << 40 | data.charCodeAt(at + 6) << 48 | data.charCodeAt(at + 7) << 56
+    input[i >> 3] = wasm.float8(data, from + i)
     i += 8
   }
   input[i >> 3] = 0
@@ -606,7 +594,7 @@ function compress(data: string): string {
     let anchor = start
     let at = start
     while (at < stop) {
-      const word = wide(data, at)
+      const word = wasm.float8(data, at)
       const deep = ((word * -3523014627327384477) >> shift) & ring
       const flat = (((word << 24) * 889523592379) >> shift) & ring
       const old = far[deep]
@@ -615,19 +603,19 @@ function compress(data: string): string {
       near[flat] = at
       let from = -1
       let span = 0
-      if (at + 1 >= one && zlib.word(data, at + 1 - one, false) == (word >> 8 & 0xffffffff)) {
+      if (at + 1 >= one && littleWord(data, at + 1 - one) == (word >> 8 & 0xffffffff)) {
         at += 1
         from = at - one
         span = 4 + alike(data, at + 4, from + 4, end)
-      } else if (old > 0 && at - old < WINDOW && wide(data, old) == word) {
+      } else if (old > 0 && at - old < WINDOW && wasm.float8(data, old) == word) {
         from = old
         span = 8 + alike(data, at + 8, old + 8, end)
-      } else if (last > 0 && at - last < WINDOW && zlib.word(data, last, false) == (word & 0xffffffff)) {
-        const next = wide(data, at + 1)
+      } else if (last > 0 && at - last < WINDOW && littleWord(data, last) == (word & 0xffffffff)) {
+        const next = wasm.float8(data, at + 1)
         const deeper = ((next * -3523014627327384477) >> shift) & ring
         const older = far[deeper]
         far[deeper] = at + 1
-        if (older > 0 && at + 1 - older < WINDOW && wide(data, older) == next) {
+        if (older > 0 && at + 1 - older < WINDOW && wasm.float8(data, older) == next) {
           at += 1
           from = older
           span = 8 + alike(data, at + 8, older + 8, end)
@@ -663,14 +651,14 @@ function compress(data: string): string {
       runs.push(run)
       spans.push(span)
       if (at + 2 < stop) {
-        const inside = wide(data, at + 2)
+        const inside = wasm.float8(data, at + 2)
         far[((inside * -3523014627327384477) >> shift) & ring] = at + 2
         near[(((inside << 24) * 889523592379) >> shift) & ring] = at + 2
       }
       at += span
       anchor = at
       if (at < stop) {
-        const inside = wide(data, at - 2)
+        const inside = wasm.float8(data, at - 2)
         far[((inside * -3523014627327384477) >> shift) & ring] = at - 2
         near[(((inside << 24) * 889523592379) >> shift) & ring] = at - 2
       }
@@ -698,13 +686,9 @@ function compress(data: string): string {
   }
 }
 
-function wide(data: string, at: int): int {
-  return data.charCodeAt(at) | data.charCodeAt(at + 1) << 8 | data.charCodeAt(at + 2) << 16 | data.charCodeAt(at + 3) << 24 | data.charCodeAt(at + 4) << 32 | data.charCodeAt(at + 5) << 40 | data.charCodeAt(at + 6) << 48 | data.charCodeAt(at + 7) << 56
-}
-
 function alike(data: string, from: int, back: int, end: int): int {
   let n = 0
-  while (from + n + 8 <= end && wide(data, from + n) == wide(data, back + n)) {
+  while (from + n + 8 <= end && wasm.float8(data, from + n) == wasm.float8(data, back + n)) {
     n += 8
   }
   while (from + n < end && data.charCodeAt(from + n) == data.charCodeAt(back + n)) {
@@ -721,11 +705,111 @@ function bytesOf(value: int, width: int): string {
   return String.fromCharCode(...out)
 }
 
-function aligned(mut w: zlib.Writer): string {
-  if (w.count > 0) {
-    zlib.put(w, 0, 8 - w.count)
+type BitWriter = { bytes: int[], used: int, parts: string[], bits: int, count: int }
+
+function littleWord(data: string, at: int): int {
+  return data.charCodeAt(at) | data.charCodeAt(at + 1) << 8 | data.charCodeAt(at + 2) << 16 | data.charCodeAt(at + 3) << 24
+}
+
+function bitWriter(room: int): BitWriter {
+  return { bytes: repeat(0, room), used: 0, parts: [], bits: 0, count: 0 }
+}
+
+function writeBits(mut w: BitWriter, value: int, n: int) {
+  w.bits = w.bits | value << w.count
+  w.count += n
+  while (w.count >= 8) {
+    w.bytes[w.used] = w.bits & 255
+    w.used += 1
+    if (w.used == w.bytes.length) {
+      w.parts.push(String.fromCharCode(...w.bytes))
+      w.used = 0
+    }
+    w.bits = w.bits >> 8
+    w.count -= 8
   }
-  return zlib.text(w)
+}
+
+function aligned(mut w: BitWriter): string {
+  if (w.count > 0) writeBits(w, 0, 8 - w.count)
+  if (w.used > 0) w.parts.push(String.fromCharCode(...w.bytes.slice(0, w.used)))
+  return w.parts.join("")
+}
+
+function literalWidths(counts: int[]): int[] {
+  const limit = LONGEST_CODE
+  const size = counts.length
+  let lengths = repeat(0, size)
+  let live: int[] = []
+  for (let s = 0; s < size; s += 1) {
+    if (counts[s] > 0) {
+      live.push(s)
+    }
+  }
+  const count = live.length
+  let weight = repeat(0, count * 2)
+  let parent = repeat(-1, count * 2)
+  let heap = repeat(0, count)
+  for (let k = 0; k < count; k += 1) {
+    weight[k] = counts[live[k]]
+    heap[k] = k
+  }
+  heap.sort((a, b) => weight[a] - weight[b])
+  let leaves = 0
+  let made = count
+  let nodes = count
+  while (count - leaves + nodes - made > 1) {
+    let sum = 0
+    for (let k = 0; k < 2; k += 1) {
+      const leaf = leaves < count && (made >= nodes || weight[heap[leaves]] <= weight[made])
+      const pick = leaf ? heap[leaves] : made
+      leaves += leaf ? 1 : 0
+      made += leaf ? 0 : 1
+      sum += weight[pick]
+      parent[pick] = nodes
+    }
+    weight[nodes] = sum
+    nodes += 1
+  }
+  let tally = repeat(0, 64)
+  let depths = repeat(0, count)
+  let order = repeat(0, count)
+  for (let k = 0; k < count; k += 1) {
+    let node = k
+    while (parent[node] >= 0) {
+      node = parent[node]
+      depths[k] += 1
+    }
+    order[k] = k
+    tally[depths[k]] += 1
+  }
+  for (let d = 63; d > limit; d -= 1) {
+    tally[limit] += tally[d]
+    tally[d] = 0
+  }
+  let total = 0
+  for (let d = 1; d <= limit; d += 1) {
+    total += tally[d] << (limit - d)
+  }
+  while (total > 1 << limit) {
+    let d = limit - 1
+    while (tally[d] == 0) {
+      d -= 1
+    }
+    tally[d] -= 1
+    tally[d + 1] += 2
+    tally[limit] -= 1
+    total -= 1
+  }
+  order.sort((a, b) => depths[a] != depths[b] ? depths[a] - depths[b] : weight[b] - weight[a])
+  let at = 0
+  for (let d = 1; d <= limit; d += 1) {
+    for (let k = 0; k < tally[d]; k += 1) {
+      lengths[live[order[at]]] = d
+      at += 1
+    }
+  }
+  return lengths
 }
 
 function literalsText(literals: int[], size: int): string {
@@ -734,7 +818,7 @@ function literalsText(literals: int[], size: int): string {
     counts[literals[i]] += 1
   }
   if (size >= 64 && !counts.some(count => count == size)) {
-    const lengths = zlib.code(counts, LONGEST_CODE).lengths
+    const lengths = literalWidths(counts)
     let most = 0
     let bits = 0
     for (let k = 0; k < 256; k += 1) {
@@ -748,11 +832,11 @@ function literalsText(literals: int[], size: int): string {
       const each = four ? (size + 3) >> 2 : size
       let streams: string[] = []
       for (let from = 0; from < size; from += each) {
-        let w = zlib.writer(max(64, each))
+        let w = bitWriter(max(64, each))
         for (let i = min(from + each, size) - 1; i >= from; i -= 1) {
-          zlib.put(w, codes[literals[i]], lengths[literals[i]])
+          writeBits(w, codes[literals[i]], lengths[literals[i]])
         }
-        zlib.put(w, 1, 1)
+        writeBits(w, 1, 1)
         streams.push(aligned(w))
       }
       const body = tree + (four ? bytesOf(streams[0].length | streams[1].length << 16 | streams[2].length << 32, 6) : "") + streams.join("")
@@ -796,15 +880,15 @@ function treeText(lengths: int[], most: int): string {
     const log = last > 32 ? 6 : 5
     const shares = sharesOf(counts, last, log)
     const by = coder(shares, log)
-    let w = zlib.writer(128)
+    let w = bitWriter(128)
     let states = [-1, -1]
     for (let i = last - 1; i >= 0; i -= 1) {
       const which = i & 1
       states[which] = states[which] < 0 ? opened(by, weights[i]) : moved(w, by, states[which], weights[i])
     }
-    zlib.put(w, states[1] & ((1 << log) - 1), log)
-    zlib.put(w, states[0] & ((1 << log) - 1), log)
-    zlib.put(w, 1, 1)
+    writeBits(w, states[1] & ((1 << log) - 1), log)
+    writeBits(w, states[0] & ((1 << log) - 1), log)
+    writeBits(w, 1, 1)
     const packed = sharesText(shares, log) + aligned(w)
     if (packed.length < 128 && (last > 128 || packed.length < (last + 1) / 2)) {
       return bytesOf(packed.length, 1) + packed
@@ -845,7 +929,7 @@ function sequencesText(runs: int[], spans: int[], offsets: int[]): string {
   const lengths = chosenFor(lengthCounts, count, LENGTH_CODER, 9)
   const places = chosenFor(offsetCounts, count, OFFSET_CODER, 8)
   const matches = chosenFor(matchCounts, count, MATCH_CODER, 9)
-  let w = zlib.writer(min(65536, count * 6 + 64))
+  let w = bitWriter(min(65536, count * 6 + 64))
   let ls = 0
   let ms = 0
   let os = 0
@@ -862,14 +946,14 @@ function sequencesText(runs: int[], spans: int[], offsets: int[]): string {
       ms = moved(w, matches.by, ms, mc)
       ls = moved(w, lengths.by, ls, lc)
     }
-    zlib.put(w, runs[k] - LENGTH_BASE[lc], LENGTH_BITS[lc])
-    zlib.put(w, spans[k] - MATCH_BASE[mc], MATCH_BITS[mc])
-    zlib.put(w, offsets[k] - (1 << oc), oc)
+    writeBits(w, runs[k] - LENGTH_BASE[lc], LENGTH_BITS[lc])
+    writeBits(w, spans[k] - MATCH_BASE[mc], MATCH_BITS[mc])
+    writeBits(w, offsets[k] - (1 << oc), oc)
   }
-  zlib.put(w, ms & ((1 << matches.by.log) - 1), matches.by.log)
-  zlib.put(w, os & ((1 << places.by.log) - 1), places.by.log)
-  zlib.put(w, ls & ((1 << lengths.by.log) - 1), lengths.by.log)
-  zlib.put(w, 1, 1)
+  writeBits(w, ms & ((1 << matches.by.log) - 1), matches.by.log)
+  writeBits(w, os & ((1 << places.by.log) - 1), places.by.log)
+  writeBits(w, ls & ((1 << lengths.by.log) - 1), lengths.by.log)
+  writeBits(w, 1, 1)
   const head = count < 128 ? bytesOf(count, 1) : count < 0x7f00 ? bytesOf(count >> 8 | 128 | (count & 255) << 8, 2) : bytesOf(255 | (count - 0x7f00) << 8, 3)
   return head + bytesOf(lengths.mode << 6 | places.mode << 4 | matches.mode << 2, 1) + lengths.told + places.told + matches.told + aligned(w)
 }
@@ -913,8 +997,8 @@ function sharesOf(counts: int[], total: int, log: int): int[] {
 }
 
 function sharesText(shares: int[], log: int): string {
-  let w = zlib.writer(64)
-  zlib.put(w, log - 5, 4)
+  let w = bitWriter(64)
+  writeBits(w, log - 5, 4)
   let remaining = (1 << log) + 1
   let threshold = 1 << log
   let width = log + 1
@@ -923,7 +1007,7 @@ function sharesText(shares: int[], log: int): string {
     const share = shares[k]
     const most = 2 * threshold - 1 - remaining
     const value = share + 1 >= threshold ? share + 1 + most : share + 1
-    zlib.put(w, value, value < most ? width - 1 : width)
+    writeBits(w, value, value < most ? width - 1 : width)
     remaining -= share
     k += 1
     if (share == 0) {
@@ -933,10 +1017,10 @@ function sharesText(shares: int[], log: int): string {
         run += 1
       }
       while (run >= 3) {
-        zlib.put(w, 3, 2)
+        writeBits(w, 3, 2)
         run -= 3
       }
-      zlib.put(w, run, 2)
+      writeBits(w, run, 2)
     }
     while (remaining < threshold) {
       width -= 1
@@ -974,9 +1058,9 @@ function opened(by: Coder, symbol: int): int {
   return by.states[(((bits << 16) - by.widths[symbol]) >> bits) + by.starts[symbol]]
 }
 
-function moved(mut w: zlib.Writer, by: Coder, state: int, symbol: int): int {
+function moved(mut w: BitWriter, by: Coder, state: int, symbol: int): int {
   const bits = (state + by.widths[symbol]) >> 16
-  zlib.put(w, state & ((1 << bits) - 1), bits)
+  writeBits(w, state & ((1 << bits) - 1), bits)
   return by.states[(state >> bits) + by.starts[symbol]]
 }
 

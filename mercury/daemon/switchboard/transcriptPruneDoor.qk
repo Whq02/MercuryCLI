@@ -108,6 +108,7 @@ function sideFileBytes(path: string): int uses files {
 function pruneOne(candidate: PruneCandidate, mut receipt: PruneReceipt) uses files, shell, clock, random, screen fails historyParts.HistoryChanged | files.NotFound | files.Denied {
   const parts = historyParts.ownedHistoryParts(candidate.transcriptPath)
   files.remove(candidate.transcriptPath)
+  failedStart.clear(candidate.sessionId)
   if (parts != null) {
     for (const part of parts.files) {
       files.remove(part)

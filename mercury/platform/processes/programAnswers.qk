@@ -1,0 +1,60 @@
+type Program = { path: string, stamp: string }
+
+type Answer = { path: string, stamp: string, said: string }
+
+const FILE = "program-answers.json"
+const MOST = 32
+
+function place(): string | null uses files, shell {
+  const home = settings.home()
+  return home == null ? null : paths.join(filesPath.style(), paths.join(filesPath.style(), home, "cache"), FILE)
+}
+
+function answers(at: string): Answer[] uses files {
+  const text = files.read(at) catch {
+    return []
+  }
+  return json.parse<Answer[]>(text) catch {
+    return []
+  }
+}
+
+function asksAnother(path: string, name: string, family: string): bool uses files {
+  return !name.startsWith(family) || (files.system() == "macos" && path.startsWith("/usr/bin/")) || (files.system() == "windows" && !name.endsWith(".exe"))
+}
+
+function programOf(path: string, family: string): Program | null uses files {
+  try {
+    const real = files.realpath(path)
+    const facts = files.stat(real)
+    if (facts.kind != "file" || facts.size == 0 || asksAnother(real, filesPath.lastName(real).toLowerCase(), family) || files.part(real, 0, 2) == "#!") {
+      return null
+    }
+    return { path: real, stamp: `${facts.size} ${facts.modified} ${facts.changed}` }
+  } catch (e: NotFound | Denied) {
+    return null
+  }
+}
+
+function kept(program: Program | null): string | null uses files, shell {
+  const at = place()
+  if (program == null || at == null) {
+    return null
+  }
+  return answers(at).find(each => each.path == program.path && each.stamp == program.stamp)?.said ?? null
+}
+
+function keep(program: Program | null, said: string): bool uses files, shell {
+  const at = place()
+  if (program == null || at == null) {
+    return false
+  }
+  const others = answers(at).filter(each => each.path != program.path)
+  try {
+    folders.make(paths.dirname(filesPath.style(), at))
+    files.bufferedWrite(at, json.stringify([...others.slice(max(0, others.length - MOST + 1)), { ...program, said }]))
+  } catch (e: NotFound | Denied) {
+    return false
+  }
+  return true
+}

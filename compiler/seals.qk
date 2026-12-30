@@ -111,11 +111,13 @@ function check(t: schema.Tree, mut b: schema.Table) {
 }
 
 function guard(t: schema.Tree, mut b: schema.Table, graph: callers.Calls) {
+  if (t.gates.length == 0) { return }
+  const direct = doorProviders.gates(t, b)
   const root = statements.home(t, b)
   let found: string[] = []
   for (const gate of t.gates) {
     if (statements.own(root, t.files[syntax.unit(t, t.nodes[gate.owner].tok)].path)) {
-      guarded(t, b, graph, gate, found)
+      guarded(t, b, graph, gate, direct, found)
     }
   }
   if (found.length > 0 && b.error == "") {
@@ -123,7 +125,7 @@ function guard(t: schema.Tree, mut b: schema.Table, graph: callers.Calls) {
   }
 }
 
-function guarded(t: schema.Tree, b: schema.Table, graph: callers.Calls, gate: schema.Gate, mut found: string[]) {
+function guarded(t: schema.Tree, b: schema.Table, graph: callers.Calls, gate: schema.Gate, direct: doorProviders.Gates | null, mut found: string[]) {
   const list = gate.except < 0 ? -1 : constant(t, gate.except)
   if (gate.except >= 0 && (list < 0 || wordsOf(t, list).length == 0)) {
     const name = t.nodes[gate.except].text
@@ -137,13 +139,30 @@ function guarded(t: schema.Tree, b: schema.Table, graph: callers.Calls, gate: sc
       found.push(diag.at(t, t.nodes[gate.owner].tok, `write the name of a function that exists after for, instead of ${door}`))
     }
   }
+  let used: Map<string, bool> = new Map()
+  if (direct != null) {
+    let original = look
+    collect(direct.tree, b, direct.graph, original, list, names, used, found)
+  }
+  collect(t, b, graph, look, list, names, used, found)
+  if (t.verified.size > 0) {
+    return
+  }
+  for (const each of names) {
+    if (!used.has(t.nodes[each].text) && present(t, t.nodes[each].text)) {
+      found.push(diag.at(t, t.nodes[each].tok, `remove "${t.nodes[each].text}" from ${t.nodes[list].text}: that function gives nothing of its own to ${gate.doors.join(", ")}`))
+    }
+  }
+}
+
+function collect(t: schema.Tree, b: schema.Table, graph: callers.Calls, mut look: Look, list: int, names: int[], mut used: Map<string, bool>, mut found: string[]) {
+  const gate = look.gate
   for (const fn of b.functions) {
     if (t.nodes[fn].kids[3] >= 0 && !t.files[syntax.unit(t, t.nodes[fn].tok)].path.startsWith("compiler/")) {
       opened(t, b, look, fn, t.nodes[fn].kids[3])
     }
   }
   let uses = look.uses
-  let used: Map<string, bool> = new Map()
   let handing: Map<string, bool> = new Map()
   for (let i = 0; i < uses.length; i += 1) {
     const use = uses[i]
@@ -180,14 +199,6 @@ function guarded(t: schema.Tree, b: schema.Table, graph: callers.Calls, gate: sc
         }
       }
       at = graph.links[at + 2]
-    }
-  }
-  if (t.verified.size > 0) {
-    return
-  }
-  for (const each of names) {
-    if (!used.has(t.nodes[each].text) && present(t, t.nodes[each].text)) {
-      found.push(diag.at(t, t.nodes[each].tok, `remove "${t.nodes[each].text}" from ${t.nodes[list].text}: that function gives nothing of its own to ${gate.doors.join(", ")}`))
     }
   }
 }

@@ -25,14 +25,8 @@ function changeStats(workspace: string, target: string): ChangeStats | null uses
   return any ? { added, deleted } : null
 }
 
-function projectImpact(workspace: string, named: string): ImpactProjection | null uses files, shell, clock, random, screen, network {
-  if (!projectIntelContracts.projectIntelEnabled()) {
-    return null
-  }
-  const read = projectSnapshot.getProjectSnapshot(workspace, null)
-  if (read == null) {
-    return null
-  }
+function projectImpact(project: projectIntelContracts.ProjectIntelSnapshot, named: string): ImpactProjection | null uses files, shell, clock, network, random {
+  const workspace = project.workspace
   const targets = capsule.pathTokens(named, workspace)
   if (targets.length != 1) {
     return null
@@ -74,7 +68,7 @@ function projectImpact(workspace: string, named: string): ImpactProjection | nul
   }
   return {
     target,
-    generation: read.snapshot.generation,
+    generation: project.generation,
     established: { imports, importedBy: callers, tests: importedBy.filter(f => capsule.isTestPath(f)), change: changeStats(workspace, target), diagnostics: { pendingCount: lspActor.pendingCount(), note: "live diagnostics are LspRead diagnostics \u{2014} resolve there; this count is the undelivered stream" } },
     inferences,
     caps: { scannedFiles: scan.files.length, capped: scan.capped, omissions },

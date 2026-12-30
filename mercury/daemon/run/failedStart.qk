@@ -1,0 +1,85 @@
+const PREFIX = "not-started-"
+
+type Notice = { session: string, title: string, why: string, folder?: string, missing?: bool }
+
+function pathIn(dir: string, session: string): string {
+  return `${dir}/${PREFIX}${session}.json`
+}
+
+function words(notice: Notice): string {
+  const where = notice.missing == true ? "the new folder" : "its folder"
+  return `Mercury could not start “${notice.title}” after the update. ${notice.why} In ${where}, run ${product.binaryName()} --resume ${notice.session}`
+}
+
+function gone(folder: string): bool uses files {
+  const gate = spawnedBy.assertSpawnCwd(folder)
+  return gate.kind == "no" && gate.missing == true
+}
+
+function problem(rec: concourseRecord.ConcourseWorkerRecordV1): string | null uses files {
+  const gate = spawnedBy.assertSpawnCwd(rec.worktreePath ?? rec.workspaceId)
+  return gate.kind == "no" ? gate.reason : null
+}
+
+function noticeOf(rec: concourseRecord.ConcourseWorkerRecordV1, why: string): Notice uses files, shell {
+  const folder = rec.worktreePath ?? rec.workspaceId
+  const gate = spawnedBy.assertSpawnCwd(folder)
+  const title = directory.chatTitleOf(rec)
+  const notice: Notice = { session: rec.sessionId, title: title == "" ? rec.sessionId.slice(0, 8) : title, why }
+  return gate.kind == "no" ? { ...notice, why: gate.reason, folder, missing: gate.missing } : notice
+}
+
+function keep(notice: Notice) uses files, shell, clock, screen {
+  const path = pathIn(daemonHome.daemonDir(), notice.session)
+  const kept = daemonHome.publishInDaemonHome("a chat that could not start", path, json.stringify(notice))
+  daemonLogStamp.say(`[daemon] ${words(notice)}${kept ? "" : ` The notice could not be saved in ${path}.`}`)
+}
+
+function parkForOlderMover(rec: concourseRecord.ConcourseWorkerRecordV1, notice: Notice) uses files, shell, clock, screen fails storeLock.LockBusy | concourseStore.RecordsUnread {
+  const dir = daemonHome.daemonDir()
+  concourseStore.updateConcourseWorkers(held => {
+    let workers = held
+    const row = workers.get(rec.runnerId)
+    if (row != null && row.sessionId == rec.sessionId && row.workspaceId == rec.workspaceId && row.endedAt == null && !workerIdentity.workerPidAlive(row)) {
+      keep(notice)
+      if (olderRecords.keep(dir, [row]).length > 0) workers.delete(row.runnerId)
+    }
+    return workers
+  })
+}
+
+function clear(session: string) uses files, shell, clock, screen {
+  files.remove(pathIn(daemonHome.daemonDir(), session)) catch {
+    files.NotFound => return
+    files.Denied => daemonLogStamp.say(`[daemon] The old notice for chat ${session} could not be removed.`)
+  }
+}
+
+function read(path: string): Notice | null uses files {
+  const text = files.read(path) catch { return null }
+  return json.parse<Notice>(text) catch { return null }
+}
+
+function recordedIn(dir: string): Notice[] uses files {
+  const names = files.list(dir, [PREFIX]) catch { return [] }
+  let all: Notice[] = []
+  for (const entry of names) {
+    const notice = read(`${dir}/${entry.name}`)
+    if (notice == null || entry.name != `${PREFIX}${notice.session}.json`) continue
+    const folder = notice.folder
+    if (folder == null || spawnedBy.assertSpawnCwd(folder).kind == "no") all.push(notice)
+  }
+  return all
+}
+
+function pending(): Notice[] uses files, shell {
+  let all = recordedIn(daemonHome.daemonDir())
+  const moving = bringChats.bringingIn(settings.home() ?? "")
+  for (const row of moving?.rows ?? []) {
+    if (row.stand != "left" || all.some(notice => notice.session == row.session)) continue
+    const rec = concourseStore.liveRecordOf(row.session)
+    if (rec == null || workerIdentity.workerPidAlive(rec) || problem(rec) == null) continue
+    all.push(noticeOf(rec, row.why))
+  }
+  return all
+}

@@ -1,4 +1,4 @@
-const POPUP_GUTTER = 1
+const HOST_INSET = 1
 const LEAST_ROWS = 3
 const LEAST_WIDTH = 4
 const OUTSIDE_PRESS: keys.Key = { name: "escape", text: "", ctrl: false, alt: false, shift: false }
@@ -8,17 +8,17 @@ type PopupBounds = { left: int, top: int, columns: int, rows: int }
 type PopupGeometry = { left: int, top: int, width: int, rows: int }
 
 function popupWidth(requested: int, columns: int): int {
-  return max(0, min(requested, columns - 2 * POPUP_GUTTER))
+  return max(0, min(requested, columns - 2 * HOST_INSET))
 }
 
 function popupTop(host: PopupBounds, rows: int, preferredTop: int): int {
-  return max(host.top + POPUP_GUTTER, min(preferredTop, host.top + host.rows - POPUP_GUTTER - rows))
+  return max(host.top + HOST_INSET, min(preferredTop, host.top + host.rows - HOST_INSET - rows))
 }
 
 function popupGeometry(host: PopupBounds, width: int, rows: int, preferredTop: int | null, centred: bool): PopupGeometry {
   const wide = popupWidth(width, host.columns)
-  const tall = max(0, min(rows, host.rows - 2 * POPUP_GUTTER))
-  const left = host.left + (centred ? max(POPUP_GUTTER, (host.columns - wide) / 2) : POPUP_GUTTER)
+  const tall = max(0, min(rows, host.rows - 2 * HOST_INSET))
+  const left = host.left + (centred ? max(HOST_INSET, (host.columns - wide) / 2) : HOST_INSET)
   return settled({ left, top: popupTop(host, tall, preferredTop ?? host.top + (host.rows - tall + 1) / 2), width: wide, rows: tall })
 }
 
@@ -125,22 +125,20 @@ function outside(key: keys.Key, popup: PopupGeometry | null): bool {
   return m.row < popup.top || m.row >= popup.top + popup.rows || m.column < popup.left || m.column >= popup.left + popup.width
 }
 
-function PopupGutter(under: string[], popup: string[], geometry: PopupGeometry): string[] {
+function PopupOverlay(under: string[], popup: string[], geometry: PopupGeometry): string[] {
   if (!fits(geometry)) {
     return under
   }
   const box = closed(popup, geometry.rows)
   laidAt({ ...geometry, rows: box.length })
-  const gutter = " ".repeat(POPUP_GUTTER)
-  const lead = min(POPUP_GUTTER, geometry.left)
   let out = under
-  for (let i = -POPUP_GUTTER; i < box.length + POPUP_GUTTER; i += 1) {
+  for (let i = 0; i < box.length; i += 1) {
     const at = geometry.top + i
     if (at < 0 || at >= out.length) {
       continue
     }
-    const body = i >= 0 && i < box.length ? compositor.fit(box[i], geometry.width) : " ".repeat(geometry.width)
-    out[at] = compositor.fit(out[at], geometry.left - lead) + " ".repeat(lead) + body + gutter + wrap.drop(out[at], geometry.left + geometry.width + POPUP_GUTTER)
+    const body = compositor.fit(box[i], geometry.width)
+    out[at] = compositor.fit(out[at], geometry.left) + body + wrap.drop(out[at], geometry.left + geometry.width)
   }
   return out
 }

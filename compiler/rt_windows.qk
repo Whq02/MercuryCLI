@@ -46,6 +46,7 @@ const EAR_THREAD = 24
 const EAR_LISTENS = 32
 const EAR_NOTHING = 40
 const EAR_SHARED = 48
+const EAR_CLOSE = 56
 const LONGEST_LOOK_MS = 16
 const GUARDIAN = 0x2164726175677371
 const CREATE_FILE = 5
@@ -78,6 +79,24 @@ const BCRYPT_GEN_RANDOM = 13
 
 function reserve(size: number): int {
   return syscall(VIRTUAL_ALLOC, 0, size, 0x3000, 4, 0, 0)
+}
+
+const OVERHANG = false
+const PIECES = false
+
+function reserveMapped(size: number): int {
+  const extent = rt_heap.reservation(size)
+  if (extent == size) return reserve(size)
+  const base = syscall(VIRTUAL_ALLOC, 0, extent, 0x2000, 4, 0, 0)
+  if (base == 0) return 0
+  if (reusePages(base, size) == 0) return base
+  unreserve(base, extent)
+  return 0
+}
+
+function growPages(base: block, old: number, size: number): int {
+  if (size > rt_heap.reservation(old)) return 0
+  return reusePages(base, size) == 0 ? base : 0
 }
 
 function discardPages(base: int, size: number): int {
@@ -418,7 +437,8 @@ function unwound(): int {
 function outside(h: int, pc: int, code: number, sp: int, address: int, where: int): int {
   const line = stackBytes(1024)
   const size = housed(line, rt_fault.foreign(line, code, address, where), where)
-  return rt_fault.beyond(h, line, size, code, where, pc - 4, sp)
+  const from = load(h + layout.NATIVE)
+  return rt_fault.beyond(h, line, size, code, where, (from == 0 ? pc : load(from + 8)) - 4, from == 0 ? sp : from)
 }
 
 const OVERDUE = -1
@@ -435,9 +455,12 @@ function alarmed(h: block): bool {
     const data = rt_heap.alloc(h, rt_job.READ_BYTES)
     store(data + rt_job.FILE_INPUT, rt_job.SENTRY_INPUT)
     store(data + rt_job.NOTE_PATH, h)
+    store(data + rt_job.HAND, 0)
+    store(data + rt_job.PRIVATE_HEAP, rt_arena.begin(h))
+    store(load(data + rt_job.PRIVATE_HEAP) + layout.COUNTED, 1)
     store(room + SENTRY, data)
     store(room + BELL, syscall(CREATE_EVENT, 0, 0, 0, 0, 0, 0))
-    if (rt_job.hired(h, load(h + rt_job.STATE), data, 0) == 0) { return false }
+    if (syscall(CREATE_THREAD, 0, WORKER_STACK, nativeContained(), data, 0, 0) == 0) { return false }
   }
   store(room + ASKED, load(room + ASKED) + 1)
   syscall(SET_EVENT, load(room + BELL), 0, 0, 0, 0, 0)
@@ -594,7 +617,7 @@ function writeTo(fd: handle, ptr: block, size: number, painting: bool): int {
 }
 
 function console(h: block): int {
-  return rt_screen.consoleBuffer(h, EAR + 56)
+  return rt_screen.consoleBuffer(h, EAR + 64)
 }
 
 function shown(out: int, scratch: int, ptr: block, size: number, painting: bool): int {
@@ -630,6 +653,7 @@ function folder(name: int): bool {
 
 function read(fd: handle, ptr: block, size: number): int {
   const scratch = fd == 0 ? console(heap()) : 0
+  if (scratch != 0 && consoleClosed() && inputWaiting(heap()) == 0) { return 0 }
   if (scratch != 0 && (syscall(GET_CONSOLE_MODE, handle(0), scratch + SCRATCH, 0, 0, 0, 0) & 0xffffffff) != 0 && (load(scratch + SCRATCH) & 0x202) != 0) {
     return typed(scratch, ptr, size)
   }
@@ -947,22 +971,34 @@ function running(h: block): int {
   return syscall(INTERRUPT_TIME, cell, 0, 0, 0, 0, 0) * 100
 }
 
+function nap(_h: block, ns: number) {
+  const timer = ns < SHORT_PAUSE_MS * 1000000 ? fineTimer((ns + 99) / 100) : 0
+  sleepFor(timer, (ns + 999999) / 1000000)
+}
+
 function pause(h: block, ms: number): int {
-  const timer = shortTimer(ms)
+  sleepFor(shortTimer(ms), ms)
+  return steady(h) / 1000000
+}
+
+function sleepFor(timer: handle, ms: number) {
   if (timer == 0) {
     syscall(SLEEP, ms, 0, 0, 0, 0, 0)
   } else {
     syscall(WAIT, timer, -1, 0, 0, 0, 0)
     close(timer)
   }
-  return steady(h) / 1000000
 }
 
 function shortTimer(ms: number): handle {
-  const timer = ms > 0 && ms < SHORT_PAUSE_MS ? syscall(CREATE_TIMER, 0, 0, HIGH_RESOLUTION, WAIT_AND_SET, 0, 0) : 0
+  return ms > 0 && ms < SHORT_PAUSE_MS ? fineTimer(ms * 10000) : 0
+}
+
+function fineTimer(ticks: number): handle {
+  const timer = syscall(CREATE_TIMER, 0, 0, HIGH_RESOLUTION, WAIT_AND_SET, 0, 0)
   if (timer == 0) { return 0 }
   const due = stackBytes(8)
-  store(due, -ms * 10000)
+  store(due, -ticks)
   if ((syscall(SET_TIMER, timer, due, 0, 0, 0, 0) & 0xffffffff) != 0) { return timer }
   close(timer)
   return 0
@@ -1189,6 +1225,17 @@ function lookup(h: block, host: text, end: int, six: block, bag: block): int {
   return bag != 0 && load(six) != 0 ? 0 : address
 }
 
+function netBatch(h: block, native: handle, parts: block, count: number, size: number): int {
+  const raw = rt_heap.spare(h, size)
+  let at = raw
+  for (let i = 0; i < count; i += 1) {
+    const length = load(parts + 16 * i + 8)
+    rt_bytes.copy(at, load(parts + 16 * i), length)
+    at += length
+  }
+  return rt_heap.freed(h, raw, netSend(native, raw, size))
+}
+
 function netSend(fd: handle, ptr: block, size: number): int {
   const pipe = named(fd)
   if (pipe != 0) {
@@ -1227,6 +1274,10 @@ function netWrite(h: block, fd: handle, ptr: block, size: number, limit: number)
   store(mode, 0)
   syscall(IOCTL_SOCKET, fd, 0x8004667e, mode, 0, 0, 0)
   return sent == -10035 ? 0 : sent
+}
+
+function netFirst(h: block, fd: handle, ptr: block, size: number, _limit: number, _found: slot): int {
+  return netRead(h, fd, ptr, size, 0)
 }
 
 function netRead(h: block, fd: handle, ptr: block, size: number, limit: number): int {
@@ -1651,7 +1702,7 @@ function start(h: block, command: block, env: map, boxed: number, folder: block,
     rt_share.lose(h, shelter)
     return rt_args.cleared(h, given, vars)
   }
-  const line = parts > 0 ? spelled(h, command, parts) : outer(h, app, size)
+  const line = parts > 0 ? spelled(h, command, parts, folder) : outer(h, app, size)
   if (line == 0) {
     rt_share.lose(h, shelter)
     return launched(h, given, vars, line, -22)
@@ -1834,6 +1885,11 @@ function nameEnds(word: block, length: int): bool {
   return false
 }
 
+function letter(at: block, first: bool): int {
+  const c = load8(at)
+  return first && c == 47 ? 92 : c
+}
+
 function batchWord(bytes: block, start: int, word: block, length: int, first: bool): int {
   let bare = first
   for (let k = 0; k < length; k += 1) {
@@ -1848,7 +1904,7 @@ function batchWord(bytes: block, start: int, word: block, length: int, first: bo
   let signs = -1
   store8(bytes + start, 34)
   for (let k = 0; k < length; k += 1) {
-    const c = load8(word + k)
+    const c = letter(word + k, first)
     if (c == 34 || c == 10 || c == 13 || signs > 0 && (c == 37 || c == 58)) {
       return -1
     }
@@ -1876,8 +1932,27 @@ function quoteEnd(bytes: block, start: int, slashes: int): int {
   return start + slashes + 1
 }
 
-function spelled(h: block, command: block, parts: number): int {
-  let room = 1
+function placed(h: block, folder: block, program: block): block {
+  const first = load8(program)
+  let at = folder == 0 || first == 47 || first == 92 || first != 0 && load8(program + 1) == 58 ? 0 : program
+  while (at != 0 && load8(at) != 47 && load8(at) != 92) { at = load8(at) == 0 ? 0 : at + 1 }
+  if (at == 0) { return program }
+  const base = rt_bytes.strlen(folder)
+  const path = rt_heap.scratch(h, base + rt_bytes.strlen(program) + 2)
+  rt_bytes.copy(path, folder, base)
+  store8(path + base, 92)
+  rt_bytes.copy(path + base + 1, program, rt_bytes.strlen(program) + 1)
+  const wide = widen(h, path)
+  const space = wide == 0 ? 0 : syscall(FULL_PATH_NAME, wide, 0, 0, 0, 0, 0) & 0xffffffff
+  if (space == 0) { return program }
+  const full = rt_heap.scratch(h, space * 2)
+  const units = syscall(FULL_PATH_NAME, wide, space, full, 0, 0, 0) & 0xffffffff
+  return units == 0 || units >= space ? program : rt_heap.noted(h, narrow(h, full))
+}
+
+function spelled(h: block, command: block, parts: number, folder: block): int {
+  const program = placed(h, folder, command)
+  let room = 3 * rt_bytes.strlen(program) + 1
   let at = command
   for (let i = 0; i < parts; i += 1) {
     const length = rt_bytes.strlen(at)
@@ -1885,14 +1960,16 @@ function spelled(h: block, command: block, parts: number): int {
     at += length + 1
   }
   const bytes = rt_heap.alloc(h, room)
-  const inBatch = batch(command)
+  const inBatch = batch(program)
   let out = 0
   at = command
   for (let i = 0; i < parts; i += 1) {
-    const length = rt_bytes.strlen(at)
+    const word = i == 0 ? program : at
+    at += rt_bytes.strlen(at) + 1
+    const length = rt_bytes.strlen(word)
     let bare = length > 0
     for (let k = 0; k < length; k += 1) {
-      const c = load8(at + k)
+      const c = load8(word + k)
       bare = bare && c != 32 && c != 9 && c != 34 && c != 39
     }
     if (i > 0) {
@@ -1900,11 +1977,10 @@ function spelled(h: block, command: block, parts: number): int {
       out += 1
     }
     if (inBatch) {
-      out = batchWord(bytes, out, at, length, i == 0)
+      out = batchWord(bytes, out, word, length, i == 0)
       if (out < 0) {
         return rt_heap.freed(h, bytes, 0)
       }
-      at += length + 1
       continue
     }
     if (!bare) {
@@ -1913,7 +1989,7 @@ function spelled(h: block, command: block, parts: number): int {
     }
     let slashes = 0
     for (let k = 0; k < length; k += 1) {
-      const c = load8(at + k)
+      const c = letter(word + k, i == 0)
       for (let j = c == 34 ? 0 : slashes + 1; j <= slashes; j += 1) {
         store8(bytes + out, 92)
         out += 1
@@ -1930,7 +2006,6 @@ function spelled(h: block, command: block, parts: number): int {
       store8(bytes + out, 34)
       out += 1
     }
-    at += length + 1
   }
   store8(bytes + out, 0)
   const units = syscall(MULTI_BYTE_TO_WIDE_CHAR, 65001, 8, bytes, -1, 0, 0) & 0xffffffff
@@ -3026,6 +3101,7 @@ function unmap(h: block, address: int, size: number): int {
 const PROCESSORS = 173
 const CREATE_THREAD = 174
 const WORKER_STACK = 0x100000
+const TURN_THREAD = WORKER_STACK
 
 function matrixSpan(): number {
   return 8388608
@@ -3091,9 +3167,32 @@ function inputHeard(ear: block): int {
   return 0
 }
 
-function inputRests(h: block): bool {
+function inputRoom(h: block): int {
   const screen = load(h + layout.SCREEN)
-  const room = screen == 0 ? 0 : load(screen + rt_screen.CONSOLE_BUFFER)
+  return screen == 0 ? 0 : load(screen + rt_screen.CONSOLE_BUFFER)
+}
+
+function closeBell(): int {
+  const room = inputRoom(load(nativeEpochBase()))
+  return room == 0 ? 0 : load(room + EAR + EAR_CLOSE)
+}
+
+function consoleClosed(): bool {
+  const bell = closeBell()
+  return bell != 0 && comes(bell, 0)
+}
+
+const CTRL_CLOSE_EVENT = 2
+
+function closeHeard(event: int): int {
+  if ((event & 0xffffffff) == CTRL_CLOSE_EVENT && rt_screen.taken(load(nativeEpochBase())) && (syscall(SET_EVENT, closeBell(), 0, 0, 0, 0, 0) & 0xffffffff) != 0) {
+    still(rt_screen.ENDS_WITHIN_S * 1000)
+  }
+  return 0
+}
+
+function inputRests(h: block): bool {
+  const room = inputRoom(h)
   if (room == 0) {
     return true
   }
@@ -3136,6 +3235,10 @@ function inputShared(h: block, by: int) {
 }
 
 function waiting(h: block): int {
+  return inputWaiting(h) != 0 || consoleClosed() ? 1 : 0
+}
+
+function inputWaiting(h: block): int {
   if (!inputRests(h)) {
     return 0
   }
@@ -3267,11 +3370,13 @@ function waitMany(h: block, cells: block, count: number, ms: number): int {
   let size = 0
   let sockets = 0
   let peek = false
+  let bell = 0
   for (let i = 0; i < count; i += 1) {
     const fd = load(cells + 8 * i)
     if (fd < 0) {
       peek = true
     } else if (fd == 0) {
+      bell = closeBell()
       const told = inputTold(h)
       if (told != 0) {
         store(handles + 8 * size, told)
@@ -3294,6 +3399,10 @@ function waitMany(h: block, cells: block, count: number, ms: number): int {
         peek = true
       }
     }
+  }
+  if (bell != 0) {
+    store(handles + 8 * size, bell)
+    size += 1
   }
   const wait = (peek || size > 64) && ms > 1 ? 1 : ms
   let woke = peek || size > 64 ? 1 : 0
@@ -3400,15 +3509,19 @@ function resizeEnd(h: block, source: int): int {
 
 function awaited(h: block, ms: number): int {
   const end = rt_clock.deadline(h, ms)
+  const both = stackBytes(16)
   let left = ms
   while (waiting(h) == 0) {
     if (left <= 0) {
       return 0
     }
     const told = inputTold(h)
+    const bell = closeBell()
+    store(both, told)
+    store(both + 8, bell)
     if (told == 0) {
       pause(h, left < LONGEST_LOOK_MS ? left : LONGEST_LOOK_MS)
-    } else if ((syscall(WAIT, told, left, 0, 0, 0, 0) & 0xffffffff) == 0 && told == handle(0)) {
+    } else if ((syscall(WAIT_MULTIPLE, bell == 0 ? 1 : 2, both, 0, left, 0, 0) & 0xffffffff) == 0 && told == handle(0)) {
       return waiting(h)
     }
     left = rt_clock.remaining(h, end)
@@ -4039,6 +4152,11 @@ function signal(h: block, pid: handle, number: int): int {
 }
 
 function interactive(h: block): int {
+  const ear = console(h) + EAR
+  if (load(ear + EAR_CLOSE) == 0) {
+    store(ear + EAR_CLOSE, syscall(CREATE_EVENT, 0, 1, 0, 0, 0, 0))
+    syscall(SET_CONSOLE_CTRL_HANDLER, nativeCloseHeard(), 1, 0, 0, 0, 0)
+  }
   return 0
 }
 
@@ -4129,7 +4247,7 @@ function detach(h: block, command: block, env: map, parts: number, folder: block
   if (vars < 0) {
     return rt_args.cleared(h, given, vars)
   }
-  const line = parts > 0 ? spelled(h, command, parts) : outer(h, app, size)
+  const line = parts > 0 ? spelled(h, command, parts, folder) : outer(h, app, size)
   if (line == 0) {
     return launched(h, given, vars, line, -22)
   }
@@ -4258,7 +4376,7 @@ function sync(h: block, path: block): int {
 }
 
 function unwatch(h: block) {
-  if (load(h + layout.ASKED) != 0) {
+  if (load(h + layout.ASKED) != 0 && !consoleClosed()) {
     const event = rt_epoch.console(h)
     if ((syscall(SET_CONSOLE_CTRL_HANDLER, event.callback, 0, 0, 0, 0, 0) & 0xffffffff) != 0) {
       store(h + layout.ASKED, 0)
@@ -4484,6 +4602,16 @@ function startHand(h: block, hand: block, entry: int): bool {
     return false
   }
   return true
+}
+
+function labour(h: block): int {
+  return steady(h)
+}
+
+function modest(h: block) {
+  const kernel = library(h, literal("kernel32.dll") + layout.TEXT)
+  const lower = kernel == 0 ? 0 : symbol(h, kernel, literal("SetThreadPriority") + layout.TEXT)
+  if (lower != 0) { rt_native.direct(h, lower, -2, -1, 0) }
 }
 
 function endHand(h: block, hand: block) {

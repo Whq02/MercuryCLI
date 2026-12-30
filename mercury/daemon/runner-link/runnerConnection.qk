@@ -33,15 +33,17 @@ door function connectionOf(short: string): Connection | null {
   return connections.get(short)
 }
 
-door function initializedAs(short: string, result: json.Value, ok: bool) {
+door function initializedAs(short: string, p: int, result: json.Value) {
   const found = connections.get(short)
-  if (found == null) {
+  if (found == null || found.peer != p) {
     return
   }
   let c: Connection = found
+  c.mark = null
   c.initialized = result
-  c.initState = ok ? "done" : "failed"
+  c.initState = result == null ? "failed" : "done"
   connections.set(short, c)
+  peer.wakeOutput(p)
 }
 
 door function loadedAs(short: string, state: "waiting" | "yes" | "no") {
@@ -54,9 +56,9 @@ door function loadedAs(short: string, state: "waiting" | "yes" | "no") {
   connections.set(short, c)
 }
 
-door function exitedAs(short: string) {
+door function exitedAs(short: string, p: int) {
   const found = connections.get(short)
-  if (found == null) {
+  if (found == null || found.peer != p) {
     return
   }
   let c: Connection = found
@@ -152,7 +154,7 @@ function reader(short: string, p: int, child: int, hooks: RunnerHooks): int uses
       seen = shell.read(child)
     } catch (e: shell.Closed) {
       peer.deliver(p, peer.finish(p, "the runner's output closed"))
-      exitedAs(short)
+      exitedAs(short, p)
       hooks.onExit(short, -1)
       return -1
     }
@@ -171,7 +173,7 @@ function reader(short: string, p: int, child: int, hooks: RunnerHooks): int uses
     }
     if (seen.code >= 0) {
       peer.deliver(p, peer.finish(p, `the runner exited with code ${seen.code}`))
-      exitedAs(short)
+      exitedAs(short, p)
       hooks.onExit(short, seen.code)
       return seen.code
     }
@@ -225,23 +227,22 @@ function initialize(short: string, p: int, capabilities: wireMethods.Capabilitie
   params.set("protocol", { kind: "int", int: sessionVerbs.RUNNER_PROTOCOL })
   params.set("host", { kind: "map", map: { name: { kind: "string", string: "mercury-daemon" }, version: { kind: "string", string: product.MERCURY_VERSION } } })
   params.set("capabilities", capabilitiesValue(capabilities))
-  try {
-    const result = peer.request(p, "initialize", { kind: "map", map: params }, wireMethods.deadlineOf("initialize"))
-    clearBootMark(short)
-    initializedAs(short, result, true)
-  } catch (e: peer.PeerClosed) {
-    hooks.log(short, `the runner did not answer initialize: ${e.method}: the peer closed (${e.reason})`)
-    clearBootMark(short)
-    initializedAs(short, null, false)
-  } catch (e: peer.PeerDeadline) {
-    hooks.log(short, `the runner did not answer initialize: ${e.method}: no answer within ${e.deadlineMs} ms`)
-    clearBootMark(short)
-    initializedAs(short, null, false)
-  } catch (e: wireErrors.RpcError) {
-    hooks.log(short, `the runner did not answer initialize: ${e.message}`)
-    clearBootMark(short)
-    initializedAs(short, null, false)
+  const id = peer.send(p, "initialize", { kind: "map", map: params }, true)
+  let result: json.Value = null
+  while (true) {
+    try {
+      result = peer.answerOf(p, id, "initialize", wireMethods.deadlineOf("initialize"), true)
+    } catch (e: peer.PeerDeadline) {
+      hooks.log(short, `the runner did not answer initialize within ${e.deadlineMs} ms; still waiting for its answer`)
+      continue
+    } catch (e: peer.PeerClosed) {
+      hooks.log(short, `the runner did not answer initialize: ${e.method}: the peer closed (${e.reason})`)
+    } catch (e: wireErrors.RpcError) {
+      hooks.log(short, `the runner did not answer initialize: ${e.message}`)
+    }
+    break
   }
+  initializedAs(short, p, result)
   return 0
 }
 
@@ -276,18 +277,22 @@ function connect(short: string, child: int, handed: string[], capabilities: wire
   return p
 }
 
+door function initialization(short: string): { ticket: int, result: json.Value } {
+  const c = connections.get(short)
+  if (c == null || c.closed || c.initState == "failed") return { ticket: 0, result: null }
+  if (c.initState == "done") return { ticket: 0, result: c.initialized }
+  const ticket = jobs.signal()
+  jobs.heeds(ticket)
+  return { ticket, result: null }
+}
+
 function initialized(short: string): json.Value uses clock {
-  while (true) {
-    const c = connectionOf(short)
-    if (c == null || c.initState == "failed") {
-      return null
-    }
-    if (c.initState == "done") {
-      return c.initialized
-    }
-    pace.beat(5, "a runner's connection settles")
+  let state = initialization(short)
+  while (state.ticket != 0) {
+    clock.wait(state.ticket, clock.NO_DEADLINE)
+    state = initialization(short)
   }
-  return null
+  return state.result
 }
 
 function loadSettled(short: string): bool uses clock {

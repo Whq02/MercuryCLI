@@ -1,0 +1,277 @@
+type Tail = { block: int, join: int, call: int, op: int, value: int }
+
+function called(g: graph.Graph, id: int): bool {
+  return g.op[id] == graph.CALL && g.names[g.n[id]] == g.name && g.k[id] == g.argc
+}
+
+function prior(g: graph.Graph, id: int): int {
+  let at = g.prev[id]
+  while (at >= 0 && select.cheap(g.op[at])) { at = g.prev[at] }
+  return at
+}
+
+function tail(g: graph.Graph, b: int, join: int, value: int): Tail {
+  let t: Tail = { block: b, join: join, call: -1, op: 0, value: value }
+  let at = prior(g, g.last[b])
+  if (at >= 0 && value != at && simplify.fixed(g, value) && called(g, at)) {
+    t.call = at
+    return t
+  }
+  let steps: int[] = []
+  let others: int[] = []
+  let need = value
+  while (at >= 0 && at == need) {
+    steps.push(at)
+    if (called(g, at)) {
+      for (const other of others) {
+        if (steps.indexOf(other) >= 0) { return t }
+      }
+      t.call = at
+      return t
+    }
+    const less = g.op[at] == graph.SUB
+    const op = less ? graph.ADD : g.op[at]
+    if (op < graph.ADD || op > graph.XOR || t.op != 0 && t.op != op) { return t }
+    t.op = op
+    need = prior(g, at)
+    if (g.a[at] == need) { others.push(g.b[at]) } else if (!less && g.b[at] == need) { others.push(g.a[at]) } else { return t }
+    at = need
+  }
+  return t
+}
+
+function meeting(g: graph.Graph, b: int): bool {
+  const last = g.last[b]
+  const value = g.a[last]
+  if (g.preds[b].length < 2 || !simplify.fixed(g, value) && (g.op[value] != graph.PHI || g.home[value] != b)) { return false }
+  for (let id = g.first[b]; id != last; id = g.next[id]) {
+    if (id != value && !select.cheap(g.op[id])) { return false }
+  }
+  return true
+}
+
+function returned(g: graph.Graph, b: int, way: int): int {
+  const value = g.a[g.last[b]]
+  return g.op[value] == graph.PHI && g.home[value] == b ? g.pool[g.x[value] + way] : value
+}
+
+function tails(g: graph.Graph): Tail[] {
+  let found: Tail[] = []
+  let ways = 0
+  let same = true
+  let first = -1
+  for (const b of g.order) {
+    if (g.op[g.last[b]] != graph.RETURN) { continue }
+    const meets = meeting(g, b)
+    const count = meets ? g.preds[b].length : 1
+    for (let i = 0; i < count; i += 1) {
+      const from = meets ? g.preds[b][i] : b
+      const value = meets ? returned(g, b, i) : g.a[g.last[b]]
+      ways += 1
+      if (first < 0) { first = value }
+      if (!simplify.fixed(g, value) || !simplify.fixed(g, first) || g.n[value] != g.n[first]) { same = false }
+      if (meets && g.s1[from] >= 0) { continue }
+      const t = tail(g, from, meets ? b : -1, value)
+      if (t.call >= 0) { found.push(t) }
+    }
+  }
+  let kept: Tail[] = []
+  let op = 0
+  for (const t of found) {
+    if (simplify.fixed(g, t.value) && !same || t.op != 0 && op != 0 && t.op != op) { continue }
+    if (t.op != 0) { op = t.op }
+    kept.push(t)
+  }
+  return kept.length == ways ? [] : kept
+}
+
+function holds(g: graph.Graph, b: int, param: int): int[] {
+  let known: int[] = []
+  let at = b
+  while (at != 0) {
+    const up = g.idom[at]
+    const last = g.last[up]
+    if (g.op[last] == graph.BRANCH && g.preds[at].length == 1) {
+      const test = g.a[last]
+      const yes = g.s0[up] == at
+      if (test == param) {
+        known.push(yes ? graph.NE : graph.EQ)
+        known.push(-1)
+      } else if (simplify.comparing(g.op[test]) && (g.a[test] == param || g.b[test] == param)) {
+        const op = g.a[test] == param ? g.op[test] : simplify.turned(g.op[test])
+        known.push(yes ? op : simplify.opposite(op))
+        known.push(g.a[test] == param ? g.b[test] : g.a[test])
+      }
+    }
+    at = up
+  }
+  return known
+}
+
+function steady(g: graph.Graph, kept: Tail[], param: int): bool {
+  for (const t of kept) {
+    if (g.pool[g.x[t.call] + g.n[param]] != param) { return false }
+  }
+  return true
+}
+
+function limit(g: graph.Graph, kept: Tail[], id: int, step: int): bool {
+  if (id < 0) { return false }
+  if (g.op[id] == graph.CONST) { return step > 0 ? g.n[id] + step > g.n[id] : g.n[id] + step < g.n[id] }
+  if (g.op[id] == graph.PARAM) { return step == 1 && steady(g, kept, id) }
+  return step > 0 && step < 0x40000000 && g.op[id] == graph.LOAD && g.b[id] < 0 && g.n[id] == layout.LENGTH && g.op[g.a[id]] == graph.PARAM && steady(g, kept, g.a[id])
+}
+
+function part(g: graph.Graph, id: int, param: int): bool {
+  let at = id
+  let inner = false
+  while (at != param) {
+    const op = g.op[at]
+    if (op == graph.LOAD) {
+      const kind = g.f[at] >> graph.CLASS & 255
+      if (kind == graph.ANY || kind == graph.OUTSIDE) { return false }
+      inner = true
+      at = g.a[at]
+    } else if (op == graph.ADD && simplify.fixed(g, g.b[at])) {
+      at = g.a[at]
+    } else if (op == graph.COLD && apart.within(g.names[g.n[at]])) {
+      at = g.c[at]
+    } else {
+      return false
+    }
+  }
+  return inner
+}
+
+const DOWN = 1
+const UP = 2
+const MAGNITUDE = 4
+const UNSIGNED = 8
+const CHILD = 16
+
+function nearer(g: graph.Graph, kept: Tail[], t: Tail, param: int): int {
+  const next = g.pool[g.x[t.call] + g.n[param]]
+  if (part(g, next, param)) { return CHILD }
+  const op = g.op[next]
+  if (op == graph.REM && g.b[next] == param) { return MAGNITUDE }
+  if (g.a[next] != param || !simplify.fixed(g, g.b[next])) { return 0 }
+  const by = g.n[g.b[next]]
+  const known = holds(g, t.block, param)
+  for (let i = 0; i < known.length; i += 2) {
+    const test = known[i]
+    const other = known[i + 1]
+    if (op == graph.ADD) {
+      if (by < 0 && (test == graph.GE || test == graph.GT) && simplify.fixed(g, other) && limit(g, kept, other, by)) { return DOWN }
+      if (by > 0 && (test == graph.LT || test == graph.LE && simplify.fixed(g, other)) && limit(g, kept, other, by)) { return UP }
+    }
+    const above = (test == graph.GE || test == graph.GT) && simplify.fixed(g, other) && g.n[other] >= (test == graph.GT ? 0 : 1)
+    const some = test == graph.NE && (other < 0 || simplify.fixed(g, other) && g.n[other] == 0)
+    if ((op == graph.SHR || op == graph.USHR) && by > 0 && by < 64) {
+      if (above) { return DOWN | MAGNITUDE | UNSIGNED }
+      if (some && op == graph.USHR) { return UNSIGNED }
+    }
+    if (op == graph.DIV && by > 1) {
+      if (above) { return DOWN | MAGNITUDE | UNSIGNED }
+      if (some) { return MAGNITUDE }
+    }
+  }
+  return 0
+}
+
+function ending(g: graph.Graph, all: Tail[]): Tail[] {
+  let best: Tail[] = []
+  for (let param = g.first[0]; param >= 0; param = g.next[param]) {
+    if (g.op[param] != graph.PARAM) { continue }
+    let kept: Tail[] = []
+    let common = -1
+    for (const t of all) {
+      const proof = common & nearer(g, all, t, param)
+      if (proof == 0) { continue }
+      common = proof
+      kept.push(t)
+    }
+    if (kept.length > best.length) { best = kept }
+  }
+  return best
+}
+
+function phi(mut g: graph.Graph, h: int, ways: int): int {
+  const id = graphBuild.phi(g, ways, -1)
+  if (g.first[h] < 0) { graph.append(g, h, id) } else { graph.before(g, g.first[h], id) }
+  return id
+}
+
+function loop(mut g: graph.Graph, kept: Tail[]) {
+  let op = 0
+  for (const t of kept) {
+    if (t.op != 0) { op = t.op }
+  }
+  const h = graph.block(g)
+  let params: int[] = []
+  let id = g.first[0]
+  while (id >= 0) {
+    const next = g.next[id]
+    if (g.op[id] == graph.PARAM) {
+      params.push(id)
+      graph.remove(g, id)
+    } else if (!select.cheap(g.op[id])) {
+      graph.remove(g, id)
+      graph.append(g, h, id)
+    }
+    id = next
+  }
+  g.s0[h] = g.s0[0]
+  g.s1[h] = g.s1[0]
+  if (g.s0[h] >= 0) { simplify.follow(g, g.s0[h], 0, h) }
+  if (g.s1[h] >= 0) { simplify.follow(g, g.s1[h], 0, h) }
+  g.s0[0] = -1
+  g.s1[0] = -1
+  const sum = op == 0 ? -1 : phi(g, h, kept.length + 1)
+  if (sum >= 0) { g.pool[g.x[sum]] = graph.put(g, 0, graph.CONST, graph.INT, -1, -1, op == graph.MUL ? 1 : op == graph.AND ? -1 : 0, 0) }
+  for (const param of params) {
+    const n = g.n[param]
+    const first = graph.put(g, 0, graph.PARAM, graph.INT, -1, -1, n, 0)
+    const now = phi(g, h, kept.length + 1)
+    g.pool[g.x[now]] = first
+    for (let i = 0; i < kept.length; i += 1) { g.pool[g.x[now] + 1 + i] = g.pool[g.x[kept[i].call] + n] }
+    g.rep[param] = now
+  }
+  graph.put(g, 0, graph.JUMP, graph.VOID, -1, -1, 0, 0)
+  graph.edge(g, 0, h)
+  for (let i = 0; i < kept.length; i += 1) {
+    const t = kept[i]
+    const b = t.block == 0 ? h : t.block
+    if (t.join >= 0) {
+      graph.cut(g, b, t.join)
+      g.s0[b] = -1
+    } else {
+      graph.remove(g, g.last[b])
+      graph.put(g, b, graph.JUMP, graph.VOID, -1, -1, 0, 0)
+    }
+    graph.edge(g, b, h)
+    if (sum >= 0) {
+      g.pool[g.x[sum] + 1 + i] = t.value == t.call ? sum : t.value
+      graph.replace(g, t.call, sum)
+    } else {
+      graph.remove(g, t.call)
+    }
+  }
+  if (sum >= 0) {
+    for (const b of g.order) {
+      const last = g.last[b == 0 ? h : b]
+      if (last < 0 || g.op[last] != graph.RETURN) { continue }
+      g.a[last] = simplify.fresh(g, last, op, sum, g.a[last])
+    }
+  }
+  g.loose = true
+  simplify.prune(g)
+  graph.shape(g)
+  simplify.run(g)
+}
+
+function run(mut g: graph.Graph) {
+  if (g.framed || g.names.indexOf(g.name) < 0) { return }
+  simplify.run(g)
+  const kept = ending(g, tails(g))
+  if (kept.length > 0) { loop(g, kept) }
+}

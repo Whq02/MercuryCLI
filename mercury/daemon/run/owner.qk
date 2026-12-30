@@ -19,17 +19,25 @@ function stillToPark(shorts: string[]): concourseRecord.ConcourseWorkerRecordV1[
   return concourseStore.readSessionWorkers().values().filter(rec => shorts.includes(rec.runnerId) && rec.endedAt == null && rec.parkedAt == null && rec.parkRequestedAt != null)
 }
 
-function cutTurn(runnerId: string, stopped: string) uses files, shell, screen, clock {
+function mayCut(runnerId: string, stopped: string): bool uses files, shell, screen, clock {
   try {
-    if (!park.nameParkRequestReason(runnerId, stopped)) {
-      return
-    }
-    let hard: Map<string, json.Value> = new Map()
-    hard.set("hard", { kind: "bool", bool: true })
-    runnerConnection.request(runnerId, sessionVerbs.runnerName("interrupt"), { kind: "map", map: hard }, null)
-  } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread | peer.PeerClosed | peer.PeerDeadline | wireErrors.RpcError) {
-    return
+    return park.nameParkRequestReason(runnerId, stopped)
+  } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
+    return false
   }
+}
+
+function cutTurn(runnerId: string): int uses clock {
+  try {
+    runnerConnection.request(runnerId, sessionVerbs.runnerName("interrupt"), jsonvalue.map({ hard: jsonvalue.flag(true) }), TURN_CUT_SETTLE_MS)
+  } catch (e: peer.PeerClosed | peer.PeerDeadline | wireErrors.RpcError) {
+    return 0
+  }
+  return 0
+}
+
+door function cutTurnMeanwhile(runnerId: string) uses clock {
+  jobs.kept(spawn cutTurn(runnerId))
 }
 
 function stopWhatNoWindowHolds(by: string, left: concourseWindowHold.OpenWindow | null, everything: bool, gone: int | null, showing: string, holder: turnCut.HolderThatLeft, only: string[] | null) uses files, shell, screen, network, clock, random, secrets {
@@ -45,26 +53,26 @@ function wakesStop(sessionId: string, by: string) uses files, shell, screen, clo
   }
 }
 
-function stopWithItsWakes(by: string, holder: turnCut.HolderThatLeft, sessions: concourseRecord.ConcourseWorkerRecordV1[]) uses files, shell, screen, network, clock, random, secrets {
-  stopSessions(by, holder, sessions)
+function stopWithItsWakes(by: string, holder: turnCut.HolderThatLeft, sessions: concourseRecord.ConcourseWorkerRecordV1[], startsAgain: bool = false) uses files, shell, screen, network, clock, random, secrets {
+  stopSessions(by, holder, sessions, startsAgain)
   for (const rec of sessions) {
     wakesStop(rec.sessionId, by)
   }
 }
 
-function stopSessions(by: string, holder: turnCut.HolderThatLeft, sessions: concourseRecord.ConcourseWorkerRecordV1[]) uses files, shell, screen, network, clock, random, secrets {
+function stopSessions(by: string, holder: turnCut.HolderThatLeft, sessions: concourseRecord.ConcourseWorkerRecordV1[], startsAgain: bool = false) uses files, shell, screen, network, clock, random, secrets {
   const byThePerson = turnCut.stoppedByThePerson(holder.words)
   let shorts: string[] = []
   for (const rec of sessions) {
     const work = concourseWindowHold.workOfASessionNow(rec, SESSIONS_SAY_WHAT_RUNS_WITHIN_MS)
     const parked = park.parkConcourseSession(rec.sessionId, by, work == "nothing" ? null : holder.stopped, true)
     if (byThePerson && (parked.outcome == "applied" || parked.outcome == "draining")) {
-      concourseMarks.markParkedByThePerson([rec.runnerId])
+      concourseMarks.markParkedByThePerson([rec.runnerId], startsAgain)
     }
     if (parked.outcome != "draining") {
       continue
     }
-    cutTurn(rec.runnerId, holder.stopped)
+    if (mayCut(rec.runnerId, holder.stopped)) cutTurnMeanwhile(rec.runnerId)
     shorts.push(rec.runnerId)
   }
   const until = clock.awake() + TURN_CUT_SETTLE_MS
@@ -318,7 +326,7 @@ door function windowLeavesLater(by: string, showing: string, quit: bool, moves: 
 }
 
 function stopped(by: string, sessionId: string): int uses files, shell, screen, network, clock, random, secrets {
-  stopWithItsWakes(by, turnCut.MERCURY_CLOSED, standingSessions().filter(rec => rec.sessionId == sessionId))
+  stopWithItsWakes(by, turnCut.MERCURY_CLOSED, standingSessions().filter(rec => rec.sessionId == sessionId), true)
   return 0
 }
 

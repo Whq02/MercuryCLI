@@ -11,9 +11,12 @@ function run(target: route.Target, selector: string, allowed: bool, mut kept: tr
     return null
   }
   resumeSnapshot.turnBegins(kept.record, found.end)
+  queueRow.written(commandQueue.rowsOver(""))
+  const now = clock.now()
+  const riders = given.length > 0 || !processBashCommand.written(line) ? commandQueue.takeRiding(now) : []
   const turn = found.turn + 1
   let out: string[] = [`{"kind":"begin","turn":${turn}`]
-  const riding = transcriptMessages.withRows({ role: "user", parts: given.length > 0 || !processBashCommand.written(line) ? ridingParts(clock.now()) : [] }).parts
+  const riding = transcriptMessages.withRows({ role: "user", parts: ridingParts(riders, now) }).parts
   if (riding.length > 0) {
     out.push(",\"riding\":[")
     transcriptsWriter.parts(riding, out)
@@ -57,14 +60,15 @@ function run(target: route.Target, selector: string, allowed: bool, mut kept: tr
   const writing = transcriptsWriter.begin(kept.record, opening.join("\n"))
   const asksFirst = given.length > 0 && !hooked
   if (!asksFirst && !transcriptsWriter.stands(writing)) {
+    commandQueue.back(riders)
     return null
   }
-  return pick(target, selector, allowed, kept, found.end, begun, asksFirst ? writing : 0)
+  return pick(target, selector, allowed, kept, found.end, begun, asksFirst ? writing : 0, riders)
 }
 
-function ridingParts(now: int): dialog.Part[] uses files, shell, clock, random, screen {
+function ridingParts(riders: queueRow.Kept[], now: int): dialog.Part[] uses files, shell, clock, random, screen {
   let riding: dialog.Part[] = []
-  for (const kept of commandQueue.takeRiding(now)) {
+  for (const kept of riders) {
     riding = riding.concat(kept.thing.beside == true ? [{ ...attachmentDrain.besideResults(kept), meta: true, attachment: "queued_command" }] : attachmentDrain.queuedParts(kept, now))
   }
   return riding
@@ -87,13 +91,14 @@ door function turned(token: int): string uses files, shell, screen, network, clo
   return await job
 }
 
-function pick(target: route.Target, selector: string, allowed: bool, mut kept: transcriptsWriter.Kept, recordEnd: int, begun: string, writing: int): transcriptsWriter.Kept | null uses files, shell, screen, network, clock, random, secrets {
+function pick(target: route.Target, selector: string, allowed: bool, mut kept: transcriptsWriter.Kept, recordEnd: int, begun: string, writing: int, riders: queueRow.Kept[]): transcriptsWriter.Kept | null uses files, shell, screen, network, clock, random, secrets {
   try {
     const began: Begin = json.parse(begun)
     try {
       const turn = keptTurn(target, selector, allowed, kept.record, recordEnd, begun)
       if (!transcriptsWriter.stands(writing)) {
         unasked(turn)
+        commandQueue.back(riders)
         return null
       }
       turnDriver.reached("stands")

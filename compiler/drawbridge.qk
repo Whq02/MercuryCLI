@@ -1,0 +1,77 @@
+function words(face: string): bool {
+  let marks = 0
+  let separators = 0
+  for (let at = 0; at < face.length; at += 1) {
+    const c = face.charCodeAt(at)
+    if (c == 34 || c == 39 || c == 96 || c == 92) { marks += 1 }
+    if (c == 44 || c == 124 || c == 92) { separators += 1 }
+    if (marks >= twins.LEAST * 2 && separators >= twins.LEAST - 1) { return true }
+  }
+  return false
+}
+
+function gathered(t: schema.Tree, text: string): twins.Words[] | null {
+  let tree = t
+  tree.files = [{ name: "", path: "", text: text, supplied: true }]
+  lexer.begin(tree, 0)
+  const root = declparse.declaration(tree)
+  if (tree.error != "" || tree.slips.length > 0) { return null }
+  let lists: twins.Words[] = []
+  twins.gather(tree, lists, root)
+  return lists
+}
+
+function holds(face: string, list: twins.Words): bool {
+  let count = 0
+  for (const word of list.words) {
+    if (face.indexOf(word) >= 0) { count += 1 }
+  }
+  return count >= twins.LEAST
+}
+
+function kin(t: schema.Tree, prior: freshcheck.Receipt, edited: Map<int, bool>): int[] | null {
+  let lists: twins.Words[] = []
+  for (const unit of edited.keys()) {
+    const file = t.files[unit]
+    const old = prior.files[unit]
+    if (!file.supplied || callAhead.infers(prior, unit)) { return null }
+    const before = callAhead.headers(old, t)
+    const now = callAhead.headers(file, t)
+    if (before == null || now == null) { return null }
+    for (const name of now.keys()) {
+      const text = file.text.slice(now[name].start, now[name].end)
+      const was = before.get(name)
+      if (was != null && old.text.slice(was.start, was.end) == text || !words(text)) { continue }
+      const found = gathered(t, text)
+      if (found == null) { return null }
+      for (const list of found) { lists.push(list) }
+    }
+  }
+  let units: int[] = []
+  for (let unit = 0; unit < prior.faces.length && lists.length > 0; unit += 1) {
+    for (const name of prior.faces[unit].keys()) {
+      const face = prior.faces[unit][name]
+      if (!words(face)) { continue }
+      for (const list of lists) {
+        if (holds(face, list) && units.indexOf(unit) < 0) { units.push(unit) }
+      }
+    }
+  }
+  return units
+}
+
+function review(t: schema.Tree, prior: freshcheck.Receipt, dirty: Map<int, bool>, near: int[], timing: times.Meter, ask: probe.Ask): front.Front uses clock {
+  if (t.verified.size > 0) {
+    let next = t
+    next.projection = arena headerFacts.needed(t, prior, dirty, near, ask.ripple)
+    if (next.projection.size > 0) {
+      const checked = front.examine(next, true, false, timing, ask)
+      const fresh = checked.receipt
+      if (checked.traceUnits != null || ask.glance == true && checked.error == "") { return checked }
+      if (checked.partial == false && checked.lacks == "" && !receiptRows.promotions(t, prior, fresh)) {
+        if (checked.error != "" || fresh != null) { return checked }
+      }
+    }
+  }
+  return front.examine(t, true, false, timing, ask)
+}

@@ -9,7 +9,8 @@ type TranscriptUsageRollup = {
   credentialUsage: Map<string, Map<string, Map<string, processState.ModelUsage>>>,
   credentialUnpricedTurns: Map<string, Map<string, Map<string, int>>>,
   totalCostUSD: float,
-  responses: int
+  responses: int,
+  seats?: Map<string, int>
 }
 
 type CountedRow = { seq: int, at: int, uuid: string, key: string, model: string, usage: modelCost.UsageLike, stated: float | null, workload: string | null, credential: string | null }
@@ -327,14 +328,48 @@ function rollupReadUsage(read: Sources, spent: CountedRow[] | null): TranscriptU
   for (let i = 0; i < read.records.length; i += 1) {
     rollupTranscriptUsage(rollup, i == 0 && spent != null ? { rows: spent, read: true } : scanned(read.records[i]), bills)
   }
+  let seats: Map<string, int> = new Map()
   for (let start = 0; start < read.seats.length; start += SEAT_READS) {
     let batch: Job<Scanned>[] = []
     for (let i = start; i < min(start + SEAT_READS, read.seats.length); i += 1) {
       batch.push(spawn crewmateRows(read.seats[i]))
     }
-    for (const scan of batch) {
-      rollupTranscriptUsage(rollup, await scan, bills)
+    for (let i = 0; i < batch.length; i += 1) {
+      const scan = await batch[i]
+      seats.set(read.seats[start + i], scan.rows.length)
+      rollupTranscriptUsage(rollup, scan, bills)
     }
   }
-  return rollup
+  return { ...rollup, seats }
+}
+
+let counted: Map<string, int> = new Map()
+
+door function keepSeats(seats: Map<string, int>) {
+  counted = seats
+}
+
+door function takeSeat(path: string): int {
+  const before = counted.get(path) ?? 0
+  counted.delete(path)
+  return before
+}
+
+function countsLate(seat: string) uses files, shell, screen, clock, random, secrets {
+  adds(crewmateRows(seat).rows.slice(takeSeat(seat)))
+}
+
+function spentThere(reply: json.Value) uses files, shell, screen, clock, random, secrets {
+  const told = transcriptUsage.billed(reply)
+  const row = told == null ? null : countedReplyOf(told, 0)
+  if (row == null) {
+    return
+  }
+  adds([row])
+}
+
+function adds(rows: CountedRow[]) uses files, shell, screen, clock, random, secrets {
+  for (const row of rows) {
+    sessionCost.charge(row.credential, row.model, row.model, row.usage, row.stated, row.workload, null)
+  }
 }

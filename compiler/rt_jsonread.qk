@@ -1,0 +1,1363 @@
+function stops(word: number): number {
+  const below = word - 0x2020202020202020
+  const quote = (word ^ 0x2222222222222222) - 0x0101010101010101
+  const slash = (word ^ 0x5c5c5c5c5c5c5c5c) - 0x0101010101010101
+  return (word | below | quote | slash) & 0x8080808080808080
+}
+
+function space(at: block, end: block): block {
+  let p = at
+  while (true) {
+    const c = load8(p)
+    if (c != 32 && c != 9 && c != 10 && c != 13) { return p }
+    p += 1
+    while (p + 8 <= end && load8(p) == 32) {
+      const word = load(p) ^ 0x2020202020202020
+      if (word != 0) {
+        const low = 0x7f7f7f7f7f7f7f7f
+        p += rt_num.firstByte((((word & low) + low) | word) & 0x8080808080808080)
+        break
+      }
+      p += 8
+    }
+  }
+  return p
+}
+
+function integer(at: block, end: block, out: slot): block {
+  const negative = load8(at) == 45
+  const start = negative ? at + 1 : at
+  if (load8(start) == 48) {
+    store(out, 0)
+    return start + 1
+  }
+  let p = start
+  let n = 0
+  if (p + 8 <= end) {
+    const head = load(p) ^ 0x3030303030303030
+    const stop = rt_num.nonDigits(head)
+    if (stop != 0) {
+      if ((stop & 128) != 0) { return 0 }
+      const size = rt_num.firstByte(stop)
+      const value = rt_num.decimalEight(head << (64 - size * 8))
+      store(out, negative ? 0 - value : value)
+      return p + size
+    }
+    n = rt_num.decimalEight(head)
+    p += 8
+    if (p + 8 <= end) {
+      const tail = load(p) ^ 0x3030303030303030
+      const last = rt_num.nonDigits(tail)
+      if (last != 0) {
+        const take = rt_num.firstByte(last)
+        const all = take == 0 ? n : n * rt_num.decimalPower(take) + rt_num.decimalEight(tail << (64 - take * 8))
+        store(out, negative ? 0 - all : all)
+        return p + take
+      }
+      n = n * 100000000 + rt_num.decimalEight(tail)
+      p += 8
+    }
+  }
+  while (true) {
+    const c = load8(p)
+    if (c < 48 || c > 57) { break }
+    n = n * 10 + c - 48
+    p += 1
+  }
+  if (p == start) { return 0 }
+  if (p - start > 19 || n < 0 && (!negative || n != 1 << 63)) { return 0 - p }
+  store(out, negative ? 0 - n : n)
+  return p
+}
+
+function scaled(at: block, point: block, out: slot): block {
+  const initial = load(out)
+  let n = initial > 0 ? 0 - initial : initial
+  let p = point
+  let places = 0
+  if (load8(p) == 46) {
+    p += 1
+    const fraction = p
+    while (true) {
+      const digit = load8(p) - 48
+      if (digit < 0 || digit > 9) { break }
+      if (digit != 0 && n <= 0) {
+        let pending = p - fraction - places
+        while (n < 0 && pending > 0) {
+          n = n < -922337203685477580 ? 1 : n * 10
+          pending -= 1
+        }
+        n = n > 0 || n < -922337203685477580 || n == -922337203685477580 && digit > 8 ? 1 : n * 10 - digit
+        places = p - fraction + 1
+      }
+      p += 1
+    }
+    if (p == fraction) { return 0 }
+  }
+  let exponent = 0
+  if ((load8(p) | 32) == 101) {
+    p += 1
+    const sign = load8(p)
+    if (sign == 43 || sign == 45) { p += 1 }
+    const firstDigit = p
+    while (true) {
+      const digit = load8(p) - 48
+      if (digit < 0 || digit > 9) { break }
+      if (exponent < 1 << 50) { exponent = exponent * 10 + digit }
+      p += 1
+    }
+    if (p == firstDigit) { return 0 }
+    if (sign == 45) { exponent = 0 - exponent }
+  }
+  let scale = exponent - places
+  while (n < 0 && scale < 0 && n % 10 == 0) {
+    n = n / 10
+    scale += 1
+  }
+  while (n < 0 && scale > 0) {
+    n = n < -922337203685477580 ? 1 : n * 10
+    scale -= 1
+  }
+  const negative = load8(at) == 45
+  if (n > 0 || n < 0 && scale < 0 || n == 1 << 63 && !negative) { return 0 - p }
+  store(out, negative ? n : 0 - n)
+  return p
+}
+
+function fraction(at: block, point: block, end: block, out: slot): block {
+  const start = point + 1
+  let p = start
+  let seen = 0
+  while (p + 8 <= end) {
+    const word = load(p) ^ 0x3030303030303030
+    const stop = rt_num.nonDigits(word)
+    if (stop != 0) {
+      const count = rt_num.firstByte(stop)
+      if (count > 0) { seen = seen | (word << (64 - count * 8)) }
+      p += count
+      break
+    }
+    seen = seen | word
+    p += 8
+  }
+  while (load8(p) >= 48 && load8(p) <= 57) {
+    seen = seen | (load8(p) - 48)
+    p += 1
+  }
+  if (p == start) { return 0 }
+  if ((load8(p) | 32) == 101) { return scaled(at, point, out) }
+  return seen == 0 ? p : 0 - p
+}
+
+function numeric(at: block, end: block, out: slot): block {
+  const p = integer(at, end, out)
+  if (p <= 0) { return p }
+  const c = load8(p)
+  return c == 46 ? fraction(at, p, end, out) : (c | 32) == 101 ? scaled(at, p, out) : p
+}
+
+function floating(h: block, at: block, end: block, out: slot): block {
+  const next = rt_real.packed(at, end, out)
+  return next == rt_real.NAN ? exact(h, at, end, out) : next
+}
+
+function exact(h: block, at: block, end: block, out: slot): block {
+  const next = numeric(at, end, out)
+  if (next == 0) { return 0 }
+  if (next > 0) {
+    store(out, rt_num.widen(load(out)))
+    return next
+  }
+  store(out, rt_real.parseRange(h, at, 0 - next))
+  return 0 - next
+}
+
+function hex4(p: block): int {
+  const word = (load(p - 4) >> 32) & 0xffffffff
+  if ((word & 0x80808080) != 0) { return -1 }
+  const folded = word | 0x20202020
+  const digits = (word + 0x50505050) ^ (word + 0x46464646)
+  const letters = ((folded + 0x1f1f1f1f) ^ (folded + 0x19191919)) & 0x80808080
+  if (((digits | letters) & 0x80808080) != 0x80808080) { return -1 }
+  const values = (word & 0x0f0f0f0f) + (letters >> 7) * 9
+  const pairs = (values * 16 + (values >> 8)) & 0x00ff00ff
+  return (pairs & 255) * 256 + (pairs >> 16)
+}
+
+function escaped(p: block, end: block, dst: block): int {
+  if (p + 2 > end) { return 0 }
+  const c = load8(p + 1)
+  if (c == 117) {
+    if (p + 6 > end) { return 0 }
+    let value = hex4(p + 2)
+    if (value < 0) { return 0 }
+    if (value >= 0xd800 && value <= 0xdfff) {
+      if (value < 0xdc00 && p + 12 <= end && load8(p + 6) == 92 && load8(p + 7) == 117) {
+        const low = hex4(p + 8)
+        if (low >= 0xdc00 && low < 0xe000) {
+          value = 0x10000 + ((value - 0xd800) << 10) + low - 0xdc00
+          store8(dst, 240 | (value >> 18))
+          store8(dst + 1, 128 | ((value >> 12) & 63))
+          store8(dst + 2, 128 | ((value >> 6) & 63))
+          store8(dst + 3, 128 | (value & 63))
+          return 4
+        }
+      }
+      value = 0xfffd
+    }
+    if (value < 128) {
+      store8(dst, value)
+      return 1
+    }
+    if (value < 2048) {
+      store8(dst, 192 | (value >> 6))
+      store8(dst + 1, 128 | (value & 63))
+      return 2
+    }
+    store8(dst, 224 | (value >> 12))
+    store8(dst + 1, 128 | ((value >> 6) & 63))
+    store8(dst + 2, 128 | (value & 63))
+    return 3
+  }
+  const b = c == 110 ? 10 : c == 114 ? 13 : c == 116 ? 9 : c == 98 ? 8 : c == 102 ? 12 : c == 34 || c == 92 || c == 47 ? c : 0
+  if (b == 0) { return 0 }
+  store8(dst, b)
+  return 1
+}
+
+function quoted(h: block, text: text, at: block, end: block, out: slot, prior: text): block {
+  if (load8(at) != 34) { return 0 }
+  const local = stackSpare(264)
+  let buf = local
+  let capacity = 256
+  let dest = buf
+  let start = at + 1
+  let p = start
+  while (true) {
+    while (p + 8 <= end) {
+      const stop = stops(load(p))
+      if (stop != 0) {
+        p += rt_num.firstByte(stop)
+        break
+      }
+      p += 8
+    }
+    const c = load8(p)
+    if (c < 32) { break }
+    if (c == 34 || c == 92) {
+      if (out == 0) {
+        if (c == 34) { return p + 1 }
+        const count = escaped(p, end, buf)
+        if (count == 0) { return 0 }
+        p += count == 4 ? 12 : load8(p + 1) == 117 ? 6 : 2
+        continue
+      }
+      if (dest != buf || c == 92) {
+        if (dest + (p - start) > buf + capacity - 4) {
+          const used = dest - buf
+          const need = used + (p - start) + 4
+          capacity = need > capacity * 2 ? need : capacity * 2
+          const grown = rt_text.make(h, capacity + 8) + layout.TEXT
+          rt_bytes.copy(grown, buf, used)
+          if (buf != local) { rt_share.lose(h, buf - layout.TEXT) }
+          buf = grown
+          dest = buf + used
+        }
+        if (p - start <= 8 && start + 8 <= end) {
+          store(dest, load(start))
+        } else {
+          rt_bytes.copy(dest, start, p - start)
+        }
+        dest += p - start
+        if (c == 92) {
+          const n = escaped(p, end, dest)
+          if (n == 0) { break }
+          dest += n
+          p += n == 4 ? 12 : load8(p + 1) == 117 ? 6 : 2
+          start = p
+          continue
+        }
+      }
+      const data = dest == buf ? start : buf
+      const size = dest == buf ? p - start : dest - buf
+      if (size >= 2 && size <= 8 && (data == buf || data + 8 <= end)) {
+        const word = load(data) & ((0xffffffffffffff00 << (size * 8 - 8)) ^ -1)
+        if (prior != 0 && load(prior + layout.LENGTH) == size && load(prior + layout.TEXT) == word) {
+          store(out, rt_share.gain(prior))
+        } else {
+          const value = rt_text.fresh(h, size)
+          store(value + layout.TEXT, word)
+          store(out, value)
+        }
+      } else if (size > 8 && size <= 16 && prior != 0 && load32(prior + layout.SHARED) >= 0) {
+        const head = load(data)
+        const tail = load(data + size - 8)
+        if (load(prior + layout.LENGTH) == size && load(prior + layout.TEXT) == head && load(prior + layout.TEXT + size - 8) == tail) {
+          store(out, rt_share.gain(prior))
+        } else {
+          const value = rt_text.fresh(h, size)
+          store(value + layout.TEXT, head)
+          store(value + layout.TEXT + size - 8, tail)
+          store(out, value)
+        }
+      } else {
+        const same = prior != 0 && load(prior + layout.LENGTH) == size && rt_bytes.compare(data, prior + layout.TEXT, size) == 0
+        if (buf == local) {
+          store(out, same ? rt_share.gain(prior) : rt_text.piece(h, data, size))
+        } else if (same) {
+          rt_share.lose(h, buf - layout.TEXT)
+          store(out, rt_share.gain(prior))
+        } else {
+          store(buf - layout.TEXT + layout.LENGTH, size)
+          store8(buf + size, 0)
+          store(out, rt_heap.trim(h, buf - layout.TEXT, layout.TEXT + capacity + 9, layout.TEXT + size + 1))
+        }
+      }
+      return p + 1
+    }
+    if (c >= 128) {
+      if (c >= 225 && c <= 239 && c != 237 && p + 3 <= end && (load8(p + 1) & 192) == 128 && (load8(p + 2) & 192) == 128) {
+        p += 3
+        continue
+      }
+      if (c >= 194 && c <= 223 && p + 2 <= end && (load8(p + 1) & 192) == 128) {
+        p += 2
+        continue
+      }
+      const rune = rt_utf8.decode(text, p - text - layout.TEXT)
+      if (rune < 0) { break }
+      p += rune & 7
+    } else {
+      p += 1
+    }
+  }
+  if (buf != local) { rt_share.lose(h, buf - layout.TEXT) }
+  return 0
+}
+
+function boolean(p: block, end: block, out: slot): block {
+  if (p + 8 <= end) {
+    const word = load(p)
+    if ((word & 0xffffffff) == 0x65757274) {
+      store(out, 1)
+      return p + 4
+    }
+    if ((word & 0xffffffffff) == 0x65736c6166) {
+      store(out, 0)
+      return p + 5
+    }
+  } else if (p + 4 <= end && rt_bytes.compare(p, literal("true") + layout.TEXT, 4) == 0) {
+    store(out, 1)
+    return p + 4
+  } else if (p + 5 <= end && rt_bytes.compare(p, literal("false") + layout.TEXT, 5) == 0) {
+    store(out, 0)
+    return p + 5
+  }
+  return 0
+}
+
+function absent(p: block, end: block): block {
+  return p + 4 <= end && rt_bytes.compare(p, literal("null") + layout.TEXT, 4) == 0 ? p + 4 : 0
+}
+
+const STRIDE = 48
+const KNOWN = 8
+const HEAD = 16
+const TAIL = 24
+const SORT = 32
+const SITE = 40
+const WIDTH = 3
+const QUOTED = 4
+
+function exchange(one: block, other: block) {
+  for (let at = 0; at < STRIDE; at += 8) {
+    const held = load(one + at)
+    store(one + at, load(other + at))
+    store(other + at, held)
+  }
+  store(one + KNOWN, 0)
+  store(other + KNOWN, 0)
+}
+
+function prefix(begin: block, end: block, pos: slot, limit: block, separator: number): block {
+  const punct = load8(begin) <= 32 ? space(begin, end) : begin
+  if (separator == 44 && load8(punct) == 125) { return 0 - punct }
+  if (load8(punct) != separator) { return 0 }
+  let key = punct + 1
+  if (load8(key) == 32) { key += 1 }
+  if (load8(key) <= 32) { key = space(key, end) }
+  if (separator == 123 && load8(key) == 125) { return 0 - key }
+  let candidate = pos
+  let field = load(candidate)
+  let width = load8(field + WIDTH)
+  while (true) {
+    if (width <= 8 && key + 8 <= end) {
+      if (((load(key) ^ load(field + QUOTED)) << (64 - width * 8)) == 0) { break }
+    } else if (key + width <= end && rt_bytes.compare(key, field + QUOTED, width) == 0) { break }
+    candidate += STRIDE
+    if (candidate == limit) { return 0 }
+    field = load(candidate)
+    width = load8(field + WIDTH)
+  }
+  if (candidate != pos) { exchange(candidate, pos) }
+  const colon = load8(key + width) <= 32 ? space(key + width, end) : key + width
+  if (load8(colon) != 58) { return 0 }
+  let value = colon + 1
+  if (load8(value) == 32) { value += 1 }
+  if (load8(value) <= 32) { value = space(value, end) }
+  remember(pos, begin, value, end)
+  return value
+}
+
+function remember(pos: block, begin: block, value: block, end: block) {
+  const size = value - begin
+  if (begin + 8 > end) {
+    store(pos + KNOWN, 0)
+    return
+  }
+  store(pos + KNOWN, size)
+  if (size <= 8) {
+    store(pos + HEAD, load(begin) << (64 - size * 8))
+  } else if (size <= 16) {
+    store(pos + HEAD, load(begin))
+    store(pos + TAIL, load(value - 8))
+  } else {
+    store(pos + HEAD, begin)
+  }
+}
+
+function discardScalar(h: block, text: text, at: block, end: block): block {
+  const c = load8(at)
+  if (c == 34) { return quoted(h, text, at, end, 0, 0) }
+  if (c == 110) { return absent(at, end) }
+  const value = stackBytes(8)
+  if (c == 116 || c == 102) { return boolean(at, end, value) }
+  const p = numeric(at, end, value)
+  return p < 0 ? 0 - p : p
+}
+
+function unexpected(h: block, state: block, begin: block, order: block, pos: block, limit: block): block {
+  const text = load(state + SOURCE)
+  const end = load(state + END)
+  const cell = stackBytes(8)
+  let p = space(begin, end)
+  let separator = pos == order ? 123 : 44
+  while (true) {
+    if (separator == 44 && load8(p) == 125) { return 0 - p }
+    if (load8(p) != separator) { return 0 }
+    p = item(p, end)
+    if (load8(p) != 34) { return 0 }
+    let data = p + 1
+    let last = data
+    while (last + 8 <= end) {
+      const stop = stops(load(last))
+      if (stop != 0) {
+        last += rt_num.firstByte(stop)
+        break
+      }
+      last += 8
+    }
+    let size = last - data
+    let key = 0
+    if (load8(last) == 34) {
+      p = last + 1
+    } else {
+      p = quoted(h, text, p, end, cell, 0)
+      if (p == 0) { return 0 }
+      key = load(cell)
+      data = key + layout.TEXT
+      size = load(key + layout.LENGTH)
+    }
+    let candidate = order
+    while (candidate < limit) {
+      const field = load(candidate)
+      if (load8(field + WIDTH) == size + 2 && rt_bytes.compare(data, field + QUOTED + 1, size) == 0) { break }
+      candidate += STRIDE
+    }
+    if (key != 0) { rt_share.lose(h, key) }
+    if (load8(p) <= 32) { p = space(p, end) }
+    if (candidate < pos || load8(p) != 58) { return 0 }
+    p = item(p, end)
+    if (candidate != limit) {
+      if (candidate != pos) { exchange(candidate, pos) }
+      remember(pos, begin, p, end)
+      return p
+    }
+    if (load8(p) == 91 || load8(p) == 123) {
+      const inside = item(p, end)
+      p = load8(inside) == load8(p) + 2 ? inside + 1 : tree(h, text, p, DEEP / FRAME, 0)
+    } else {
+      p = discardScalar(h, text, p, end)
+    }
+    if (p == 0) { return 0 }
+    p = space(p, end)
+    separator = 44
+  }
+  return 0
+}
+
+const AT = 0
+const COUNT = 8
+const MARK = 16
+const SOURCE = 0
+const END = 8
+const TABLE = 16
+const TOP = 24
+const NEXT = 32
+const PLACE = 40
+const PRIOR = 48
+const EXTRA = 56
+const RECORDS = 64
+const FRAMES = 6912
+const LIMIT = 0
+const BUSY = 8
+const SHAPE = 16
+const NUMBERS = 24
+const AFTER = 32
+const SUFFIX = 40
+const ORDER = 48
+const KIND = 0
+const WHAT = 8
+const STEP = 16
+const INTO = 24
+const BEFORE = 32
+const FRAME = 40
+const DEEP = 2560
+
+function past(spec: block): block {
+  let p = spec
+  while ((load8(p) | 33) == 109) { p += 1 }
+  const kind = load8(p) | 32
+  return p + (kind == 101 || kind == 114 ? 2 : kind == 113 || kind == 119 ? 3 : 1)
+}
+
+function opened(state: block, text: text, plan: text, table: block): block {
+  store(state + SOURCE, text)
+  store(state + END, text + layout.TEXT + load(text + layout.LENGTH))
+  store(state + TABLE, table)
+  store(state + EXTRA, 0)
+  const count = load8(plan + layout.TEXT)
+  let spec = plan + layout.TEXT + 1
+  let record = state + RECORDS + count * 8
+  for (let k = 0; k < count; k += 1) {
+    const limit = record + ORDER + load8(spec + 1) * STRIDE
+    store(state + RECORDS + k * 8, record)
+    store(record + LIMIT, limit)
+    store(record + BUSY, 0)
+    store(record + SUFFIX, 0)
+    store(record + SHAPE, load(table + load8(spec) * 8))
+    let numbers = 1
+    spec += 2
+    for (let pos = record + ORDER; pos < limit; pos += STRIDE) {
+      if (!scalar(load8(spec))) { numbers = 0 }
+      store(pos, spec)
+      store(pos + KNOWN, 0)
+      store(pos + SORT, load8(spec))
+      store(pos + SITE, load8(spec + 1) * 1024 + load8(spec + 2) * 8)
+      spec = past(what(spec))
+    }
+    store(record + NUMBERS, numbers)
+    record = limit
+  }
+  return spec
+}
+
+function what(field: block): block {
+  return field + QUOTED + load8(field + WIDTH)
+}
+
+function described(state: block, spec: block): block {
+  return load(state + RECORDS + load8(spec + 1) * 8)
+}
+
+function available(h: block, state: block, spec: block): block {
+  let record = described(state, spec)
+  while ((load(record + BUSY) & 1) != 0) {
+    let next = load(record + BUSY) - 1
+    if (next == 0) {
+      const bytes = load(record + LIMIT) - record
+      const space = rt_heap.spare(h, bytes + 8)
+      store(space, load(state + EXTRA))
+      store(state + EXTRA, space)
+      next = space + 8
+      rt_bytes.copy(next, record, bytes)
+      store(next + LIMIT, next + bytes)
+      store(next + BUSY, 0)
+      store(record + BUSY, next + 1)
+    }
+    record = next
+  }
+  return record
+}
+
+function scalar(kind: number): bool {
+  return kind == 105 || kind == 102 || kind == 98
+}
+
+function holds(kind: number): bool {
+  const plain = kind | 32
+  return plain == 114 || plain == 108 || plain == 109 || plain == 119
+}
+
+function framed(state: block, spec: block): bool {
+  const kind = load8(spec) | 32
+  return kind == 108 ? holds(load8(spec + 1)) : kind == 101 ? load(described(state, spec) + NUMBERS) == 0 : holds(kind)
+}
+
+function descends(state: block, at: block, spec: block): bool {
+  return framed(state, spec) && (load8(spec) >= 97 || load8(at) != 110)
+}
+
+function into(state: block, spec: block, dest: slot, prior: int) {
+  store(state + NEXT, spec)
+  store(state + PLACE, dest)
+  store(state + PRIOR, prior)
+}
+
+function sought(h: block, state: block, at: block, record: block, pos: block): block {
+  const end = load(state + END)
+  const order = record + ORDER
+  const limit = load(record + LIMIT)
+  const next = prefix(at, end, pos, limit, pos == order ? 123 : 44)
+  const p = next == 0 ? unexpected(h, state, at, order, pos, limit) : next
+  return p > 0 && load8(p) <= 32 ? space(p, end) : p
+}
+
+function closed(h: block, state: block, at: block, record: block, pos: block): block {
+  const end = load(state + END)
+  const limit = load(record + LIMIT)
+  let p = at
+  if (p > 0) {
+    const suffix = load(record + SUFFIX)
+    if (suffix > 0 && p + suffix <= end && rt_bytes.compare(p, load(record + AFTER), suffix) == 0) { return p + suffix }
+    if (load8(p) <= 32) { p = space(p, end) }
+    if (load8(p) == 44) {
+      p = unexpected(h, state, p, record + ORDER, limit, limit)
+      if (p >= 0) { return 0 }
+      p = 0 - p
+    }
+    if (load8(p) == 125) {
+      store(record + AFTER, at)
+      store(record + SUFFIX, p + 1 - at)
+      return p + 1
+    }
+    return 0
+  } else {
+    for (let missing = pos; missing < limit; missing += STRIDE) {
+      if (load8(load(missing)) >= 97) { return 0 }
+    }
+    p = 0 - p
+  }
+  return load8(p) == 125 ? p + 1 : 0
+}
+
+function numbers(h: block, state: block, at: block, record: block, row: block): block {
+  const p = numberFields(h, state, at, record, row, record + ORDER)
+  if (p == 0) { return 0 }
+  return load8(p) == 125 ? p + 1 : closed(h, state, p, record, load(record + LIMIT))
+}
+
+function numberFields(h: block, state: block, at: block, record: block, row: block, from: block): block {
+  const end = load(state + END)
+  const limit = load(record + LIMIT)
+  let p = at
+  for (let pos = from; pos < limit; pos += STRIDE) {
+    const known = load(pos + KNOWN)
+    const next = p + known
+    if (known > 8 ? next <= end && (known > 16 ? rt_bytes.compare(p, load(pos + HEAD), known) == 0 : load(p) == load(pos + HEAD) && load(next - 8) == load(pos + TAIL)) : known > 0 && p + 8 <= end && (load(p) << (64 - known * 8)) == load(pos + HEAD)) {
+      p = load8(next) <= 32 ? space(next, end) : next
+    } else {
+      p = sought(h, state, p, record, pos)
+      if (p <= 0) { return 0 }
+    }
+    p = plain(h, p, end, load(pos + SORT), row + load(pos + SITE))
+    if (p <= 0) { return 0 }
+  }
+  return p
+}
+
+function numberRows(h: block, state: block, at: block, items: list, record: block, size: number, feed: block): block {
+  const end = load(state + END)
+  const limit = load(record + LIMIT)
+  const order = record + ORDER
+  let p = at
+  let gap = 0
+  let prior = 0
+  let ready = false
+  while (true) {
+    if (feed != 0) {
+      store(feed + AT, p)
+      store(feed + COUNT, load(items + layout.LENGTH))
+      if (p > load(feed + MARK)) { return 0 }
+    }
+    if (!ready) {
+      p = sought(h, state, p, record, order)
+      if (p <= 0) { return 0 }
+      if (prior != 0) { gap = p - prior }
+    }
+    const row = rt_rows.next(h, items, size)
+    p = plain(h, p, end, load(order + SORT), row + load(order + SITE))
+    if (p <= 0) { return 0 }
+    if (order + STRIDE < limit) {
+      p = numberFields(h, state, p, record, row, order + STRIDE)
+      if (p <= 0) { return 0 }
+    }
+    ready = gap > 0 && p + gap <= end && rt_bytes.compare(p, prior, gap) == 0
+    if (ready) {
+      p += gap
+    } else {
+      prior = feed == 0 ? p : 0
+      p = load8(p) == 125 ? p + 1 : closed(h, state, p, record, limit)
+      if (p == 0) { return 0 }
+      if (load8(p) <= 32) { p = space(p, end) }
+      if (load8(p) != 44) { return load8(p) == 93 ? p + 1 : 0 }
+      p = item(p, end)
+    }
+  }
+  return 0
+}
+
+function fields(h: block, state: block, at: block, frame: block, record: block, from: block, row: block, prior: block): block {
+  const end = load(state + END)
+  const limit = load(record + LIMIT)
+  let p = at
+  for (let pos = from; pos < limit; pos += STRIDE) {
+    const known = load(pos + KNOWN)
+    const next = p + known
+    if (known > 8 ? next <= end && (known > 16 ? rt_bytes.compare(p, load(pos + HEAD), known) == 0 : load(p) == load(pos + HEAD) && load(next - 8) == load(pos + TAIL)) : known > 0 && p + 8 <= end && (load(p) << (64 - known * 8)) == load(pos + HEAD)) {
+      p = load8(next) <= 32 ? space(next, end) : next
+    } else {
+      p = sought(h, state, p, record, pos)
+      if (p <= 0) { return p == 0 ? 0 : closed(h, state, p, record, pos) }
+    }
+    const kind = load(pos + SORT)
+    const dest = row + load(pos + SITE)
+    if (kind == 105) {
+      p = integer(p, end, dest)
+    } else if (kind == 115) {
+      p = quoted(h, load(state + SOURCE), p, end, dest, prior == 0 ? 0 : load(prior + load(pos + SITE)))
+    } else if (kind == 102) {
+      p = floating(h, p, end, dest)
+    } else if (kind == 98) {
+      p = boolean(p, end, dest)
+    } else {
+      const spec = what(load(pos))
+      const before = prior == 0 ? 0 : load(prior + load(pos + SITE))
+      if (descends(state, p, spec)) {
+        store(frame + KIND, 114)
+        store(frame + WHAT, record)
+        store(frame + STEP, pos + STRIDE)
+        store(frame + INTO, row)
+        store(frame + BEFORE, prior)
+        store(record + BUSY, load(record + BUSY) + 1)
+        into(state, spec, dest, before)
+        return p
+      }
+      p = simple(h, state, p, spec, dest, before)
+    }
+    if (p <= 0) { return 0 }
+  }
+  return load8(p) == 125 ? p + 1 : closed(h, state, p, record, limit)
+}
+
+function plain(h: block, at: block, end: block, kind: number, out: slot): block {
+  return kind == 105 ? numeric(at, end, out) : kind == 102 ? floating(h, at, end, out) : kind == 98 ? boolean(at, end, out) : 0
+}
+
+function single(h: block, state: block, at: block, spec: block, dest: slot, prior: int): block {
+  const end = load(state + END)
+  const kind = load8(spec)
+  if (kind < 97 && load8(at) == 110) {
+    store(dest, 0)
+    return absent(at, end)
+  }
+  if ((kind | 32) == 115) { return quoted(h, load(state + SOURCE), at, end, dest, prior) }
+  if ((kind | 32) == 113) { return labelled(state, at, end, spec, dest) }
+  if (kind >= 97) { return plain(h, at, end, kind, dest) }
+  const cell = stackSpare(8)
+  const next = plain(h, at, end, kind | 32, cell)
+  if (next > 0) { store(dest, rt_heap.box(h, load(cell))) }
+  return next
+}
+
+function labelled(state: block, at: block, end: block, spec: block, dest: slot): block {
+  if (load8(at) != 34) { return 0 }
+  let slot = load(state + TABLE) + load8(spec + 1) * 8
+  const last = slot + load8(spec + 2) * 8
+  while (slot < last) {
+    const label = load(slot)
+    const close = at + 1 + load(label + layout.LENGTH)
+    if (close < end && load8(close) == 34 && rt_bytes.compare(at + 1, label + layout.TEXT, close - at - 1) == 0) {
+      store(dest, label)
+      return close + 1
+    }
+    slot += 8
+  }
+  return 0
+}
+
+function listed(h: block, state: block, spec: block): list {
+  const kind = load8(spec)
+  return kind == 119 ? rt_rows.make(h, load(load(state + TABLE) + load8(spec + 2) * 8), 4) : kind == 98 ? rt_flags.make(h, 8) : scalar(kind) ? rt_list.make(h, 0, 8) : rt_list.make(h, 1, 4)
+}
+
+function item(at: block, end: block): block {
+  let p = at + 1
+  if (load8(p) == 32) { p += 1 }
+  return load8(p) <= 32 ? space(p, end) : p
+}
+
+function wholes(at: block, end: block, out: block, last: block, reached: slot): block {
+  let comma = at
+  while (load8(comma) >= 48) { comma += 1 }
+  const gap = load8(comma) == 44 && load8(comma + 1) == 32 ? 2 : 1
+  let to = out
+  let p = at
+  while (to < last && p + 9 <= end) {
+    const v = load(p) ^ 0x3030303030303030
+    const stop = rt_num.nonDigits(v)
+    const size = rt_num.firstByte(stop)
+    if (stop == 0 || size == 0 || load8(p + size) != 44 || gap == 2 && load8(p + size + 1) != 32 || size != 1 && (v & 255) == 0) { break }
+    store(to, rt_num.decimalEight(v << (64 - size * 8)))
+    to += 8
+    p += size + gap
+  }
+  store(reached, to)
+  return p
+}
+
+function singles(h: block, state: block, at: block, spec: block, items: list, feed: block): block {
+  const end = load(state + END)
+  const mark = feed == 0 ? end : load(feed + MARK)
+  const kind = load8(spec)
+  const width = kind == 98 ? 1 : 8
+  const cell = stackSpare(8)
+  if (load8(at) == 93 && load(items + layout.LENGTH) == 0) { return at + 1 }
+  let length = load(items + layout.LENGTH)
+  let capacity = load(items + layout.CAPACITY)
+  let data = load(items + layout.DATA)
+  let start = at
+  let p = at
+  while (p <= mark) {
+    if (length == capacity) {
+      store(items + layout.LENGTH, length)
+      data = width == 1 ? rt_flags.room(h, items, length + 1) : rt_list.room(h, items, length + 1)
+      capacity = load(items + layout.CAPACITY)
+    }
+    if (kind == 105 && length + 1 < capacity) {
+      p = wholes(p, end, data + length * 8, data + capacity * 8 - 8, cell)
+      if (load8(p) <= 32) { p = space(p, end) }
+      length = (load(cell) - data) >> 3
+      start = p
+    }
+    const dest = data + length * width
+    if (kind == 105 || kind == 102) {
+      p = plain(h, p, end, kind, dest)
+    } else {
+      const prior = length == 0 || width == 1 ? 0 : load(dest - 8)
+      p = kind == 115 ? quoted(h, load(state + SOURCE), p, end, cell, prior) : single(h, state, p, spec, cell, prior)
+      if (p > 0) {
+        if (width == 1) { store8(dest, load(cell)) } else { store(dest, load(cell)) }
+      }
+    }
+    if (p <= 0) { break }
+    length += 1
+    if (load8(p) <= 32) { p = space(p, end) }
+    if (load8(p) == 93) {
+      store(items + layout.LENGTH, length)
+      return p + 1
+    }
+    if (load8(p) != 44) { break }
+    p = item(p, end)
+    start = p
+  }
+  store(items + layout.LENGTH, length)
+  if (feed != 0) {
+    store(feed + AT, start)
+    store(feed + COUNT, length - (p > 0 && p != start ? 1 : 0))
+  }
+  return 0
+}
+
+function simple(h: block, state: block, at: block, spec: block, dest: slot, prior: int): block {
+  const kind = load8(spec)
+  if (kind == 101) { return numbers(h, state, at, described(state, spec), dest) }
+  if ((kind | 32) != 108 || load8(at) != 91) { return single(h, state, at, spec, dest, prior) }
+  const inner = load8(spec + 1)
+  const hint = prior == 0 || inner != 102 && inner != 105 ? 0 : load(prior + layout.LENGTH)
+  const items = hint > 0 && hint < 8 ? rt_list.make(h, 0, hint) : listed(h, state, spec + 1)
+  store(dest, items)
+  return singles(h, state, item(at, load(state + END)), spec + 1, items, 0)
+}
+
+function vectors(h: block, state: block, at: block, items: list, spec: block): block {
+  const end = load(state + END)
+  const kind = load8(spec)
+  let p = at
+  let hint = layout.FIRST_ITEMS
+  while (load8(p) == 91) {
+    const row = rt_list.make(h, 0, hint)
+    const length = load(items + layout.LENGTH)
+    const rows = length < load(items + layout.CAPACITY) ? load(items + layout.DATA) : rt_list.room(h, items, length + 1)
+    store(rows + length * 8, row)
+    store(items + layout.LENGTH, length + 1)
+    let count = 0
+    p += 1
+    if (load8(p) <= 32) { p = space(p, end) }
+    if (load8(p) == 93) {
+      p += 1
+    } else {
+      const data = load(row + layout.DATA)
+      while (true) {
+        if (count == hint) {
+          store(row + layout.LENGTH, count)
+          p = singles(h, state, p, spec, row, 0)
+          if (p == 0) { return 0 }
+          count = load(row + layout.LENGTH)
+          break
+        }
+        p = kind == 102 ? floating(h, p, end, data + count * 8) : numeric(p, end, data + count * 8)
+        if (p <= 0) { return 0 }
+        count += 1
+        if (load8(p) <= 32) { p = space(p, end) }
+        if (load8(p) == 93) {
+          store(row + layout.LENGTH, count)
+          p += 1
+          break
+        }
+        if (load8(p) != 44) { return 0 }
+        p += 1
+        if (load8(p) <= 32) { p = space(p, end) }
+      }
+      hint = count < 8 ? count : 8
+    }
+    if (load8(p) <= 32) { p = space(p, end) }
+    if (load8(p) != 44) { return load8(p) == 93 ? p + 1 : 0 }
+    p += 1
+    if (load8(p) <= 32) { p = space(p, end) }
+  }
+  return 0
+}
+
+function elements(h: block, state: block, at: block, frame: block, feed: block): block {
+  const end = load(state + END)
+  const mark = feed == 0 ? end : load(feed + MARK)
+  const spec = load(frame + WHAT)
+  const kind = load8(spec)
+  const items = load(frame + INTO)
+  let prior = load(frame + BEFORE)
+  let first = load(frame + STEP) == 0
+  let p = at
+  if (!holds(kind)) { return singles(h, state, p, spec, items, feed) }
+  const simpleList = (kind | 32) == 108 && !holds(load8(spec + 1))
+  const record = kind == 119 ? available(h, state, spec) : 0
+  if (first && load8(p) == 93 && load(items + layout.LENGTH) == 0) { return p + 1 }
+  const size = kind == 119 ? rt_rows.width(items) : 0
+  if (record != 0 && load(record + NUMBERS) != 0) { return numberRows(h, state, p, items, record, size, feed) }
+  if (kind == 108 && feed == 0 && (load8(spec + 1) == 102 || load8(spec + 1) == 105)) {
+    return vectors(h, state, p, items, spec + 1)
+  }
+  const refs = kind == 119 ? rt_rows.refs(load(record + SHAPE)) : 0
+  store(frame + STEP, 1)
+  while (true) {
+    if (!first) {
+      if (load8(p) <= 32) { p = space(p, end) }
+      if (load8(p) != 44) { return load8(p) == 93 ? p + 1 : 0 }
+      p = item(p, end)
+    }
+    first = false
+    if (feed != 0) {
+      store(feed + AT, p)
+      store(feed + COUNT, load(items + layout.LENGTH))
+      if (p > mark) { return 0 }
+    }
+    if (kind == 119) {
+      const row = rt_rows.next(h, items, size)
+      for (let ref = refs; load(ref) != 0; ref += 8) { store(row + load(ref) - layout.FIELDS, 0) }
+      p = fields(h, state, p, frame + FRAME, record, record + ORDER, row, prior == 0 ? 0 : row - size)
+      prior = 1
+      if (load(state + NEXT) != 0) {
+        store(frame + BEFORE, prior)
+        store(state + TOP, frame + FRAME)
+        return p
+      }
+    } else {
+      rt_list.push(h, items, 0)
+      const dest = load(items + layout.DATA) + load(items + layout.LENGTH) * 8 - 8
+      const before = prior == 0 ? 0 : load(dest - 8)
+      prior = 1
+      if (simpleList) {
+        p = simple(h, state, p, spec, dest, before)
+      } else if (load8(p) == 110) {
+        p = kind < 97 ? absent(p, end) : 0
+      } else {
+        store(frame + BEFORE, prior)
+        into(state, spec, dest, before)
+        return p
+      }
+    }
+    if (p <= 0) { return 0 }
+  }
+  return 0
+}
+
+function entries(h: block, state: block, at: block, frame: block): block {
+  const end = load(state + END)
+  const spec = load(frame + WHAT)
+  const kind = load8(spec)
+  const items = load(frame + INTO)
+  const key = stackBytes(8)
+  let first = load(frame + STEP) == 0
+  let p = at
+  if (first && load8(p) == 125) { return p + 1 }
+  store(frame + STEP, 1)
+  while (true) {
+    if (!first) {
+      if (load8(p) <= 32) { p = space(p, end) }
+      if (load8(p) != 44) { return load8(p) == 125 ? p + 1 : 0 }
+      p = item(p, end)
+    }
+    first = false
+    p = quoted(h, load(state + SOURCE), p, end, key, 0)
+    if (p == 0) { return 0 }
+    const dest = rt_map.cell(h, items, load(key), 0)
+    rt_share.lose(h, load(key))
+    if (!scalar(kind)) { rt_share.clear(h, dest) }
+    p = space(p, end)
+    if (load8(p) != 58) { return 0 }
+    p = item(p, end)
+    if (descends(state, p, spec)) {
+      into(state, spec, dest, 0)
+      return p
+    }
+    p = simple(h, state, p, spec, dest, 0)
+    if (p <= 0) { return 0 }
+  }
+  return 0
+}
+
+function open(h: block, state: block, at: block, spec: block, frame: block): block {
+  const end = load(state + END)
+  const dest = load(state + PLACE)
+  const prior = load(state + PRIOR)
+  const kind = load8(spec) | 32
+  if (kind == 101 || kind == 114) {
+    const record = available(h, state, spec)
+    if (kind == 101) { return fields(h, state, at, frame, record, record + ORDER, dest, 0) }
+    const made = rt_record.make(h, load(record + SHAPE))
+    store(dest, made)
+    return fields(h, state, at, frame, record, record + ORDER, made + layout.FIELDS, prior == 0 ? 0 : prior + layout.FIELDS)
+  }
+  if (load8(at) != (kind == 108 ? 91 : 123)) { return 0 }
+  const items = kind == 108 ? listed(h, state, spec + 1) : rt_map.reserved(h, 1, scalar(load8(spec + 1)) ? 0 : 1, 4)
+  store(dest, items)
+  inside(frame, kind, spec + 1, items)
+  return more(h, state, space(at + 1, end), frame, 0)
+}
+
+function more(h: block, state: block, at: block, frame: block, feed: block): block {
+  const kind = load(frame + KIND)
+  if (kind != 114) { return kind == 108 ? elements(h, state, at, frame, feed) : entries(h, state, at, frame) }
+  const record = load(frame + WHAT)
+  store(record + BUSY, load(record + BUSY) - 1)
+  return fields(h, state, at, frame, record, load(frame + STEP), load(frame + INTO), load(frame + BEFORE))
+}
+
+function inside(frame: block, kind: number, spec: block, items: block) {
+  store(frame + KIND, kind)
+  store(frame + WHAT, spec)
+  store(frame + STEP, 0)
+  store(frame + INTO, items)
+  store(frame + BEFORE, 0)
+}
+
+function walk(h: block, state: block, at: block, feed: block): block {
+  const end = descend(h, state, at, feed)
+  let extra = load(state + EXTRA)
+  while (extra != 0) {
+    const next = load(extra)
+    rt_heap.free(h, extra)
+    extra = next
+  }
+  return end
+}
+
+function descend(h: block, state: block, at: block, feed: block): block {
+  const frames = state + FRAMES
+  let p = at
+  while (p > 0) {
+    let top = load(state + TOP)
+    const next = load(state + NEXT)
+    store(state + NEXT, 0)
+    if (next == 0) {
+      p = more(h, state, p, top, top == frames ? feed : 0)
+    } else {
+      top += FRAME
+      if (top + FRAME >= frames + DEEP) { return 0 }
+      store(state + TOP, top)
+      p = open(h, state, p, next, top)
+    }
+    if (load(state + NEXT) == 0) {
+      if (top == frames) { return p }
+      store(state + TOP, top - FRAME)
+    }
+  }
+  return 0
+}
+
+function typed(h: block, text: text, plan: text, table: block): int {
+  const state = stackSpare(9472)
+  const dest = stackBytes(8)
+  const root = opened(state, text, plan, table)
+  store(state + TOP, state + FRAMES - FRAME)
+  store(state + NEXT, root)
+  store(state + PLACE, dest)
+  store(state + PRIOR, 0)
+  const end = load(state + END)
+  const next = walk(h, state, space(text + layout.TEXT, end), 0)
+  if (next > 0 && space(next, end) == end) { return load(dest) }
+  rt_share.lose(h, load(dest))
+  return 0
+}
+
+function begun(h: block, plan: text, table: block): list {
+  const state = stackSpare(6912)
+  return listed(h, state, opened(state, plan, plan, table) + 1)
+}
+
+function continued(h: block, text: text, plan: text, table: block, items: list, feed: block): bool {
+  const state = stackSpare(9472)
+  const spec = opened(state, text, plan, table) + 1
+  const end = load(state + END)
+  let p = load(feed + AT)
+  if (p == 0) {
+    p = space(text + layout.TEXT, end)
+    if (load8(p) != 91) { return false }
+    p = space(p + 1, end)
+  }
+  inside(state + FRAMES, 108, spec, items)
+  store(state + TOP, state + FRAMES)
+  store(state + NEXT, 0)
+  p = walk(h, state, p, feed)
+  if (p <= 0) { return false }
+  store(feed + AT, 0)
+  return space(p, end) == end && load(feed + MARK) == end
+}
+
+function variant(h: block, shape: block, kind: text, payload: int): record {
+  const node = rt_record.blank(h, shape)
+  store(node + layout.FIELDS, kind)
+  store(node + layout.FIELDS + 8, payload)
+  return node
+}
+
+const FLAGS = 0
+const INTS = 8
+const STRINGS = 16
+const LISTS = 24
+const MAPS = 32
+const DECIMALS = 40
+const ROOT = 48
+const KEY = 56
+const PRESENT = 64
+const COMMON = 72
+const WORDS = 472
+const USED = 728
+const NAMES = 744
+const NAMES_COUNT = 128
+
+function common(h: block, context: block, index: int, shape: block, kind: text, payload: int): record {
+  const slot = context + COMMON + index * 8
+  const used = load(context + PRESENT)
+  const bit = 1 << index
+  if ((used & bit) == 0) {
+    store(slot, variant(h, shape, kind, payload))
+    store(context + PRESENT, used | bit)
+  }
+  return rt_share.gain(load(slot))
+}
+
+function sameName(at: block, end: block, prior: block, n: number): bool {
+  if (n <= 8 && at + 8 <= end) { return ((load(at) ^ load(prior)) << (64 - n * 8)) == 0 }
+  if (n >= 8 && n <= 16) { return load(at) == load(prior) && load(at + n - 8) == load(prior + n - 8) }
+  return rt_bytes.compare(at, prior, n) == 0
+}
+
+function tree(h: block, text: text, at: block, depth: number, context: block): block {
+  const keep = context != 0
+  const maps = keep ? load(context + MAPS) : 0
+  const names = context + NAMES
+  const key = context + KEY
+  const stack = stackSpare(2048)
+  const value = stackBytes(8)
+  const end = text + layout.TEXT + load(text + layout.LENGTH)
+  let chances = 32
+  let top = stack
+  let p = at
+  while (true) {
+    const parent = top == stack ? 0 : load(top - 8)
+    const into = !keep || parent == 0 ? 0 : load(parent + layout.FIELDS + 8)
+    const object = keep ? parent != 0 && forms() + load32(parent + layout.SHAPE) == maps : parent == 123
+    if (object) {
+      if (!keep || top == stack + 8) {
+        p = quoted(h, text, p, end, keep ? key : 0, 0)
+        if (p == 0) { return 0 }
+      } else {
+        const index = ((top - stack) * 2 + load(into + layout.LENGTH)) & (NAMES_COUNT - 1)
+        const slot = names + index * 8
+        const word = context + USED + (index >> 6) * 8
+        const used = load(word)
+        const bit = 1 << (index & 63)
+        const prior = (used & bit) == 0 ? 0 : load(slot)
+        const n = prior == 0 ? 0 : load(prior + layout.LENGTH)
+        if (n > 0 && p + n + 2 <= end && load8(p) == 34 && load8(p + n + 1) == 34 && sameName(p + 1, end, prior + layout.TEXT, n)) {
+          store(key, rt_share.gain(prior))
+          p += n + 2
+        } else {
+          const start = p
+          p = quoted(h, text, p, end, key, prior)
+          if (p == 0) { return 0 }
+          if (load(key) != prior && p - start == load(load(key) + layout.LENGTH) + 2) {
+            if (prior == 0) { store(word, used | bit) } else { rt_share.lose(h, prior) }
+            store(slot, rt_share.gain(load(key)))
+          }
+        }
+      }
+      if (load8(p) <= 32) { p = space(p, end) }
+      if (load8(p) != 58) { return 0 }
+      p += 1
+      if (load8(p) == 32) { p += 1 }
+      if (load8(p) <= 32) { p = space(p, end) }
+    }
+    const c = load8(p)
+    const container = c == 91 || c == 123
+    if (container && top == stack + (256 - depth) * 8) { return 0 }
+    let node = c
+    if (keep) {
+      if (container) {
+        node = c == 91 ? variant(h, load(context + LISTS), literal("list"), rt_list.make(h, 1, 4)) : variant(h, maps, literal("map"), rt_map.reserved(h, 1, 1, 4))
+      } else if (c == 34) {
+        node = 0
+        let learn = -1
+        if (chances > 0 && p + 9 <= end) {
+          chances -= 1
+          const bucket = (load8(p + 1) + load8(p + 2) * 2) & 15
+          const index = 34 + bucket
+          const entry = context + WORDS + bucket * 16
+          if ((load(context + PRESENT) & (1 << index)) == 0) {
+            learn = bucket
+          } else if ((load(p + 1) << load(entry)) == load(entry + 8)) {
+            node = rt_share.gain(load(context + COMMON + index * 8))
+            p += 9 - (load(entry) >> 3)
+            chances = 32
+          }
+        }
+        if (node == 0) {
+          const start = p
+          p = quoted(h, text, p, end, value, 0)
+          if (p == 0) { return 0 }
+          node = variant(h, load(context + STRINGS), literal("string"), load(value))
+          if (learn >= 0 && p - start <= 9) {
+            const shift = (9 - (p - start)) * 8
+            const entry = context + WORDS + learn * 16
+            const index = 34 + learn
+            store(entry, shift)
+            store(entry + 8, load(start + 1) << shift)
+            store(context + COMMON + index * 8, rt_share.gain(node))
+            store(context + PRESENT, load(context + PRESENT) | (1 << index))
+          }
+        }
+      } else if (c == 110) {
+        p = absent(p, end)
+        if (p == 0) { return 0 }
+        node = 0
+      } else if (c == 116 || c == 102) {
+        p = boolean(p, end, value)
+        if (p == 0) { return 0 }
+        node = common(h, context, load(value), load(context + FLAGS), literal("bool"), load(value))
+      } else {
+        const start = p
+        p = numeric(p, end, value)
+        if (p == 0) { return 0 }
+        if (p < 0) {
+          p = 0 - p
+          node = variant(h, load(context + DECIMALS), literal("decimal"), rt_text.piece(h, start, p - start))
+        } else {
+          const n = load(value)
+          const ints = load(context + INTS)
+          node = n >= -16 && n < 16 ? common(h, context, n + 18, ints, literal("int"), n) : variant(h, ints, literal("int"), n)
+        }
+      }
+      if (parent == 0) {
+        store(context + ROOT, node)
+      } else if (object) {
+        rt_map.set(h, into, load(key), node)
+        store(key, 0)
+      } else {
+        rt_list.push(h, into, node)
+      }
+    } else if (!container) {
+      p = discardScalar(h, text, p, end)
+      if (p == 0) { return 0 }
+    }
+    if (container) {
+      p += 1
+      if (load8(p) <= 32) { p = space(p, end) }
+      if (load8(p) != c + 2) {
+        store(top, node)
+        top += 8
+        continue
+      }
+      p += 1
+    }
+    if (load8(p) <= 32) { p = space(p, end) }
+    while (top != stack && load8(p) != 44) {
+      top -= 8
+      const close = !keep ? load(top) + 2 : forms() + load32(load(top) + layout.SHAPE) == maps ? 125 : 93
+      if (load8(p) != close) { return 0 }
+      p += 1
+      if (load8(p) <= 32) { p = space(p, end) }
+    }
+    if (top == stack) { return p }
+    p += 1
+    if (load8(p) == 32) { p += 1 }
+    if (load8(p) <= 32) { p = space(p, end) }
+  }
+  return 0
+}
+
+function releaseCached(h: block, slots: block, used: int) {
+  const positions = literal("\x00\x01\x30\x02\x39\x31\x1c\x03\x3d\x3a\x32\x2a\x26\x1d\x11\x04\x3e\x37\x3b\x24\x35\x33\x2b\x16\x2d\x27\x21\x1e\x18\x12\x0c\x05\x3f\x2f\x38\x1b\x3c\x29\x25\x10\x36\x23\x34\x15\x2c\x20\x17\x0b\x2e\x1a\x28\x0f\x22\x14\x1f\x0a\x19\x0e\x13\x09\x0d\x08\x07\x06") + layout.TEXT
+  let bits = used
+  while (bits != 0) {
+    const one = bits & (0 - bits)
+    const index = load8(positions + ((one * 0x03f79d71b4cb0a89 >> 58) & 63))
+    rt_share.lose(h, load(slots + index * 8))
+    bits = bits ^ one
+  }
+}
+
+function dynamic(h: block, text: text, flags: block, ints: block, strings: block, lists: block, maps: block, decimals: block): record {
+  const context = stackSpare(1768)
+  store(context + USED, 0)
+  store(context + USED + 8, 0)
+  store(context + PRESENT, 0)
+  store(context + FLAGS, flags)
+  store(context + INTS, ints)
+  store(context + STRINGS, strings)
+  store(context + LISTS, lists)
+  store(context + MAPS, maps)
+  store(context + DECIMALS, decimals)
+  store(context + ROOT, 0)
+  store(context + KEY, 0)
+  const names = context + NAMES
+  const end = tree(h, text, space(text + layout.TEXT, text + layout.TEXT + load(text + layout.LENGTH)), 0, context)
+  releaseCached(h, names, load(context + USED))
+  releaseCached(h, names + 64 * 8, load(context + USED + 8))
+  releaseCached(h, context + COMMON, load(context + PRESENT))
+  const root = load(context + ROOT)
+  if (end == text + layout.TEXT + load(text + layout.LENGTH)) { return root }
+  rt_share.lose(h, load(context + KEY))
+  rt_share.lose(h, root)
+  return 0
+}

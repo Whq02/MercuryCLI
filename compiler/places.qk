@@ -1,3 +1,5 @@
+const ROWS = 32
+
 function key(): string {
   return ["@", "places"].join("")
 }
@@ -23,10 +25,15 @@ function attach(mut a: schema.Code) {
   while (a.size % 8 != 0) {
     bytebuf.byte(a, 0)
   }
+  const size = (a.rows.length / 3 + ROWS - 1) / ROWS
+  const base = 16 + size * 8
+  let index: int[] = []
   let out: int[] = []
-  bytebuf.u64(out, a.size + a.extent + layout.TEXT)
-  uleb(out, a.sources.length)
+  bytebuf.u64(index, a.size + a.extent + layout.TEXT)
+  bytebuf.u64(index, size)
+  let names: int[] = []
   for (const path of a.sources) {
+    names.push(base + out.length)
     uleb(out, path.length)
     for (let i = 0; i < path.length; i += 1) {
       out.push(path.charCodeAt(i))
@@ -39,11 +46,15 @@ function attach(mut a: schema.Code) {
     const delta = a.rows[r] - pc
     uleb(out, delta < 0 ? 0 : delta)
     pc = delta < 0 ? pc : a.rows[r]
-    if (a.rows[r + 1] != file) {
+    const first = r % (ROWS * 3) == 0
+    if (first) {
+      bytebuf.u64(index, pc | (base + out.length) << 32)
+    }
+    if (first || a.rows[r + 1] != file) {
       file = a.rows[r + 1]
       line = a.rows[r + 2]
       uleb(out, 1)
-      uleb(out, file + 1)
+      uleb(out, file < 0 ? 0 : names[file])
       uleb(out, line)
     } else {
       const step = a.rows[r + 2] - line
@@ -52,13 +63,15 @@ function attach(mut a: schema.Code) {
     }
   }
   let text = ""
-  for (const byte of out) {
-    text += String.fromCharCode(byte)
+  for (const part of [index, out]) {
+    for (const byte of part) {
+      text += String.fromCharCode(byte)
+    }
   }
   a.labels[id] = a.extent
   a.pooled.push(id)
   a.texts.push(text)
-  a.extent += 24 + bytebuf.align(text.length + 1, 8)
+  a.extent += layout.TEXT + bytebuf.align(text.length + 1, 8)
 }
 
 function uleb(mut out: int[], value: int) {

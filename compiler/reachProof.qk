@@ -1,0 +1,747 @@
+type Proof = { guarded: growth.Witness, paths: string[][], packed: int[][], positions: Map<int, string[]>, roots: string[], partial: bool, idle?: Map<string, Idle>, group?: string[] }
+
+type Idle = { site: int, kind: int }
+
+const WIDTH = 21
+const LIMIT = 1 << WIDTH
+const MASK = LIMIT - 1
+const TARGET = (1 << (WIDTH * 2)) - 1
+
+function use(t: schema.Tree, mut b: schema.Table, decl: int, node: int, module: string) {
+  const before = b.unnamed.size
+  b.unnamed.delete(decl)
+  if (t.reviewing && b.unnamed.size < before) {
+    b.typeUsers.push(node < 0 ? bindings.unit(t, module) : syntax.unit(t, t.nodes[node].tok))
+    b.typeUsers.push(decl)
+  }
+}
+
+function edge(t: schema.Tree, from: int, to: int): string {
+  return `${label(t, from)} ${bindings.moduleOf(t, to)}.${label(t, to)}`
+}
+
+function label(t: schema.Tree, id: int): string {
+  const text = t.nodes[id].text
+  const unit = syntax.unit(t, t.nodes[id].tok)
+  const made = t.files[unit].supplied || t.files[unit].name != "json" ? -1 : text.indexOf(`${unit}`)
+  if (made >= 0) {
+    let types: string[] = []
+    for (const param of t.nodes[t.nodes[id].kids[0]].kids) { types.push(t.types[t.nodes[param].ty]) }
+    return `${text.slice(0, made)}(${types.join(", ")}): ${t.types[t.nodes[id].ty]}${text.slice(made + `${unit}`.length, text.length)}`
+  }
+  const at = text.indexOf("[local")
+  if (at < 0) { return text }
+  const rest = text.slice(at, text.length)
+  const root = receiptRows.enclosing(t, receiptRows.declarations(t, t.parsed), id)
+  return `${text.slice(0, at)}[${root < 0 ? "" : t.nodes[t.roots[root]].text}${rest.slice(rest.indexOf("]"), rest.length)}`
+}
+
+function complete(t: schema.Tree): bool {
+  if (t.verified.size == 0) { return true }
+  for (const unit of t.currentFiles.keys()) {
+    if (t.files[unit].supplied) { return false }
+    const links = t.retainedLinks[unit]
+    for (let k = 0; k < links.length; k += 2) {
+      if (t.files[links[k]].supplied) { return false }
+    }
+  }
+  return true
+}
+
+function group(t: schema.Tree, b: schema.Table, added: Map<int, bool>): string[] {
+  let live: Map<int, bool> = new Map()
+  let active: int[] = []
+  for (const id of t.roots) {
+    if (added.has(id)) { continue }
+    live.set(id, true)
+    if (!t.currentFiles.has(syntax.unit(t, t.nodes[id].tok))) { active.push(id) }
+  }
+  let parents: int[] = []
+  growth.trace(t, b, live, active, null, false, parents)
+  let names: string[] = []
+  for (const id of added.keys()) {
+    if (!live.has(id)) { names.push(uncalled.nameOf(t, id)) }
+  }
+  return names
+}
+
+function template(t: schema.Tree, b: schema.Table, id: int, module: string, mut found: Map<string, bool>) {
+  if (id < 0) { return }
+  const n = t.nodes[id]
+  const home = n.tag == tag.NAME ? module : n.tag == tag.MEMBER && t.nodes[n.kids[0]].tag == tag.NAME ? t.nodes[n.kids[0]].text : ""
+  const key = syntax.named(home, n.text)
+  if (home != "" && b.symbols.has(key)) { found.set(key, true) }
+  for (const kid of n.kids) { template(t, b, kid, module, found) }
+}
+
+function record(t: schema.Tree, b: schema.Table, faces: Map<string, string>[]): Proof {
+  const count = faces.length
+  let paths: string[][] = []
+  for (let i = 0; i < count; i += 1) { paths.push([]) }
+  for (let k = 0; k < b.typeUsers.length; k += 2) {
+    const unit = b.typeUsers[k]
+    if (unit < 0 || unit >= count || t.currentFiles.has(unit)) { continue }
+    const decl = b.typeUsers[k + 1]
+    paths[unit].push(`:${bindings.moduleOf(t, decl)}.${t.nodes[decl].text}`)
+  }
+  for (const id of t.roots) {
+    if (t.nodes[id].tag != tag.TYPE_DECL || b.private.has(id) || !t.signatures.has(id)) { continue }
+    const unit = syntax.unit(t, t.nodes[id].tok)
+    if (unit < count && t.files[unit].supplied && !t.currentFiles.has(unit)) { paths[unit].push(`+${t.nodes[id].text}`) }
+  }
+  if (complete(t)) {
+    let starts: string[] = []
+    let packed: int[][] = []
+    let names: string[][] = []
+    for (const row of faces) {
+      packed.push([])
+      names.push(row.keys())
+    }
+    let bridges: Map<int, bool> = new Map()
+    for (let at = b.parents.length - 2; at >= 0; at -= 2) {
+      const id = b.parents[at]
+      const child = b.parents[at + 1]
+      if (id < 0) {
+        starts.push(syntax.named(bindings.moduleOf(t, child), t.nodes[child].text))
+      } else {
+        const to = syntax.unit(t, t.nodes[child].tok)
+        if ((to >= count || !t.files[to].supplied || !t.signatures.has(child)) && !bridges.has(child)) { continue }
+        const unit = syntax.unit(t, t.nodes[id].tok)
+        if (unit >= count || !t.files[unit].supplied || !t.signatures.has(id)) { bridges.set(id, true) }
+        if (unit >= count) { continue }
+        const from = names[unit].indexOf(t.nodes[id].text)
+        const slot = to < count ? names[to].indexOf(t.nodes[child].text) : -1
+        if (to < LIMIT && from >= 0 && from < LIMIT && slot >= 0 && slot < LIMIT) {
+          packed[unit].push((from << (WIDTH * 2)) | (to << WIDTH) | slot)
+        } else {
+          paths[unit].push(edge(t, id, child))
+        }
+      }
+    }
+    return { guarded: b.guarded, paths: paths, packed: packed, positions: new Map(), roots: starts, partial: false }
+  }
+  let idle: Map<string, Idle> = new Map()
+  let shared: Map<string, bool> = new Map()
+  for (const path of inputs.models()) { shared.set(path, true) }
+  let additions: Map<int, bool> = new Map()
+  for (const id of t.roots) {
+    const unit = syntax.unit(t, t.nodes[id].tok)
+    if (unit >= count || t.currentFiles.has(unit)) { continue }
+    if (t.nodes[id].tag == tag.GENERIC) {
+      let used: Map<string, bool> = new Map()
+      template(t, b, t.nodes[id].kids[0], t.files[unit].name, used)
+      for (const key of used.keys()) { paths[unit].push(t.nodes[id].text + " " + key) }
+      continue
+    }
+    let seen: Map<int, bool> = new Map()
+    let queue: int[] = []
+    growth.named(t, b, id, seen, queue)
+    for (const to of queue) { paths[unit].push(edge(t, id, to)) }
+    const n = t.nodes[id]
+    const value = n.tag == tag.FN || n.tag == tag.GLOBAL || n.tag == tag.MEMORY
+    const added = value && !t.priorFaces[unit].has(n.text)
+    if (n.tag == tag.TYPE_DECL && t.edited.has(unit) && b.unnamed.has(id) && uncalled.owned(t, statements.home(t, b), id) && alone(t, unit, id)) {
+      idle.set(syntax.named(t.files[unit].name, n.text), { site: n.tok, kind: n.tag })
+    }
+    const leaf = value && queue.length == 0
+    if ((added || leaf) && t.signatures.has(id) && b.mains.length > 0 && !entry.isMain(t, id) && uncalled.judged(t, statements.home(t, b), id) && !uncalled.read(t, b, id)) {
+      const path = t.files[unit].path
+      const name = syntax.named(t.files[unit].name, n.text)
+      if (!shared.has(path) || uncalled.DOOR.indexOf(name) < 0) {
+        if (added) { additions.set(id, true) }
+        idle.set(name, { site: n.tok, kind: n.tag })
+      }
+    }
+  }
+  const unused = additions.size > 1 ? arena group(t, b, additions) : []
+  return { guarded: b.guarded, paths: paths, packed: [], positions: new Map(), roots: [], partial: true, idle: idle, group: unused }
+}
+
+function renumbered(rows: int[], units: int[]): int[] {
+  let out: int[] = []
+  for (const row of rows) {
+    const to = (row >> WIDTH) & MASK
+    out.push(row + ((units[to] - to) << WIDTH))
+  }
+  return out
+}
+
+function namesOf(old: freshcheck.Receipt, unit: int): string[] {
+  const saved = old.reach.positions.get(unit)
+  return saved == null ? old.faces[unit].keys() : saved
+}
+
+function retain(mut proof: Proof, old: freshcheck.Receipt, fresh: freshcheck.Receipt, unit: int, mut lost: string[]): bool {
+  const paths = fresh.reach.paths[unit]
+  let kept: string[] = []
+  for (const path of old.reach.paths[unit]) {
+    if (paths.indexOf(path) >= 0) {
+      kept.push(path)
+    } else {
+      if (path.startsWith(":")) { lost.push(path.slice(1, path.length)); continue }
+      if (path.startsWith("+")) { lost.push(syntax.named(old.files[unit].name, path.slice(1, path.length))); continue }
+      const space = path.indexOf(" ")
+      if (space < 0) { return false }
+      lost.push(path.slice(space + 1, path.length))
+    }
+  }
+  if (kept.length != old.reach.paths[unit].length) { proof.paths[unit] = kept }
+  const sources = namesOf(old, unit)
+  let packed: int[] = []
+  let targets: Map<int, string[]> = new Map()
+  for (const path of old.reach.packed[unit]) {
+    const to = (path >> WIDTH) & MASK
+    if (!targets.has(to)) { targets.set(to, namesOf(old, to)) }
+    const parent = sources[path >> (WIDTH * 2)]
+    const child = syntax.named(old.files[to].name, targets[to][path & MASK])
+    if (paths.indexOf(`${parent} ${child}`) < 0) { lost.push(child) }
+    else { packed.push(path) }
+  }
+  if (packed.length != old.reach.packed[unit].length) { proof.packed[unit] = packed }
+  return true
+}
+
+type Place = { unit: int, name: string }
+
+type Parents = { slots: Map<int, int>, named: Map<string, Place> }
+
+function parents(proof: Proof): Parents {
+  let found: Parents = { slots: new Map(), named: new Map() }
+  for (let unit = 0; unit < proof.paths.length; unit += 1) {
+    for (const path of proof.packed[unit]) {
+      const to = path & TARGET
+      if (!found.slots.has(to)) { found.slots.set(to, (unit << WIDTH) | (path >> (WIDTH * 2))) }
+    }
+    for (const path of proof.paths[unit]) {
+      const space = path.indexOf(" ")
+      if (space < 0) { continue }
+      const to = path.slice(space + 1, path.length)
+      if (!found.named.has(to)) { found.named.set(to, { unit: unit, name: path.slice(0, space) }) }
+    }
+  }
+  return found
+}
+
+function predecessor(old: freshcheck.Receipt, from: Parents, here: Place, key: string): Place | null {
+  const slot = namesOf(old, here.unit).indexOf(here.name)
+  if (slot >= 0 && slot < LIMIT && here.unit < LIMIT) {
+    const encoded = from.slots.get((here.unit << WIDTH) | slot)
+    if (encoded != null) {
+      const unit = encoded >> WIDTH
+      return { unit: unit, name: namesOf(old, unit)[encoded & MASK] }
+    }
+  }
+  return from.named.get(key)
+}
+
+function connect(mut proof: Proof, mut links: Parents, unit: int, parent: string, key: string) {
+  proof.paths[unit].push(parent + " " + key)
+  links.named.set(key, { unit: unit, name: parent })
+}
+
+function rooted(old: freshcheck.Receipt, proof: Proof, links: Parents, unit: int, parent: string, cut: bool): bool {
+  let here: Place = { unit: unit, name: parent }
+  let seen: Map<string, bool> = new Map()
+  while (true) {
+    const name = syntax.named(old.files[here.unit].name, here.name)
+    if (proof.roots.indexOf(name) >= 0) { return true }
+    if (seen.has(name)) { return false }
+    seen.set(name, true)
+    const from = predecessor(old, links, here, name)
+    if (from == null) { return false }
+    if (!cut) { return true }
+    here = from
+  }
+}
+
+function lifted(name: string): bool {
+  return name.indexOf("[") >= 0 || name.indexOf("<") >= 0
+}
+
+function released(t: schema.Tree, mut proof: Proof, waiting: string[], mut lost: string[]): string[] | null {
+  let rest: string[] = []
+  let freed = false
+  for (const key of waiting) {
+    if (key.indexOf("<") < 0) { rest.push(key); continue }
+    freed = true
+    const dot = key.indexOf(".")
+    const unit = bindings.unit(t, key.slice(0, dot))
+    const prefix = key.slice(dot + 1, key.length) + " "
+    let kept: string[] = []
+    for (const path of proof.paths[unit]) {
+      if (!path.startsWith(prefix)) { kept.push(path); continue }
+      const child = path.slice(prefix.length, path.length)
+      if (lost.indexOf(child) < 0) { lost.push(child) }
+      if (rest.indexOf(child) < 0) { rest.push(child) }
+    }
+    proof.paths[unit] = kept
+  }
+  return freed ? rest : null
+}
+
+function extend(mut proof: Proof, mut links: Parents, old: freshcheck.Receipt, fresh: freshcheck.Receipt, dirty: Map<int, bool>, name: string, cut: bool, mut asked: Map<string, bool>): bool {
+  if (asked.has(name)) { return false }
+  asked.set(name, true)
+  const suffix = " " + name
+  const typed = ":" + name
+  for (const unit of dirty.keys()) {
+    for (const path of fresh.reach.paths[unit]) {
+      if (path == typed || path.startsWith("+") && syntax.named(old.files[unit].name, path.slice(1, path.length)) == name) {
+        proof.paths[unit].push(path)
+        return true
+      }
+      if (!path.endsWith(suffix) || path.indexOf(" ") != path.length - suffix.length) { continue }
+      const parent = path.slice(0, path.length - suffix.length)
+      if (rooted(old, proof, links, unit, parent, cut) || lifted(parent) && extend(proof, links, old, fresh, dirty, syntax.named(old.files[unit].name, parent), cut, asked)) {
+        connect(proof, links, unit, parent, name)
+        return true
+      }
+    }
+  }
+  return false
+}
+
+function stable(t: schema.Tree, old: freshcheck.Receipt, dirty: Map<int, bool>, unit: int, name: string): bool {
+  const file = old.files[unit]
+  if (!file.supplied || t.index.faces.has(file.name) || t.doors.spaces.has(file.name) || file.name.startsWith("rt_") || inputs.listed(file.name)) { return false }
+  if (typekey.family(name).length > 0 || typekey.known(file.name, name) != "") { return false }
+  if (name == "stop" && old.faces[unit].has("next")) { return false }
+  for (let other = 0; other < old.files.length; other += 1) {
+    if (dirty.has(other) || !old.faces[other].has(file.name)) { continue }
+    const change: callAhead.Change = { unit: unit, name: name, typed: false, door: "" }
+    if (callAhead.follows(t, old.files[other].text, change, false, false)) { return false }
+  }
+  return true
+}
+
+function kindOf(face: string): string {
+  const text = face.slice(face.indexOf(":") + 1, face.length)
+  if (routine(text)) { return "function" }
+  if (text.startsWith("const ")) { return "const" }
+  if (text.startsWith("record:") || text.startsWith("type ") || text.startsWith("interface ")) { return "type" }
+  return text.startsWith("let ") || text.startsWith("growing") || text.startsWith("cache") || text.startsWith("ring") ? "let" : ""
+}
+
+function sameKind(before: string, after: string): bool {
+  const kind = kindOf(before)
+  return kind != "" && kind == kindOf(after)
+}
+
+function routine(text: string): bool {
+  return text.startsWith("function ") || text.startsWith("fn ") || text.startsWith("door function ") || text.startsWith("door fn ")
+}
+
+function placed(fresh: freshcheck.Receipt, key: string, idle: Idle): Orphan {
+  const unit = receiptRows.owner(fresh.starts, idle.site)
+  return { key: key, unit: unit, site: idle.site - (fresh.starts[unit] << 3), kind: idle.kind }
+}
+
+function unnamed(t: schema.Tree, type: Orphan): string {
+  let tree = t
+  tree.files = [t.files[type.unit]]
+  tree.starts = [0]
+  return uncalled.unnamed(tree, type.site, type.key.slice(type.key.indexOf(".") + 1, type.key.length))
+}
+
+function elsewhere(t: schema.Tree, dirty: Map<int, bool>, owner: int, name: string, type: bool): bool {
+  for (let unit = 0; unit < t.files.length; unit += 1) {
+    if (unit == owner || !type && dirty.has(unit)) { continue }
+    if (freshcheck.mentioned(t.files[unit].text, name) && (type || freshcheck.mentioned(t.files[unit].text, t.files[owner].name))) { return true }
+  }
+  return false
+}
+
+function isolated(t: schema.Tree, old: freshcheck.Receipt, fresh: freshcheck.Receipt, dirty: Map<int, bool>, mut review: Map<int, bool>): string {
+  const idle = fresh.reach.idle
+  if (idle == null) { return "" }
+  let types: string[] = []
+  let alone: Orphan[] = []
+  let gone: Map<string, bool> = new Map()
+  const listed = fresh.reach.group
+  const unused = listed == null ? [] : listed
+  for (const key of unused) {
+    const dot = key.indexOf(".")
+    const unit = bindings.unit(t, key.slice(0, dot))
+    const place = idle.get(key)
+    if (unused.length < 2 || place == null) { continue }
+    if (!dirty.has(unit) || !stable(t, old, dirty, unit, key.slice(dot + 1, key.length))) { return "" }
+    gone.set(key, true)
+    alone.push(placed(fresh, key, place))
+  }
+  const grouped = alone.length > 0
+  for (const unit of dirty.keys()) {
+    for (const name of fresh.faces[unit].keys()) {
+      if (name.indexOf(".") >= 0) { continue }
+      const key = syntax.named(fresh.files[unit].name, name)
+      const place = idle.get(key)
+      if (place == null || grouped && place.kind != tag.TYPE_DECL) { continue }
+      if (old.faces[unit].has(name) && (place.kind != tag.TYPE_DECL || elsewhere(t, dirty, unit, name, true))) { continue }
+      if (!stable(t, old, dirty, unit, name)) { continue }
+      let used = false
+      for (const other of dirty.keys()) {
+        for (const path of fresh.reach.paths[other]) {
+          if (path.endsWith(" " + key) || path == ":" + key || other == unit && path == "+" + name) { used = true }
+        }
+      }
+      if (used) { continue }
+      gone.set(key, true)
+      if (place.kind == tag.TYPE_DECL) { types.push(unnamed(t, placed(fresh, key, place))) }
+      else { alone.push(placed(fresh, key, place)) }
+    }
+  }
+  const now: Current = { old: old, fresh: fresh, edited: dirty }
+  let found: string[] = alone.length == 0 ? [] : reported(t, now, alone).split("\n")
+  for (const error of types) { found.push(error) }
+  if (cuts(fresh, gone)) { everywhere(old, review) }
+  return found.slice(0, uncalled.MOST).join("\n")
+}
+
+type Current = { old: freshcheck.Receipt, fresh: freshcheck.Receipt, edited: Map<int, bool> }
+
+function within(now: Current, unit: int): freshcheck.Receipt {
+  return now.edited.has(unit) ? now.fresh : now.old
+}
+
+function named(t: schema.Tree, now: Current, key: string): string[] {
+  const dot = key.indexOf(".")
+  const unit = bindings.unit(t, key.slice(0, dot))
+  const here = within(now, unit)
+  const own = here.faces[unit].keys().indexOf(key.slice(dot + 1, key.length))
+  const sites = here.calls.sites[unit]
+  const all = here.calls.names.keys()
+  let at: int[] = []
+  let found: string[] = []
+  for (let i = 0; i < sites.length; i += 2) {
+    if (probe.slot(sites[i + 1]) != own) { continue }
+    const site = sites[i + 1] >> probe.PLACE
+    let place = at.length
+    while (place > 0 && at[place - 1] > site) { place -= 1 }
+    let before = at.slice(0, place)
+    let names = found.slice(0, place)
+    before.push(site)
+    names.push(syntax.named(t.files[probe.home(sites[i])].name, all[sites[i] >> probe.HOME]))
+    for (let k = place; k < at.length; k += 1) {
+      before.push(at[k])
+      names.push(found[k])
+    }
+    at = before
+    found = names
+  }
+  return found
+}
+
+function deserted(t: schema.Tree, now: Current, key: string, dead: Map<string, bool>): bool {
+  const dot = key.indexOf(".")
+  const owner = bindings.unit(t, key.slice(0, dot))
+  for (let unit = 0; unit < now.old.files.length; unit += 1) {
+    const from = within(now, unit)
+    let linked = unit == owner
+    for (let at = 0; at < from.links[unit].length && !linked; at += 2) { linked = from.links[unit][at] == owner }
+    if (!linked) { continue }
+    for (const name of callAhead.callersOf(from, unit, probe.target(from.calls, owner, key.slice(dot + 1, key.length)))) {
+      const user = syntax.named(t.files[unit].name, name)
+      if (user != key && !dead.has(user)) { return false }
+    }
+  }
+  return true
+}
+
+function companions(t: schema.Tree, now: Current, key: string, idle: Map<string, bool>): string[] {
+  let dead = idle
+  dead.set(key, true)
+  let size = 0
+  while (dead.size > size) {
+    size = dead.size
+    for (const each of dead.keys()) {
+      for (const other of named(t, now, each)) {
+        if (!dead.has(other) && deserted(t, now, other, dead)) { dead.set(other, true) }
+      }
+    }
+  }
+  let queue = [key]
+  for (let at = 0; at < queue.length; at += 1) {
+    for (const other of named(t, now, queue[at])) {
+      if (dead.has(other) && queue.indexOf(other) < 0) { queue.push(other) }
+    }
+  }
+  return queue.slice(1, queue.length)
+}
+
+function literal(tree: schema.Tree, id: int): bool {
+  const name = tree.nodes[id].text
+  if (name == "CHECKED_RECURSION" || name == "TERMS") { return false }
+  const value = tree.nodes[id].kids[1]
+  if (value < 0) { return false }
+  const kind = tree.nodes[value].tag
+  if (kind != tag.STRING_LIT && kind != tag.INTEGER && kind != tag.BOOL_LIT && kind != tag.FLOAT_LIT) { return false }
+  return alone(tree, 0, id)
+}
+
+function alone(tree: schema.Tree, unit: int, id: int): bool {
+  const name = tree.nodes[id].text
+  const text = tree.files[unit].text
+  const first = callAhead.occurrence(text, name, text.indexOf(name))
+  return first == (tree.nodes[id].tok >> 3) - tree.starts[unit] && callAhead.occurrence(text, name, first + name.length) < 0
+}
+
+function orphan(t: schema.Tree, old: freshcheck.Receipt, unit: int, name: string): Orphan | null {
+  const file = t.files[unit]
+  const key = syntax.named(file.name, name)
+  if (name == "next" || name == "stop" || name == "main" || uncalled.DOOR.indexOf(key) >= 0) { return null }
+  let home: string | null = null
+  for (const root of old.reach.roots) {
+    if (!root.endsWith(".main")) { continue }
+    const main = bindings.unit(t, root.slice(0, root.length - 5))
+    if (main >= 0 && main < old.files.length) { home = statements.folder(old.files[main].path) }
+  }
+  if (home == null) { return null }
+  let tree = t
+  tree.files = [file]
+  lexer.begin(tree, 0)
+  while (tree.error == "" && syntax.kind(tree) != tokenkind.EOF) {
+    const id = declparse.declaration(tree)
+    syntax.end(tree)
+    if (tree.error != "") { return null }
+    const n = tree.nodes[id]
+    if (n.text != name) { continue }
+    if (n.tag != tag.FN && (n.tag != tag.GLOBAL || !literal(tree, id)) || !uncalled.judged(tree, home, id)) { return null }
+    return { key: key, unit: unit, site: n.tok, kind: n.tag }
+  }
+  return null
+}
+
+function reported(t: schema.Tree, now: Current, idle: Orphan[]): string {
+  let dead: Map<string, bool> = new Map()
+  for (const each of idle) { dead.set(each.key, true) }
+  let below: Map<string, bool> = new Map()
+  let rows: Orphan[] = []
+  let along: Map<string, string[]> = new Map()
+  for (const each of idle) {
+    const others = companions(t, now, each.key, dead)
+    along.set(each.key, others)
+    for (const other of others) { below.set(other, true) }
+    let place = rows.length
+    while (place > 0 && (rows[place - 1].unit > each.unit || rows[place - 1].unit == each.unit && rows[place - 1].site > each.site)) { place -= 1 }
+    let sorted = rows.slice(0, place)
+    sorted.push(each)
+    for (let k = place; k < rows.length; k += 1) { sorted.push(rows[k]) }
+    rows = sorted
+  }
+  let found: string[] = []
+  for (const each of rows) {
+    if (found.length == uncalled.MOST || below.has(each.key) && below.size < rows.length) { continue }
+    let tree = t
+    tree.files = [t.files[each.unit]]
+    tree.starts = [0]
+    found.push(uncalled.explain(tree, each.site, each.key, each.kind, along[each.key], inputs.models().indexOf(t.files[each.unit].path) >= 0))
+  }
+  return found.join("\n")
+}
+
+function outside(old: freshcheck.Receipt, fresh: freshcheck.Receipt, dirty: Map<int, bool>, owner: int, name: string): bool {
+  for (let unit = 0; unit < old.files.length; unit += 1) {
+    if (unit == owner) { continue }
+    const current = dirty.has(unit) ? fresh : old
+    const links = current.links[unit]
+    for (let at = 0; at < links.length; at += 2) {
+      if (links[at] == owner && freshcheck.mentioned(current.files[unit].text, name)) { return true }
+    }
+  }
+  return false
+}
+
+type Orphan = { key: string, unit: int, site: int, kind: int }
+
+type Search = { review: Map<int, bool>, idle: Orphan[] }
+
+function alternative(t: schema.Tree, old: freshcheck.Receipt, fresh: freshcheck.Receipt, mut proof: Proof, mut links: Parents, key: string, dirty: Map<int, bool>, mut search: Search): bool {
+  const dot = key.indexOf(".")
+  const owner = bindings.unit(t, key.slice(0, dot))
+  if (owner < 0 || owner >= old.files.length) { return false }
+  const name = key.slice(dot + 1, key.length)
+  const face = old.faces[owner].get(name.split("<")[0])
+  if (face == null) { return false }
+  const declaration = face.slice(face.indexOf(":") + 1, face.length)
+  const fixed = declaration.startsWith("const ")
+  if (!routine(declaration) && !fixed) { return false }
+  let used = false
+  let cut = false
+  const target = probe.target(old.calls, owner, name)
+  for (let unit = 0; unit < old.files.length; unit += 1) {
+    const names = callAhead.callersOf(old, unit, target)
+    if (names.length == 0) { continue }
+    if (dirty.has(unit)) { cut = true; continue }
+    used = true
+    for (const caller of names) {
+      let here: Place = { unit: unit, name: caller }
+      let seen: Map<string, bool> = new Map()
+      let path: int[] = []
+      while (true) {
+        const parent = syntax.named(old.files[here.unit].name, here.name)
+        if (parent == key) {
+          search.review.set(owner, true)
+          for (const source of path) { search.review.set(source, true) }
+          break
+        }
+        if (proof.roots.indexOf(parent) >= 0) {
+          connect(proof, links, unit, caller, key)
+          return true
+        }
+        if (seen.has(parent)) { break }
+        seen.set(parent, true)
+        path.push(here.unit)
+        const from = predecessor(old, links, here, parent)
+        if (from == null) { break }
+        here = from
+      }
+    }
+  }
+  if (used || !cut || lifted(name) || !stable(t, old, dirty, owner, name)) { return false }
+  if (fixed && !dirty.has(owner) && !outside(old, fresh, dirty, owner, name)) {
+    const missing = arena orphan(t, old, owner, name)
+    if (missing == null) { search.review.set(owner, true) } else { search.idle.push(missing) }
+    return false
+  }
+  const suffix = " " + key
+  for (const unit of dirty.keys()) {
+    for (const path of fresh.reach.paths[unit]) {
+      if (path.endsWith(suffix)) { return false }
+    }
+    if (callAhead.callersOf(fresh, unit, probe.target(fresh.calls, owner, name)).length > 0) { return false }
+  }
+  const missing = arena orphan(t, old, owner, name)
+  if (missing != null) { search.idle.push(missing) }
+  return false
+}
+
+function everywhere(old: freshcheck.Receipt, mut review: Map<int, bool>) {
+  for (let unit = 0; unit < old.files.length; unit += 1) { review.set(unit, true) }
+}
+
+function cuts(from: freshcheck.Receipt, gone: Map<string, bool>): bool {
+  const grown = from.reach.guarded.grown
+  for (const key of grown.keys()) {
+    for (const cutter of grown[key].cutters) {
+      if (gone.has(cutter)) { return true }
+    }
+  }
+  return false
+}
+
+function preserve(t: schema.Tree, old: freshcheck.Receipt, fresh: freshcheck.Receipt, opened: Map<int, bool>, mut review: Map<int, bool>, mut errors: string[]): Proof | null {
+  let proof = old.reach
+  let dirty: Map<int, bool> = new Map()
+  for (const unit of opened.keys()) {
+    if (t.files[unit].text != old.files[unit].text) { dirty.set(unit, true) }
+  }
+  let added: string[] = []
+  let removed: string[] = []
+  let lost: string[] = []
+  for (const unit of dirty.keys()) {
+    for (const name of old.faces[unit].keys()) {
+      const face = fresh.faces[unit].get(name)
+      if (face == old.faces[unit][name] || name.indexOf(".") >= 0) { continue }
+      if (face != null && sameKind(old.faces[unit][name], face)) { continue }
+      if (face != null || name == "next" || name == "stop" || !stable(t, old, dirty, unit, name)) { return null }
+      removed.push(syntax.named(old.files[unit].name, name))
+    }
+    if (!retain(proof, old, fresh, unit, lost)) { return null }
+    if (!proof.positions.has(unit)) {
+      const before = old.faces[unit].keys()
+      const after = fresh.faces[unit].keys()
+      if (before.length != after.length) { proof.positions.set(unit, before) }
+      for (let i = 0; i < before.length && before.length == after.length; i += 1) {
+        if (before[i] != after[i]) {
+          proof.positions.set(unit, before)
+          break
+        }
+      }
+    }
+    for (const name of fresh.faces[unit].keys()) {
+      if (old.faces[unit].has(name) || name.indexOf(".") >= 0) { continue }
+      if (!stable(t, old, dirty, unit, name)) { return null }
+      added.push(syntax.named(fresh.files[unit].name, name))
+    }
+  }
+  let left: Map<string, bool> = new Map()
+  for (const name of lost) { left.set(probe.plain(name), true) }
+  for (const name of removed) {
+    if (!left.has(name)) { return null }
+  }
+  for (const name of lost) {
+    if (removed.indexOf(probe.plain(name)) < 0 && name.indexOf("[") < 0) { added.push(name) }
+  }
+  if (added.length == 0) { return proof }
+  let links = parents(proof)
+  while (added.length > 0) {
+    let pending: string[] = []
+    for (const name of added) {
+      let asked: Map<string, bool> = new Map()
+      if (!extend(proof, links, old, fresh, dirty, name, lost.length > 0, asked)) { pending.push(name) }
+    }
+    if (pending.length == added.length) {
+      let waiting: string[] = []
+      let search: Search = { review: new Map(), idle: [] }
+      for (const name of pending) {
+        if (lost.indexOf(name) < 0 || !alternative(t, old, fresh, proof, links, name, dirty, search)) { waiting.push(name) }
+      }
+      if (search.idle.length > 0) {
+        const now: Current = { old: old, fresh: fresh, edited: dirty }
+        let gone: Map<string, bool> = new Map()
+        for (const each of search.idle) { gone.set(each.key, true) }
+        const dead = gone
+        for (const key of dead.keys()) {
+          for (const other of companions(t, now, key, dead)) { gone.set(other, true) }
+        }
+        if (cuts(old, gone) || cuts(fresh, gone)) {
+          everywhere(old, review)
+          return null
+        }
+        errors.push(reported(t, now, search.idle))
+        return null
+      }
+      if (waiting.length < pending.length) { added = waiting; continue }
+      const rest = released(t, proof, waiting, lost)
+      if (rest != null) {
+        links = parents(proof)
+        added = rest
+        continue
+      }
+      for (const unit of search.review.keys()) {
+        if (!opened.has(unit)) { review.set(unit, true) }
+      }
+      if (review.size > 0) { return null }
+      const idle = fresh.reach.idle
+      if (idle != null && pending.length == 1 && idle.has(pending[0])) {
+        const key = pending[0]
+        const dot = key.indexOf(".")
+        const module = key.slice(0, dot)
+        const name = key.slice(dot + 1, key.length)
+        const owner = bindings.unit(t, module)
+        if (owner < 0) { return null }
+        if (old.faces[owner].has(name) && elsewhere(t, dirty, owner, name, idle[key].kind == tag.TYPE_DECL)) { return null }
+        const suffix = " " + key
+        for (const unit of dirty.keys()) {
+          for (const path of fresh.reach.paths[unit]) {
+            if (path.endsWith(suffix)) { return null }
+          }
+        }
+        const each = placed(fresh, key, idle[key])
+        if (each.kind == tag.TYPE_DECL) {
+          if (stable(t, old, dirty, owner, name)) { errors.push(unnamed(t, each)) }
+          return null
+        }
+        let gone: Map<string, bool> = new Map()
+        gone.set(key, true)
+        if (cuts(old, gone) || cuts(fresh, gone)) { everywhere(old, review) } else {
+          const now: Current = { old: old, fresh: fresh, edited: dirty }
+          errors.push(reported(t, now, [each]))
+        }
+      }
+      return null
+    }
+    added = pending
+  }
+  return proof
+}
+

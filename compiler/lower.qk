@@ -1,7 +1,7 @@
 const SHOW = "@show:"
 const BODY = "main.main$secrets"
 const MADE = "@memory"
-const SPAN = 128
+const SPAN = 32
 
 type Input = { tree: schema.Tree, table: schema.Table, roots: int[], detail: bool }
 type Span = { first: int, end: int }
@@ -36,7 +36,7 @@ function batch(input: Input, span: Span): Batch uses clock {
   for (let i = span.first; i < span.end; i += 1) {
     const root = input.roots[i]
     const began = input.detail ? clock.ticks() : 0
-    functions.push(lowered(t, input.table, root))
+    whole(t, input.table, root, functions)
     if (input.detail) {
       cost.push(syntax.unit(t, t.nodes[root].tok))
       cost.push(clock.ticks() - began)
@@ -50,8 +50,15 @@ function batch(input: Input, span: Span): Batch uses clock {
 }
 
 function program(mut t: schema.Tree, mut b: schema.Table, mut timing: times.Meter): schema.Program uses clock {
+  allcores.prepare(t)
   place(t, b)
+  turns.choose(t, b)
+  flat.choose(t, b)
+  comparisons.choose(t, b)
   owns.frames(t, b)
+  rowviews.choose(t, b)
+  rowviews.narrow(t)
+  landing.survey(t)
   times.mark(timing, "frames")
   let roots: int[] = []
   for (const root of t.roots) {
@@ -115,14 +122,20 @@ function close(mut t: schema.Tree, mut b: schema.Table, mut functions: schema.Pi
         if (key == null) {
           continue
         }
+        const inner = flat.inner(t, field)
         keys.push(key)
-        heap.push(typekey.heap(t.nodes[field].ty))
+        heap.push(typekey.heap(t.nodes[field].ty) && inner < 0)
+        for (let k = 1; inner >= 0 && k < flat.leaves(t, inner).length; k += 1) {
+          keys.push(layout.INNER_KEY - keys.length)
+          heap.push(false)
+        }
       }
       shapes.push({ id: arm, keys: keys, heap: heap })
     }
   }
   arenas.entries(t, generated)
   closures.lift(t, b, generated, shapes)
+  parallel.shapes(t, shapes)
   times.mark(timing, "closures")
   const held = finish(generated, t.target.own)
   for (const piece of generated) { functions.push(piece) }
@@ -131,6 +144,8 @@ function close(mut t: schema.Tree, mut b: schema.Table, mut functions: schema.Pi
     if (held != "") { t.error = held }
     else if (t.target.proved) { t.error = owns.proved(functions) }
   }
+  const given = rowviews.givers(t, b, functions)
+  if (t.error == "" && given != "") { t.error = given }
   doorwrap.lower(t, b, functions)
   callbackAbi.lowerEntries(t, functions)
   arenas.here(t, functions)
@@ -194,14 +209,16 @@ function wrapMain(t: schema.Tree, mut functions: schema.Piece[], start: int) {
 }
 
 function piece(name: string, argc: int, slots: int): schema.Piece {
-  return { name: name, library: false, argc: argc, slots: slots, ops: [], texts: [""], wide: [], shows: [], labels: 0, breakTo: -1, continueTo: -1, aims: new Map(), held: -1, handler: -1, exits: [], given: [], lifts: [], lends: [], locals: [], caught: [], blind: 0, jobBytes: 0, jobCalls: [], holding: [], temporary: [], anchors: new Map() }
+  return { name: name, library: false, argc: argc, slots: slots, ops: [], texts: [""], wide: [], shows: [], labels: 0, breakTo: -1, continueTo: -1, aims: new Map(), held: -1, handler: -1, exits: [], given: [], lifts: [], lends: [], locals: [], caught: [], blind: 0, jobBytes: 0, jobCalls: [], holding: [], temporary: [], anchors: new Map(), regions: new Map(), givers: [], gives: -1, pair: [], back: -1, open: 0, fn: -1, turns: [], sites: [], tapes: [], marks: new Map(), ending: [] }
 }
 
-function lowered(t: schema.Tree, b: schema.Table, fn: int): schema.Piece {
+function lowered(t: schema.Tree, b: schema.Table, fn: int, form: string): schema.Piece {
   const params = t.nodes[t.nodes[fn].kids[0]].kids
   const start = entry.isMain(t, fn)
   const argc = start && params.length > 1 ? 1 : params.length
-  let p = piece(start ? "main.main" : t.nodes[fn].target, argc, ast.home(t, fn))
+  let p = piece(start ? "main.main" : t.nodes[fn].target + form, argc, ast.home(t, fn))
+  p.gives = form == "" ? -1 : fn
+  p.fn = form == "" ? fn : -1
   p.library = stackUse.implicit(t, fn)
   const failures: int[] = start ? b.escaping.keys() : []
   if (t.nodes[fn].tag == tag.ARROW) {
@@ -260,6 +277,16 @@ function lowered(t: schema.Tree, b: schema.Table, fn: int): schema.Piece {
     dispatch(t, p, failures, payload, true, false)
   }
   return p
+}
+
+function whole(t: schema.Tree, b: schema.Table, fn: int, mut functions: schema.Piece[]) {
+  const p = lowered(t, b, fn, "")
+  functions.push(p)
+  for (const id of p.turns) {
+    const name = allcores.key(p, id)
+    functions.push(allcores.rest(t, b, fn, name, id))
+    functions.push(allcores.work(t, b, fn, name, id))
+  }
 }
 
 function made(t: schema.Tree, b: schema.Table, lets: int[], count: int): schema.Piece {
@@ -393,7 +420,7 @@ function dispatch(t: schema.Tree, mut p: schema.Piece, decls: int[], slot: int, 
     if (k + 1 < arms.length || top) {
       next = ilist.label(p)
       ilist.load(p, slot)
-      ilist.read(p)
+      ilist.description(p)
       ilist.shape(p, arms[k])
       ilist.binary(p, "==")
       ilist.zero(p, next)
@@ -415,7 +442,7 @@ function record(t: schema.Tree, mut p: schema.Piece, arm: int, decl: int, slot: 
   const made = !top && fields.length > 0 && t.nodes[fields[0]].tok == t.nodes[arm].tok
   const pair = made && t.nodes[fields[0]].text == "0"
   if (made && !pair) {
-    field(t, p, fields, slot, 1)
+    field(t, p, arm, slot, 1)
     ilist.finish(p)
     return
   }
@@ -432,7 +459,7 @@ function record(t: schema.Tree, mut p: schema.Piece, arm: int, decl: int, slot: 
       text = text + ", "
     }
     ilist.data(p, text)
-    field(t, p, fields, slot, j)
+    field(t, p, arm, slot, j)
     if (fresh(t, t.nodes[fields[j]].ty)) {
       holds.made(p)
     }
@@ -465,10 +492,16 @@ function record(t: schema.Tree, mut p: schema.Piece, arm: int, decl: int, slot: 
   ilist.finish(p)
 }
 
-function field(t: schema.Tree, mut p: schema.Piece, fields: int[], slot: int, j: int) {
-  ilist.load(p, slot)
-  emitexpr.raw(p, layout.FIELDS + 8 * j)
-  show(t, p, t.nodes[fields[j]].ty)
+function field(t: schema.Tree, mut p: schema.Piece, arm: int, slot: int, j: int) {
+  const field = t.nodes[arm].kids[j]
+  const word = flat.slot(t, arm, j)
+  if (flat.inner(t, field) >= 0) {
+    rowviews.lighten(t, p, flat.inner(t, field), { slot: slot, word: word, kind: rowviews.BLOCK })
+  } else {
+    ilist.load(p, slot)
+    emitexpr.raw(p, layout.FIELDS + 8 * word)
+  }
+  show(t, p, t.nodes[field].ty)
 }
 
 function fresh(t: schema.Tree, ty: int): bool {
@@ -570,7 +603,7 @@ function failed(t: schema.Tree, b: schema.Table, mut p: schema.Piece, keys: stri
       const next = ilist.label(p)
       if (k + 1 < keys.length || a + 1 < arms.length) {
         ilist.load(p, 0)
-        ilist.read(p)
+        ilist.description(p)
         ilist.shape(p, arms[a])
         ilist.binary(p, "==")
         ilist.zero(p, next)
@@ -607,11 +640,10 @@ function sequence(t: schema.Tree, mut p: schema.Piece, ty: int, shape: int) {
     ilist.drop(p)
   }
   emitloop.head(p, 0, i, top, done)
-  ilist.heap(p)
   ilist.load(p, parts)
   ilist.load(p, 0)
   ilist.load(p, i)
-  ilist.call(p, "rt_list.get", 2)
+  flat.call(t, p, ty, "get", 2)
   if (shape == typekey.MAP) {
     show(t, p, typekey.key(t, ty))
     if (fresh(t, typekey.key(t, ty))) {
@@ -627,9 +659,13 @@ function sequence(t: schema.Tree, mut p: schema.Piece, ty: int, shape: int) {
     }
     joins.call(p, "ttt")
   } else {
+    if (flat.rows(t, ty)) {
+      holds.made(p)
+    }
     show(t, p, typekey.element(t, ty))
   }
-  ilist.call(p, "rt_list.push", 3)
+  ilist.heap(p)
+  ilist.call(p, "rt_list.add", 3)
   ilist.drop(p)
   copies.step(p, i)
   ilist.jump(p, top)

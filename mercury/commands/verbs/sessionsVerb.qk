@@ -46,7 +46,7 @@ function sessionsListCli(all: bool, limitGiven: int | null): int uses files, she
   const limit = limitGiven != null && limitGiven > 0 ? limitGiven : 50
   const now = clock.now()
   const cwd = filesCwd.getOriginalCwd()
-  const projectStore = sessionStoragePortable.getProjectDir(cwd) ?? ""
+  const projectStore = all ? "" : sessionStoragePortable.getProjectDir(cwd) ?? ""
   const projectsDir = transcriptsPaths.getProjectsDir() ?? ""
   const lite = all ? sessionListings.allProjectSessionStats() : sessionListings.sessionFilesLite(projectStore, cwd)
   const logs = listedSessions.readListedSessions(lite, limit, now)

@@ -104,8 +104,8 @@ function written(rows: string[]) uses files, shell, screen, clock, random {
   }
 }
 
-function rowsOf(record: string): leanRow.Queued[] uses files, clock {
-  return resumeSnapshot.queue(record) catch { return [] }
+function rowsOf(record: string): leanRow.Queued[] uses files, clock fails files.Denied {
+  return resumeSnapshot.queue(record) catch (e: files.NotFound) { return [] }
 }
 
 function idsOf(rows: leanRow.Queued[]): string[] {
@@ -167,9 +167,8 @@ function open(rows: leanRow.Queued[]): leanRow.Queued[] {
   return ordered
 }
 
-function fieldsOf(row: leanRow.Queued): json.Value uses files {
-  const line = recordLines.range(row.path, row.at, row.end - 1) catch { return null }
-  return leanRow.queueFields(wirecore.parse(line))
+function fieldsOf(row: leanRow.Queued): json.Value uses files fails files.NotFound | files.Denied {
+  return leanRow.queueFields(wirecore.parse(recordLines.range(row.path, row.at, row.end - 1)))
 }
 
 function lineIn(fields: json.Value, mode: operatorInput.Mode): Thing | null {
@@ -209,7 +208,7 @@ function crewEnd(said: string): CrewEnd | null {
 type Said = { text: string, at: int | null, waits: bool }
 
 function said(row: leanRow.Queued): Said uses files {
-  const fields = fieldsOf(row)
+  const fields = fieldsOf(row) catch { null }
   return { text: wirecore.text(fields, "content"), at: stampOf(fields), waits: wirecore.at(fields, "waits") != null }
 }
 
@@ -218,7 +217,7 @@ function stampOf(fields: json.Value): int | null {
   return instants.read(stamp == "" ? wirecore.text(fields, "timestamp") : stamp)
 }
 
-function waiting(rows: leanRow.Queued[], begun: int): Kept[] uses files, random {
+function waiting(rows: leanRow.Queued[], begun: int): Kept[] uses files, random fails files.NotFound | files.Denied {
   let kept: Kept[] = []
   for (const each of open(rows)) {
     const fields = fieldsOf(each)
@@ -226,14 +225,23 @@ function waiting(rows: leanRow.Queued[], begun: int): Kept[] uses files, random 
     if (fields == null || wirecore.at(fields, "waits") == null && (his ? jsonvalue.isTrue(wirecore.at(fields, "isMeta")) : each.at <= begun && wirecore.text(fields, "news") == "" && crewEnd(wirecore.text(fields, "content")) == null)) {
       continue
     }
-    const from = wirecore.at(fields, "origin")
-    const origin = from != null && from.kind == "string" ? from.string : wirecore.text(from, "kind")
-    const thing = thingIn(fields, each.mode, origin)
+    const thing = placedAs(fields, each.mode)
     if (thing == null) {
       continue
     }
-    const at = stampOf(fields) ?? 0
-    kept.push({ id: each.id == "" ? uuid.randomUUID() : each.id, at, thing: { ...thing, sentAt: at, origin: origin == "" ? null : origin, hidden: thing.seat == null && jsonvalue.isTrue(wirecore.at(fields, "isMeta")) ? true : null } })
+    kept.push({ id: each.id == "" ? uuid.randomUUID() : each.id, at: thing.sentAt ?? 0, thing })
   }
   return kept
+}
+
+function placedAs(fields: json.Value, mode: string): Thing | null {
+  const from = wirecore.at(fields, "origin")
+  const origin = from != null && from.kind == "string" ? from.string : wirecore.text(from, "kind")
+  const thing = thingIn(fields, mode, origin)
+  return thing == null ? null : { ...thing, sentAt: stampOf(fields) ?? 0, origin: origin == "" ? null : origin, hidden: thing.seat == null && jsonvalue.isTrue(wirecore.at(fields, "isMeta")) ? true : null }
+}
+
+function handedOver(fields: json.Value): Thing | null {
+  const thing = placedAs(fields, wirecore.text(fields, "mode"))
+  return thing == null ? null : { ...thing, id: wirecore.text(fields, "commandUuid") }
 }

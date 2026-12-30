@@ -41,7 +41,7 @@ function runToolCalls(reply: dialog.Reply, mut request: dialog.Request, mut sess
   const key = seat == "" ? pauseGate.PAUSE_GATE_MAIN_SEAT : seat
   for (let at = 0; at < batches.length; at += 1) {
     halted = halted || crew.halted(seat)
-    if (!halted && at >= waitAt && pauseGate.holds(key)) {
+    if (!halted && at >= waitAt && (pauseGate.holds(key) || crewFollows.waitsForTheChat(seat, batches[at].calls.map(call => call.part)))) {
       waitAt = runningFirst(seat, batches, at)
       if (at == waitAt && modelReply.refusalFor(refused, batches[at].calls[0].part) == null) {
         crew.parked(session.crew, dialog.nameOf(batches[at].calls[0].part))

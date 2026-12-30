@@ -1,14 +1,17 @@
 type Outline = { facts: resumeSnapshot.Facts, snapshots: json.Value[], undo: json.Value, spent: string[] | null }
 
-function outlineOf(record: string): Outline uses files, shell, screen, clock {
-  const unread: Outline = { facts: { any: false, prompts: 0, model: "" }, snapshots: [], undo: null, spent: null }
+function leaving(): bool uses shell {
+  return runnerPorts.state().inputClosed || ownSignals.signalled() != 0 || shell.asked() != null
+}
+
+function whenOpen<T, D>(record: string, unread: T, read: () => T uses D fails files.NotFound | files.Denied, ends?: () => bool): T uses shell, screen, clock, D {
   let waiting = false
   let missing = false
   while (true) {
     try {
-      const outline = transcriptReader.returning(record)
+      const found = read()
       if (waiting) screen.error(`[runner] file access to ${record} returned`)
-      return { facts: outline.facts, snapshots: outline.result.fileHistorySnapshots, undo: outline.result.fileHistoryUndo, spent: outline.returns ? outline.marks.spent : null }
+      return found
     } catch (e: files.NotFound) {
       if (missing) return unread
       missing = true
@@ -17,13 +20,37 @@ function outlineOf(record: string): Outline uses files, shell, screen, clock {
     }
     if (!waiting) screen.error(`[runner] the session record ${record} could not be read; waiting for file access to return`)
     waiting = true
-    if (runnerPorts.state().inputClosed || ownSignals.signalled() != 0 || shell.asked() != null) return unread
+    if (leaving() || ends != null && ends()) return unread
     pace.beat(250, "another runner holds the session")
   }
   return unread
 }
 
+function outlineOf(record: string): Outline uses files, shell, screen, clock {
+  const unread: Outline = { facts: { any: false, prompts: 0, model: "" }, snapshots: [], undo: null, spent: null }
+  return whenOpen(record, unread, () => {
+    const outline = transcriptReader.returning(record)
+    return { facts: outline.facts, snapshots: outline.result.fileHistorySnapshots, undo: outline.result.fileHistoryUndo, spent: outline.returns ? outline.marks.spent : null }
+  })
+}
+
+function touched(record: string): bool uses files fails files.NotFound | files.Denied {
+  if (transcriptReader.held(record)) return true
+  files.part(record, 0, 1) catch (e: files.NotFound) { return true }
+  files.append(record, "")
+  return true
+}
+
+function openNow(record: string): bool uses files {
+  return touched(record) catch { return false }
+}
+
+function queueOf(record: string): leanRow.Queued[] uses files, shell, screen, clock {
+  return whenOpen(record, [], () => queueRow.rowsOf(record))
+}
+
 function comesBack(chat: string, record: string): resumeSnapshot.Facts uses files, shell, screen, clock, random, secrets {
+  processBefore.brings(record)
   const outline = outlineOf(record)
   chatMoves.placed(record, chat)
   resumeSnapshot.retired(record)
@@ -52,8 +79,9 @@ function goesOn(live: runnerPorts.Live) uses files, shell, clock, random, screen
   crew.attach(live.record)
   crew.leads(live.selector, live.target == null ? "" : modelEffort.resolveEffortTruth(live.target, live.effort).wire)
   sessionRestore.restoreMissionContinuity(live.sessionId, live.selector)
-  const rows = queueRow.rowsOf(live.record)
-  const waiting = queueRow.waiting(rows, resumeSnapshot.lastStart(live.record))
+  const rows = queueOf(live.record)
+  const waiting = whenOpen(live.record, [], () => queueRow.waiting(rows, resumeSnapshot.lastStart(live.record)))
+  transcriptsWriter.tailSeen(live.record)
   if (!hosted) {
     runnerPorts.took(live.record, queueRow.takenIds(rows))
   }
@@ -85,6 +113,7 @@ function goesOn(live: runnerPorts.Live) uses files, shell, clock, random, screen
   }
   boardSeam.kept(history)
   if (hosted) {
+    processBefore.takes(live)
     await spawn restartCarry.recover(live, rows, held, moved, history, clock.now()) catch (e: Fault) {
       leftOut(live.record, e)
     }
@@ -107,6 +136,7 @@ function goesOn(live: runnerPorts.Live) uses files, shell, clock, random, screen
     runnerPorts.settlingAs(false)
   }
   boardSeam.dispatchWakes()
+  processBefore.followsAll(live)
 }
 
 function awaited() uses files, shell, clock, random, screen, network, secrets {

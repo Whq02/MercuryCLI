@@ -180,11 +180,35 @@ function facts(packed: string): Stat {
 }
 
 function seen(packed: string): Seen {
-  return { text: packed.slice(FACTS, packed.length), stat: facts(packed) }
+  return { text: packed, stat: facts(packed) }
 }
 
 function noted(packed: string): Notes {
-  return { text: packed.slice(16, packed.length), from: word(packed, 0), end: word(packed, 8) }
+  return { text: packed, from: word(packed, 0), end: word(packed, 8) }
+}
+
+function partText(value: record): record {
+  return unpack(value, FACTS)
+}
+
+function noteText(value: record): record {
+  return unpack(value, 16)
+}
+
+function unpack(value: record, head: number): record {
+  const h = heap()
+  const out = rt_share.unique(h, value)
+  const text = load(out + layout.FIELDS)
+  const size = load(text + layout.LENGTH)
+  if (size > head + layout.SHORT_TEXT && load(h + layout.COUNTED) == rt_heap.MANAGED && load32(text + layout.SHARED) == 0 && !rt_arena.borrowed(h, text)) {
+    const left = size - head
+    rt_bytes.copy(text + layout.TEXT, text + layout.TEXT + head, left)
+    store(text + layout.LENGTH, left)
+    store8(text + layout.TEXT + left, 0)
+  } else {
+    rt_record.put(out, 0, rt_text.slice(h, text, head, size))
+  }
+  return out
 }
 
 function listed(texts: (string | null)[]): Listing[] {

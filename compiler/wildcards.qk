@@ -1,3 +1,5 @@
+const SITES = 1 << tag.TEMPLATE | 1 << tag.BINARY
+
 type Look = { calls: callers.Calls, known: Map<int, bool>, found: string[] }
 
 const MOST = 12
@@ -10,20 +12,15 @@ const WHOLE = ["get", "at", "find", "slice", "trim", "toLowerCase", "toUpperCase
 
 function check(t: schema.Tree, mut b: schema.Table, graph: callers.Calls) {
   let look: Look = { calls: graph, known: new Map(), found: [] }
-  for (const fn of b.functions) {
-    if (t.nodes[fn].kids[3] >= 0 && !bindings.moduleOf(t, fn).startsWith("rt_")) {
-      walk(t, look, fn, t.nodes[fn].kids[3])
-    }
+  for (const site of graph.wildSites) {
+    visit(t, look, site >> 32, site & 0xffffffff)
   }
   if (look.found.length > 0 && b.error == "") {
     b.error = look.found.slice(0, MOST).join("\n")
   }
 }
 
-function walk(t: schema.Tree, mut look: Look, fn: int, id: int) {
-  if (id < 0) {
-    return
-  }
+function visit(t: schema.Tree, mut look: Look, fn: int, id: int) {
   const kids = t.nodes[id].kids
   if (t.nodes[id].tag == tag.TEMPLATE || t.nodes[id].tag == tag.BINARY && t.nodes[id].text == "+") {
     for (let i = 0; i < kids.length; i += 1) {
@@ -33,9 +30,6 @@ function walk(t: schema.Tree, mut look: Look, fn: int, id: int) {
         tell(t, look, kids[i])
       }
     }
-  }
-  for (const kid of kids) {
-    walk(t, look, fn, kid)
   }
 }
 

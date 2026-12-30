@@ -1,10 +1,12 @@
+const SITES = 1 << tag.RECORD_LIT | 1 << tag.CONST_DECL | 1 << tag.LET_DECL | 1 << tag.ASSIGN | 1 << tag.RETURN_STMT | 1 << tag.BINARY
+
 type Fact = { fn: int, place: int, kind: int, deep: int }
 
 type Found = { key: string, site: int, deep: int }
 
 type Step = { to: string, next: int }
 
-type Look = { heads: Map<int, int>, links: int[], calls: int[], sizes: Map<int, int>, tests: int[], sized: Map<int, bool>, facts: Fact[], seen: Map<string, bool>, grows: Map<string, int>, reads: Found[], names: string[], flows: Map<string, int>, steps: Step[] }
+type Look = { sizes: Map<int, int>, tests: int[], sized: Map<int, bool>, facts: Fact[], seen: Map<string, bool>, grows: Map<string, int>, reads: Found[], names: string[], flows: Map<string, int>, steps: Step[] }
 
 const MOST = 12
 
@@ -26,13 +28,10 @@ const JOINS = ["join", "joined", "under"]
 
 const LIBRARY = "library/"
 
-function check(t: schema.Tree, mut b: schema.Table) {
-  let look: Look = { heads: new Map(), links: [], calls: [], sizes: new Map(), tests: [], sized: new Map(), facts: [], seen: new Map(), grows: new Map(), reads: [], names: [], flows: new Map(), steps: [] }
-  for (const fn of b.functions) {
-    const body = t.nodes[fn].kids[3]
-    if (body >= 0 && !bindings.moduleOf(t, fn).startsWith("rt_")) {
-      gather(t, look, fn, body)
-    }
+function check(t: schema.Tree, mut b: schema.Table, graph: callers.Calls) {
+  let look: Look = { sizes: new Map(), tests: [], sized: new Map(), facts: [], seen: new Map(), grows: new Map(), reads: [], names: [], flows: new Map(), steps: [] }
+  for (const site of graph.ledgerSites) {
+    gather(t, look, site >> 32, site & 0xffffffff)
   }
   for (let i = 0; i < look.tests.length; i += 2) {
     const sides = t.nodes[look.tests[i + 1]].kids
@@ -40,20 +39,19 @@ function check(t: schema.Tree, mut b: schema.Table) {
       look.sized.set(look.tests[i], true)
     }
   }
-  for (let i = 0; i < look.calls.length; i += 2) {
-    opened(t, look, look.calls[i], look.calls[i + 1])
+  for (let i = 0; i < graph.doors.length; i += 2) {
+    opened(t, look, graph.doors[i], graph.doors[i + 1])
   }
   for (let i = 0; i < look.facts.length; i += 1) {
     const fact = look.facts[i]
-    const first = look.heads.get(fact.fn)
-    let at = first == null ? -1 : first
+    let at = callers.first(graph, fact.fn)
     while (at >= 0) {
-      const site = look.links[at]
+      const site = graph.links[at]
       const args = ast.tail(t, site, 1)
       if (fact.place < args.length) {
-        noted(t, look, look.links[at + 1], args[fact.place], fact.kind, site, fact.deep)
+        noted(t, look, graph.links[at + 1], args[fact.place], fact.kind, site, fact.deep)
       }
-      at = look.links[at + 2]
+      at = graph.links[at + 2]
     }
   }
   follow(look)
@@ -92,24 +90,9 @@ function follow(mut look: Look) {
 }
 
 function gather(t: schema.Tree, mut look: Look, fn: int, id: int) {
-  if (id < 0) {
-    return
-  }
   const kind = t.nodes[id].tag
   const kids = t.nodes[id].kids
-  if (kind == tag.CALL) {
-    const ref = t.nodes[id].ref
-    if (ref >= 0 && t.nodes[ref].tag == tag.FN) {
-      const last = look.heads.get(ref)
-      look.heads.set(ref, look.links.length)
-      look.links.push(id)
-      look.links.push(fn)
-      look.links.push(last == null ? -1 : last)
-    } else if (ref < 0 && t.nodes[id].target.startsWith("#files.")) {
-      look.calls.push(fn)
-      look.calls.push(id)
-    }
-  } else if (kind == tag.ASSIGN && t.nodes[kids[0]].tag == tag.NAME) {
+  if (kind == tag.ASSIGN && t.nodes[kids[0]].tag == tag.NAME) {
     counts(t, look, t.nodes[kids[0]].ref, kids[1])
   } else if (kind == tag.CONST_DECL || kind == tag.LET_DECL) {
     counts(t, look, id, kids[1])
@@ -129,9 +112,6 @@ function gather(t: schema.Tree, mut look: Look, fn: int, id: int) {
     flows(t, look, fn, kids[1], maker(t, [], kids[0], 0))
   } else if (kind == tag.RETURN_STMT && kids[0] >= 0) {
     flows(t, look, -1, kids[0], `${named(t, fn)}()`)
-  }
-  for (const kid of kids) {
-    gather(t, look, fn, kid)
   }
 }
 

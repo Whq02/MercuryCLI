@@ -1,0 +1,146 @@
+type Turn = { index: int, start: int, limit: int, more: int }
+
+type Fill = { list: int, phi: int, first: int, push: int, byte: int }
+
+function closed(g: graph.Graph, h: int): bool {
+  if (g.preds[h].length != 2 || g.op[g.last[h]] != graph.BRANCH || !graph.inside(g, g.s0[h], h) || graph.inside(g, g.s1[h], h) || g.preds[g.s1[h]].length != 1) { return false }
+  for (const b of g.order) {
+    if (!graph.inside(g, b, h)) { continue }
+    if (b != h && (g.s0[b] < 0 || !graph.inside(g, g.s0[b], h) || g.s1[b] >= 0 && !graph.inside(g, g.s1[b], h))) { return false }
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      const op = g.op[id]
+      if (op == graph.PUSH && g.c[id] < 0 || simplify.outside(g, id)) { return false }
+      if (op == graph.PUSH || op == graph.STORE || !simplify.writes(op)) { continue }
+      if (op != graph.CALL && op != graph.COLD || !g.pure[g.n[id]]) { return false }
+    }
+  }
+  return true
+}
+
+function turns(g: graph.Graph, h: int, p: int): Turn {
+  let missed: Turn = { index: -1, start: -1, limit: -1, more: 0 }
+  const test = g.a[g.last[h]]
+  if (g.op[test] != graph.LT && g.op[test] != graph.LE) { return missed }
+  const x = g.a[test]
+  if (g.op[x] != graph.PHI || g.home[x] != h || !loops.ready(g, g.b[test], p)) { return missed }
+  const way = g.preds[h].indexOf(p)
+  const start = g.pool[g.x[x] + way]
+  const next = g.pool[g.x[x] + 1 - way]
+  if (!simplify.fixed(g, start) || g.n[start] < 0 || g.n[start] > 0x7fffffff / 8) { return missed }
+  if (g.op[next] != graph.ADD || g.a[next] != x || simplify.value(g, g.b[next]) != 1) { return missed }
+  return { index: x, start: g.n[start], limit: g.b[test], more: g.op[test] == graph.LE ? 1 : 0 }
+}
+
+function zero(g: graph.Graph, id: int): bool {
+  if (simplify.fixed(g, id)) { return g.n[id] == 0 }
+  if (g.op[id] != graph.LOAD || g.n[id] != layout.LENGTH || g.b[id] >= 0) { return false }
+  const list = g.a[id]
+  const made = owning.made(g, list)
+  if (!made && !(owning.unique(g, list) && apart.empty(g, apart.current(g, g.c[list])))) { return false }
+  if (g.home[list] != g.home[id]) { return false }
+  for (let at = g.next[list]; at != id; at = g.next[at]) {
+    if (at < 0 || simplify.writes(g.op[at]) && simplify.spoils(g, at, id) && !(g.op[at] == graph.CALL && lengths.calm(g, at, list))) { return false }
+  }
+  return true
+}
+
+function roomy(g: graph.Graph, t: Turn, f: Fill): bool {
+  if (!owning.made(g, f.list) || t.more != 0 || !zero(g, f.first)) { return false }
+  const size = g.pool[g.x[f.list] + g.k[f.list] - 1]
+  return size == t.limit || simplify.fixed(g, size) && simplify.fixed(g, t.limit) && g.n[size] >= g.n[t.limit]
+}
+
+function head(mut g: graph.Graph, spot: int, list: int, at: int): int {
+  const id = simplify.fresh(g, spot, graph.LOAD, list, -1)
+  g.n[id] = at
+  g.f[id] = 3 | graph.HEAD << graph.CLASS
+  return id
+}
+
+function ahead(mut g: graph.Graph, spot: int, t: Turn, f: Fill): int {
+  const data = head(g, spot, f.list, layout.DATA)
+  const skipped = t.more - t.start
+  const count = skipped == 0 ? t.limit : simplify.fresh(g, spot, graph.ADD, t.limit, simplify.constant(g, spot, skipped))
+  const size = head(g, spot, f.list, layout.CAPACITY)
+  const left = zero(g, f.first) ? size : simplify.fresh(g, spot, graph.SUB, size, f.first)
+  const heap = simplify.fresh(g, spot, graph.HEAP, -1, -1)
+  const end = skipped == 0 ? left : simplify.fresh(g, spot, graph.ADD, left, simplify.constant(g, spot, 0 - skipped))
+  const id = simplify.fresh(g, spot, graph.COLD, t.limit, end)
+  g.n[id] = graph.name(g, f.byte == 1 ? "rt_flags.ahead" : "rt_list.ahead")
+  g.c[id] = data
+  g.f[id] = graph.GT
+  g.x[id] = g.pool.length
+  g.k[id] = 3
+  for (const arg of [heap, f.list, count]) { g.pool.push(arg) }
+  return id
+}
+
+function store(mut g: graph.Graph, push: int, base: int, index: int, offset: int, byte: int) {
+  const id = graph.node(g, graph.STORE, graph.VOID, base, index, byte == 1 ? offset : offset * 8, g.at[push])
+  g.c[id] = g.b[push]
+  g.f[id] = (byte == 1 ? 0 : 3 | 3 << graph.SCALE) | graph.ITEM << graph.CLASS
+  graph.before(g, push, id)
+}
+
+function filled(mut g: graph.Graph, h: int, p: int, t: Turn, f: Fill) {
+  const spot = g.last[p]
+  const empty = zero(g, f.first)
+  const data = roomy(g, t, f) ? head(g, spot, f.list, layout.DATA) : ahead(g, spot, t, f)
+  for (const b of g.order) {
+    if (!graph.inside(g, b, h)) { continue }
+    let id = g.first[b]
+    while (id >= 0) {
+      const next = g.next[id]
+      if (g.op[id] == graph.LOAD && g.a[id] == f.list && g.b[id] < 0 && g.n[id] == layout.DATA) { graph.replace(g, id, data) }
+      id = next
+    }
+  }
+  const exit = g.first[g.s1[h]]
+  const done = graph.node(g, graph.STORE, graph.VOID, f.list, -1, layout.LENGTH, g.at[exit])
+  g.c[done] = f.phi
+  g.f[done] = 3 | graph.HEAD << graph.CLASS
+  graph.before(g, exit, done)
+  const push = f.push
+  let base = data
+  if (!empty) {
+    const by = f.byte == 1 ? f.first : simplify.fresh(g, spot, graph.SHL, f.first, simplify.constant(g, spot, 3))
+    base = simplify.fresh(g, spot, graph.ADD, data, by)
+  }
+  store(g, push, base, t.index, 0 - t.start, f.byte)
+  let top = g.first[h]
+  while (g.op[top] == graph.PHI) { top = g.next[top] }
+  const from = t.start == 0 ? t.index : simplify.fresh(g, top, graph.ADD, t.index, simplify.constant(g, top, 0 - t.start))
+  const count = empty ? from : simplify.fresh(g, top, graph.ADD, from, f.first)
+  graph.replace(g, push, simplify.fresh(g, push, graph.ADD, count, simplify.constant(g, push, 1)))
+  graph.replace(g, f.phi, count)
+}
+
+function loop(mut g: graph.Graph, h: int): bool {
+  const p = loops.entry(g, h)
+  if (p < 0 || !closed(g, h)) { return false }
+  const t = turns(g, h, p)
+  if (t.index < 0) { return false }
+  const way = g.preds[h].indexOf(p)
+  let changed = false
+  let phi = g.first[h]
+  while (phi >= 0 && g.op[phi] == graph.PHI) {
+    const next = g.next[phi]
+    const push = g.pool[g.x[phi] + 1 - way]
+    if (g.op[push] == graph.PUSH && g.c[push] == phi && g.home[push] != h && g.head[g.home[push]] == h && loops.ready(g, g.a[push], p)) {
+      filled(g, h, p, t, { list: g.a[push], phi: phi, first: g.pool[g.x[phi] + way], push: push, byte: g.n[push] })
+      select.settled(g)
+      changed = true
+    }
+    phi = next
+  }
+  return changed
+}
+
+function run(mut g: graph.Graph): bool {
+  if (g.op.indexOf(graph.PUSH) < 0 || g.name.startsWith("rt_")) { return false }
+  let changed = false
+  for (const h of g.order) {
+    if (g.head[h] == h && !g.cold[h] && loop(g, h)) { changed = true }
+  }
+  return changed
+}

@@ -1,0 +1,193 @@
+type Cells = { ids: Map<int, int>, slots: int[], sites: int[][], lent: Map<int, bool>, split: Map<int, bool> }
+
+type Reach = { cell: int, first: int, last: int[], stamp: int[], phis: int[] }
+
+const WIDE = 1024
+
+function promote(mut g: graph.Graph): bool {
+  let taken: bool[] = []
+  for (let slot = 0; slot < g.slots; slot += 1) { taken.push(false) }
+  let cells: Cells = { ids: new Map(), slots: [], sites: [], lent: new Map(), split: new Map() }
+  for (const b of g.order) {
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) { gather(g, taken, cells, id) }
+  }
+  for (const slot of cells.lent.keys()) {
+    if (cells.split.has(slot)) { taken[slot] = true }
+  }
+  let free = false
+  for (const slot of cells.slots) { free = free || !taken[slot] }
+  if (!free) { return false }
+  let r: Reach = { cell: -1, first: -1, last: [], stamp: [], phis: [] }
+  for (let b = 0; b < g.first.length; b += 1) {
+    r.last.push(-1)
+    r.stamp.push(-1)
+  }
+  const nothing = graph.node(g, graph.CONST, graph.INT, -1, -1, 0, 0)
+  graph.before(g, g.first[0], nothing)
+  for (let cell = 0; cell < cells.sites.length; cell += 1) {
+    const slot = cells.slots[cell]
+    if (taken[slot]) { continue }
+    r.cell = cell
+    r.first = nothing
+    if (slot < g.argc) {
+      r.first = graph.node(g, graph.PARAM, graph.INT, -1, -1, slot, 0)
+      graph.after(g, nothing, r.first)
+    }
+    follow(g, r, cells.sites[cell], slot, g.held.indexOf(slot) >= 0 ? slot : -1)
+  }
+  g.framed = cells.lent.size > 0
+  for (const slot of taken) { g.framed = g.framed || slot }
+  return true
+}
+
+function gather(g: graph.Graph, mut taken: bool[], mut cells: Cells, id: int) {
+  const op = g.op[id]
+  const base = g.a[id]
+  if (simplify.kept(g, id)) { return }
+  if ((op == graph.LOAD || op == graph.STORE) && g.op[base] == graph.SLOT && g.b[id] < 0 && g.n[id] >= 0 && g.n[id] < WIDE && (g.n[id] & 7) == 0 && (g.f[id] & 15) == 3) {
+    note(cells, g.n[base], g.n[id], id)
+  } else {
+    escape(g, taken, base)
+  }
+  escape(g, taken, g.b[id])
+  escape(g, taken, g.c[id])
+  for (let i = 0; i < g.k[id]; i += 1) {
+    const arg = g.pool[g.x[id] + i]
+    if (op == graph.COLD && i == 1 && g.op[arg] == graph.SLOT && g.names[g.n[id]] == "rt_share.own") {
+      note(cells, g.n[arg], 0, id)
+    } else if (op == graph.CALL && g.op[arg] == graph.SLOT && !g.names[g.n[id]].startsWith("rt_") && alone(g, id, i)) {
+      cells.lent.set(g.n[arg], true)
+      note(cells, g.n[arg], 0, id)
+    } else {
+      escape(g, taken, arg)
+    }
+  }
+}
+
+function alone(g: graph.Graph, id: int, at: int): bool {
+  const slot = g.n[g.pool[g.x[id] + at]]
+  for (let i = 0; i < g.k[id]; i += 1) {
+    const arg = g.pool[g.x[id] + i]
+    if (i != at && g.op[arg] == graph.SLOT && g.n[arg] == slot) { return false }
+  }
+  return true
+}
+
+function escape(g: graph.Graph, mut taken: bool[], id: int) {
+  if (id >= 0 && g.op[id] == graph.SLOT) { taken[g.n[id]] = true }
+}
+
+function note(mut cells: Cells, slot: int, offset: int, id: int) {
+  const key = slot * WIDE + offset
+  const known = cells.ids.get(key)
+  if (known != null) {
+    cells.sites[known].push(id)
+    return
+  }
+  if (offset != 0) { cells.split.set(slot, true) }
+  cells.ids.set(key, cells.slots.length)
+  cells.slots.push(slot)
+  cells.sites.push([id])
+}
+
+function follow(mut g: graph.Graph, mut r: Reach, sites: int[], slot: int, held: int) {
+  for (const id of sites) {
+    const b = g.home[id]
+    if (g.op[id] == graph.LOAD) {
+      graph.replace(g, id, arriving(g, r, b))
+    } else if (g.op[id] == graph.STORE) {
+      r.last[b] = g.c[id]
+      if (held < 0) { graph.remove(g, id) } else { g.f[id] = 3 | graph.KEPT << graph.CLASS }
+    } else if (g.op[id] == graph.CALL) {
+      r.last[b] = lend(g, id, slot, arriving(g, r, b))
+    } else {
+      g.n[id] = graph.name(g, "rt_share.unique")
+      g.pool[g.x[id] + 1] = g.c[id]
+      r.last[b] = id
+      if (held >= 0) { keep(g, id, held) }
+    }
+    r.stamp[b] = r.cell
+  }
+  for (let i = 0; i < r.phis.length; i += 1) {
+    const id = r.phis[i]
+    const preds = g.preds[g.home[id]]
+    for (let way = 0; way < preds.length; way += 1) {
+      const value = arriving(g, r, preds[way])
+      g.pool[g.x[id] + way] = value
+    }
+  }
+  r.phis = []
+}
+
+function lend(mut g: graph.Graph, call: int, slot: int, value: int): int {
+  const place = graph.node(g, graph.SLOT, graph.INT, -1, -1, slot, g.at[call])
+  graph.before(g, call, place)
+  const store = graph.node(g, graph.STORE, graph.VOID, place, -1, 0, g.at[call])
+  g.c[store] = value
+  g.f[store] = 3
+  graph.before(g, call, store)
+  const back = graph.node(g, graph.LOAD, graph.INT, place, -1, 0, g.at[call])
+  g.f[back] = 3
+  const next = g.next[call]
+  graph.after(g, next >= 0 && g.op[next] == graph.FAILED ? next : call, back)
+  return back
+}
+
+function keep(mut g: graph.Graph, value: int, slot: int) {
+  const place = graph.node(g, graph.SLOT, graph.INT, -1, -1, slot, g.at[value])
+  graph.after(g, value, place)
+  const store = graph.node(g, graph.STORE, graph.VOID, place, -1, 0, g.at[value])
+  g.c[store] = value
+  g.f[store] = 3 | graph.KEPT << graph.CLASS
+  graph.after(g, place, store)
+}
+
+function arriving(mut g: graph.Graph, mut r: Reach, b: int): int {
+  if (r.stamp[b] == r.cell) { return r.last[b] }
+  let at = b
+  let value = r.first
+  while (at != 0) {
+    if (g.preds[at].length != 1) {
+      value = graphBuild.phi(g, g.preds[at].length, 0)
+      graph.before(g, g.first[at], value)
+      r.phis.push(value)
+      break
+    }
+    at = g.preds[at][0]
+    if (r.stamp[at] == r.cell) {
+      value = r.last[at]
+      break
+    }
+  }
+  let link = b
+  while (r.stamp[link] != r.cell) {
+    r.stamp[link] = r.cell
+    r.last[link] = value
+    if (link != at) { link = g.preds[link][0] }
+  }
+  return value
+}
+
+function handed(g: graph.Graph, id: int): bool {
+  const by = g.op[id] == graph.ADD && g.op[g.b[id]] == graph.CONST ? g.n[g.b[id]] : g.b[id] < 0 ? g.n[id] : -1
+  return g.op[g.a[id]] == graph.HEAP && by >= layout.GIVEN_ROW && by < layout.GIVEN_ROW + flat.MOST * 8
+}
+
+function spent(mut g: graph.Graph) {
+  let stores: int[] = []
+  let read = g.name.endsWith(rowviews.GIVES)
+  for (const b of g.order) {
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      if (g.op[id] == graph.STORE && handed(g, id)) { stores.push(id) }
+      if ((g.op[id] == graph.LOAD || g.op[id] == graph.ADD) && handed(g, id)) { read = true }
+    }
+  }
+  for (const id of stores) {
+    let at = read ? g.next[id] : -1
+    while (at >= 0 && g.op[at] != graph.CALL && g.op[at] != graph.INVOKE && g.op[at] != graph.SYSTEM && g.op[at] < graph.JUMP) {
+      if ((g.op[at] == graph.LOAD || g.op[at] == graph.STORE) && handed(g, at) && g.n[at] == g.n[id]) { break }
+      at = g.next[at]
+    }
+    if (at < 0 || g.op[at] == graph.STORE) { graph.remove(g, id) }
+  }
+}

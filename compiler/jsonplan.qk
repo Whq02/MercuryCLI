@@ -1,0 +1,113 @@
+const FIELDS = 110
+const RECORDS = 28
+const NUMBER = 127
+
+type Mark = { arm: int, text: string }
+type Plan = { arms: int[], records: string[], marks: Mark[], fields: int }
+
+function fits(t: schema.Tree, b: schema.Table, ty: int): bool {
+  let m = opened()
+  return !typekey.primitive(ty) && !typekey.quoted(t, ty) && !b.labels.has(t.types[ty]) && written(t, b, m, ty) != "" && m.marks.length + RECORDS <= NUMBER
+}
+
+function opened(): Plan {
+  return { arms: [], records: [], marks: [], fields: 0 }
+}
+
+function written(t: schema.Tree, b: schema.Table, mut m: Plan, ty: int): string {
+  const root = plain(t, b, m, ty)
+  return root == "" ? "" : String.fromCharCode(m.records.length) + m.records.join("") + root + "\0\0\0\0\0\0\0\0"
+}
+
+function give(t: schema.Tree, b: schema.Table, mut p: schema.Piece, ty: int) {
+  let m = opened()
+  ilist.data(p, written(t, b, m, typekey.base(t, ty)))
+  if (m.marks.length == 0) {
+    ilist.number(p, 0)
+    return
+  }
+  emitcall.room(t, p, m.marks.length * 8)
+  for (let k = 0; k < m.marks.length; k += 1) {
+    const mark = m.marks[k]
+    ilist.dup(p)
+    ilist.number(p, k * 8)
+    ilist.binary(p, "+")
+    if (mark.arm < 0) { ilist.data(p, mark.text) } else { shape(t, p, mark) }
+    ilist.put(p)
+  }
+}
+
+function shape(t: schema.Tree, mut p: schema.Piece, mark: Mark) {
+  if (mark.text == "") { ilist.shape(p, mark.arm) } else { flat.shaped(t, p, mark.arm) }
+}
+
+function marked(mut m: Plan, arm: int, text: string): string {
+  for (let k = 0; k < m.marks.length; k += 1) {
+    if (m.marks[k].arm == arm && m.marks[k].text == text) { return String.fromCharCode(k & NUMBER) }
+  }
+  m.marks.push({ arm: arm, text: text })
+  return String.fromCharCode((m.marks.length - 1) & NUMBER)
+}
+
+function either(t: schema.Tree, b: schema.Table, mut m: Plan, ty: int): string {
+  const base = typekey.base(t, ty)
+  const found = plain(t, b, m, base)
+  return base == ty || found == "" ? found : String.fromCharCode(found.charCodeAt(0) - 32) + found.slice(1, found.length)
+}
+
+function plain(t: schema.Tree, b: schema.Table, mut m: Plan, ty: int): string {
+  if (ty == typekey.INT || ty == typekey.FLOAT || ty == typekey.BOOL || ty == typekey.STRING) {
+    return ty == typekey.INT ? "i" : ty == typekey.FLOAT ? "f" : ty == typekey.BOOL ? "b" : "s"
+  }
+  if (t.forms[ty] == typekey.LIST) {
+    const arm = flat.rows(t, ty) ? flat.arm(t, ty) : -1
+    const row = arm < 0 ? "" : record(t, b, m, arm)
+    const item = arm < 0 ? either(t, b, m, t.inner[ty]) : row == "" ? "" : "w" + row + marked(m, arm, "rows")
+    return item == "" ? "" : "l" + item
+  }
+  if (t.forms[ty] == typekey.MAP) {
+    const item = t.inner[ty] == typekey.STRING ? either(t, b, m, t.outer[ty]) : ""
+    return item == "" ? "" : "m" + item
+  }
+  const labels = typekey.spelled(t, b, t.types[ty])
+  if (labels.length > 0) { return labelled(m, labels) }
+  const arm = jsonform.recordArm(t, b, t.types[ty])
+  const found = arm < 0 ? "" : record(t, b, m, arm)
+  return found == "" ? "" : "r" + found
+}
+
+function labelled(mut m: Plan, labels: string[]): string {
+  const first = m.marks.length
+  for (const text of labels) {
+    for (let i = 0; i < text.length; i += 1) {
+      const c = text.charCodeAt(i)
+      if (c < 32 || c == 34 || c == 92 || c >= 128) { return "" }
+    }
+    m.marks.push({ arm: -1, text: text })
+  }
+  return "q" + String.fromCharCode(first & NUMBER) + String.fromCharCode(labels.length & NUMBER)
+}
+
+function record(t: schema.Tree, b: schema.Table, mut m: Plan, arm: int): string {
+  const known = m.arms.indexOf(arm)
+  if (known >= 0) { return String.fromCharCode(known & NUMBER) }
+  const kids = t.nodes[arm].kids
+  const at = m.arms.length
+  m.fields += kids.length
+  if (kids.length == 0 || m.fields > FIELDS || at == RECORDS) { return "" }
+  m.arms.push(arm)
+  m.records.push("")
+  let fields = marked(m, arm, "") + String.fromCharCode(kids.length)
+  for (let k = 0; k < kids.length; k += 1) {
+    const field = t.nodes[kids[k]]
+    const label = t.nodes[field.kids[0]]
+    const inner = flat.inner(t, kids[k])
+    const within = inner < 0 ? "" : record(t, b, m, inner)
+    const kind = label.tag == tag.KIND_TYPE ? labelled(m, [label.text]) : inner < 0 ? either(t, b, m, field.ty) : within == "" ? "" : "e" + within
+    if (kind == "" || field.text.length > 120) { return "" }
+    const slot = flat.slot(t, arm, k)
+    fields += kind.slice(0, 1) + String.fromCharCode(slot >> 7) + String.fromCharCode(slot & NUMBER) + String.fromCharCode(field.text.length + 2) + "\"" + field.text + "\"" + kind
+  }
+  m.records[at] = fields
+  return String.fromCharCode(at)
+}

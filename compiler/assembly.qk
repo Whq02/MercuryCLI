@@ -1,10 +1,14 @@
 const IMPORTS = 0
 const REGISTRY = -1
+const FORMS = layout.INNER_KEY - 1
 const REL32 = 0
 const REL8 = 1
 const BRANCH26 = 2
 const BRANCH19 = 3
 const PAGE = 4
+const BRANCH14 = 5
+const RARE = 0x40000000
+const FAR = 0xe0000
 
 function begin(program: schema.Program, front: int, debug: bool): schema.Code {
   let used: Map<int, bool> = new Map()
@@ -36,6 +40,12 @@ function begin(program: schema.Program, front: int, debug: bool): schema.Code {
   let labels: int[] = [-1]
   let shapes: Map<int, int> = new Map()
   let pooled: int[] = []
+  if (used.has(FORMS)) {
+    shapes.set(FORMS, labels.length)
+    pooled.push(labels.length)
+    labels.push(data.length)
+    for (const tag of layout.descriptions()) { bytebuf.u64(data, tag) }
+  }
   const registered = used.has(REGISTRY)
   if (registered) {
     shapes.set(REGISTRY, labels.length)
@@ -44,12 +54,23 @@ function begin(program: schema.Program, front: int, debug: bool): schema.Code {
     bytebuf.u64(data, program.shapes.length)
     let offset = 8 + 8 * program.shapes.length
     for (const shape of program.shapes) {
+      offset += used.has(flat.tagged(shape.id)) ? 8 : 0
       bytebuf.u64(data, offset)
-      offset += 8 + 16 * shape.keys.length
+      offset += 16 + 16 * shape.keys.length
+      for (const ref of shape.heap) {
+        if (ref) { offset += 8 }
+      }
     }
   }
   for (const shape of program.shapes) {
-    if (registered || used.has(shape.id)) {
+    const tagged = flat.tagged(shape.id)
+    if (used.has(tagged)) {
+      shapes.set(tagged, labels.length)
+      pooled.push(labels.length)
+      labels.push(data.length)
+      bytebuf.u64(data, layout.ROWS_TAG)
+    }
+    if (registered || used.has(shape.id) || used.has(tagged)) {
       shapes.set(shape.id, labels.length)
       pooled.push(labels.length)
       labels.push(data.length)
@@ -58,16 +79,21 @@ function begin(program: schema.Program, front: int, debug: bool): schema.Code {
         bytebuf.u64(data, shape.keys[i])
         bytebuf.u64(data, shape.heap[i] ? 1 : 0)
       }
+      for (let i = 0; i < shape.heap.length; i += 1) {
+        if (shape.heap[i]) { bytebuf.u64(data, layout.FIELDS + 8 * i) }
+      }
+      bytebuf.u64(data, 0)
     }
   }
   let words: int[] = []
   bytebuf.pad(words, (front + 3) >> 2)
-  return { frameBytes: new Map(), trace: relink.trace(false, 0), words: words, size: front, stage: [], data: data, texts: [], extent: data.length, labels: labels, names: new Map(), pool: new Map(), shapes: shapes, pooled: pooled, patches: [], checked: checked, counts: counts, local: 0, depth: 0, saved: 0, frame: 0, debug: debug, rows: [], steps: [], sources: [], places: new Map(), routines: [], homes: [], views: program.views, error: error }
+  return { frameBytes: new Map(), rare: { words: [], patches: [], rows: [], size: RARE, from: -1 }, trace: relink.trace(false, 0), words: words, size: front, stage: [], data: data, texts: [], extent: data.length, labels: labels, names: new Map(), pool: new Map(), shapes: shapes, pooled: pooled, patches: [], checked: checked, counts: counts, local: 0, depth: 0, saved: 0, frame: 0, far: false, debug: debug, rows: [], steps: [], sources: [], places: new Map(), routines: [], homes: [], views: program.views, error: error }
 }
 
 function enter(mut a: schema.Code, name: string, count: int) {
   place(a, named(a, name))
   a.local = fresh(a, count)
+  a.far = false
 }
 
 function local(a: schema.Code, n: int): int {
@@ -107,12 +133,23 @@ function literal(mut a: schema.Code, text: string): int {
   if (found != null) {
     return found
   }
+  if (text.length <= 1) {
+    const empty = poolText(a, "")
+    for (let i = 0; i < 256; i += 1) {
+      poolText(a, String.fromCharCode(i))
+    }
+    return text.length == 0 ? empty : empty + 1 + text.charCodeAt(0)
+  }
+  return poolText(a, text)
+}
+
+function poolText(mut a: schema.Code, text: string): int {
   const id = a.labels.length
   a.labels.push(a.extent)
   a.pooled.push(id)
   a.pool.set(text, id)
   a.texts.push(text)
-  a.extent += 24 + bytebuf.align(text.length + 1, 8)
+  a.extent += layout.TEXT + bytebuf.align(text.length + 1, 8)
   return id
 }
 
@@ -127,6 +164,39 @@ function patch(mut a: schema.Code, kind: int, at: int, label: int) {
   a.patches.push(kind | label << 3 | at << 32)
 }
 
+function aside(mut a: schema.Code) {
+  const words = a.words
+  const patches = a.patches
+  const rows = a.rows
+  const size = a.size
+  a.words = a.rare.words
+  a.patches = a.rare.patches
+  a.rows = a.rare.rows
+  a.size = a.rare.size
+  if (size < RARE && a.rare.from < 0) { a.rare.from = size }
+  a.rare.words = words
+  a.rare.patches = patches
+  a.rare.rows = rows
+  a.rare.size = size
+}
+
+function gather(mut a: schema.Code) {
+  if (a.rare.size == RARE) { return }
+  const by = a.size - RARE
+  for (let id = 0; id < a.labels.length; id += 1) {
+    if (a.labels[id] >= RARE) { a.labels[id] = a.labels[id] + by }
+  }
+  for (const p of a.rare.patches) { a.patches.push(p + (by << 32)) }
+  for (let k = 0; k < a.rare.rows.length; k += 3) {
+    a.rows.push(a.rare.rows[k] + by)
+    a.rows.push(a.rare.rows[k + 1])
+    a.rows.push(a.rare.rows[k + 2])
+  }
+  for (const word of a.rare.words) { a.words.push(word) }
+  a.size += a.rare.size - RARE
+  a.rare = { words: [], patches: [], rows: [], size: RARE, from: -1 }
+}
+
 function chunk(text: string, from: int, end: int): int {
   let value = 0
   for (let i = end - 1; i >= from; i -= 1) {
@@ -138,7 +208,7 @@ function chunk(text: string, from: int, end: int): int {
 function dictionary(mut out: int[], texts: string[], pooled: int[], labels: int[], empty: int): int {
   let count = 0
   for (const text of texts) {
-    if (text.length > 0 && text.length <= layout.SHORT_TEXT) { count += 1 }
+    if (text.length > 1 && text.length <= layout.SHORT_TEXT) { count += 1 }
   }
   if (count == 0) { return 0 }
   let slots = 2
@@ -157,7 +227,9 @@ function dictionary(mut out: int[], texts: string[], pooled: int[], labels: int[
   for (let i = 0; i < texts.length; i += 1) {
     const text = texts[i]
     const n = text.length
-    if (n == 0 || n > layout.SHORT_TEXT) { continue }
+    if (n <= 1 || n > layout.SHORT_TEXT) { continue }
+    const row = (labels[empty] + layout.TEXT) / 4 + 1 + (text.charCodeAt(0) + 1) * (layout.CHARACTER / 4)
+    out[row] = out[row] | (1 << n)
     const hash = layout.literalKey(n, chunk(text, 0, n < 8 ? n : 8), n > 8 ? chunk(text, n - 8, n) : 0)
     let at = hash & (slots - 1)
     while (out[base + 2 + at] != 0) { at = (at + 1) & (slots - 1) }
@@ -191,11 +263,11 @@ function link(mut a: schema.Code, target: schema.Target) {
   bytebuf.run(a, data)
   let output = a.words
   for (const text of a.texts) {
-    for (const word of [0, 0, layout.STATIC & 0xffffffff, layout.STATIC >> 32 & 0xffffffff, text.length, 0]) {
+    for (const word of [0, layout.STATIC & 0xffffffff, text.length, 0]) {
       output.push(word)
     }
     bytebuf.packText(output, text)
-    a.size += 32 + (text.length & -8)
+    a.size += layout.CHARACTER + (text.length & -8)
   }
   const empty = a.pool.get("")
   if (empty != null) {
@@ -230,6 +302,8 @@ function resolvePatch(mut a: schema.Code, p: int, shift: int) {
     put(a, at, fetch(a, at) | (reach(a, at, (to - at) >> 2, 25) & 0x3ffffff))
   } else if (kind == BRANCH19) {
     put(a, at, fetch(a, at) | ((reach(a, at, (to - at) >> 2, 18) & 0x7ffff) << 5))
+  } else if (kind == BRANCH14) {
+    put(a, at, fetch(a, at) | ((reach(a, at, (to - at) >> 2, 13) & 0x3fff) << 5))
   } else {
     const page = reach(a, at, ((shift + to) >> 12) - ((shift + at) >> 12), 20)
     put(a, at, fetch(a, at) | ((page & 3) << 29) | (((page >> 2) & 0x7ffff) << 5))
@@ -287,4 +361,15 @@ function name(a: schema.Code, label: int): string {
     return key
   }
   return `@${label}`
+}
+
+function map(a: schema.Code): string {
+  let lines: string[] = []
+  for (const name of a.names.keys()) {
+    const at = a.labels[a.names[name]]
+    if (at < 0) { continue }
+    const inner = name.endsWith("@") ? name.slice(0, name.length - 1) : name
+    lines.push(`${at} ${at == relink.start(a, inner) ? inner : intelCall.entry(inner)}`)
+  }
+  return lines.join("\n")
 }

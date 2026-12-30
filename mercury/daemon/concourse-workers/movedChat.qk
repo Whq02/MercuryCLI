@@ -110,7 +110,7 @@ function leftTo(rec: concourseRecord.ConcourseWorkerRecordV1, version: string) u
     return
   }
   const timestamp = dates.iso(clock.now())
-  const waiting = queueRow.open(queueRow.rowsOf(record)).filter(row => row.mode == "task-notification" && row.id != "" && queueRow.crewEnd(queueRow.said(row).text) == null)
+  const waiting = queueRow.open(queueRow.rowsOf(record)).filter(row => row.mode == "task-notification" && row.id != "" && queueRow.crewEnd(queueRow.said(row).text) == null) catch { return }
   const closed = waiting.map(row => transcriptsWriter.queueNote({ operation: "remove", timestamp, sessionId: rec.sessionId, commandUuid: row.id, mode: "task-notification", reason: "lost" }))
   if (closed.length > 0) {
     transcriptsWriter.kept(record, closed.join("\n"))

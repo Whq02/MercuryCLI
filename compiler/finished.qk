@@ -1,0 +1,706 @@
+type Machine = { pieces: Map<string, schema.Piece>, marks: Map<string, int[]>, shapes: Map<int, schema.Shape>, homes: Map<int, int>, kinds: Map<int, int>, cells: int[], texts: Map<int, string>, placed: Map<string, int>, codes: string[], done: Map<string, int>, steps: int, broken: bool }
+
+type Answer = { kind: int, n: int, text: string }
+
+const BASE = 1 << 44
+const CODE = 1 << 45
+const HEADER = 0x800
+const STEPS = 120000
+const ALL = 4000000
+const DEEP = 40
+const NONE = 0
+const NUMBER = 1
+const WORDS = 2
+const OBJECT = 3
+const ITEMS = 4
+const CALLED = 5
+
+function empty(): Machine {
+  return { pieces: new Map(), marks: new Map(), shapes: new Map(), homes: new Map(), kinds: new Map(), cells: [], texts: new Map(), placed: new Map(), codes: [], done: new Map(), steps: 0, broken: false }
+}
+
+function machine(program: schema.Program): Machine {
+  let m = empty()
+  let makers: string[] = []
+  for (const p of program.functions) {
+    if (p.name.startsWith(constants.READ)) {
+      if (p.early != true) { continue }
+      makers.push(p.name)
+    }
+    m.pieces.set(p.name, p)
+  }
+  if (makers.length == 0) { return m }
+  for (const shape of program.shapes) { m.shapes.set(shape.id, shape) }
+  while (m.cells.length < HEADER) { m.cells.push(0) }
+  for (const tag of layout.descriptions()) { m.cells.push(tag) }
+  m.steps = STEPS
+  run(m, "rt_heap.laid", [BASE, HEADER * 8], 0)
+  if (m.broken) { return empty() }
+  let left = ALL
+  for (const name of makers) {
+    if (left <= 0) { break }
+    left -= work(m, name)
+  }
+  m.pieces = new Map()
+  m.marks = new Map()
+  return m
+}
+
+function work(mut m: Machine, name: string): int {
+  m.steps = STEPS
+  m.broken = false
+  value(m, name, 0)
+  return STEPS - m.steps
+}
+
+function value(mut m: Machine, name: string, deep: int): int {
+  const known = m.done.get(name)
+  if (known != null) {
+    if (known == 0) { m.broken = true }
+    return known
+  }
+  const made = run(m, name, [], deep)
+  m.done.set(name, m.broken ? 0 : made)
+  return made
+}
+
+function peek(mut m: Machine, at: int): int {
+  const spot = at - BASE
+  const k = spot >> 3
+  if (spot < 0 || k >= m.cells.length) {
+    m.broken = true
+    return 0
+  }
+  const by = (spot & 7) * 8
+  if (by == 0) { return m.cells[k] }
+  if (k + 1 >= m.cells.length) {
+    m.broken = true
+    return 0
+  }
+  return m.cells[k] >> by & (1 << 64 - by) - 1 | m.cells[k + 1] << 64 - by
+}
+
+function poke(mut m: Machine, at: int, value: int) {
+  const spot = at - BASE
+  if (spot < 0 || (spot & 7) != 0 || spot >> 3 >= m.cells.length) {
+    m.broken = true
+    return
+  }
+  m.cells[spot >> 3] = value
+}
+
+function room(mut m: Machine, size: int): int {
+  if (size < 0 || size > STEPS * 8) {
+    m.broken = true
+    return BASE
+  }
+  const at = BASE + m.cells.length * 8
+  for (let i = 0; i < size; i += 8) { m.cells.push(0) }
+  m.steps -= size >> 3
+  return at
+}
+
+function text(mut m: Machine, words: string): int {
+  const known = m.placed.get(words)
+  if (known != null) { return known }
+  const at = room(m, layout.TEXT + words.length + 8)
+  if (m.broken) { return at }
+  poke(m, at, layout.STATIC << 32)
+  poke(m, at + layout.LENGTH, words.length)
+  for (let i = 0; i < words.length; i += 8) {
+    let word = 0
+    for (let k = 7; k >= 0; k -= 1) { word = word << 8 | (i + k < words.length ? words.charCodeAt(i + k) : 0) }
+    poke(m, at + layout.TEXT + i, word)
+  }
+  m.placed.set(words, at)
+  m.texts.set(at, words)
+  return at
+}
+
+function shape(mut m: Machine, n: int): int {
+  if (n == assembly.FORMS) { return BASE + HEADER * 8 }
+  const known = m.homes.get(n)
+  if (known != null) { return known }
+  const id = n <= flat.TAGGED ? flat.TAGGED - n : n
+  const found = m.shapes.get(id)
+  if (found == null) {
+    m.broken = true
+    return BASE
+  }
+  const at = room(m, 24 + 24 * found.keys.length)
+  poke(m, at, layout.ROWS_TAG)
+  poke(m, at + 8, found.keys.length)
+  let next = at + 16
+  for (let i = 0; i < found.keys.length; i += 1) {
+    poke(m, next, found.keys[i])
+    poke(m, next + 8, found.heap[i] ? 1 : 0)
+    next += 16
+  }
+  for (let i = 0; i < found.heap.length; i += 1) {
+    if (!found.heap[i]) { continue }
+    poke(m, next, layout.FIELDS + 8 * i)
+    next += 8
+  }
+  m.homes.set(flat.tagged(id), at)
+  m.homes.set(id, at + 8)
+  m.kinds.set(at, id)
+  m.kinds.set(at + 8, id)
+  return n <= flat.TAGGED ? at : at + 8
+}
+
+function places(mut m: Machine, p: schema.Piece): int[] {
+  const known = m.marks.get(p.name)
+  if (known != null) { return known }
+  let marks = moduleEdges.filled(-1, p.labels + 1)
+  marks[p.labels] = 0
+  for (let i = 0; i < p.ops.length; i += 1) {
+    const code = p.ops[i] & 127
+    if (code == opcode.LABEL) { marks[p.ops[i] >> 32] = i }
+    if (code == opcode.ADDR) { marks[p.labels] = 1 }
+  }
+  m.marks.set(p.name, marks)
+  return marks
+}
+
+function pop(mut m: Machine, mut stack: int[]): int {
+  if (stack.length == 0) {
+    m.broken = true
+    return 0
+  }
+  const top = stack[stack.length - 1]
+  stack.pop()
+  return top
+}
+
+function run(mut m: Machine, name: string, args: int[], deep: int): int {
+  const p = m.pieces.get(name)
+  if (p == null || deep > DEEP || args.length > p.slots) {
+    m.broken = true
+    return 0
+  }
+  const marks = places(m, p)
+  const home = marks[p.labels] != 0 ? room(m, p.slots * 8) : 0
+  let slots = args
+  while (slots.length < p.slots) { slots.push(0) }
+  for (let k = 0; k < args.length && home != 0; k += 1) { poke(m, home + 8 * k, args[k]) }
+  let stack: int[] = []
+  let flagged = 0
+  let i = 0
+  while (!m.broken && i < p.ops.length) {
+    m.steps -= 1
+    if (m.steps < 0) { break }
+    const word = p.ops[i]
+    const code = word & 127
+    i += 1
+    if (code == opcode.LINE || code == opcode.HOLD || code == opcode.LABEL) { continue }
+    const n = ilist.value(p, word)
+    switch (code) {
+      case opcode.CONST:
+        stack.push(n)
+      case opcode.HEAP:
+        stack.push(BASE)
+      case opcode.DATA:
+        stack.push(text(m, ilist.text(p, word)))
+      case opcode.SHAPE:
+        stack.push(shape(m, n))
+      case opcode.FUNC:
+        stack.push(CODE + m.codes.length)
+        m.codes.push(ilist.text(p, word))
+      case opcode.LOAD:
+        stack.push(home != 0 ? peek(m, home + 8 * n) : slots[n])
+      case opcode.SAVE:
+        const kept = pop(m, stack)
+        if (home != 0) { poke(m, home + 8 * n, kept) } else { slots[n] = kept }
+      case opcode.ADDR:
+        stack.push(home + 8 * n)
+      case opcode.READ:
+        stack.push(peek(m, pop(m, stack) + n))
+      case opcode.PUT:
+        const put = pop(m, stack)
+        poke(m, pop(m, stack), put)
+      case opcode.DUP:
+        const top = pop(m, stack)
+        stack.push(top)
+        stack.push(top)
+      case opcode.DROP:
+        pop(m, stack)
+      case opcode.SWAP:
+        const upper = pop(m, stack)
+        const lower = pop(m, stack)
+        stack.push(upper)
+        stack.push(lower)
+      case opcode.UNARY:
+        const only = pop(m, stack)
+        const operator = ilist.text(p, word)
+        stack.push(operator == "-" ? 0 - only : operator == "!" ? (only == 0 ? 1 : 0) : only)
+      case opcode.BINARY:
+        const right = pop(m, stack)
+        const left = pop(m, stack)
+        stack.push(binary(m, ilist.text(p, word), left, right))
+      case opcode.JUMP:
+        i = marks[n]
+      case opcode.ZERO:
+        if (pop(m, stack) == 0) { i = marks[n] }
+      case opcode.CALL:
+      case opcode.INTR:
+        let given: int[] = moduleEdges.filled(0, word >> 32)
+        for (let k = given.length - 1; k >= 0; k -= 1) { given[k] = pop(m, stack) }
+        stack.push(code == opcode.CALL ? call(m, ilist.text(p, word), given, deep) : intrinsic(m, ilist.text(p, word), given, deep))
+      case opcode.FLAG:
+        flagged = pop(m, stack)
+      case opcode.CHECK:
+        if (flagged != 0) { m.broken = true }
+      case opcode.RETURN:
+        return pop(m, stack)
+      default:
+        m.broken = true
+    }
+  }
+  m.broken = true
+  return 0
+}
+
+function binary(mut m: Machine, operator: string, left: int, right: int): int {
+  switch (operator) {
+    case "+":
+      return left + right
+    case "-":
+      return left - right
+    case "*":
+      return left * right
+    case "&":
+      return left & right
+    case "|":
+      return left | right
+    case "^":
+      return left ^ right
+    case "<<":
+      return left << (right & 63)
+    case ">>":
+      return left >> (right & 63)
+    case "==":
+      return left == right ? 1 : 0
+    case "!=":
+      return left != right ? 1 : 0
+    case "<":
+      return left < right ? 1 : 0
+    case "<=":
+      return left <= right ? 1 : 0
+    case ">":
+      return left > right ? 1 : 0
+    case ">=":
+      return left >= right ? 1 : 0
+  }
+  if ((operator == "/" || operator == "%") && right > 0) { return operator == "/" ? left / right : left % right }
+  m.broken = true
+  return 0
+}
+
+function intrinsic(mut m: Machine, name: string, args: int[], deep: int): int {
+  if (name == "load") { return peek(m, args[0]) }
+  if (name == "load8") { return peek(m, args[0] & -8) >> (args[0] & 7) * 8 & 255 }
+  if (name == "store") {
+    if ((args[0] & 7) == 0) { poke(m, args[0], args[1]) } else { for (let k = 0; k < 8; k += 1) { byte(m, args[0] + k, args[1] >> 8 * k) } }
+    return 0
+  }
+  if (name == "store8") {
+    byte(m, args[0], args[1])
+    return 0
+  }
+  if (name == "load32") {
+    const low = peek(m, args[0] & -8) >> (args[0] & 7) * 8 & 0xffffffff
+    return low >= 0x80000000 ? low - 0x100000000 : low
+  }
+  if (name == "store32") {
+    for (let k = 0; k < 4; k += 1) { byte(m, args[0] + k, args[1] >> 8 * k) }
+    return 0
+  }
+  const code = args.length > 0 ? args[0] - CODE : -1
+  if (name == closures.INVOKE && code >= 0 && code < m.codes.length) { return run(m, m.codes[code], args.slice(1, args.length), deep + 1) }
+  m.broken = true
+  return 0
+}
+
+function byte(mut m: Machine, at: int, value: int) {
+  const by = (at & 7) * 8
+  poke(m, at & -8, peek(m, at & -8) & (255 << by ^ -1) | (value & 255) << by)
+}
+
+function call(mut m: Machine, name: string, args: int[], deep: int): int {
+  if (name.startsWith(constants.READ)) { return value(m, name, deep + 1) }
+  switch (name) {
+    case "rt_constants.keep":
+      run(m, "rt_constants.fix", [args[0], args[4]], deep + 1)
+      return args[4]
+    case "rt_arena.pause":
+    case "rt_arena.resume":
+    case "rt_heap.free":
+      return 0
+    case "rt_heap.alloc":
+    case "rt_heap.spare":
+    case "rt_heap.grow":
+      return room(m, args[1] + 8)
+    case "rt_heap.clear":
+      for (let k = 0; k < args[1]; k += 8) { poke(m, args[0] + k, 0) }
+      m.steps -= args[1] >> 3
+      return args[0]
+    case "rt_heap.box":
+      const at = room(m, layout.FIELDS + 8)
+      poke(m, at + layout.SHAPE, layout.BOX_SHAPE)
+      poke(m, at + layout.FIELDS, args[1])
+      return at
+    case "rt_heap.resize":
+    case "rt_heap.regrow":
+      const next = room(m, args[3] + 8)
+      const old = name == "rt_heap.resize" ? args[1] : peek(m, args[1] + layout.DATA)
+      for (let k = 0; k < args[2] && k < args[3]; k += 8) { poke(m, next + k, peek(m, old + k)) }
+      m.steps -= args[2] >> 3
+      return next
+  }
+  if (name.startsWith("rt_heap.") || name.startsWith("rt_fault.") || name.startsWith("rt_fail.") || name.startsWith("rt_os.")) {
+    m.broken = true
+    return 0
+  }
+  return run(m, name, args, deep + 1)
+}
+
+function look(m: Machine, at: int): int {
+  const k = at - BASE >> 3
+  return at >= BASE && k < m.cells.length ? m.cells[k] : 0
+}
+
+function told(kind: int, n: int, words: string): Answer {
+  return { kind: kind, n: n, text: words }
+}
+
+function pointed(m: Machine, at: int): Answer {
+  if (at == 0) { return told(NUMBER, 0, "") }
+  const known = m.texts.get(at)
+  if (known != null) { return told(WORDS, 0, known) }
+  if ((look(m, at + layout.SHAPE) & 0xffffffff) == layout.STRING_SHAPE) { return told(WORDS, 0, bytes(m, at + layout.TEXT, look(m, at + layout.LENGTH))) }
+  return (look(m, at + layout.SHAPE) & 0xffffffff) == 0 ? told(NONE, 0, "") : told(OBJECT, at, "")
+}
+
+function bytes(m: Machine, at: int, count: int): string {
+  let out: int[] = []
+  for (let i = 0; i < count; i += 1) { out.push(look(m, at + i & -8) >> (at + i & 7) * 8 & 255) }
+  return shelf.bytesText(out)
+}
+
+function answer(m: Machine, at: int, offset: int): Answer {
+  const form = BASE + HEADER * 8 + (look(m, at + layout.SHAPE) & 0xffffffff)
+  const id = m.kinds.get(form)
+  const kind = look(m, form)
+  if (id != null && kind >= 0) {
+    const found = m.shapes.get(id)
+    const field = (offset - layout.FIELDS) / 8
+    if (found == null || offset < layout.FIELDS || field >= found.keys.length || (offset & 7) != 0) { return told(NONE, 0, "") }
+    const value = look(m, at + offset)
+    if (found.keys[field] == layout.CODE_KEY) { return told(CALLED, 0, m.codes[value - CODE]) }
+    return found.heap[field] ? pointed(m, value) : told(NUMBER, value, "")
+  }
+  if (kind == layout.MAP_INTS_TAG || kind == layout.MAP_REFS_TAG) {
+    return offset == layout.LENGTH ? told(NUMBER, look(m, at + layout.LENGTH), "") : told(NONE, 0, "")
+  }
+  if (kind != layout.INTS_TAG && kind != layout.REFS_TAG && kind != layout.BYTES_TAG && kind != layout.ROWS_TAG) { return told(NONE, 0, "") }
+  if (offset == layout.LENGTH) { return told(NUMBER, look(m, at + layout.LENGTH), "") }
+  return offset == layout.DATA ? told(ITEMS, at, "") : told(NONE, 0, "")
+}
+
+function item(m: Machine, list: int, offset: int): Answer {
+  const form = BASE + HEADER * 8 + (look(m, list + layout.SHAPE) & 0xffffffff)
+  const kind = look(m, form)
+  const id = m.kinds.get(form)
+  const found = id == null ? null : m.shapes.get(id)
+  const wide = kind == layout.ROWS_TAG && found != null ? found.keys.length * 8 : 8
+  if (kind == layout.BYTES_TAG || offset < 0 || (offset & 7) != 0 || offset >= look(m, list + layout.LENGTH) * wide) { return told(NONE, 0, "") }
+  const value = look(m, look(m, list + layout.DATA) + offset)
+  const heap = kind == layout.REFS_TAG || kind == layout.ROWS_TAG && found != null && found.heap[offset % wide / 8]
+  return heap ? pointed(m, value) : told(NUMBER, value, "")
+}
+
+function plain(m: Machine, list: int): string | null {
+  const form = BASE + HEADER * 8 + (look(m, list + layout.SHAPE) & 0xffffffff)
+  const kind = look(m, form)
+  const id = m.kinds.get(form)
+  const found = id == null ? null : m.shapes.get(id)
+  if (kind == layout.REFS_TAG || kind == layout.ROWS_TAG && (found == null || found.heap.indexOf(true) >= 0)) { return null }
+  const wide = kind == layout.BYTES_TAG ? 1 : kind == layout.ROWS_TAG && found != null ? found.keys.length * 8 : 8
+  return bytes(m, look(m, list + layout.DATA), look(m, list + layout.LENGTH) * wide)
+}
+
+function scalarColumn(mut g: graph.Graph, m: Machine, lists: Map<int, int>, id: int): bool {
+  const row = g.a[id]
+  if (g.b[id] >= 0 || g.f[id] >> graph.CLASS != graph.ROW + (g.n[id] >> 3) || g.op[row] != graph.ADD || g.op[g.a[row]] != graph.LOAD) { return false }
+  const list = lists.get(g.a[row])
+  if (list == null) { return false }
+  const step = g.b[row]
+  if (g.op[step] != graph.MUL && g.op[step] != graph.SHL || g.op[g.b[step]] != graph.CONST) { return false }
+  const form = BASE + HEADER * 8 + (look(m, list + layout.SHAPE) & 0xffffffff)
+  const key = m.kinds.get(form)
+  if (key == null || look(m, form) != layout.ROWS_TAG) { return false }
+  const shape = m.shapes.get(key)
+  const field = g.n[id] >> 3
+  if (shape == null || field < 0 || field >= shape.heap.length || shape.heap[field] || shape.heap.indexOf(true) < 0) { return false }
+  const width = shape.heap.length * 8
+  if (simplify.folded(g.op[step], 1, g.n[g.b[step]]) != width || (g.n[id] & 7) != 0) { return false }
+  const data = look(m, list + layout.DATA) + g.n[id]
+  let out: int[] = []
+  for (let i = 0; i < look(m, list + layout.LENGTH); i += 1) { bytebuf.u64(out, look(m, data + i * width)) }
+  g.a[id] = put(g, id, graph.DATA, graph.INT, -1, -1, graph.name(g, shelf.bytesText(out)))
+  g.b[id] = g.a[step]
+  g.n[id] = layout.TEXT
+  g.f[id] = 3 | 3 << graph.SCALE | graph.ITEM << graph.CLASS
+  return true
+}
+
+function put(mut g: graph.Graph, id: int, op: int, ty: int, a: int, b: int, n: int): int {
+  const made = graph.node(g, op, ty, a, b, n, g.at[id])
+  graph.before(g, id, made)
+  return made
+}
+
+function settle(mut g: graph.Graph, mut seen: Map<int, int>, id: int, found: Answer): bool {
+  if (found.kind == NUMBER) { graph.replace(g, id, put(g, id, graph.CONST, graph.INT, -1, -1, found.n)) }
+  if (found.kind == WORDS) { graph.replace(g, id, put(g, id, graph.DATA, graph.INT, -1, -1, graph.name(g, found.text))) }
+  if (found.kind == CALLED) { graph.replace(g, id, put(g, id, graph.FUNC, graph.INT, -1, -1, graph.name(g, found.text))) }
+  if (found.kind == OBJECT) { seen.set(id, found.n) }
+  return found.kind == NUMBER || found.kind == WORDS || found.kind == CALLED
+}
+
+function receiver(name: string): int {
+  if (name == "rt_lookup.get") { return 1 }
+  return name == "rt_lookup.has" || name == "rt_lookup.at" || name == "rt_lookup.slot" || name == "rt_map.settle" ? 0 : -1
+}
+
+function pending(g: graph.Graph, id: int): bool {
+  const name = g.names[g.n[id]]
+  if (name.startsWith(constants.READ)) { return true }
+  const from = receiver(name)
+  if (from < 0) { return false }
+  let map = g.pool[g.x[id] + from]
+  while (g.op[map] == graph.LOAD) { map = g.a[map] }
+  return g.op[map] == graph.CALL && g.names[g.n[map]].startsWith(constants.READ)
+}
+
+function mapKind(m: Machine, at: int): int {
+  const kind = look(m, BASE + HEADER * 8 + (look(m, at + layout.SHAPE) & 0xffffffff))
+  return (kind == layout.MAP_INTS_TAG || kind == layout.MAP_REFS_TAG) && look(m, at + layout.HOLES) == 0 ? kind : 0
+}
+
+function entry(m: Machine, map: int, g: graph.Graph, key: int): int {
+  const text = look(m, map + layout.STRING_KEYS) != 0
+  if (g.op[key] != (text ? graph.DATA : graph.CONST)) { return -2 }
+  const keys = look(m, map + layout.DATA)
+  const length = look(m, map + layout.LENGTH)
+  for (let i = 0; i < length; i += 1) {
+    const stored = look(m, keys + i * 8)
+    if (!text) {
+      if (stored == g.n[key]) { return i }
+    } else {
+      const found = pointed(m, stored)
+      if (found.kind != WORDS) { return -2 }
+      if (found.text == g.names[g.n[key]]) { return i }
+    }
+  }
+  return -1
+}
+
+function lookup(mut g: graph.Graph, m: Machine, mut seen: Map<int, int>, mut slots: Map<int, int>, id: int): bool {
+  const name = g.names[g.n[id]]
+  const from = receiver(name)
+  if (from < 0) { return false }
+  const base = g.pool[g.x[id] + from]
+  const map = seen.get(base)
+  if (map == null) { return false }
+  const kind = mapKind(m, map)
+  if (kind == 0) { return false }
+  if (name == "rt_map.settle") {
+    graph.replace(g, id, base)
+    return true
+  }
+  const index = entry(m, map, g, g.pool[g.x[id] + from + 1])
+  if (index == -2 || index < 0 && name == "rt_lookup.at") { return false }
+  if (name == "rt_lookup.has" || index < 0) {
+    return settle(g, seen, id, told(NUMBER, index < 0 ? 0 : 1, ""))
+  }
+  const value = look(m, look(m, map + layout.VALUES) + index * 8)
+  if (name == "rt_lookup.slot") {
+    if (kind != layout.MAP_INTS_TAG) { return false }
+    slots.set(id, value)
+    return true
+  }
+  if (name == "rt_lookup.get") {
+    const scalar = g.pool[g.x[id] + 3]
+    if (g.op[scalar] != graph.CONST) { return false }
+    if (g.n[scalar] == 0) { return settle(g, seen, id, pointed(m, value)) }
+    if (kind != layout.MAP_INTS_TAG) { return false }
+    g.n[id] = graph.name(g, "rt_heap.box")
+    g.k[id] = 2
+    g.pool[g.x[id] + 1] = put(g, id, graph.CONST, graph.INT, -1, -1, value)
+    return true
+  }
+  return settle(g, seen, id, kind == layout.MAP_REFS_TAG ? pointed(m, value) : told(NUMBER, value, ""))
+}
+
+function column(mut g: graph.Graph, m: Machine, mut columns: Map<int, int>, map: int, id: int): bool {
+  const field = g.n[id]
+  if (g.f[id] >> graph.CLASS != graph.HEAD || field != layout.DATA && field != layout.VALUES) { return false }
+  const kind = mapKind(m, map)
+  if (kind == 0) { return false }
+  if (field == layout.DATA ? look(m, map + layout.STRING_KEYS) != 0 : kind == layout.MAP_REFS_TAG) {
+    columns.set(id, map)
+    return false
+  }
+  const words = bytes(m, look(m, map + field), look(m, map + layout.LENGTH) * 8)
+  const data = put(g, id, graph.DATA, graph.INT, -1, -1, graph.name(g, words))
+  graph.replace(g, id, put(g, id, graph.ADD, graph.INT, data, put(g, data, graph.CONST, graph.INT, -1, -1, layout.TEXT), 0))
+  return true
+}
+
+function members(mut g: graph.Graph, m: Machine, columns: Map<int, int>, mut seen: Map<int, int>) {
+  graph.shape(g)
+  let walks: Map<int, bool> = new Map()
+  for (const b of g.order) {
+    const h = g.head[b]
+    if (h <= 0 || g.preds[h].length != 2) { continue }
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      if (g.op[id] == graph.ADD && columns.has(g.a[id])) { walks.set(h, true) }
+    }
+  }
+  let changed = false
+  for (const h of g.order) {
+    if (walks.has(h) && unroll.open(g, h)) { changed = true }
+  }
+  if (!changed) { return }
+  graph.shape(g)
+  simplify.run(g)
+  for (const b of g.order) {
+    let id = g.first[b]
+    while (id >= 0) {
+      const next = g.next[id]
+      if (g.op[id] == graph.LOAD && (g.f[id] & 3) == 3 && g.b[id] < 0) {
+        let base = g.a[id]
+        let offset = g.n[id]
+        if (g.op[base] == graph.ADD && g.op[g.b[base]] == graph.CONST) {
+          offset += g.n[g.b[base]]
+          base = g.a[base]
+        }
+        const map = columns.get(base)
+        if (map != null && offset >= 0 && (offset & 7) == 0 && offset < look(m, map + layout.LENGTH) * 8) {
+          settle(g, seen, id, pointed(m, look(m, look(m, map + g.n[base]) + offset)))
+        }
+      }
+      id = next
+    }
+  }
+  simplify.run(g)
+}
+
+function use(mut g: graph.Graph, m: Machine): bool {
+  let seen: Map<int, int> = new Map()
+  let lists: Map<int, int> = new Map()
+  let ahead: Map<int, int> = new Map()
+  let roots: int[] = []
+  let slots: Map<int, int> = new Map()
+  let columns: Map<int, int> = new Map()
+  let changed = false
+  if (m.done.size == 0) { return false }
+  for (const b of g.order) {
+    let id = g.first[b]
+    while (id >= 0) {
+      const next = g.next[id]
+      const op = g.op[id]
+      if (op == graph.CALL && g.k[id] == 0 && g.names[g.n[id]].startsWith(constants.READ)) {
+        const at = m.done.get(g.names[g.n[id]])
+        if (at != null && at != 0) {
+          seen.set(id, at)
+          roots.push(id)
+        }
+      } else if (roots.length > 0) {
+        graph.resolve(g, id)
+        const object = g.a[id] < 0 ? null : seen.get(g.a[id])
+        const list = g.a[id] < 0 ? null : lists.get(g.a[id])
+        const slot = g.a[id] < 0 ? null : slots.get(g.a[id])
+        if (op == graph.CALL) {
+          if (lookup(g, m, seen, slots, id)) { changed = true }
+          if (seen.has(id)) { roots.push(id) }
+        } else if (slot != null && op == graph.BRANCH && g.b[id] < 0) {
+          g.a[id] = put(g, id, graph.CONST, graph.INT, -1, -1, 1)
+          changed = true
+        } else if (slot != null && op == graph.LOAD && (g.f[id] & 3) == 3 && g.b[id] < 0 && g.n[id] == 0) {
+          graph.replace(g, id, put(g, id, graph.CONST, graph.INT, -1, -1, slot))
+          changed = true
+        } else if (object != null && (op == graph.GAIN || op == graph.LOSE || op == graph.MARK)) {
+          graph.remove(g, id)
+          changed = true
+        } else if (op == graph.LOAD && (g.f[id] & 3) == 3 && object != null && g.b[id] < 0) {
+          const found = answer(m, object, g.n[id])
+          if (found.kind == ITEMS) {
+            lists.set(id, found.n)
+            ahead.set(id, 0)
+          }
+          if (settle(g, seen, id, found) || found.kind == NONE && column(g, m, columns, object, id)) { changed = true }
+        } else if (list != null && op == graph.ADD) {
+          const by = number(g, g.b[id])
+          if (by != null) {
+            lists.set(id, list)
+            ahead.set(id, ahead[g.a[id]] + by)
+          }
+        } else if (op == graph.LOAD && (g.f[id] & 3) == 3 && list != null && (g.b[id] < 0 || g.op[g.b[id]] == graph.CONST)) {
+          const by = g.b[id] < 0 ? 0 : g.n[g.b[id]] << (g.f[id] >> graph.SCALE & 3)
+          if (settle(g, seen, id, item(m, list, ahead[g.a[id]] + g.n[id] + by))) { changed = true }
+        } else if (op == graph.LOAD && (g.f[id] & 15) == 3 && scalarColumn(g, m, lists, id)) {
+          changed = true
+        }
+      }
+      id = next
+    }
+  }
+  if (roots.length == 0) { return false }
+  const users = held(g)
+  for (const id of slots.keys()) {
+    if (users[id] == 0) { graph.remove(g, id) }
+  }
+  for (const id of lists.keys()) {
+    const words = users[id] == 0 || g.op[id] != graph.LOAD ? null : plain(m, lists[id])
+    if (words == null || words == "") { continue }
+    const data = put(g, id, graph.DATA, graph.INT, -1, -1, graph.name(g, words))
+    graph.replace(g, id, put(g, id, graph.ADD, graph.INT, data, put(g, data, graph.CONST, graph.INT, -1, -1, layout.TEXT), 0))
+    changed = true
+  }
+  if (!changed) { return false }
+  simplify.run(g)
+  if (columns.size > 0) { members(g, m, columns, seen) }
+  const left = held(g)
+  for (let i = roots.length - 1; i >= 0; i -= 1) {
+    const id = roots[i]
+    if (left[id] != 0 || g.home[id] < 0) { continue }
+    for (let k = 0; k < g.k[id]; k += 1) { left[g.pool[g.x[id] + k]] -= 1 }
+    graph.remove(g, id)
+  }
+  return true
+}
+
+function number(g: graph.Graph, id: int): int | null {
+  const op = g.op[id]
+  if (op == graph.CONST) { return g.n[id] }
+  if (op != graph.MUL && op != graph.SHL && op != graph.ADD || g.op[g.a[id]] != graph.CONST || g.op[g.b[id]] != graph.CONST) { return null }
+  return simplify.folded(op, g.n[g.a[id]], g.n[g.b[id]])
+}
+
+function held(mut g: graph.Graph): int[] {
+  let users = moduleEdges.filled(0, g.op.length)
+  for (const b of g.order) {
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      graph.resolve(g, id)
+      if (g.a[id] >= 0) { users[g.a[id]] += 1 }
+      if (g.b[id] >= 0) { users[g.b[id]] += 1 }
+      if (g.c[id] >= 0) { users[g.c[id]] += 1 }
+      for (let k = 0; k < g.k[id]; k += 1) {
+        if (g.pool[g.x[id] + k] >= 0) { users[g.pool[g.x[id] + k]] += 1 }
+      }
+    }
+  }
+  return users
+}

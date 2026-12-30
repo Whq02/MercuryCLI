@@ -1,0 +1,279 @@
+type Proof = { whole: Map<int, bool>, parts: Map<int, bool>, lent: Map<int, int[]> }
+
+function proved(t: schema.Tree, b: schema.Table, calls: int[], captured: Map<int, bool>): Proof {
+  let proof: Proof = { whole: new Map(), parts: new Map(), lent: new Map() }
+  if (t.target.own || captured.size == 0 && !t.sharing && t.shared.size == 0) { return proof }
+  let links: int[] = []
+  let projected: int[] = []
+  let changedType: int[] = []
+  let needed: Map<int, bool> = new Map()
+  for (const id of calls) {
+    const fn = t.nodes[id].ref
+    const params = t.nodes[t.nodes[fn].kids[0]].kids
+    const kids = t.nodes[id].kids
+    for (let i = 1; i < kids.length && i <= params.length; i += 1) {
+      const param = params[i - 1]
+      if (t.nodes[param].tag != tag.MUT_PARAM) { continue }
+      const arg = kids[i]
+      const root = arg < 0 ? -1 : emitcall.root(t, b, arg)
+      if (root >= 0 && (captured.has(root) || closures.shared(t, root))) { needed.set(t.nodes[root].ty, true) }
+      if (root >= 0 && t.nodes[fn].kids[3] >= 0) {
+        const kind = t.nodes[root].tag
+        if (kind == tag.LET_DECL || kind == tag.CONST_DECL || kind == tag.PARAM) { proof.whole.set(root, true) }
+        if (t.nodes[arg].tag == tag.NAME && owns.known(t, param)) {
+          proof.whole.set(param, true)
+          links.push(root)
+          links.push(param)
+          if (t.nodes[root].ty != t.nodes[param].ty) { changedType.push(root) }
+          continue
+        }
+        const field = firstField(t, b, root, arg)
+        if (field >= 0) {
+          projected.push(root)
+          projected.push(id)
+          let loans = holds.at(proof.lent, field)
+          loans.push(arg)
+          proof.lent.set(field, loans)
+          links.push(param)
+          links.push(-1)
+          continue
+        }
+      }
+      links.push(root)
+      links.push(-1)
+      links.push(param)
+      links.push(-1)
+    }
+  }
+  if (needed.size == 0) { return { whole: new Map(), parts: new Map(), lent: new Map() } }
+  for (const key of t.paired.keys()) {
+    const one = key >> 32
+    const two = key & 0xffffffff
+    if (one != two) { proof.whole.delete(one); proof.whole.delete(two) }
+  }
+  for (const root of proof.whole.keys()) {
+    if (needed.has(t.nodes[root].ty) && inPlace.single(t, b, root) >= 0) { proof.parts.set(root, true) }
+  }
+  for (let i = 0; i < projected.length; i += 2) { proof.whole.delete(projected[i]) }
+  for (const root of changedType) { proof.parts.delete(root) }
+  for (const root of t.roots) { inspect(t, proof, root, root, 0) }
+  proof.whole = agreed(proof.whole, links)
+  let known: Map<int, bool> = new Map()
+  for (let i = 0; i < projected.length; i += 2) {
+    const root = projected[i]
+    const call = projected[i + 1]
+    if (!proof.parts.has(root)) { continue }
+    if (!known.has(call)) { known.set(call, comparisons.direct(t, b, call, comparisons.SUPPLIED)) }
+    if (!known[call]) { proof.parts.delete(root) }
+  }
+  proof.parts = agreed(proof.parts, links)
+  return proof
+}
+
+function agreed(given: Map<int, bool>, links: int[]): Map<int, bool> {
+  let names = given
+  let changed = true
+  while (changed) {
+    changed = false
+    for (let i = 0; i < links.length; i += 2) {
+      const one = links[i]
+      const two = links[i + 1]
+      if (names.has(one) != names.has(two)) {
+        names.delete(one)
+        names.delete(two)
+        changed = true
+      }
+    }
+  }
+  return names
+}
+
+function firstField(t: schema.Tree, b: schema.Table, root: int, id: int): int {
+  if (t.nodes[id].tag != tag.MEMBER && t.nodes[id].tag != tag.INDEX) { return -1 }
+  const path = place.steps(t, id)
+  const step = path[path.length - 1]
+  const name = t.nodes[step].kids[0]
+  if (t.nodes[name].tag != tag.NAME || t.nodes[name].ref != root || t.nodes[name].ty != t.nodes[root].ty) { return -1 }
+  return fieldAt(t, b, step)
+}
+
+function fieldAt(t: schema.Tree, b: schema.Table, step: int): int {
+  if (t.nodes[step].tag != tag.MEMBER || !inPlace.plain(t, step)) { return -1 }
+  const arm = inPlace.single(t, b, t.nodes[step].kids[0])
+  const field = t.nodes[step].ref
+  return arm >= 0 && field >= 0 && t.nodes[field].tag == tag.FIELD && t.nodes[arm].kids.indexOf(field) >= 0 ? field : -1
+}
+
+function apart(t: schema.Tree, b: schema.Table, read: int[], loan: int): bool {
+  const path = place.steps(t, loan)
+  for (let i = 1; i < read.length && i < path.length; i += 1) {
+    const one = read[read.length - 1 - i]
+    const two = path[path.length - 1 - i]
+    const field = fieldAt(t, b, two)
+    if (field < 0 || t.nodes[t.nodes[one].kids[0]].ty != t.nodes[t.nodes[two].kids[0]].ty) { return false }
+    if (t.nodes[one].ref != field) { return true }
+  }
+  return false
+}
+
+function item(t: schema.Tree, b: schema.Table, proof: Proof, param: int, id: int): bool {
+  const call = t.nodes[id]
+  const body = t.nodes[call.ref].kids[3]
+  if (body < 0 || t.nodes[body].tag != tag.BLOCK || t.nodes[body].kids.length != 1 || !typekey.heap(call.ty)) { return false }
+  const stmt = t.nodes[t.nodes[body].kids[0]]
+  if (stmt.tag != tag.RETURN_STMT || stmt.kids[0] < 0) { return false }
+  const value = t.nodes[stmt.kids[0]]
+  if (value.tag != tag.INDEX || value.ref >= 0 || !inPlace.plain(t, stmt.kids[0]) || value.ty != call.ty || !accumulate.safe(t, value.kids[1], -1)) { return false }
+  const list = value.kids[0]
+  const ty = t.nodes[list].ty
+  if (t.forms[ty] != typekey.LIST || typekey.element(t, ty) != value.ty) { return false }
+  const field = firstField(t, b, param, list)
+  if (field < 0) { return false }
+  const read = place.steps(t, list)
+  for (const step of read) { if (fieldAt(t, b, step) < 0) { return false } }
+  for (const loan of holds.at(proof.lent, field)) {
+    if (!apart(t, b, read, loan)) { return false }
+  }
+  return true
+}
+
+function observed(t: schema.Tree, b: schema.Table, proof: Proof, root: int, id: int, parent: int): bool {
+  if (proof.whole.has(root) || !proof.parts.has(root) || t.nodes[id].tag != tag.NAME || !inPlace.plain(t, id)) { return false }
+  const call = t.nodes[parent]
+  if (call.tag != tag.CALL || call.ref < 0 || t.nodes[call.ref].tag != tag.FN || (call.m & 31) != 0 || emitcall.raises(t, call.ref) || ast.fnGuard(t, call.ref) >= 0 || t.turns.has(parent)) { return false }
+  const params = t.nodes[t.nodes[call.ref].kids[0]].kids
+  if (call.kids.length != params.length + 1) { return false }
+  const scalar = typekey.scalar(call.ty)
+  let source = -1
+  for (let i = 1; i < call.kids.length; i += 1) {
+    const arg = call.kids[i]
+    if (arg < 0 || t.nodes[arg].tag != tag.NAME || t.nodes[arg].ref < 0 || !inPlace.plain(t, arg) || t.nodes[params[i - 1]].tag != tag.PARAM) { return false }
+    const kind = t.nodes[t.nodes[arg].ref].tag
+    if (kind != tag.LET_DECL && kind != tag.CONST_DECL && kind != tag.PARAM && kind != tag.MUT_PARAM) { return false }
+    if (arg == id) { source = params[i - 1] } else if (!scalar && !typekey.scalar(t.nodes[arg].ty)) { return false }
+  }
+  if (!scalar && (source < 0 || t.nodes[source].ty != t.nodes[root].ty || t.nodes[id].ty != t.nodes[root].ty || !item(t, b, proof, source, parent))) { return false }
+  let seen: Map<int, bool> = new Map()
+  return data(t, b, t.nodes[id].ty, seen) && comparisons.direct(t, b, call.ref, comparisons.OBSERVE)
+}
+
+function shares(t: schema.Tree, b: schema.Table, proof: Proof, root: int, ty: int): bool {
+  if (!proof.whole.has(root)) { return false }
+  let seen: Map<int, bool> = new Map()
+  return data(t, b, ty, seen)
+}
+
+function untouched(t: schema.Tree, b: schema.Table, proof: Proof, root: int, id: int, parent: int): bool {
+  if (!proof.parts.has(root) || t.nodes[id].tag != tag.MEMBER || t.nodes[t.nodes[id].kids[0]].tag != tag.NAME) { return false }
+  const field = firstField(t, b, root, id)
+  let seen: Map<int, bool> = new Map()
+  if (field < 0 || proof.lent.has(field) || !data(t, b, t.nodes[root].ty, seen)) { return false }
+  const use = t.nodes[parent]
+  if (use.tag != tag.CALL) { return use.tag == tag.ENTRY || use.tag == tag.CONST_DECL || use.tag == tag.LET_DECL }
+  return use.ref < 0 && comparisons.READS.indexOf(use.target) >= 0 && comparisons.direct(t, b, parent, comparisons.OBSERVE)
+}
+
+function data(t: schema.Tree, b: schema.Table, ty: int, mut seen: Map<int, bool>): bool {
+  if (ty <= 0) { return false }
+  const base = typekey.base(t, ty)
+  if (typekey.primitive(t.plains[base]) || seen.has(base)) { return true }
+  seen.set(base, true)
+  if (t.forms[base] == typekey.LIST) { return data(t, b, t.inner[base], seen) }
+  if (t.forms[base] == typekey.MAP) { return data(t, b, t.inner[base], seen) && data(t, b, t.outer[base], seen) }
+  if (t.forms[base] != typekey.NAMED || t.types[base] == "") { return false }
+  for (const name of syntax.members(t.types[base])) {
+    const decl = b.symbols.get(name)
+    if (decl == null || t.nodes[decl].tag != tag.TYPE_DECL) { return false }
+    const arms = ast.typeDeclArms(t, decl)
+    if (arms.length == 0) { return false }
+    for (const arm of arms) {
+      if (t.nodes[arm].tag != tag.ARM) { return false }
+      for (const field of t.nodes[arm].kids) {
+        if (t.nodes[field].tag != tag.FIELD || !data(t, b, t.nodes[field].ty, seen)) { return false }
+      }
+    }
+  }
+  return true
+}
+
+function inspect(t: schema.Tree, mut proof: Proof, id: int, parent: int, pos: int) {
+  const node = t.nodes[id]
+  if (node.tag == tag.NAME) {
+    if (proof.whole.has(node.ref) && !accepts(t, parent, pos, false)) { proof.whole.delete(node.ref) }
+    if (proof.parts.has(node.ref) && !accepts(t, parent, pos, true)) { proof.parts.delete(node.ref) }
+    return
+  }
+  const path = chained(t, id)
+  if (path && typekey.scalar(node.ty) && given(t, parent, pos)) {
+    let at = id
+    while (chained(t, at) && t.nodes[at].kids[0] >= 0) {
+      const kids = t.nodes[at].kids
+      for (let i = 1; i < kids.length; i += 1) {
+        if (kids[i] >= 0) { inspect(t, proof, kids[i], at, i) }
+      }
+      at = kids[0]
+    }
+    if (t.nodes[at].tag != tag.NAME) { inspect(t, proof, at, parent, pos) }
+    return
+  }
+  const wrapped = node.tag == tag.CALL && t.nodes[parent].tag == tag.UNARY && t.nodes[parent].text != "!"
+  for (let i = 0; i < node.kids.length; i += 1) {
+    const child = node.kids[i]
+    if (child < 0) { continue }
+    const through = path && i == 0 || wrapped
+    inspect(t, proof, child, through ? parent : id, through ? pos : i)
+  }
+}
+
+function chained(t: schema.Tree, id: int): bool {
+  const kind = t.nodes[id].tag
+  return kind == tag.MEMBER || kind == tag.OPTIONAL_MEMBER || kind == tag.INDEX || kind == tag.LIFT
+}
+
+function given(t: schema.Tree, call: int, pos: int): bool {
+  const node = t.nodes[call]
+  if (node.tag != tag.CALL || pos == 0) { return false }
+  if (node.ref < 0) { return node.target != closures.ARROW && node.target != builtin.INVOKE }
+  if (t.nodes[node.ref].tag != tag.FN) { return false }
+  const params = t.nodes[t.nodes[node.ref].kids[0]].kids
+  return pos <= params.length && t.nodes[params[pos - 1]].tag == tag.PARAM
+}
+
+function accepts(t: schema.Tree, id: int, pos: int, parts: bool): bool {
+  const node = t.nodes[id]
+  const op = node.text
+  switch (node.tag) {
+    case tag.LET_DECL:
+    case tag.CONST_DECL:
+    case tag.ARROW:
+    case tag.INDEX:
+      return pos == 1
+    case tag.ENTRY:
+    case tag.LIST_LIT:
+    case tag.TEMPLATE:
+    case tag.RETURN_STMT:
+    case tag.TERNARY:
+    case tag.FOR_OF:
+    case tag.IF_STMT:
+      return true
+    case tag.ASSIGN:
+      return op == "=" || op == "+=" || op == "-="
+    case tag.UNARY:
+      return op == "!"
+    case tag.BINARY:
+      return op == "==" || op == "!=" || op == "<" || op == "<=" || op == ">" || op == ">=" || op == "+" || op == "-" || op == "*" || op == "&&" || op == "||" || op == "??"
+    case tag.CALL:
+      if (node.ref >= 0) {
+        const fn = t.nodes[node.ref]
+        if (fn.tag != tag.FN || fn.kids[3] < 0 || pos == 0) { return false }
+        const params = t.nodes[fn.kids[0]].kids
+        if (pos > params.length) { return false }
+        const kind = t.nodes[params[pos - 1]].tag
+        return kind == tag.PARAM || kind == tag.MUT_PARAM && (parts || t.nodes[node.kids[pos]].tag == tag.NAME)
+      }
+      const target = node.target
+      if (parts && comparisons.READS.indexOf(target) >= 0) { return true }
+      return target == builtin.PUSH || target == builtin.POP || target == builtin.SET || target == builtin.DELETE || target == builtin.GET || target == builtin.HAS || target == builtin.CONTAINS || target == builtin.SLICE || target == builtin.TRIM_END || target == builtin.JOIN || target == builtin.SAME_UNTIL
+  }
+  return false
+}

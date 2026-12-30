@@ -121,7 +121,7 @@ door function bringUp(name: string, given: mcpServerRecords.ServerConfig | null,
   }
   const row = conns.get(name)
   const config = given ?? row?.config
-  if (config == null || !startable(row, before)) {
+  if (crewFollows.on() || config == null || !startable(row, before)) {
     return "off"
   }
   if (under != null) {
@@ -539,7 +539,43 @@ function answerOf(reply: string | null): Answer {
   return { kind: "sent", frame: null, oversized: 0, status: 0 }
 }
 
+let calls: Map<string, int> = new Map()
+
+door function inCall(name: string, change: int) {
+  const now = (calls.get(name) ?? 0) + change
+  if (now > 0) {
+    calls.set(name, now)
+  } else {
+    calls.delete(name)
+  }
+}
+
+door function answersNow(name: string): bool {
+  return calls.has(name)
+}
+
+function leavesUncalled() uses files, network, shell, clock, random, screen, secrets {
+  for (const conn of connections().filter(conn => !answersNow(conn.name))) {
+    clearServerCache(conn.name)
+  }
+}
+
+function leavesAll() uses files, network, shell, clock, random, screen, secrets {
+  for (const conn of connections()) {
+    clearServerCache(conn.name)
+  }
+}
+
 function exchange(conn: Conn, message: string, id: string, limitMs: int, halt: Halt): Answer uses files, network, shell, clock, random, secrets, screen {
+  inCall(conn.name, 1)
+  try {
+    return exchanged(conn, message, id, limitMs, halt)
+  } finally {
+    inCall(conn.name, -1)
+  }
+}
+
+function exchanged(conn: Conn, message: string, id: string, limitMs: int, halt: Halt): Answer uses files, network, shell, clock, random, secrets, screen {
   const deadline = clock.awake() + limitMs
   if (mcpServerRecords.transportOf(conn.config) == "stdio") {
     let fields: Map<string, json.Value> = new Map()
@@ -1450,14 +1486,15 @@ function launchConfigured() uses files, network, shell, clock, random, secrets, 
 function connectRoster() uses files, network, shell, clock, random, secrets, screen {
   const doubtedUntil = clock.awake() + DOUBTED_FOR_MS
   anthropicConnectors.fetchAnthropicConnectorsIfEligible()
-  const fenced = bulkParts.fenceMcpPrefixCollisions(serverConfigs.getAllMcpConfigs().servers)
+  const seen = serverConfigs.look()
+  const fenced = bulkParts.fenceMcpPrefixCollisions(serverConfigs.getAllMcpConfigs(seen).servers)
   for (const each of fenced.collided) {
     put(failedConn(each.name, each.config, each.error))
   }
   for (const [name, config] of fenced.survivors) {
     put(fresh(name, config, membership.isMcpCatalogueMember(name) ? "pending" : "disabled"))
   }
-  for (const [name, config] of serverConfigs.offeredServers()) {
+  for (const [name, config] of serverConfigs.offeredServers(seen)) {
     offer(name, config)
   }
   const own = mercuryServerConfig.MERCURY_SERVER_NAME

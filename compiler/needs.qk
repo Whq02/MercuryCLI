@@ -474,6 +474,10 @@ function escape(mut t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<s
         b.collected.set(failure, true)
         continue
       }
+      if (failure == "faults.Unreachable" && entry.isMain(t, fn) && t.doors.spaces.has("page")) {
+        refuse(t, b, id, "catch network.Unreachable before it leaves main")
+        continue
+      }
       const name = cover(t, b, fn, id, failure)
       const param = name == "" || !doorFailure(name) && failure != THROWN ? -1 : t.nodes[fn].tag == tag.ARROW ? callback(b, fn) : entry.isMain(t, fn) ? -1 : fn
       if (name != "" && (param < 0 || !infer(t, b, param, failure)) && ` | ${all} | `.indexOf(` | ${name} | `) < 0) {
@@ -482,11 +486,12 @@ function escape(mut t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<s
     }
   }
   if (all != "") {
-    refuse(t, b, id, `catch ${all} or ${remedy(t, fn, "fails", all)}${traced(t, b, id, raised, allowed)}`)
+    const trace = traced(t, b, id, raised, allowed)
+    refuse(t, b, id, `catch ${all} or ${remedy(t, fn, "fails", all)}${trace}`)
   }
 }
 
-function traced(t: schema.Tree, b: schema.Table, id: int, raised: string[], allowed: Map<string, bool>): string {
+function traced(t: schema.Tree, mut b: schema.Table, id: int, raised: string[], allowed: Map<string, bool>): string {
   const callee = t.nodes[id].tag == tag.CALL ? t.nodes[id].ref : -1
   if (callee < 0 || t.nodes[callee].tag != tag.FN) {
     return ""
@@ -495,6 +500,10 @@ function traced(t: schema.Tree, b: schema.Table, id: int, raised: string[], allo
     if (!allowed.has(failure)) {
       let seen = [callee]
       const from = origin(t, b, t.nodes[callee].kids[3], failure, seen)
+      if (t.verified.size > 0) {
+        for (const fn of seen) { receiptRows.reopen(t, b, syntax.unit(t, t.nodes[fn].tok)) }
+        b.tracing = b.traceUnits.length > 0
+      }
       if (from >= 0) {
         const door = doortable.called(t.doors, t.nodes[from].ref < 0 ? t.nodes[from].target : "").name
         const what = t.nodes[from].tag == tag.FAIL_STMT ? "a fail" : door != "" ? door : t.nodes[from].ref >= 0 ? t.nodes[t.nodes[from].ref].text : "a call"
@@ -640,6 +649,15 @@ function inspect(mut t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<
     opened = due(t, b, callee)
   } else if (!stopwatch(t, fn, target)) {
     opened = opens(t, target)
+    if (called.name.startsWith("page.on") && t.nodes[id].kids.length > 1) {
+      const kids = t.nodes[id].kids
+      const ty = t.nodes[kids[kids.length - 1]].ty
+      if (t.forms[ty] == typekey.FUNCTION) {
+        for (const door of t.sigs[t.outer[ty]].doors) {
+          if (opened.indexOf(door) < 0) { opened.push(door) }
+        }
+      }
+    }
     if (called.name == "system.callback" && t.nodes[id].kids.length == 2) {
       const callback = t.nodes[t.nodes[id].kids[1]].ref
       if (callback >= 0) {
@@ -766,6 +784,7 @@ function runtime(t: schema.Tree, id: int): bool {
 
 function doorFor(t: schema.Tree, target: string): string {
   const name = doortable.called(t.doors, target).name
+  if (name.startsWith("page.")) { return name == "page.fetch" ? "network" : "screen" }
   return name == "" ? "" : name.slice(0, name.indexOf("."))
 }
 

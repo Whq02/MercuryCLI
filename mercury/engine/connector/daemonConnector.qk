@@ -890,7 +890,11 @@ door function verdictTaken(sessionId: string, probe: carrier.Verdict, now: int) 
   }
   let seat = found
   let carrierPart452 = seat.carrier
-  const held452 = carrier.probed(carrierPart452, verdict, seat.live.effective.inFlight, seat.facts.facts?.atMs ?? 0, now)
+  if (probe.kind == "alive") {
+    carrier.noteAlive(carrierPart452)
+  }
+  const runs = seat.live.effective.inFlight || (seat.facts.facts?.work ?? []).some(workCounts.workRowRuns)
+  const held452 = carrier.probed(carrierPart452, verdict, runs, seat.facts.facts?.atMs ?? 0, now)
   seat.carrier = carrierPart452
   if (held452) {
     let factsPart454 = seat.facts
@@ -1175,7 +1179,9 @@ door function betweenTurnsOver(sessionId: string, now: int) {
 function probeCarrier(sessionId: string, now: int) uses files, shell {
   betweenTurnsOver(sessionId, now)
   if (livenessDue(sessionId, now)) {
-    verdictTaken(sessionId, carrier.carrierVerdict(carrierSeen(sessionId)), now)
+    const verdict = carrier.carrierVerdict(carrierSeen(sessionId))
+    const runnerRuns = verdict.kind == "gone" && daemonDelivery.processRuns(sessionId)
+    verdictTaken(sessionId, runnerRuns ? { kind: "unknown" } : verdict, now)
   }
 }
 
@@ -1206,6 +1212,11 @@ function probeStalledTurn(sessionId: string, now: int) uses files, shell, networ
       unwrittenSaid(sessionId, unwritten, now)
     }
     stallChecked(sessionId, now)
+    return
+  }
+  const unanswered = reply.code == "ETIMEOUT" || reply.code == "ENOCONN"
+  if (unanswered && daemonDelivery.processRuns(sessionId)) {
+    stallChecked(sessionId, clock.now())
     return
   }
   if (stallSettled(sessionId, now)) {
@@ -1512,16 +1523,16 @@ door function addDisplayRow(id: string, row: daemonShared.DisplayRowV1) {
   seats.set(id, seat)
 }
 
-door function sendBegun(id: string, draftKey: string, named: string | null, prepared: operatorInput.Input, input: operatorInput.Input, pastes: Map<int, configSchema.PastedContent>, meta: bool, fresh: string, processRuns: bool, now: int): Begun {
+door function sendBegun(id: string, draftKey: string, named: string | null, prepared: operatorInput.Input, input: operatorInput.Input, pastes: Map<int, configSchema.PastedContent>, meta: bool, fresh: string, processRuns: bool, now: int, again: string | null = null): Begun {
   const found = seats.get(id)
-  if (found == null) {
+  if (found == null || again != null && sends.sendOf(found.sends, again)?.state != "unconfirmed") {
     return { clientMessageId: "", provisionalId: "", sentAtMs: now }
   }
   let seat = found
   const unconfirmed: daemonShared.SeatSend | null = named == null ? sends.unconfirmedDraft(seat.sends, draftKey) : null
   const retained = seat.delivery.retained
   const kept: Retained | null = named == null && retained != null && retained.draftKey == draftKey ? retained : null
-  const provisionalId = named ?? unconfirmed?.clientMessageId ?? kept?.id ?? seat.sends.hand?.turn.id ?? fresh
+  const provisionalId = named ?? again ?? unconfirmed?.clientMessageId ?? kept?.id ?? seat.sends.hand?.turn.id ?? fresh
   const mode = input.mode
   const sentAtMs = unconfirmed?.sentAtMs ?? kept?.sentAtMs ?? input.sentAt ?? now
   let sendsPart842 = seat.sends

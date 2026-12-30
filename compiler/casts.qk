@@ -48,14 +48,15 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     if (ty == 0) {
       return 0
     }
+    const held = undo.hold(t, b, s, value)
     expressions.infer(t, b, s, value, ty)
     if (!clean || b.error == "") {
       return taken(t, b, id, value, ty, expected)
     }
-    expressions.settled(b)
+    undo.back(t, b, s, held)
     expressions.infer(t, b, s, value, t.nulls[ty])
     if (b.error != "") {
-      expressions.settled(b)
+      undo.back(t, b, s, held)
       const from = expressions.infer(t, b, s, value, 0)
       if (b.error != "") {
         return 0

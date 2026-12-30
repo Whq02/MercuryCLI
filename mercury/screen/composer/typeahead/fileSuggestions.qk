@@ -397,7 +397,7 @@ function repositoryTop(): string | null uses files, shell {
   const here = files.realpath(".") catch {
     return null
   }
-  if (shell.env("GIT_DIR") == null && gitRoot.walk(here) == null) {
+  if (gitRoot.outside(here)) {
     return null
   }
   const root = shell.run(spawnArgs.ownGit(["rev-parse", "--show-toplevel"], here), { timeout: GIT_TRACKED_TIMEOUT_MS, env: shell.environ() }) catch {

@@ -3,9 +3,11 @@ const SYNC = "@callback:rt_job.serve"
 const WATCH_EVENTS = "@callback:rt_os.watchEvents"
 const WATCH_TAKE = "@callback:rt_os.watchTake"
 const INPUT_HEARD = "@callback:rt_os.inputHeard"
+const CONTAINED = "@callback:rt_job.contained"
+const CLOSE_HEARD = "@callback:rt_os.closeHeard"
 
 function watchEntry(name: string): bool {
-  return name == WATCH_EVENTS || name == WATCH_TAKE || name == INPUT_HEARD
+  return name == WATCH_EVENTS || name == WATCH_TAKE || name == INPUT_HEARD || name == CONTAINED || name == CLOSE_HEARD
 }
 
 function trampoline(name: string, argc: int): schema.Piece {
@@ -109,7 +111,7 @@ function rowed(mut a: schema.Code, p: schema.Piece): int {
 
 function rooted(program: schema.Program): bool {
   for (const f of program.functions) {
-    if (f.name == "rt_native.made") { return true }
+    if (f.name == "rt_native.made" || f.name.startsWith(nativeAbi.GATE)) { return true }
   }
   return present(program)
 }
@@ -163,7 +165,7 @@ function armEntry(mut a: schema.Code, target: schema.Target, p: schema.Piece) {
   if (p.name == SYNC || watchEntry(p.name)) {
     arm64.word(a, 0xa9be7bfd)
     arm64.word(a, 0xf9000bfc)
-    if (p.name == SYNC) { arm64.word(a, 0xf940281c) }
+    if (p.name == SYNC || p.name == CONTAINED) { arm64.word(a, 0xf940281c) }
     arm64.call(a, destination(p))
     arm64.word(a, 0xf9400bfc)
     arm64.word(a, 0xa8c27bfd)
@@ -260,7 +262,7 @@ function xEntry(mut a: schema.Code, target: schema.Target, p: schema.Piece) {
     x64.out(a, 0x15341)
     x64call.direct(a, PUT)
   } else if (p.name == SYNC || watchEntry(p.name)) {
-    if (p.name == SYNC) { x64.move(a, 0x18b, 15, params[0], 80) }
+    if (p.name == SYNC || p.name == CONTAINED) { x64.move(a, 0x18b, 15, params[0], 80) }
     x64call.direct(a, destination(p))
   } else {
     const other = assembly.fresh(a, 2)

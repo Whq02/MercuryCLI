@@ -44,6 +44,7 @@ function sent(t: schema.Tree, mut flow: Flow, call: int, at: int): int {
   if (at == 0) {
     return target == closures.ARROW ? CALLED : LEAVES
   }
+  if (target == builtin.SORT) { return comparisons.arrow(t, t.nodes[call].kids[at]) == comparisons.OPEN ? LEAVES : CALLED }
   const dest = t.nodes[call].ref
   if (dest < 0 || t.nodes[dest].tag != tag.FN || t.nodes[dest].kids[3] < 0) {
     return LEAVES
@@ -144,8 +145,271 @@ function trace(t: schema.Tree, mut flow: Flow, fn: int, id: int, to: int, region
   }
 }
 
+function pair(one: int, two: int): int {
+  return one << 32 | two
+}
+
+function known(t: schema.Tree, param: int): bool {
+  return t.paired.has(pair(param, param))
+}
+
+function relate(mut t: schema.Tree, b: schema.Table) {
+  let calls: int[] = []
+  for (let id = 0; id < t.nodes.length; id += 1) {
+    const fn = t.nodes[id].tag == tag.CALL ? t.nodes[id].ref : -1
+    if (fn < 0 || t.nodes[fn].tag != tag.FN) { continue }
+    for (const param of t.nodes[t.nodes[fn].kids[0]].kids) {
+      if (t.nodes[param].tag == tag.MUT_PARAM) {
+        calls.push(id)
+        break
+      }
+    }
+  }
+  if (calls.length == 0) { return }
+  let captured: Map<int, bool> = new Map()
+  for (const arrow of t.arrows) {
+    if (!closures.lifted(t, arrow)) { continue }
+    for (const decl of closures.captures(t, b, arrow)) { captured.set(decl, true) }
+  }
+  let cloned: Map<int, bool> = new Map()
+  for (const key of t.turned.keys()) { cloned.set(t.turned[key], true) }
+  for (const fn of t.roots) {
+    if (t.nodes[fn].tag != tag.FN || cloned.has(fn)) { continue }
+    for (const param of t.nodes[t.nodes[fn].kids[0]].kids) {
+      if (t.nodes[param].tag != tag.MUT_PARAM) { continue }
+      t.paired.set(pair(param, param), true)
+      if (captured.has(param) || closures.shared(t, param)) { t.exposed.set(param, true) }
+    }
+  }
+  let changed = true
+  while (changed) {
+    changed = false
+    for (const id of calls) {
+      const params = t.nodes[t.nodes[t.nodes[id].ref].kids[0]].kids
+      const kids = t.nodes[id].kids
+      for (let i = 1; i < kids.length && i <= params.length; i += 1) {
+        const one = params[i - 1]
+        if (t.nodes[one].tag != tag.MUT_PARAM || kids[i] < 0) { continue }
+        const root = emitcall.root(t, b, kids[i])
+        if (!t.exposed.has(one) && (root < 0 || captured.has(root) || t.exposed.has(root))) {
+          t.exposed.set(one, true)
+          changed = true
+        }
+        for (let j = 1; j < i; j += 1) {
+          const two = params[j - 1]
+          if (t.nodes[two].tag == tag.MUT_PARAM && kids[j] >= 0 && !t.paired.has(pair(one, two)) && collide(t, b, kids[i], kids[j], captured)) {
+            t.paired.set(pair(one, two), true)
+            t.paired.set(pair(two, one), true)
+            changed = true
+          }
+        }
+      }
+    }
+  }
+  overlap(t, b, calls, captured)
+}
+
+function privateList(t: schema.Tree, id: int, decl: int): bool {
+  const node = t.nodes[id]
+  if (node.tag == tag.NAME) { return node.ref != decl }
+  if (node.tag == tag.ARROW) { return turns.uses(t, id, decl) == 0 }
+  if (node.tag == tag.MEMBER && node.target == builtin.LENGTH && turns.named(t, node.kids[0], decl)) { return true }
+  for (const kid of node.kids) {
+    if (kid >= 0 && !privateList(t, kid, decl)) { return false }
+  }
+  return true
+}
+
+function firstLoans(t: schema.Tree, captured: Map<int, bool>): Map<int, bool> {
+  let first: Map<int, bool> = new Map()
+  if (t.target.own || captured.size == 0) { return first }
+  for (const fn of t.roots) {
+    if (t.nodes[fn].tag != tag.FN || t.nodes[fn].kids[3] < 0) { continue }
+    const body = t.nodes[t.nodes[fn].kids[3]]
+    if (body.tag != tag.BLOCK) { continue }
+    for (let i = 0; i < body.kids.length; i += 1) {
+      const decl = body.kids[i]
+      if (t.nodes[decl].tag != tag.LET_DECL || !captured.has(decl) || t.forms[t.nodes[decl].ty] != typekey.LIST) { continue }
+      for (let j = i + 1; j < body.kids.length; j += 1) {
+        const stmt = body.kids[j]
+        if (privateList(t, stmt, decl)) { continue }
+        if (t.nodes[stmt].tag != tag.CALL_STMT || turns.uses(t, stmt, decl) != 1) { break }
+        const call = t.nodes[t.nodes[stmt].kids[0]]
+        if (call.tag != tag.CALL || call.ref < 0 || t.nodes[call.ref].tag != tag.FN) { break }
+        const params = t.nodes[t.nodes[call.ref].kids[0]].kids
+        for (let k = 1; k < call.kids.length && k <= params.length; k += 1) {
+          const param = params[k - 1]
+          if (call.kids[k] >= 0 && turns.named(t, call.kids[k], decl) && t.nodes[param].tag == tag.MUT_PARAM && !captured.has(param) && !closures.shared(t, param)) {
+            first.set(call.kids[k], true)
+          }
+        }
+        break
+      }
+    }
+  }
+  return first
+}
+
+function overlap(mut t: schema.Tree, b: schema.Table, calls: int[], captured: Map<int, bool>) {
+  let held: Map<int, int[]> = new Map()
+  for (const key of t.paired.keys()) {
+    const one = key >> 32
+    const two = key & 0xffffffff
+    if (one != two) { learn(t, b, held, one, t.nodes[two].ty) }
+  }
+  for (const id of calls) {
+    const params = t.nodes[t.nodes[t.nodes[id].ref].kids[0]].kids
+    const kids = t.nodes[id].kids
+    for (let i = 1; i < kids.length && i <= params.length; i += 1) {
+      if (t.nodes[params[i - 1]].tag != tag.MUT_PARAM || kids[i] < 0) { continue }
+      const root = emitcall.root(t, b, kids[i])
+      if (root < 0 || !captured.has(root) && !closures.shared(t, root)) { continue }
+      if (t.isolated.has(root)) {
+        const list = t.lists[typekey.base(t, t.nodes[root].ty)]
+        if (list >= 0 && flat.rows(t, list)) { t.boxedLists.set(list, true) }
+      } else {
+        learn(t, b, held, root, t.nodes[kids[i]].ty)
+      }
+    }
+  }
+  const first = firstLoans(t, captured)
+  let changed = true
+  while (changed) {
+    changed = false
+    for (const id of calls) {
+      const params = t.nodes[t.nodes[t.nodes[id].ref].kids[0]].kids
+      const kids = t.nodes[id].kids
+      for (let i = 1; i < kids.length && i <= params.length; i += 1) {
+        if (t.nodes[params[i - 1]].tag != tag.MUT_PARAM || kids[i] < 0) { continue }
+        if (first.has(kids[i])) { continue }
+        const inner = held.get(emitcall.root(t, b, kids[i]))
+        if (inner == null) { continue }
+        for (const ty of inner) {
+          if (learn(t, b, held, params[i - 1], ty)) { changed = true }
+        }
+      }
+    }
+  }
+  if (held.size == 0) { return }
+  const proof = wholeLoans.proved(t, b, calls, captured)
+  for (const decl of held.keys()) {
+    if (encloses(t, b, held, decl, t.nodes[decl].ty)) { t.snapshotShares.set(decl, wholeLoans.shares(t, b, proof, decl, t.nodes[decl].ty)) }
+  }
+  for (const fn of t.roots) {
+    if (t.nodes[fn].tag == tag.FN && t.nodes[fn].kids[3] >= 0) { deepen(t, b, held, proof, t.nodes[fn].kids[3], false, fn) }
+  }
+}
+
+function learn(t: schema.Tree, b: schema.Table, mut held: Map<int, int[]>, decl: int, ty: int): bool {
+  let known = holds.at(held, decl)
+  const had = known.length
+  gather(t, b, ty, known)
+  if (known.length == had) { return false }
+  held.set(decl, known)
+  return true
+}
+
+function gather(t: schema.Tree, b: schema.Table, ty: int, mut found: int[]) {
+  const base = typekey.base(t, ty)
+  if (found.indexOf(base) >= 0) { return }
+  found.push(base)
+  for (const part of members(t, b, base)) { gather(t, b, part, found) }
+}
+
+function members(t: schema.Tree, b: schema.Table, ty: int): int[] {
+  if (t.forms[ty] == typekey.LIST) { return [t.inner[ty]] }
+  if (t.forms[ty] == typekey.MAP) { return [t.outer[ty]] }
+  let found: int[] = []
+  if (t.forms[ty] != typekey.NAMED) { return found }
+  for (const key of syntax.members(t.types[ty])) {
+    const decl = b.symbols.get(key)
+    if (decl == null) { continue }
+    for (const each of ast.typeDeclArms(t, decl)) {
+      for (const field of t.nodes[each].kids) { found.push(t.nodes[field].ty) }
+    }
+  }
+  return found
+}
+
+function encloses(t: schema.Tree, b: schema.Table, held: Map<int, int[]>, decl: int, ty: int): bool {
+  const inner = held.get(decl)
+  if (inner == null) { return false }
+  const parts = members(t, b, typekey.base(t, ty))
+  for (const item of inner) {
+    for (const part of parts) {
+      let seen: Map<int, bool> = new Map()
+      if (flat.reaches(t, b, part, item, seen)) { return true }
+    }
+  }
+  return false
+}
+
+function deepen(mut t: schema.Tree, b: schema.Table, held: Map<int, int[]>, proof: wholeLoans.Proof, id: int, read: bool, parent: int) {
+  const kind = t.nodes[id].tag
+  const fn = t.nodes[id].ref
+  const kids = t.nodes[id].kids
+  let from = 0
+  if (kind == tag.CALL && fn < 0 && kids.length > 0 && t.nodes[kids[0]].tag == tag.MEMBER) {
+    deepen(t, b, held, proof, t.nodes[kids[0]].kids[0], !builtin.changes(t.nodes[id].target), id)
+    from = 1
+  }
+  for (let i = from; i < kids.length; i += 1) {
+    if (kids[i] < 0) { continue }
+    let used = i > 0 || kind != tag.MEMBER && kind != tag.OPTIONAL_MEMBER && kind != tag.INDEX && kind != tag.ASSIGN && kind != tag.CALL && kind != tag.LIFT
+    if (kind == tag.LIFT) { used = false }
+    if (kind == tag.CALL && fn >= 0 && i > 0 && t.nodes[t.nodes[t.nodes[fn].kids[0]].kids[i - 1]].tag == tag.MUT_PARAM) { used = false }
+    deepen(t, b, held, proof, kids[i], used, id)
+  }
+  if (!read || kind != tag.NAME && kind != tag.MEMBER && kind != tag.OPTIONAL_MEMBER && kind != tag.INDEX && kind != tag.LIFT || (t.nodes[id].m & 15) == builtin.TESTED) { return }
+  const root = emitcall.root(t, b, kind == tag.LIFT || kind == tag.OPTIONAL_MEMBER ? kids[0] : id)
+  if (root < 0 || !encloses(t, b, held, root, t.nodes[id].ty)) { return }
+  if (wholeLoans.observed(t, b, proof, root, id, parent)) {
+    if (!typekey.scalar(t.nodes[parent].ty)) { t.snapshotShares.set(parent, false) }
+  } else {
+    t.snapshotShares.set(id, wholeLoans.shares(t, b, proof, root, t.nodes[id].ty) || wholeLoans.untouched(t, b, proof, root, id, parent))
+  }
+}
+
+function separate(t: schema.Tree, mut p: schema.Piece, id: int) {
+  if (t.snapshotShares[id]) {
+    holds.held(t, p, t.nodes[id].ty)
+  } else {
+    ilist.call(p, KEEP, 1)
+    holds.made(p)
+  }
+}
+
+function collide(t: schema.Tree, b: schema.Table, one: int, two: int, captured: Map<int, bool>): bool {
+  const x = emitcall.root(t, b, one)
+  const y = emitcall.root(t, b, two)
+  if (x < 0 || y < 0) { return true }
+  if (x == y) { return !parted(t, one, two) }
+  const left = t.nodes[x].tag == tag.MUT_PARAM
+  const right = t.nodes[y].tag == tag.MUT_PARAM
+  if (left && right) { return !known(t, x) || !known(t, y) || t.paired.has(pair(x, y)) }
+  if (left) { return t.nodes[y].tag == tag.MEMORY || captured.has(y) && (t.exposed.has(x) || !known(t, x)) }
+  if (right) { return t.nodes[x].tag == tag.MEMORY || captured.has(x) && (t.exposed.has(y) || !known(t, y)) }
+  return false
+}
+
+function parted(t: schema.Tree, one: int, two: int): bool {
+  const left = place.steps(t, one)
+  const right = place.steps(t, two)
+  let i = left.length - 1
+  let j = right.length - 1
+  while (i >= 0 && j >= 0) {
+    const mine = t.nodes[left[i]]
+    const theirs = t.nodes[right[j]]
+    if (mine.tag == tag.MEMBER && theirs.tag == tag.MEMBER && mine.text != theirs.text) { return true }
+    i -= 1
+    j -= 1
+  }
+  return false
+}
+
 function frames(mut t: schema.Tree, b: schema.Table) {
   if (!t.sharing && t.shared.size == 0 || t.arrows.length == 0) {
+    relate(t, b)
     return
   }
   let flow: Flow = { sources: new Map(), incoming: [], out: [], owners: new Map(), terminal: new Map(), region: new Map(), used: new Map(), madeAt: new Map(), blocks: new Map(), carriers: new Map(), arguments: new Map(), lent: new Map(), lends: [] }
@@ -177,19 +441,9 @@ function frames(mut t: schema.Tree, b: schema.Table) {
       }
     }
   }
-  let far: Map<int, bool> = new Map()
-  for (let i = 0; i < flow.out.length; i += 1) {
-    const value = flow.out[i]
-    if (!far.has(value)) {
-      far.set(value, true)
-      const sources = flow.sources.get(value)
-      if (sources != null) {
-        for (const from of flow.incoming[sources]) {
-          flow.out.push(from)
-        }
-      }
-    }
-  }
+  const far = reachable(flow, flow.out)
+  if (t.isolated.size > 0) { t.isolated = reachable(flow, t.isolated.keys()) }
+  relate(t, b)
   const fixed = rooted(t, flow.lends)
   for (const decl of flow.lent.keys()) {
     if (far.has(t.nodes.length + decl) && fixed.has(decl)) {
@@ -234,6 +488,24 @@ function frames(mut t: schema.Tree, b: schema.Table) {
       }
     }
   }
+}
+
+function reachable(flow: Flow, seeds: int[]): Map<int, bool> {
+  let pending = seeds
+  let far: Map<int, bool> = new Map()
+  for (let i = 0; i < pending.length; i += 1) {
+    const value = pending[i]
+    if (!far.has(value)) {
+      far.set(value, true)
+      const sources = flow.sources.get(value)
+      if (sources != null) {
+        for (const from of flow.incoming[sources]) {
+          pending.push(from)
+        }
+      }
+    }
+  }
+  return far
 }
 
 function rooted(t: schema.Tree, lends: int[]): Map<int, bool> {
@@ -314,32 +586,22 @@ function tokenReturns(t: schema.Tree, id: int, path: int[]): int {
 
 function unshare(mut functions: schema.Piece[]) {
   for (let i = 0; i < functions.length; i += 1) {
-    const count = functions[i].ops.length
-    for (let k = 0; k < count; k += 1) {
-      const word = functions[i].ops[k]
-      if ((word & 127) == opcode.CALL) {
-        const at = word >> 8 & 0xffffff
-        const name = functions[i].texts[at]
-        if (name == MARK) {
-          functions[i].texts[at] = SAME
-        } else if (name == holds.GAIN && (k + 1 == count || functions[i].ops[k + 1] != holds.tag(holds.MADE))) {
-          functions[i].texts[at] = KEEP
-        }
-      }
-    }
+    functions[i] = unshared(functions[i])
   }
 }
 
 function unshared(p: schema.Piece): schema.Piece {
   let out = p
-  for (const word of p.ops) {
-    if ((word & 127) == opcode.CALL) {
-      const at = word >> 8 & 0xffffff
-      if (p.texts[at] == MARK) {
-        out.texts[at] = SAME
-      } else if (p.texts[at] == holds.GAIN) {
-        out.texts[at] = KEEP
-      }
+  for (let i = 0; i < p.ops.length; i += 1) {
+    const word = p.ops[i]
+    if ((word & 127) != opcode.CALL) { continue }
+    const at = word >> 8 & 0xffffff
+    const name = p.texts[at]
+    if (name == MARK) {
+      out.texts[at] = SAME
+    } else if (name == holds.GAIN || name == holds.HOLD) {
+      const next = i + 1 < p.ops.length ? p.ops[i + 1] : -1
+      if (next != holds.tag(holds.MADE) && (next & 127) != opcode.DROP) { out.texts[at] = KEEP }
     }
   }
   return out
@@ -979,7 +1241,7 @@ function pass(mut r: Run, p: schema.Piece, places: Map<int, int>): bool {
           r.stack = rest
         }
       case opcode.CALL:
-        call(r, i, ilist.text(p, word), n)
+        call(r, p, i, ilist.text(p, word), n)
       case opcode.INTR:
         const name = ilist.text(p, word)
         if (name.startsWith("invoke")) {
@@ -1002,7 +1264,7 @@ function pass(mut r: Run, p: schema.Piece, places: Map<int, int>): bool {
           tell(r, job, "awaited")
         }
         kill(r, r.shared, true)
-        r.stack.push(kind(job) == VALUE ? value(0, deps(job), FAR, i + 1) : NONE)
+        r.stack.push(kind(job) == VALUE && n == 0 ? value(0, deps(job), FAR, i + 1) : NONE)
       case opcode.RETURN:
       case opcode.RAISE:
         const out = pop(r)
@@ -1101,10 +1363,10 @@ function put(mut r: Run, i: int) {
   }
 }
 
-function call(mut r: Run, i: int, name: string, n: int) {
+function call(mut r: Run, p: schema.Piece, i: int, name: string, n: int) {
   const args = taken(r, n)
   const last = n > 0 && args.length == n ? args[n - 1] : NONE
-  if (name == holds.GAIN || name == KEEP) {
+  if (holds.gaining(name)) {
     if (kind(last) == GONE) {
       tell(r, last, "held")
     }
@@ -1153,7 +1415,7 @@ function call(mut r: Run, i: int, name: string, n: int) {
     r.shared = union(r, r.shared, cell)
     r.stack.push(value(0, cell, 0, i + 1))
   } else if (name.startsWith("rt_")) {
-    const lent = part(name)
+    const lent = part(p, i, name)
     let from = 0
     let whole = 0
     for (const each of args) {
@@ -1165,6 +1427,10 @@ function call(mut r: Run, i: int, name: string, n: int) {
         whole = whole == 0 ? via(each) : whole
       }
     }
+    if (kind(last) == PLACE && (name == "rt_num.slot" || name == "rt_num.sliceSlot" || name == "rt_real.slot" || name == "rt_real.sliceSlot")) {
+      r.stack.push(NONE)
+      return
+    }
     const spot = path(r, lent == 3 || lent == 2 ? content(r, whole, layout.DATA) : whole, ANY, 0)
     r.stack.push(lent == 0 ? made(r, born(r, i, 0, 0), i) : from == 0 ? NONE : value(0, from, FAR, (lent & 1) != 0 ? content(r, spot, 0) : spot))
   } else {
@@ -1172,23 +1438,26 @@ function call(mut r: Run, i: int, name: string, n: int) {
   }
 }
 
-function part(name: string): int {
-  if (name == "rt_list.get") {
+function part(p: schema.Piece, i: int, name: string): int {
+  if (name == "rt_list.get" || name == "rt_flags.get") {
     return 3
   }
-  if (name == "rt_list.spot") {
+  if (name == "rt_list.spot" || name == "rt_flags.spot" || name == "rt_rows.spot" || name == "rt_rows.next") {
     return 2
   }
-  if (name == "rt_record.get" || name == "rt_lookup.get") {
-    return 1
+  if (name == "rt_lookup.get" || name == "rt_lookup.rangeGet") {
+    const flag = i > 0 ? p.ops[i - 1] : -1
+    return (flag & 127) == opcode.CONST && ilist.value(p, flag) != 0 ? 0 : 1
   }
-  return name == "rt_record.spot" || name == "rt_lookup.at" || name == "rt_lookup.slot" ? 4 : 0
+  if (name == "rt_record.get") { return 1 }
+  return name == "rt_record.spot" || name == "rt_lookup.at" || name == "rt_lookup.slot" || name == "rt_lookup.located" || name == "rt_lookup.rangeSlot" ? 4 : 0
 }
 
 function apply(mut r: Run, i: int, name: string, args: int[]) {
-  const joining = name.startsWith("@join")
-  for (const each of args) {
-    if (kind(each) == GONE && (joining || (each & HELD) != 0)) {
+  const joining = name.startsWith(joins.JOIN)
+  for (let k = 0; k < args.length; k += 1) {
+    const each = args[k]
+    if (kind(each) == GONE && ((each & HELD) != 0 || joining && "iab".indexOf(name[joins.JOIN.length + k]) < 0)) {
       tell(r, each, "passed on")
     }
   }

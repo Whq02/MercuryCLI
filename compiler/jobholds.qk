@@ -1,0 +1,183 @@
+function member(bits: int[], slot: int): bool {
+  return (bits[slot / jobs.WIDTH] >> slot % jobs.WIDTH & 1) != 0
+}
+
+function mark(mut bits: int[], slot: int, full: bool) {
+  const bit = 1 << slot % jobs.WIDTH
+  const at = slot / jobs.WIDTH
+  bits[at] = full ? bits[at] | bit : bits[at] & (bit ^ -1)
+}
+
+function losing(p: schema.Piece, i: int): bool {
+  return i + 1 < p.ops.length && (p.ops[i] & 127) == opcode.CALL && ilist.text(p, p.ops[i]) == holds.LOSE && p.ops[i + 1] == opcode.DROP
+}
+
+function replacing(p: schema.Piece, i: int): bool {
+  return i + 6 < p.ops.length && (p.ops[i] & 127) == opcode.LOAD && p.ops[i + 1] == opcode.SWAP && p.ops[i + 2] == (opcode.SAVE | p.ops[i] >> 32 << 32) && p.ops[i + 3] == opcode.HEAP && p.ops[i + 4] == opcode.SWAP && losing(p, i + 5)
+}
+
+function permanent(p: schema.Piece, at: int): bool {
+  const i = at > 0 && (p.ops[at] & 127) == opcode.CALL && ilist.text(p, p.ops[at]) == holds.GAIN ? at - 1 : at
+  return i >= 0 && (p.ops[i] == opcode.CONST || (p.ops[i] & 127) == opcode.DATA)
+}
+
+function discarding(p: schema.Piece, i: int): bool {
+  return i > 0 && p.ops[i - 1] == opcode.HEAP && (p.ops[i] & 127) == opcode.LOAD && losing(p, i + 1)
+}
+
+function literals(p: schema.Piece, tracked: int[]): int[] {
+  let slots = tracked
+  for (let i = 0; i < p.ops.length; i += 1) {
+    const code = p.ops[i] & 127
+    const slot = p.ops[i] >> 32
+    if (code == opcode.LOAD && !discarding(p, i)) {
+      mark(slots, slot, false)
+    } else if (code == opcode.SAVE && member(slots, slot) && (i == 0 || p.ops[i - 1] != opcode.CONST)) {
+      const at = i >= 5 && discarding(p, i - 4) ? i - 6 : i - 2
+      if (i == 0 || p.ops[i - 1] != opcode.DUP || !permanent(p, at)) { mark(slots, slot, false) }
+    }
+  }
+  return slots
+}
+
+function hazard(p: schema.Piece, word: int): bool {
+  const code = word & 127
+  if (code == opcode.CALL) {
+    const name = ilist.text(p, word)
+    return name != holds.GAIN && (!name.startsWith("rt_") || !known.pure(name))
+  }
+  if (code == opcode.BINARY) {
+    const op = ilist.text(p, word)
+    return op == "/" || op == "%"
+  }
+  return code == opcode.INTR || code == opcode.SPAWN || code == opcode.NAMED || code == opcode.AWAIT || code == opcode.RETURN || code == opcode.RAISE
+}
+
+function lighter(p: schema.Piece, levels: int[]): schema.Piece {
+  if (p.holding.length == 0 && p.temporary.length == 0) { return p }
+  let blank: int[] = []
+  while (blank.length * jobs.WIDTH < p.slots) { blank.push(0) }
+  let owners = blank
+  let temps = blank
+  for (const slot of p.holding) { if (slot >= p.argc) { mark(owners, slot, true) } }
+  for (const slot of p.temporary) { mark(temps, slot, true) }
+  for (const word of p.ops) {
+    if ((word & 127) == opcode.ADDR) {
+      mark(owners, word >> 32, false)
+      mark(temps, word >> 32, false)
+    }
+  }
+  const tracked = jobs.joined(owners, temps)
+  const fixed = literals(p, tracked)
+  let needed = blank
+  let known: Map<int, int[]> = new Map()
+  let skip: Map<int, int> = new Map()
+  let changed = true
+  while (changed) {
+    changed = false
+    skip = new Map()
+    let full = owners
+    let live = true
+    for (let i = 0; i < p.ops.length; i += 1) {
+      const word = p.ops[i]
+      const code = word & 127
+      const n = word >> 32
+      if (code == opcode.LABEL) {
+        const there = known.get(n)
+        if (there != null) {
+          full = live ? jobs.joined(full, there) : there
+          live = true
+        }
+      }
+      if (code == opcode.SAVE && member(fixed, n)) {
+        skip.set(i - 1, 2)
+        continue
+      }
+      if (code == opcode.LOAD && member(fixed, n)) {
+        skip.set(i - 1, 4)
+        continue
+      }
+      if (code == opcode.HOLD && n < 0 && member(fixed, -1 - n)) { skip.set(i, 1) }
+      if (!live) { continue }
+      if (jobs.returns(p, levels, i) || code == opcode.CALL && ilist.text(p, word) == "rt_fault.landed") { full = tracked }
+      if (code == opcode.LOAD && member(tracked, n)) {
+        if (i > 0 && p.ops[i - 1] == opcode.HEAP && losing(p, i + 1)) {
+          if (!member(full, n)) { skip.set(i - 1, 4) }
+          if (member(temps, n)) { mark(full, n, false) }
+        } else if (!member(full, n) && replacing(p, i)) {
+          skip.set(i, 2)
+          skip.set(i + 3, 4)
+        }
+      } else if (code == opcode.SAVE && member(tracked, n)) {
+        const dup = i > 0 && p.ops[i - 1] == opcode.DUP
+        const source = dup ? i - 2 : i >= 2 && replacing(p, i - 2) ? i - 3 : i - 1
+        const fixed = permanent(p, source)
+        if (fixed && dup && member(temps, n) && !member(full, n)) { skip.set(i - 1, 2) }
+        mark(full, n, !fixed)
+      } else if (p.temporary.length > 0 && hazard(p, word)) {
+        for (let j = 0; j < needed.length; j += 1) { needed[j] = needed[j] | full[j] }
+      }
+      if (code == opcode.JUMP || code == opcode.ZERO || code == opcode.CHECK && n >= 0) {
+        const there = known.get(n)
+        const next = there == null ? full : jobs.joined(there, full)
+        if (there == null || jobs.differs(there, next)) {
+          known.set(n, next)
+          changed = true
+        }
+      }
+      live = code != opcode.JUMP && code != opcode.RETURN && code != opcode.RAISE
+    }
+  }
+  let q = p
+  let held: int[] = []
+  let temporary: int[] = []
+  for (const slot of p.holding) {
+    if (!member(fixed, slot)) { held.push(slot) }
+  }
+  for (const slot of p.temporary) {
+    if (!member(fixed, slot) && (!member(temps, slot) || member(needed, slot))) { temporary.push(slot) }
+  }
+  q.holding = held
+  q.temporary = temporary
+  if (skip.size > 0) {
+    let ops: int[] = []
+    for (let i = 0; i < p.ops.length; i += 1) {
+      const count = skip.get(i)
+      if (count == null) { ops.push(p.ops[i]) } else { i += count - 1 }
+    }
+    q.ops = ops
+  }
+  return q
+}
+
+const RELEASE = 4
+const CLEAR = 8
+
+function run(p: schema.Piece, frame: jobs.Frame, mut q: schema.Piece, i: int): int {
+  const release = p.ops[i] == opcode.HEAP
+  const stride = release ? 4 : 2
+  const minimum = release ? RELEASE : CLEAR
+  if (i + minimum * stride > p.ops.length) { return 0 }
+  let start = -1
+  let count = 0
+  let at = i
+  while (at + stride <= p.ops.length) {
+    if (release ? !discarding(p, at + 1) : p.ops[at] != opcode.CONST || (p.ops[at + 1] & 127) != opcode.SAVE) { break }
+    const slot = jobs.place(frame, p.ops[at + 1] >> 32)
+    if (count == 0) { start = slot }
+    if (slot < 0 || slot != start + count) { break }
+    count += 1
+    at += stride
+  }
+  if (count < minimum) { return 0 }
+  if (release) {
+    while (at + stride <= p.ops.length && discarding(p, at + 1)) { at += stride }
+    if (at == p.ops.length || p.ops[at] != opcode.RETURN && p.ops[at] != opcode.RAISE) { return 0 }
+    ilist.heap(q)
+  }
+  jobs.cell(q, start)
+  ilist.number(q, release ? count : (count + 1) * 8)
+  ilist.call(q, release ? "rt_job.releaseSlots" : "rt_heap.clear", release ? 3 : 2)
+  ilist.drop(q)
+  return count * stride
+}

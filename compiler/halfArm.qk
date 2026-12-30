@@ -1,0 +1,119 @@
+const FIRST_SUM = 16
+const FMA_HALF = 0x4e400c00
+const ADD_HALF = 0x4e401400
+const ADD_SINGLE = 0x4e20d400
+const PAIR_SINGLE = 0x6e20d400
+
+function vectorOp(mut a: schema.Code, op: int, dst: int, left: int, right: int) {
+  arm64.word(a, op | (right << 16) | (left << 5) | dst)
+}
+
+function branch(mut a: schema.Code, op: int, label: int) {
+  arm64.fixup(a, assembly.BRANCH19, label, op)
+}
+
+function pack(mut a: schema.Code) {
+  const next = assembly.fresh(a, 1)
+  arm64.word(a, 0x9b067c89)
+  arm64.word(a, 0xaa0703e8)
+  assembly.place(a, next)
+  arm64.word(a, 0x4cdf2820)
+  arm64.word(a, 0x0e216804)
+  arm64.word(a, 0x4e216824)
+  arm64.word(a, 0x0e216845)
+  arm64.word(a, 0x4e216865)
+  arm64.word(a, 0xac811504)
+  arm64.word(a, 0xf1004129)
+  branch(a, 0x54000001, next)
+}
+
+function nextRow(mut a: schema.Code, reg: int) {
+  arm64.word(a, 0x8b060400 | ((reg - 1) << 5) | reg)
+}
+
+function dots(mut a: schema.Code) {
+  arm64.word(a, 0x4cdf2500)
+  for (let col = 0; col < 4; col += 1) {
+    arm64.word(a, 0x4cdf2404 | ((12 + col) << 5))
+    for (let lane = 0; lane < 4; lane += 1) {
+      vectorOp(a, FMA_HALF, FIRST_SUM + 4 * lane + col, 4 + lane, lane)
+    }
+  }
+}
+
+function combine(mut a: schema.Code, offset: int) {
+  for (let part = 0; part < offset; part += 1) {
+    const dst = FIRST_SUM + part
+    vectorOp(a, ADD_HALF, dst, dst, dst + offset)
+  }
+}
+
+function storeFour(mut a: schema.Code, sums: int) {
+  for (let col = 0; col < 4; col += 1) {
+    const from = (sums + col) << 5
+    arm64.word(a, 0x0e217800 | from | col)
+    arm64.word(a, 0x4e217800 | from | (4 + col))
+    vectorOp(a, ADD_SINGLE, col, col, col + 4)
+  }
+  vectorOp(a, PAIR_SINGLE, 0, 0, 1)
+  vectorOp(a, PAIR_SINGLE, 2, 2, 3)
+  vectorOp(a, PAIR_SINGLE, 0, 0, 2)
+  arm64.word(a, 0x3d800000)
+}
+
+function tile(mut a: schema.Code) {
+  const column = assembly.fresh(a, 3)
+  const row = column + 1
+  const depth = column + 2
+  arm64.word(a, 0xaa0503f1)
+  assembly.place(a, column)
+  arm64.word(a, 0xaa0303f0)
+  arm64.word(a, 0xaa0403e9)
+  arm64.word(a, 0xaa0703e8)
+  assembly.place(a, row)
+  arm64.word(a, 0xaa0203ec)
+  for (let col = 1; col < 4; col += 1) { nextRow(a, 12 + col) }
+  arm64.word(a, 0xaa0603e1)
+  for (let i = 0; i < 16; i += 1) {
+    arm64.word(a, 0x4f008400 | (FIRST_SUM + i))
+  }
+  assembly.place(a, depth)
+  dots(a)
+  arm64.word(a, 0xf1008021)
+  branch(a, 0x54000001, depth)
+  combine(a, 8)
+  combine(a, 4)
+  arm64.word(a, 0xaa1003e0)
+  storeFour(a, FIRST_SUM)
+  arm64.word(a, 0x8b050a10)
+  arm64.word(a, 0xf1000529)
+  branch(a, 0x54000001, row)
+  arm64.word(a, 0xaa0f03e2)
+  arm64.word(a, 0x91004063)
+  arm64.word(a, 0xf1001231)
+  branch(a, 0x54000001, column)
+}
+
+function emit(mut a: schema.Code) {
+  const scalar = assembly.fresh(a, 1)
+  branch(a, 0xb4000000, scalar)
+  for (const size of [4, 5, 6]) {
+    arm64.word(a, 0xf100001f | (size << 5))
+    branch(a, 0x5400000d, scalar)
+  }
+  arm64.word(a, 0xf24010df)
+  branch(a, 0x54000001, scalar)
+  arm64.word(a, 0xf24004bf)
+  branch(a, 0x54000001, scalar)
+  for (const save of [0xa9bc27e8, 0xa9012fea, 0xa90237ec, 0xa9033fee]) { arm64.word(a, save) }
+  pack(a)
+  tile(a)
+  for (const restore of [0xa9412fea, 0xa94237ec, 0xa9433fee, 0xa8c427e8]) { arm64.word(a, restore) }
+  arm64.move(a, 0, 1)
+  arm64.move(a, 1, 0)
+  arm64.word(a, 0xd65f03c0)
+  assembly.place(a, scalar)
+  arm64.move(a, 0, 0)
+  arm64.move(a, 1, 0)
+  arm64.word(a, 0xd65f03c0)
+}

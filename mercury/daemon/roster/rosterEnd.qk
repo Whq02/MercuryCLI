@@ -18,7 +18,7 @@ function decideRunnerEnd(signal: string, longLived: bool, turnActive: bool, wait
 }
 
 function killGroup(child: int, pid: int, signal: string) uses files, shell {
-  if (!processes.supportsGracefulSigterm() || plainSignal(signal) == "KILL" || pid <= 1) {
+  if (!processes.supportsGracefulSigterm() || pid <= 1) {
     shell.stop(child)
     return
   }
@@ -51,10 +51,10 @@ door function boundAsk(short: string, child: int): int uses files, shell, screen
   return jobs.kept(spawn killAfterBound(short, child))
 }
 
-function killAfterBound(short: string, child: int): int uses shell, clock {
+function killAfterBound(short: string, child: int): int uses files, shell, clock {
   clock.sleep(RUNNER_ASK_BOUND_MS)
   if (roster.dropAsked(short, child) && !roster.childExitedNow(short, child)) {
-    shell.stop(child)
+    killGroup(child, shell.pid(child), "KILL")
   }
   return 0
 }

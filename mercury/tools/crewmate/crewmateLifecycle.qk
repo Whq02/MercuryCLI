@@ -77,6 +77,10 @@ door function awaited(): Awaited {
   return { at, account, probes }
 }
 
+door function leaves() {
+  pending = new Map()
+}
+
 door function registered(name: string, generation: int): bool {
   return pending.get(name)?.generation == generation
 }
@@ -497,6 +501,9 @@ function arm(name: string, saved: pauseCarry.Record) uses files, shell, screen, 
   crew.writeSeatMeta(name)
   if (comesBackAlone(saved)) {
     pauseCarry.write(name, saved)
+    if (crewFollows.on()) {
+      return
+    }
     if (registered(name, generation)) {
       schedule(name, generation, saved)
     } else {
@@ -521,7 +528,7 @@ function waitIsWindow(pause: crewmatePause.Pause, now: int): bool uses files, sh
 }
 
 door function lookForStandstill() uses files, shell, random, clock, screen {
-  if (looking) {
+  if (looking || crewFollows.on()) {
     return
   }
   looking = true

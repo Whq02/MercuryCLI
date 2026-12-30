@@ -14,7 +14,3 @@ function sessionTitleOf(title: string | null, workspaceId: string, brief: string
   }
   return newSessionTitle(workspaceId)
 }
-
-function shouldMintTitle(title: string | null, titleMintedAt: int | null, endedAt: int | null, assistantTurns: int): bool {
-  return endedAt == null && (title ?? "").trim().length == 0 && titleMintedAt == null && assistantTurns > 0
-}

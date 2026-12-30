@@ -1,19 +1,38 @@
 const BACKING = 0x800000
 
+const OVERHANG = true
+const PIECES = false
+
 function reserve(size: number): int {
-  const got = syscall(197, 0, size, 3, 0x1002, -1, 0)
+  return backed(size, size)
+}
+
+function reserveMapped(size: number): int {
+  return backed(size, rt_heap.reservation(size))
+}
+
+function backed(size: number, extent: number): int {
+  const got = syscall(197, 0, extent, size == extent ? 3 : 0, 0x1002, -1, 0)
   if (got <= 0) return 0
   if (size > BACKING) {
     for (let offset = 0; offset < size; offset += BACKING) {
       const part = size - offset < BACKING ? size - offset : BACKING
       const at = got + offset
       if (syscall(197, at, part, 3, 0x1012, -1, 0) != at) {
-        unreserve(got, size)
+        unreserve(got, extent)
         return 0
       }
     }
+  } else if (size != extent && syscall(74, got, size, 3, 0, 0, 0) != 0) {
+    unreserve(got, extent)
+    return 0
   }
   return got
+}
+
+function growPages(base: block, old: number, size: number): int {
+  if (size > rt_heap.reservation(old)) return 0
+  return syscall(74, base, size, 3, 0, 0, 0) == 0 ? base : 0
 }
 
 function discardPages(base: int, size: number): int {
@@ -292,6 +311,8 @@ function begin(h: block): int {
   store(action + 16, 0)
   store(action + 24, 0)
   syscall(46, 13, action, 0, 0, 0, 0)
+  const resolve = load(nativeEpochBase() - 8)
+  store(nativeEpochBase() + CLOCK_ENTRY, clockCall(resolve, -2, literal("clock_gettime_nsec_np") + layout.TEXT))
   return h
 }
 
@@ -308,6 +329,7 @@ function faulty(h: block, entry: int): int {
 }
 
 const SIGNAL_ROOM = 0x40000
+const TURN_THREAD = SIGNAL_ROOM + layout.TURN_STACK
 
 function guarded(h: block): int {
   const room = reserve(SIGNAL_ROOM)
@@ -990,7 +1012,18 @@ function heard(queue: handle, events: block, count: number, ms: number): int {
   return syscall(363, queue, 0, 0, events, count, limit)
 }
 
-function waitMany(_h: block, cells: block, count: number, ms: number): int {
+function waitMany(h: block, cells: block, count: number, ms: number): int {
+  if (ms > 0 && load(h + rt_heap.PARKED) != 0) {
+    const end = rt_clock.deadline(h, ms)
+    for (let at = h + rt_heap.OPENED - rt_heap.LOT; at >= h + rt_heap.LOTS + 2 * rt_heap.LOT; at -= rt_heap.LOT) {
+      if (load(at) != 0) {
+        rt_heap.unpark(h, at)
+        break
+      }
+    }
+    const left = rt_clock.remaining(h, end)
+    return polled(cells, count, left > 0 ? left : 0)
+  }
   return polled(cells, count, ms)
 }
 
@@ -1093,7 +1126,27 @@ function jobTrim(fd: handle, size: number): int {
   return retry(201, fd, size, 0)
 }
 
+const CLOCK_ENTRY = 80
+const WALL = 0
+const UPTIME_RAW = 8
+const THREAD_TIME = 16
+
+function clockCall(fn: block, first: int, second: int): int {
+  if (fn == 0) { return 0 }
+  const frame = stackBytes(224)
+  store(frame, first)
+  store(frame + 8, second)
+  rt_native.enter(fn, frame)
+  return load(frame + 152)
+}
+
+function readClock(fn: block, source: int): int {
+  return clockCall(fn, source, 0)
+}
+
 function now(h: block): int {
+  const nanos = readClock(load(nativeEpochBase() + CLOCK_ENTRY), WALL)
+  if (nanos > 0) { return nanos / 1000000 }
   const cell = stackBytes(16)
   syscall(116, cell, 0, 0, 0, 0, 0)
   return load(cell) * 1000 + (load(cell + 8) & 0xffffffff) / 1000
@@ -1110,6 +1163,8 @@ function pace(_h: block): int {
 }
 
 function steady(h: block): int {
+  const nanos = readClock(load(nativeEpochBase() + CLOCK_ENTRY), UPTIME_RAW)
+  if (nanos > 0) { return nanos }
   const cell = stackBytes(16)
   syscall(116, 0, 0, cell, 0, 0, 0)
   syscall(-89, cell + 8, 0, 0, 0, 0, 0)
@@ -1142,9 +1197,25 @@ function started(): int {
   return syscall(202, cell, 2, cell + 8, cell + 24, 0, 0) == 0 ? load(cell + 8) * 1000000 + (load(cell + 16) & 0xffffffff) : 0
 }
 
+function nap(_h: block, ns: number) {
+  const time = stackBytes(16)
+  const us = (ns + 999) / 1000
+  store(time, us / 1000000)
+  store(time + 8, us % 1000000)
+  syscall(93, 0, 0, 0, 0, time, 0)
+}
+
 function pause(h: block, ms: number): int {
   if (ms > 0) { syscall(230, 0, 0, ms, 0, 0, 0) }
   return steady(h) / 1000000
+}
+
+function netBatch(_h: block, fd: handle, parts: block, count: number, _size: number): int {
+  const message = stackBytes(56)
+  store(message + 16, parts)
+  store(message + 24, count)
+  const sent = retry(28, fd, message, 0)
+  return sent == -35 ? -110 : sent
 }
 
 function netSend(fd: handle, ptr: block, size: number): int {
@@ -1166,9 +1237,20 @@ function netWrite(h: block, fd: handle, ptr: block, size: number, limit: number)
   return sent == -35 || sent == -4 ? 0 : sent < 0 || held >= 0 ? sent : held
 }
 
+function netFirst(h: block, fd: handle, ptr: block, size: number, _limit: number, _found: slot): int {
+  return netRead(h, fd, ptr, size, 0)
+}
+
 function netRead(h: block, fd: handle, ptr: block, size: number, limit: number): int {
-  const ready = poll(h, fd, 1, limit)
-  return ready < 0 ? ready : retry(29, fd, ptr, size)
+  if (limit != 0) {
+    const ready = poll(h, fd, 1, limit)
+    if (ready < 0) { return ready }
+  }
+  let result = -4
+  while (result == -4) {
+    result = syscall(29, fd, ptr, size, 0x80, 0, 0)
+  }
+  return result == -35 ? -110 : result
 }
 
 function netPaced(_fd: handle): bool {
@@ -3632,6 +3714,16 @@ function watchClose(h: block, state: block): int {
 function startHand(h: block, hand: block, entry: int): bool {
   store(hand + rt_job.HAND_THREAD, !threadApi(h, hand) ? 0 : matrixStart(h, hand, entry, hand))
   return load(hand + rt_job.HAND_THREAD) != 0
+}
+
+function labour(h: block): int {
+  const nanos = readClock(load(nativeEpochBase() + CLOCK_ENTRY), THREAD_TIME)
+  return nanos > 0 ? nanos : steady(h)
+}
+
+function modest(h: block) {
+  const lower = symbol(h, -2, literal("pthread_set_qos_class_self_np") + layout.TEXT)
+  if (lower != 0) { rt_native.direct(h, lower, 0x15, -5, 0) }
 }
 
 function endHand(h: block, hand: block) {

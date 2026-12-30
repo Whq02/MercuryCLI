@@ -509,6 +509,7 @@ function plain(mut t: schema.Tree): string {
       }
       if (syntax.eat(t, lex.LT)) {
         t.generic = true
+        t.typeArguments = true
         let args: string[] = [spell(t)]
         while (t.error == "" && syntax.eat(t, lex.COMMA)) {
           args.push(spell(t))
@@ -520,6 +521,7 @@ function plain(mut t: schema.Tree): string {
     }
     if (syntax.sees(t, lex.LB) && ((t.tokens[t.cursor + 1] >> 24) & 7) == tokenkind.STRING) {
       syntax.advance(t, 1)
+      t.typeArguments = true
       spelling = syntax.indexed(spelling, syntax.text(t))
       syntax.take(t)
       syntax.want(t, lex.RB)

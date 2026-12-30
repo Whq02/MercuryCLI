@@ -1,3 +1,5 @@
+const SITES = 1 << tag.CALL | 1 << tag.MEMBER | 1 << tag.INDEX
+
 type Look = { calls: callers.Calls, given: Map<int, int>, owners: int[], found: string[] }
 
 const MOST = 12
@@ -20,12 +22,10 @@ const HAS = ["includes", "indexOf"]
 
 function check(t: schema.Tree, mut b: schema.Table, graph: callers.Calls) {
   let look: Look = { calls: graph, given: new Map(), owners: [], found: [] }
-  for (const fn of b.functions) {
+  for (let i = 0; i < graph.firsts.length; i += 2) {
+    const fn = graph.firsts[i]
     const body = t.nodes[fn].kids[3]
-    if (body < 0 || bindings.moduleOf(t, fn).startsWith("rt_")) {
-      continue
-    }
-    const has = holds(t, fn, body)
+    const has = graph.firsts[i + 1]
     if ((has & SEARCHES) != 0 && (has & SUBSCRIPT) != 0 || ((has >> BYTES_AT) & (has >> SIZES_AT) & RECEIVERS) != 0) {
       let path: Path = { facts: [], error: "", ends: false }
       boundary(t, path, body)
@@ -75,9 +75,6 @@ function receivers(t: schema.Tree, id: int): int {
 }
 
 function holds(t: schema.Tree, fn: int, id: int): int {
-  if (id < 0) {
-    return 0
-  }
   const kind = t.nodes[id].tag
   let has = 0
   if (kind == tag.CALL) {
@@ -94,9 +91,6 @@ function holds(t: schema.Tree, fn: int, id: int): int {
   } else if (kind == tag.INDEX && t.nodes[id].target != builtin.AT && t.nodes[id].ref < 0) {
     const from = t.nodes[id].kids[0]
     has = typekey.base(t, t.nodes[from].ty) == typekey.STRING ? receivers(t, from) << BYTES_AT : SUBSCRIPT
-  }
-  for (const kid of t.nodes[id].kids) {
-    has = has | holds(t, fn, kid)
   }
   return has
 }

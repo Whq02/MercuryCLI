@@ -1,0 +1,221 @@
+function picture(h: block, data: text, spans: list, width: int, height: int, inflate: block, rgba: block): text {
+  const count = load(spans + layout.LENGTH)
+  if (count == 0 || (count & 1) != 0 || width <= 0 || height <= 0 || width > 0xffffffff) return 0
+  const stride = width * 4
+  if (height > rt_text.MOST / (stride + 1)) return 0
+  const expected = (stride + 1) * height
+  const chunks = load(spans + layout.DATA)
+  const available = load(data + layout.LENGTH)
+  let size = 0
+  let end = 0
+  for (let at = 0; at < count * 8; at += 16) {
+    const start = load(chunks + at)
+    const length = load(chunks + at + 8)
+    if (start < end || length < 0 || length > available - start) return 0
+    size += length
+    end = start + length
+  }
+  if (size < 6) return 0
+  const start = data + layout.TEXT
+  const packed: block = count == 2 ? start + load(chunks) : rt_heap.spare(h, size)
+  if (count != 2) {
+    let to = packed
+    for (let at = 0; at < count * 8; at += 16) {
+      const length = load(chunks + at + 8)
+      rt_bytes.copy(to, start + load(chunks + at), length)
+      to += length
+    }
+  }
+  const kernel = rt_inflate.ready(h, inflate)
+  const valid = (load8(packed) & 15) == 8 && (load8(packed) * 256 + load8(packed + 1)) % 31 == 0 && (load8(packed + 1) & 32) == 0
+  const raw: text = valid ? rt_inflate.body(h, packed, size, literal(""), true, rt_inflate.WINDOW, expected, kernel) : 0
+  if (count != 2) rt_heap.free(h, packed)
+  if (raw == 0) return 0
+  if (load(raw + layout.LENGTH) != expected) {
+    rt_heap.free(h, raw)
+    return 0
+  }
+  if (kernel != 0 && rgba != 0) {
+    rt_native.direct(h, rgba, raw + layout.TEXT, stride, height)
+  } else {
+    rows(raw + layout.TEXT, stride, height)
+  }
+  store(raw + layout.LENGTH, stride * height)
+  store8(raw + layout.TEXT + stride * height, 0)
+  return raw
+}
+
+function rows(data: block, stride: int, height: int) {
+  let from = data
+  let to = data
+  for (let y = 0; y < height; y += 1) {
+    const filter = load8(from)
+    from += 1
+    const up = to - stride
+    if (filter == 0 || filter > 4 || filter == 2 && y == 0) {
+      rt_bytes.copy(to, from, stride)
+    } else if (filter == 2) {
+      let x = 0
+      while (x + 8 <= stride) {
+        const a = load(from + x)
+        const b = load(up + x)
+        const mask = 0x7f7f7f7f7f7f7f7f
+        store(to + x, ((a & mask) + (b & mask)) ^ ((a ^ b) & ~mask))
+        x += 8
+      }
+      while (x < stride) {
+        store8(to + x, load8(from + x) + load8(up + x))
+        x += 1
+      }
+    } else {
+      for (let x = 0; x < stride; x += 1) {
+        const left = x < 4 ? 0 : load8(to + x - 4)
+        const above = y == 0 ? 0 : load8(up + x)
+        const corner = x < 4 || y == 0 ? 0 : load8(up + x - 4)
+        const guess = filter == 1 ? left : filter == 3 ? (left + above) >> 1 : paeth(left, above, corner)
+        store8(to + x, load8(from + x) + guess)
+      }
+    }
+    from += stride
+    to += stride
+  }
+}
+
+function paeth(left: int, up: int, corner: int): int {
+  const x = up - corner
+  const y = left - corner
+  const a = x < 0 ? -x : x
+  const b = y < 0 ? -y : y
+  const c = x + y < 0 ? -(x + y) : x + y
+  return a <= b && a <= c ? left : b <= c ? up : corner
+}
+
+const PLAN = 128
+const ITEM = 80
+const OUTPUT = PLAN + ITEM * 6 + 128
+const WORK = OUTPUT + 64
+
+function codes(data: block, index: int, size: int): block {
+  const table = load(data + index * 8)
+  return load(table + layout.LENGTH) < size ? 0 : load(table + layout.DATA)
+}
+
+function frame(h: block, data: text, header: list, tables: list, entry: block): text {
+  if (load(header + layout.LENGTH) != 14 || load(tables + layout.LENGTH) != 7 || rt_inflate.ready(h, entry) == 0) return 0
+  const info = load(header + layout.DATA)
+  const at = load(info)
+  const width = load(info + 8)
+  const height = load(info + 16)
+  const across = load(info + 24)
+  const down = load(info + 32)
+  if (width <= 0 || width > 65535 || height <= 0 || height > 65535) return 0
+  if (across == 1 ? down != 1 : across != 2 || width <= 4 || (down != 1 && down != 2)) return 0
+  const columns = (width + 8 * across - 1) / (8 * across)
+  const units = (height + 8 * down - 1) / (8 * down)
+  const size = load(data + layout.LENGTH)
+  const source = data + layout.TEXT
+  if (at < 0 || at > size - 2 || size - 2 - at < (columns * units * (across * down + 2) + 3) / 4) return 0
+  if (load8(source + size - 2) != 255 || load8(source + size - 1) != 217) return 0
+  const lists = load(tables + layout.DATA)
+  const quant = codes(lists, 0, 256)
+  const fast = codes(lists, 1, 4096)
+  const quick = codes(lists, 2, 4096)
+  const first = codes(lists, 3, 136)
+  const least = codes(lists, 4, 136)
+  const last = codes(lists, 5, 136)
+  const values = codes(lists, 6, 2048)
+  if (quant == 0 || fast == 0 || quick == 0 || first == 0 || least == 0 || last == 0 || values == 0) return 0
+  for (let c = 0; c < 24; c += 8) {
+    if ((load(info + 40 + c) & -4) != 0 || (load(info + 64 + c) & -4) != 0 || (load(info + 88 + c) & -4) != 4) return 0
+  }
+  const stride = columns * across * 8
+  const chroma = columns * 8 + 16
+  const buffer = WORK + stride * (down * 8 + 1) + chroma * 18 + 32
+  const s = rt_heap.alloc(h, buffer)
+  const y = s + WORK
+  const cb = y + stride * (down * 8 + 1) + 1
+  const cr = cb + chroma * 9
+  store(s, source + at)
+  store(s + 8, source + size - 2)
+  store(s + 32, first)
+  store(s + 40, least)
+  store(s + 48, last)
+  store(s + 56, values)
+  let item = s + PLAN
+  for (let c = 0; c < 3; c += 1) {
+    const direct = load(info + 64 + c * 8)
+    const rest = load(info + 88 + c * 8)
+    const pitch = c == 0 ? stride : chroma
+    const plane = c == 0 ? y : c == 1 ? cb : cr
+    const blocks = c == 0 ? across * down : 1
+    for (let i = 0; i < blocks; i += 1) {
+      store(item, fast + direct * 4096)
+      store(item + 8, quick + (rest - 4) * 8192)
+      store(item + 16, fast + rest * 4096)
+      store(item + 24, quant + load(info + 40 + c * 8) * 512)
+      store(item + 32, s + 64 + c * 8)
+      store(item + 40, plane + pitch + (i / across * pitch + i % across) * 8)
+      store(item + 48, pitch)
+      store(item + 56, c == 0 ? across * 8 : 8)
+      store(item + 64, direct)
+      store(item + 72, rest)
+      item += ITEM
+    }
+  }
+  store(s + 88, item)
+  const pixels = width * height * 4
+  const out = rt_text.fresh(h, pixels + 64)
+  const row = s + OUTPUT
+  const lines = (height + down - 1) / down
+  const colors = (width + across - 1) / across
+  const wait = down - 1
+  for (let strip = 0; strip < units; strip += 1) {
+    if (rt_native.direct(h, entry, s, columns, 0) == 0) {
+      rt_heap.free(h, s)
+      rt_heap.free(h, out)
+      return 0
+    }
+    if (across == 2) {
+      border(cb, chroma, colors)
+      border(cr, chroma, colors)
+    }
+    const top = strip * down * 8
+    const end = strip + 1 == units ? height : top + down * 8 - wait
+    for (let line = strip == 0 ? 0 : top - wait; line < end; line += 1) {
+      const close = line / down
+      const next = down == 1 ? line : close + ((line & 1) == 0 ? -1 : 1)
+      const beside = next < 0 ? 0 : next < lines ? next : lines - 1
+      const here = (close - strip * 8 + 1) * chroma
+      const far = (beside - strip * 8 + 1) * chroma
+      store(row, out + layout.TEXT + line * width * 4)
+      store(row + 8, y + (line - top + 1) * stride)
+      store(row + 16, cb + here)
+      store(row + 24, cb + far)
+      store(row + 32, cr + here)
+      store(row + 40, cr + far)
+      rt_native.direct(h, entry, row, width, across == 2 && down == 1 ? 3 : across)
+    }
+    if (strip + 1 != units && wait > 0) {
+      rt_bytes.copy(y, y + down * 8 * stride, stride)
+      rt_bytes.copy(cb - 1, cb - 1 + chroma * 8, chroma)
+      rt_bytes.copy(cr - 1, cr - 1 + chroma * 8, chroma)
+    }
+  }
+  const valid = load(s) == load(s + 8) && load(s + 24) < 8
+  rt_heap.free(h, s)
+  if (!valid) {
+    rt_heap.free(h, out)
+    return 0
+  }
+  store(out + layout.LENGTH, pixels)
+  store8(out + layout.TEXT + pixels, 0)
+  return out
+}
+
+function border(plane: block, stride: int, width: int) {
+  for (let i = 1; i <= 8; i += 1) {
+    const start = plane + stride * i
+    store8(start - 1, load8(start))
+    store8(start + width, load8(start + width - 1))
+  }
+}

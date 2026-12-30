@@ -73,6 +73,12 @@ function ensureScratchpadDir(agentId: string | null): string uses files, shell, 
   return dir
 }
 
+function takenOver() uses files, shell, random {
+  const dir = filesystem.getScratchpadDir(null)
+  noteRecorded(dir)
+  writeOwnerRecord(dir)
+}
+
 function sweepRecorded() uses files, shell {
   const dir = recorded()
   if (dir != "") {

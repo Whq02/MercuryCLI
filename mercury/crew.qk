@@ -493,10 +493,20 @@ function folded(seat: Crew, history: dialog.Turn[]) uses files, clock, shell, sc
 
 door function writeSeatMeta(name: string) uses files {
   const record = attached()
+  const meta = seatMetaNow(name)
+  if (record == "" || meta == null || processBefore.hostOf(meta.agentId) != null) {
+    return
+  }
+  files.write(seatMetaFile(record, name), json.stringify(meta)) catch {
+    return
+  }
+}
+
+door function seatMetaNow(name: string): SeatMeta | null {
   const agent = agentNamed(name)
   const kept = current(name)
-  if (record == "" || agent == null || kept == null) {
-    return
+  if (agent == null || kept == null) {
+    return null
   }
   let meta: SeatMeta = { agentId: agent.id, name, description: agent.description, agentType: agent.agentType, selector: kept.on.selector, effort: kept.wanted, worktreePath: agent.worktreePath, gitRoot: agent.gitRoot, toolUseId: agent.toolUseId, launchedAt: agent.began, running: agent.status == "running", status: agent.status, folder: filesCwd.seatFolder(name), leases: agent.leases, strictLeases: agent.strictLeases, launchName: agent.launchName, mergeBack: agent.mergeBack, reviewReceipt: agent.reviewReceipt, unbegun: unbegun.get(name), droppedThinking: kept.droppedThinking }
   if (agent.toolUseId == "") {
@@ -553,13 +563,17 @@ door function writeSeatMeta(name: string) uses files {
     meta.outputTokens = seat.output
     meta.spentTokens = seat.spent
   }
-  files.write(seatMetaFile(record, name), json.stringify(meta)) catch {
-    return
-  }
+  return meta
 }
 
 function closeSeatMeta(record: string, meta: SeatMeta, status: string) uses files {
   files.write(seatMetaFile(record, meta.name), json.stringify({ ...meta, running: false, status })) catch {
+  }
+}
+
+function leftSeatMeta(record: string, meta: SeatMeta, words: string) uses files {
+  files.write(seatMetaFile(record, meta.name), json.stringify({ ...meta, left: words })) catch {
+    return
   }
 }
 
@@ -720,21 +734,36 @@ door function flowed(name: string, batch: dialog.Event[], now: int): helmLanesMo
 
 function parked(crew: Crew, tool: string) uses clock {
   const seat = crew.name == LEAD ? "" : crew.name
+  if (seat != "" && crewFollows.on()) {
+    if (agentNamed(seat)?.fork != true) {
+      leavesWith(seat, turnCut.MERCURY_MOVED.words)
+    }
+    return
+  }
+  if (seat == "" && tool == "") {
+    stands("", MOVES_ON, () => pauseGate.holdsLead(), () => halted(""))
+  }
   parksAt(seat, tool == "" ? pauseGate.pauseGateModelWords() : pauseGate.pauseGateToolWords(tool), () => halted(seat))
 }
 
 function parksAt(seat: string, words: string, ends: () => bool) uses clock {
-  const key = seat == "" ? pauseGate.PAUSE_GATE_MAIN_SEAT : seat
-  if (!pauseGate.holds(key)) {
+  stands(seat, words, () => pauseGate.holds(seat == "" ? pauseGate.PAUSE_GATE_MAIN_SEAT : seat), ends)
+}
+
+const MOVES_ON = "goes on in the new version of Mercury"
+
+function stands(seat: string, words: string, held: () => bool, ends: () => bool) uses clock {
+  if (!held()) {
     return
   }
+  const key = seat == "" ? pauseGate.PAUSE_GATE_MAIN_SEAT : seat
   if (seat == "") {
     chat.waited(words)
   } else {
     chat.crewed(change(seat, { wait: words }))
   }
   pauseGate.park(key)
-  while (pauseGate.holds(key) && !ends()) {
+  while (held() && !ends()) {
     clock.sleep(PAUSE)
   }
   pauseGate.leave(key)
@@ -971,14 +1000,19 @@ function switched(name: string, on: callModelRouter.Opened, wanted: string, effo
   }
 }
 
-function interrupt(name: string) {
+function interrupt(name: string) uses files {
   if (busy(name)) {
-    cut(name)
+    cutNow(name)
   }
 }
 
 door function busy(name: string): bool {
   return seats.has(name)
+}
+
+function cutNow(name: string) uses files {
+  const agent = agentOf(name)
+  if (!processBefore.asksOf(agent, { comes: agent })) cut(name)
 }
 
 door function cut(name: string) {
@@ -1217,7 +1251,7 @@ door function foregroundState(agentId: string): foregroundExecution.State {
   return { kind: "waiting", ticket: foregroundExecution.waiting(agentId) }
 }
 
-door function handOverForegroundCrewmates(reason: "message-queued" | "lead-asked"): int {
+door function handOverForegroundCrewmates(reason: "message-queued" | "lead-asked" | "moved"): int {
   let moved = 0
   for (const agent of agents.values()) {
     if (!canHandOver(agent)) {
@@ -1338,7 +1372,8 @@ function stopRequested(name: string) uses files, clock, shell, screen, random {
   markStopped(name)
   halt(name)
   crewmateLifecycle.disarm(name)
-  writeSeatMeta(name)
+  const agent = agentOf(name)
+  if (!processBefore.asksOf(agent, { halt: agent })) writeSeatMeta(name)
 }
 
 door function halt(seat: string) {
@@ -1347,10 +1382,15 @@ door function halt(seat: string) {
 }
 
 door function holderLeft(words: string) {
-  for (const name of names()) {
+  for (const name of names().filter(name => processBefore.hostOf(agentOf(name)) == null)) {
     if (!halting(name) && (pauseGate.moverNow() != 0 || !pauseGate.holds(name))) left.set(name, words)
     halt(name)
   }
+}
+
+door function leavesWith(name: string, words: string) {
+  if (!halting(name)) left.set(name, words)
+  halt(name)
 }
 
 door function leftBy(name: string, ticket: int = 0): string | null {
@@ -1569,7 +1609,7 @@ function urgent(name: string): resultText.Pair | null uses files, shell, screen,
   }
   stopping(name, prompts.CREWMATE_CUT_BY_LEAD_POST)
   enqueueWake(name, packet)
-  cut(name)
+  cutNow(name)
   return null
 }
 

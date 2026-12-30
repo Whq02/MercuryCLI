@@ -225,8 +225,8 @@ function walk(h: block, r: block, w: block) {
     } else {
       store(top, at + 8)
       const value = load(at)
-      if (value != 0 && load(value + layout.SHARED) >= 0) {
-        const alone = (end & 1) != 0 && load(value + layout.SHARED) == 0 ? 1 : 0
+      if (value != 0 && load32(value + layout.SHARED) >= 0) {
+        const alone = (end & 1) != 0 && load32(value + layout.SHARED) == 0 ? 1 : 0
         if (marked(h, r, w, value)) {
           weigh(w, value, alone)
           inside(w, value, alone)
@@ -237,7 +237,8 @@ function walk(h: block, r: block, w: block) {
 }
 
 function weigh(w: block, value: block, alone: int) {
-  const total = load(value - 8) & (rt_heap.WIDE - 1)
+  const word = rt_heap.word(value)
+  const total = (word & (rt_heap.WIDE - 1)) - ((word & rt_heap.SPANNED) != 0 ? 8 : 0)
   store(w + ALL, load(w + ALL) + total)
   store(w + REACHED, load(w + REACHED) + total)
   if (alone != 0) {
@@ -246,8 +247,8 @@ function weigh(w: block, value: block, alone: int) {
 }
 
 function inside(w: block, value: block, alone: int) {
-  const shape = load(value + layout.SHAPE)
-  const kind = shape == 0 ? layout.STRING_TAG : load(shape)
+  const shape = forms() + load32(value + layout.SHAPE)
+  const kind = load(shape)
   if (kind > 0) {
     for (let i = 0; i < kind; i += 1) {
       const field = value + layout.FIELDS + i * 8
@@ -255,10 +256,18 @@ function inside(w: block, value: block, alone: int) {
         push(w, field, field + 8, alone)
       }
     }
-  } else if (kind == layout.INTS_TAG || kind == layout.REFS_TAG) {
+  } else if (kind == layout.INTS_TAG || kind == layout.REFS_TAG || kind == layout.BYTES_TAG || kind == layout.ROWS_TAG) {
     const data = load(value + layout.DATA)
-    if (data != value + layout.ITEMS) {
-      weigh(w, data, alone)
+    const own = rt_heap.origin(value)
+    if (own != value + layout.ITEMS) {
+      weigh(w, own, alone)
+    }
+    if (kind == layout.ROWS_TAG) {
+      const count = load(shape + 8)
+      for (let k = 0; k < load(value + layout.LENGTH) * count; k += 1) {
+        const field = data + k * 8
+        if (load(shape + 24 + k % count * 16) != 0 && load(field) != 0) { push(w, field, field + 8, alone) }
+      }
     }
     if (kind == layout.REFS_TAG) {
       push(w, data, data + load(value + layout.LENGTH) * 8, alone)
@@ -301,7 +310,7 @@ function marked(h: block, r: block, w: block, value: block): bool {
 }
 
 function place(h: block, r: block, value: block): int {
-  const word = load(value - 8)
+  const word = rt_heap.word(value)
   if ((word & rt_heap.SPANNED) != 0) {
     const base = value - 8 - ((word & (rt_heap.SPANNED - 1)) >> rt_heap.OFFSET)
     const at = rt_segment.found(load(r + rt_segment.C_SPANS), rt_segment.SPAN_SLOTS, base)
@@ -320,25 +329,21 @@ function standing(h: block, r: block, value: int): bool {
   }
   const at = value - 8
   if ((at & 4095) == 0 && rt_segment.found(load(r + rt_segment.C_TABLE), rt_segment.CENSUS_SLOTS, at) != 0) {
-    return load(value) == 0 || shaped(h, load(value))
+    return load32(value + layout.SHAPE) == 0 || shaped(h, forms() + load32(value + layout.SHAPE))
   }
   if (at >= h + rt_heap.START && at < h + rt_heap.BIG) {
-    return at < load(h + layout.NEXT) && (load(at) & -rt_heap.WIDE) == 0 && load(at) > 0 && shaped(h, load(value))
+    return at < load(h + layout.NEXT) && (load(at) & -rt_heap.WIDE) == 0 && load(at) > 0 && shaped(h, forms() + load32(value + layout.SHAPE))
   }
-  let base = at & -rt_heap.COMPACT
-  for (let back = 0; back < 4; back += 1) {
-    const slot = rt_segment.found(load(r + rt_segment.C_SPANS), rt_segment.SPAN_SLOTS, base)
-    if (slot != 0 && load(slot + 8) >> 62 == 0 && at < base + load(slot + 8)) {
-      const word = load(at)
-      return at >= base + rt_heap.PAYLOAD && at < load(base + rt_heap.BUMP) && (word & rt_heap.SPANNED) != 0 && base + ((word & (rt_heap.SPANNED - 1)) >> rt_heap.OFFSET) == at && shaped(h, load(value))
-    }
-    base -= rt_heap.COMPACT
-  }
-  return false
+  const base = rt_heap.source(h, value)
+  if (base == 0) { return false }
+  const slot = rt_segment.found(load(r + rt_segment.C_SPANS), rt_segment.SPAN_SLOTS, base)
+  if (slot == 0 || load(slot + 8) >> 62 != 0 || value < base + rt_heap.PAYLOAD || value >= load(base + rt_heap.BUMP)) { return false }
+  const width = (load(base + rt_heap.FORM) & (rt_heap.WIDE - 1)) - 8
+  return (value - base - rt_heap.PAYLOAD) % width == 0 && shaped(h, forms() + load32(value + layout.SHAPE))
 }
 
 function shaped(h: block, shape: int): bool {
-  if (shape >= h + layout.STRING_SHAPE && shape <= h + layout.BOX_SHAPE && (shape & 7) == 0 || shape == h + layout.JOB_SHAPE) {
+  if (shape >= forms() + layout.STRING_SHAPE && shape <= forms() + layout.BYTES_SHAPE && (shape & 7) == 0) {
     return true
   }
   const state = load(h + rt_job.STATE)

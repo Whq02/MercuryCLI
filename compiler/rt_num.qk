@@ -1,25 +1,155 @@
 type NotANumber = {}
 
-function text(h: block, value: int): text {
-  let size = value < 0 ? 2 : 1
-  let rest = value / 10
-  while (rest != 0) {
-    size += 1
-    rest = rest / 10
-  }
-  const out = rt_text.make(h, size)
-  const first = out + layout.TEXT
-  let at = first + size
-  rest = value < 0 ? value : 0 - value
-  while (at > first) {
-    at -= 1
-    store8(at, 48 - rest % 10)
-    rest = rest / 10
-  }
+function width(value: int): int {
+  let sign = 0
   if (value < 0) {
-    store8(first, 45)
+    value = 0 - value
+    if (value < 0) { return 20 }
+    sign = 1
   }
+  if (value < 10000) {
+    return sign + (value < 100 ? value < 10 ? 1 : 2 : value < 1000 ? 3 : 4)
+  }
+  if (value < 100000000) {
+    return sign + (value < 1000000 ? value < 100000 ? 5 : 6 : value < 10000000 ? 7 : 8)
+  }
+  if (value < 1000000000000) {
+    return sign + (value < 10000000000 ? value < 1000000000 ? 9 : 10 : value < 100000000000 ? 11 : 12)
+  }
+  if (value < 10000000000000000) {
+    return sign + (value < 100000000000000 ? value < 10000000000000 ? 13 : 14 : value < 1000000000000000 ? 15 : 16)
+  }
+  return sign + (value < 100000000000000000 ? 17 : value < 1000000000000000000 ? 18 : 19)
+}
+
+function text(h: block, value: int): text {
+  const room = value > -1000000 && value < 10000000 ? 7 : value > -100000000000000 && value < 1000000000000000 ? 15 : 20
+  const out = rt_text.make(h, room)
+  const end = write(out + layout.TEXT, value)
+  store(out + layout.LENGTH, end - out - layout.TEXT)
   return out
+}
+
+function join(h: block, ptr: block, sep: text): text {
+  return joined(h, 0, ptr, sep)
+}
+
+function joined(h: block, text: text, ptr: block, sep: text): text {
+  const count = load(ptr + layout.LENGTH)
+  if (count == 0) { return text == 0 ? literal("") : text }
+  const items = load(ptr + layout.DATA)
+  const gap = load(sep + layout.LENGTH)
+  let size = gap * (count - 1)
+  for (let i = 0; i < count; i += 1) {
+    size += width(load(items + i * 8))
+  }
+  const offset = text == 0 ? layout.TEXT : layout.TEXT + load(text + layout.LENGTH)
+  const out = text == 0 ? rt_text.make(h, size) : rt_text.reserve(h, text, offset, size)
+  let at = write(out + offset, load(items))
+  if (gap == 1) {
+    const c = load8(sep + layout.TEXT)
+    for (let i = 1; i < count; i += 1) {
+      store8(at, c)
+      at = write(at + 1, load(items + i * 8))
+    }
+  } else {
+    for (let i = 1; i < count; i += 1) {
+      if (gap != 0) { rt_bytes.copy(at, sep + layout.TEXT, gap) }
+      at = write(at + gap, load(items + i * 8))
+    }
+  }
+  return rt_text.finished(out, at)
+}
+
+function append(h: block, text: text, value: int): text {
+  const offset = layout.TEXT + load(text + layout.LENGTH)
+  const out = rt_text.reserve(h, text, offset, 20)
+  const end = write(out + offset, value)
+  store(out + layout.LENGTH, end - out - layout.TEXT)
+  store8(end, 0)
+  return out
+}
+
+function write(dest: block, n: int): block {
+  const pairs = literal("00010203040506070809101112131415161718192021222324252627282930313233343536373839404142434445464748495051525354555657585960616263646566676869707172737475767778798081828384858687888990919293949596979899000000") + layout.TEXT
+  if (n < 0) {
+    store8(dest, 45)
+    dest += 1
+    n = 0 - n
+    if (n < 0) { return wide(dest, n, pairs) }
+  }
+  if (n >= 1000000) {
+    return wide(dest, n, pairs)
+  }
+  if (n < 100) {
+    if (n < 10) {
+      store8(dest, n + 48)
+      return dest + 1
+    }
+    store(dest - 6, (load(dest - 6) & 0xffffffffffff) | (load(pairs + n * 2) << 48))
+    return dest + 2
+  }
+  const upper = n * 1374389535 >> 37
+  const last = load(pairs + (n - upper * 100) * 2) << 48
+  if (upper < 100) {
+    const word = last | ((load(pairs + upper * 2) & 65535) << 32)
+    if (upper < 10) {
+      store(dest - 5, (load(dest - 5) & 0xffffffffff) | (word & -0x10000000000))
+      return dest + 3
+    }
+    store(dest - 4, (load(dest - 4) & 0xffffffff) | word)
+    return dest + 4
+  }
+  const first = upper * 5243 >> 19
+  const word = last | ((load(pairs + (upper - first * 100) * 2) & 65535) << 32) | ((load(pairs + first * 2) & 65535) << 16)
+  if (first < 10) {
+    store(dest - 3, (load(dest - 3) & 0xffffff) | (word & -0x1000000))
+    return dest + 5
+  }
+  store(dest - 2, (load(dest - 2) & 65535) | word)
+  return dest + 6
+}
+
+function wide(dest: block, n: int, pairs: block): block {
+  if (n >= 0 && n < 100000000) {
+    const word = eight(n, pairs)
+    if (n < 10000000) {
+      store(dest - 1, load8(dest - 1) | (word & -256))
+      return dest + 7
+    }
+    store(dest, word)
+    return dest + 8
+  }
+  const top = umulh(n, 0xabcc77118461cefd) >> 26
+  const high = top >= 100000000 ? umulh(top, 0xabcc77118461cefd) >> 26 : top
+  let at = dest
+  if (high < 100) {
+    store(at, load(pairs + high * 2 + (high < 10 ? 1 : 0)))
+    at += high < 10 ? 1 : 2
+  } else if (high < 10000) {
+    const lead = high * 5243 >> 19
+    const word = (load(pairs + lead * 2) & 65535) | (load(pairs + (high - lead * 100) * 2) << 16)
+    store(at, lead < 10 ? word >> 8 : word)
+    at += lead < 10 ? 3 : 4
+  } else {
+    const pad = high < 1000000 ? high < 100000 ? 3 : 2 : high < 10000000 ? 1 : 0
+    store(at, eight(high, pairs) >> (pad * 8))
+    at += 8 - pad
+  }
+  if (top >= 100000000) {
+    store(at, eight(top - high * 100000000, pairs))
+    at += 8
+  }
+  store(at, eight(n - top * 100000000, pairs))
+  return at + 8
+}
+
+function eight(n: int, pairs: block): int {
+  const high = n * 3518437209 >> 45
+  const low = n - high * 10000
+  const a = high * 5243 >> 19
+  const c = low * 5243 >> 19
+  return (load(pairs + a * 2) & 65535) | ((load(pairs + (high - a * 100) * 2) & 65535) << 16) | ((load(pairs + c * 2) & 65535) << 32) | (load(pairs + (low - c * 100) * 2) << 48)
 }
 
 function boolean(h: block, value: int): text {
@@ -32,9 +162,9 @@ function parse(h: block, text: text, radix: number): block {
   return radix == 0 || radix > 1 && radix < 37 ? read(h, text, radix) : 0
 }
 
-function sure(h: block, text: text, radix: number): int {
-  const found = parse(h, text, radix)
-  return found == 0 ? rt_fail.unread(text) : unboxed(h, found)
+function sure(_h: block, text: text, radix: number): int {
+  const found = slot(text, radix, stackBytes(8))
+  return found == 0 ? rt_fail.unread(text) : load(found)
 }
 
 function absent(value: int, real: int): bool {
@@ -42,8 +172,8 @@ function absent(value: int, real: int): bool {
 }
 
 function number(h: block, text: text): int {
-  const found = read(h, text, -1)
-  return found == 0 ? unordered(numeric(h, text)) ? rt_fail.unread(text) : rt_fail.fraction(text) : unboxed(h, found)
+  const found = scanned(text + layout.TEXT, load(text + layout.LENGTH), -1, stackBytes(8))
+  return found == 0 ? unordered(numeric(h, text)) ? rt_fail.unread(text) : rt_fail.fraction(text) : load(found)
 }
 
 function numeral(h: block, text: text): block {
@@ -58,16 +188,17 @@ function numeric(h: block, text: text): int {
   const bare = rt_text.trim(h, text, 3)
   const real = rt_real.whole(h, bare)
   rt_share.lose(h, bare)
-  const found = real == 0 ? read(h, text, -1) : real
-  return found == 0 ? rt_real.NAN : real == 0 ? widen(unboxed(h, found)) : unboxed(h, found)
+  if (real != 0) { return unboxed(h, real) }
+  const found = scanned(text + layout.TEXT, load(text + layout.LENGTH), -1, stackBytes(8))
+  return found == 0 ? rt_real.NAN : widen(load(found))
 }
 
-function checked(h: block, text: text): int fails NotANumber {
-  const found = read(h, text, -1)
+function checked(_h: block, text: text): int fails NotANumber {
+  const found = scanned(text + layout.TEXT, load(text + layout.LENGTH), -1, stackBytes(8))
   if (found == 0) {
     fail NotANumber {}
   }
-  return unboxed(h, found)
+  return load(found)
 }
 
 function unboxed(h: block, found: int): int {
@@ -77,8 +208,111 @@ function unboxed(h: block, found: int): int {
 }
 
 function read(h: block, text: text, radix: number): block {
-  let at = text + layout.TEXT
-  let end = at + load(text + layout.LENGTH)
+  const found = scanned(text + layout.TEXT, load(text + layout.LENGTH), radix, stackBytes(8))
+  return found == 0 ? 0 : rt_heap.box(h, load(found))
+}
+
+function slot(text: text, radix: number, dest: slot): slot {
+  if (radix != 0 && (radix < 2 || radix > 36)) return 0
+  const size = load(text + layout.LENGTH)
+  if ((radix == 0 || radix == 10) && size == 1) {
+    const value = load8(text + layout.TEXT) - 48
+    return (value & 255) <= 9 ? result(dest, value) : 0
+  }
+  return scanned(text + layout.TEXT, size, radix, dest)
+}
+
+function result(dest: slot, value: int): slot {
+  store(dest, value)
+  return dest
+}
+
+function firstByte(stop: number): number {
+  return ((stop ^ (stop - 1)) * 0xf8f8f9fafbfcfdff) >> 56
+}
+
+function decimalEight(digits: number): number {
+  const pairs = ((digits * 0xa01) >> 8) & 0x00ff00ff00ff00ff
+  const groups = ((pairs * 0x640001) >> 16) & 0x0000ffff0000ffff
+  return (groups * 0x271000000001) >> 32
+}
+
+function decimalPower(size: number): number {
+  return load(literal("\x0a\x00\x00\x00\x00\x00\x00\x00\x64\x00\x00\x00\x00\x00\x00\x00\xe8\x03\x00\x00\x00\x00\x00\x00\x10\x27\x00\x00\x00\x00\x00\x00\xa0\x86\x01\x00\x00\x00\x00\x00\x40\x42\x0f\x00\x00\x00\x00\x00\x80\x96\x98\x00\x00\x00\x00\x00\x00\xe1\xf5\x05\x00\x00\x00\x00") + layout.TEXT + size * 8 - 8)
+}
+
+function nonDigits(word: number): number {
+  return (word | (word + 0x7676767676767676)) & 0x8080808080808080
+}
+
+function decimalGroup(end: block, size: number): int {
+  const word = (load(end - 8) ^ 0x3030303030303030) & (-1 << ((8 - size) * 8))
+  return nonDigits(word) != 0 ? -1 : decimalEight(word)
+}
+
+function sliceSlot(text: text, start: number, end: number, radix: number, dest: slot): slot {
+  if (radix != 0 && (radix < 2 || radix > 36)) { return 0 }
+  const size = load(text + layout.LENGTH)
+  const a = rt_text.clip(start, size)
+  const b = rt_text.clip(end, size)
+  return b <= a ? 0 : scanned(text + layout.TEXT + a, b - a, radix, dest)
+}
+
+function sliceParse(h: block, text: text, start: number, end: number, radix: number): block {
+  const found = sliceSlot(text, start, end, radix, stackBytes(8))
+  return found == 0 ? 0 : rt_heap.box(h, load(found))
+}
+
+function sliceSure(h: block, text: text, start: number, end: number, radix: number): int {
+  const found = sliceSlot(text, start, end, radix, stackBytes(8))
+  return found == 0 ? rt_fail.unread(rt_text.slice(h, text, start, end)) : load(found)
+}
+
+function scanned(base: block, length: number, radix: number, dest: slot): slot {
+  if (radix > 0 && radix != 10) { return extended(base, base + length, radix, dest) }
+  let size = length
+  let at = base
+  const sign = load8(at)
+  if (sign < 48) {
+    if (sign != 45 && sign != 43) { return extended(base, base + length, radix, dest) }
+    at += 1
+    size -= 1
+  }
+  if (size < 1 || size > 18) { return extended(base, base + length, radix, dest) }
+  let total = 0
+  if (size <= 3) {
+    const a = load8(at) - 48
+    if ((a & 255) > 9) { return extended(base, base + length, radix, dest) }
+    total = a
+    if (size >= 2) {
+      const b = load8(at + 1) - 48
+      if ((b & 255) > 9) { return extended(base, base + length, radix, dest) }
+      total = a * 10 + b
+    }
+    if (size == 3) {
+      const c = load8(at + 2) - 48
+      if ((c & 255) > 9) { return extended(base, base + length, radix, dest) }
+      total = total * 10 + c
+    }
+  } else if (size <= 8) {
+    total = decimalGroup(at + size, size)
+    if (total < 0) { return extended(base, base + length, radix, dest) }
+  } else {
+    let count = (size - 1 & 7) + 1
+    while (size > 0) {
+      at += count
+      const group = decimalGroup(at, count)
+      if (group < 0) { return extended(base, base + length, radix, dest) }
+      total = total * 100000000 + group
+      size -= count
+      count = 8
+    }
+  }
+  store(dest, sign == 45 ? 0 - total : total)
+  return dest
+}
+
+function extended(at: block, end: block, radix: number, dest: slot): slot {
   while (radix < 0 && at < end && blank(load8(at))) {
     at += 1
   }
@@ -86,7 +320,7 @@ function read(h: block, text: text, radix: number): block {
     end -= 1
   }
   if (at == end) {
-    return radix < 0 ? rt_heap.box(h, 0) : 0
+    return radix < 0 ? result(dest, 0) : 0
   }
   const sign = load8(at)
   const signed = sign == 43 || sign == 45
@@ -164,12 +398,12 @@ function read(h: block, text: text, radix: number): block {
     total = total * 10
   }
   if (sign == 45) {
-    return rt_heap.box(h, total)
+    return result(dest, total)
   }
   if (!pattern && total == least) {
     return 0
   }
-  return rt_heap.box(h, 0 - total)
+  return result(dest, 0 - total)
 }
 
 function digit(c: int): int {

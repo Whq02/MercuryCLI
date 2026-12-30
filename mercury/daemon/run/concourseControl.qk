@@ -4,7 +4,7 @@ type ControlResult = { outcome: "applied" | "noop" | "refused" | "queued" | "dra
 
 const BASE_ADVERTISED = [
   "pause", "resume", "interrupt", "attach", "detach", "answerAsk", "answerCloudSeatAsk", "stop", "setModel", "setPermissionMode", "takeBackGrant", "sessionFacts", "setTitle",
-  "focus", "blur", "park", "windowLeaves", "setEffort", "setKit", "setSchedule", "stopAgent", "resumeAgent", "compactAgent", "setAgentModel", "setAgentEffort", "withdrawSend", "backgroundShell", "pauseGate", "screenCompanion",
+  "focus", "blur", "park", "windowLeaves", "setEffort", "setKit", "setSchedule", "stopAgent", "resumeAgent", "compactAgent", "setAgentModel", "setAgentEffort", "withdrawSend", "backgroundShell", "pauseGate", "crewFollows", "screenCompanion",
   "sendNow", "postBoard", "sideQuestion"
 ]
 
@@ -160,7 +160,7 @@ function resumed(action: string, sessionId: string, by: string, rec: concourseRe
     if (rev.outcome == "noop") {
       return { outcome: "applied", detail: `${action} ${rec.runnerId}` }
     }
-    return { outcome: "refused", detail: `the valve opened but the session could not be revived: ${rev.detail == "" ? rev.reason : rev.detail}` }
+    return { outcome: "refused", detail: rev.detail == "" ? rev.reason : rev.detail }
   }
   return { outcome: out.outcome, detail: out.outcome == "applied" ? `${action} ${rec.runnerId}` : out.reason }
 }
@@ -295,7 +295,7 @@ function concourseControl(action: string, sessionId: string, by: string, raw: Ma
     return { outcome: "applied", detail: `${rec.runnerId} stops with all that it started` }
   }
   if (action == sessionVerbs.daemonAction("stop")) {
-    owner.cutTurn(rec.runnerId, "")
+    if (owner.mayCut(rec.runnerId, "")) owner.cutTurn(rec.runnerId)
     const out = stop.stopConcourseSession(sessionId, by, null)
     if (out.outcome == "applied") {
       dropSelfWakesAtFlip(sessionId, by, "stopped")
@@ -314,12 +314,15 @@ function concourseControl(action: string, sessionId: string, by: string, raw: Ma
     return { outcome: out.outcome, detail: out.outcome == "applied" ? `${action} ${rec.runnerId}` : out.reason }
   }
   if (action == sessionVerbs.daemonAction("resume")) {
-    if ((jsonvalue.intOf(raw.get("itsWindows")) ?? 0) > 0) {
+    const update = raw.has("itsWindows")
+    if ((jsonvalue.intOf(raw.get("itsWindows")) ?? 0) > 0 && failedStart.problem(rec) == null) {
       itsWindowNames(sessionId)
     }
     const reopened = resumed(action, sessionId, by, rec)
     if (reopened.outcome != "refused") {
       resumeWaitingLater(rec.runnerId)
+    } else if (update && !jsonvalue.isTrue(raw.get("reportsFailure")) && !workerIdentity.workerPidAlive(rec)) {
+      failedStart.parkForOlderMover(rec, failedStart.noticeOf(rec, reopened.detail))
     }
     return reopened
   }
@@ -447,6 +450,12 @@ function concourseControl(action: string, sessionId: string, by: string, raw: Ma
     }
     const handsOver = raw.get("handsOver")
     return seated(seatVerbs.pauseSessionGate(sessionId, paused.bool, jsonvalue.intOf(raw.get("mover")), handsOver != null && handsOver.kind == "bool" && handsOver.bool))
+  }
+  if (action == sessionVerbs.daemonAction("crewFollows")) {
+    if (jsonvalue.isTrue(raw.get("knows"))) {
+      return { outcome: "noop", detail: "" }
+    }
+    return seated(seatVerbs.crewFollows(sessionId, by, jsonvalue.intOf(raw.get("mover")) ?? 0, jsonvalue.isTrue(raw.get("now")), jsonvalue.isTrue(raw.get("lets"))))
   }
   if (action == sessionVerbs.daemonAction("archiveIdle")) {
     const out = archive.archiveIdleSession(rec, by)

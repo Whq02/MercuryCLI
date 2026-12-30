@@ -1,0 +1,162 @@
+const WIDTH = 8
+const FIXED = -1
+const UNSAFE = -2
+
+function local(t: schema.Tree, list: int, write: bool): bool {
+  if (!bulk.plain(t, list) || t.nodes[list].ty != t.lists[typekey.INT]) { return false }
+  const root = t.nodes[list].ref
+  if (root < 0 || t.nodes[root].ty != t.lists[typekey.INT] || closures.shared(t, root)) { return false }
+  const kind = t.nodes[root].tag
+  return kind == tag.LET_DECL || kind == tag.MUT_PARAM || !write && (kind == tag.PARAM || kind == tag.CONST_DECL)
+}
+
+function variable(t: schema.Tree, id: int, init: int, product: bool): int {
+  const node = t.nodes[id]
+  if (node.ty != typekey.INT || (node.m & 15) != 0) { return UNSAFE }
+  if (node.tag == tag.INTEGER) { return FIXED }
+  if (node.tag == tag.INDEX && product) { return id }
+  if (node.tag == tag.MEMBER && node.target == builtin.LENGTH && local(t, node.kids[0], false)) { return FIXED }
+  if (node.tag == tag.BINARY && (node.text == "*" || node.text == "+" || node.text == "-")) {
+    const left = variable(t, node.kids[0], init, product)
+    const right = variable(t, node.kids[1], init, product)
+    if (left == UNSAFE || right == UNSAFE || left >= 0 && right >= 0) { return UNSAFE }
+    if (left == FIXED && right == FIXED) { return FIXED }
+    if (product ? node.text != "*" : node.text == "*" || node.text == "-" && right >= 0) { return UNSAFE }
+    return left >= 0 ? left : right
+  }
+  if (node.tag == tag.UNARY && node.text == "-") {
+    const child = variable(t, node.kids[0], init, product)
+    return product || child == FIXED ? child : UNSAFE
+  }
+  if (!bulk.plain(t, id) || node.ref < 0) { return UNSAFE }
+  if (node.ref == init) { return product ? UNSAFE : id }
+  if (t.nodes[node.ref].tag == tag.GLOBAL) {
+    return ast.home(t, node.ref) < 0 && t.nodes[t.nodes[node.ref].kids[1]].tag == tag.INTEGER ? FIXED : UNSAFE
+  }
+  return bulk.scalar(t, id, init) ? FIXED : UNSAFE
+}
+
+function residual(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, hole: int) {
+  const node = t.nodes[id]
+  if (id == hole) {
+    ilist.number(p, node.tag == tag.INDEX ? 1 : 0)
+  } else if (node.tag == tag.BINARY) {
+    if (node.kids[0] == hole && node.text != "-") {
+      emitexpr.value(t, b, p, node.kids[1])
+    } else if (node.kids[1] == hole) {
+      emitexpr.value(t, b, p, node.kids[0])
+    } else {
+      residual(t, b, p, node.kids[0], hole)
+      residual(t, b, p, node.kids[1], hole)
+      ilist.binary(p, node.text)
+    }
+  } else if (node.tag == tag.UNARY) {
+    residual(t, b, p, node.kids[0], hole)
+    ilist.unary(p, node.text)
+  } else {
+    emitexpr.value(t, b, p, id)
+  }
+}
+
+function offset(t: schema.Tree, id: int, init: int, write: bool): int {
+  const item = t.nodes[id]
+  if (item.tag != tag.INDEX || (item.m & 15) != 0 || item.target != "" || !local(t, item.kids[0], write)) { return UNSAFE }
+  return variable(t, item.kids[1], init, false)
+}
+
+function add(t: schema.Tree, b: schema.Table, mut p: schema.Piece, loop: int[], pair: int[], subtract: bool): bool {
+  if (t.reviewing || t.target.debug || t.nodes[pair[0]].tag != tag.INDEX) { return false }
+  const init = loop[0]
+  const count = bulk.limit(t, loop, "0")
+  if (count < 0 || t.nodes[init].ty != typekey.INT || variable(t, count, init, false) != FIXED) { return false }
+  const dest = offset(t, pair[0], init, true)
+  if (dest < 0) { return false }
+  const read = variable(t, pair[1], init, true)
+  if (read < 0) { return false }
+  const source = offset(t, read, init, false)
+  if (source < 0) { return false }
+  const done = ilist.label(p)
+  const slow = ilist.label(p)
+  const out = ilist.temp(p)
+  const from = ilist.temp(p)
+  const left = ilist.temp(p)
+  const gain = read == pair[1] ? -1 : ilist.temp(p)
+  emitexpr.value(t, b, p, count)
+  copies.keep(p, left)
+  copies.apply(p, ">=", WIDTH)
+  ilist.zero(p, slow)
+  emitwrite.current(t, p, t.nodes[pair[0]].kids[0])
+  residual(t, b, p, t.nodes[pair[0]].kids[1], dest)
+  emitwrite.current(t, p, t.nodes[read].kids[0])
+  residual(t, b, p, t.nodes[read].kids[1], source)
+  copies.keep(p, from)
+  ilist.load(p, left)
+  ilist.call(p, "rt_list.scaledStart", 5)
+  copies.keep(p, out)
+  ilist.zero(p, slow)
+  emitwrite.current(t, p, t.nodes[read].kids[0])
+  ilist.fetch(p, layout.DATA)
+  ilist.load(p, from)
+  copies.apply(p, "*", 8)
+  ilist.binary(p, "+")
+  ilist.save(p, from)
+  if (gain >= 0) {
+    residual(t, b, p, pair[1], read)
+    ilist.save(p, gain)
+  }
+  lanes(p, out, from, left, gain, WIDTH, subtract)
+  ilist.load(p, left)
+  ilist.zero(p, done)
+  lanes(p, out, from, left, gain, 1, subtract)
+  ilist.jump(p, done)
+  ilist.here(p, slow)
+  emitstmt.walk(t, b, p, init)
+  emitloop.repeat(t, b, p, loop[1], loop[3], loop[2], -1, -1)
+  ilist.here(p, done)
+  return true
+}
+
+function loadGroup(mut p: schema.Piece, list: int, base: int, slots: int, count: int) {
+  for (let i = 0; i < count; i += 1) {
+    ilist.load(p, list)
+    ilist.fetch(p, (base + i) * 8)
+    ilist.save(p, slots + i)
+  }
+}
+
+function lanes(mut p: schema.Piece, out: int, from: int, left: int, gain: int, width: int, subtract: bool) {
+  const top = ilist.label(p)
+  ilist.here(p, top)
+  const group = width % 2 == 0 ? 2 : 1
+  const sums = p.slots
+  const inputs = sums + group
+  p.slots += 2 * group
+  for (let base = 0; base < width; base += group) {
+    loadGroup(p, out, base, sums, group)
+    loadGroup(p, from, base, inputs, group)
+    for (let i = 0; i < group; i += 1) {
+      ilist.load(p, sums + i)
+      if (gain >= 0) { ilist.load(p, gain) }
+      ilist.load(p, inputs + i)
+      if (gain >= 0) { ilist.binary(p, "*") }
+      ilist.binary(p, subtract ? "-" : "+")
+      ilist.save(p, sums + i)
+    }
+    for (let i = 0; i < group; i += 1) {
+      ilist.load(p, out)
+      if (base + i > 0) { copies.apply(p, "+", (base + i) * 8) }
+      ilist.load(p, sums + i)
+      ilist.put(p)
+    }
+  }
+  copies.plus(p, out, width * 8)
+  ilist.save(p, out)
+  copies.plus(p, from, width * 8)
+  ilist.save(p, from)
+  ilist.load(p, left)
+  copies.apply(p, "-", width)
+  ilist.save(p, left)
+  ilist.load(p, left)
+  copies.apply(p, "<", width)
+  ilist.zero(p, top)
+}

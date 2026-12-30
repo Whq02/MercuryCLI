@@ -1,0 +1,81 @@
+type Ways = { lean: bool[], starts: bool[], kept: int[], homes: int[] }
+
+const NONE: Ways = { lean: [], starts: [], kept: [], homes: [] }
+
+function soft(plan: registers.Plan, early: int, id: int): bool {
+  const r = plan.reg[id]
+  return plan.slot[id] == -1 && (r < 0 || (early >> r & 1) != 0)
+}
+
+function entered(g: graph.Graph, lean: bool[], lined: bool[], b: int): bool {
+  if (lean[b] || g.op[g.first[b]] == graph.PHI) { return false }
+  let some = false
+  for (const p of g.preds[b]) {
+    if (!lined[p]) { continue }
+    if (!lean[p]) { return false }
+    some = true
+  }
+  return some
+}
+
+function grown(g: graph.Graph, plan: registers.Plan, light: bool[], tails: bool[], lined: bool[]): bool[] {
+  let lean = light
+  let more = true
+  while (more) {
+    more = false
+    for (const b of plan.line) {
+      let inner = false
+      let outer = false
+      for (const p of g.preds[b]) {
+        if (lined[p] && lean[p]) { inner = true }
+        if (lined[p] && !lean[p]) { outer = true }
+      }
+      if (lean[b] && outer) {
+        lean[b] = false
+        more = true
+      } else if (!lean[b] && inner && !entered(g, lean, lined, b) && !tails[b]) {
+        for (const p of g.preds[b]) {
+          if (lined[p] && lean[p]) {
+            lean[p] = false
+            more = true
+          }
+        }
+      }
+    }
+  }
+  return lean
+}
+
+function ways(g: graph.Graph, plan: registers.Plan, early: int, passed: int[], light: bool[], tails: bool[]): Ways {
+  let lined: bool[] = []
+  for (let b = 0; b < g.first.length; b += 1) { lined.push(false) }
+  for (const b of plan.line) { lined[b] = true }
+  const lean = grown(g, plan, light, tails, lined)
+  if (!lean[0]) { return NONE }
+  let wanted = 0
+  let w: Ways = { lean: lean, starts: [], kept: [], homes: [] }
+  for (let id = g.first[0]; id >= 0; id = g.next[id]) {
+    if (g.op[id] == graph.PARAM && !soft(plan, early, id)) {
+      wanted = wanted | 1 << passed[g.n[id]]
+      w.kept.push(id)
+      w.homes.push(plan.reg[id])
+      w.homes.push(plan.slot[id])
+    }
+  }
+  for (let b = 0; b < g.first.length; b += 1) { w.starts.push(lined[b] && entered(g, lean, lined, b)) }
+  let ends = false
+  for (const b of plan.line) {
+    if (!lean[b]) { continue }
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      const r = plan.reg[id]
+      if (r >= 0 && (wanted >> r & 1) != 0) { return NONE }
+      if (g.op[id] == graph.RETURN) { ends = true }
+    }
+    for (const to of [g.s0[b], g.s1[b]]) {
+      if (to < 0 || lean[to] || w.starts[to]) { continue }
+      if (g.s1[b] >= 0 && g.op[g.first[to]] == graph.PHI) { return NONE }
+      ends = true
+    }
+  }
+  return ends ? w : NONE
+}

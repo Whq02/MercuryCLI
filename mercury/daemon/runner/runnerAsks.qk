@@ -14,6 +14,10 @@ function askPermission(t: tool.Tool, use: tool.Use, input: json.Value, decided: 
   if (live.peer == 0 || !live.capabilities.holds_asks) {
     return unanswered(toolName, "this run has no host to answer it")
   }
+  if (crewFollows.on()) {
+    crew.leavesWith(seat, turnCut.MERCURY_MOVED.words)
+    return { outcome: "deny", input: null, rules: [], message: turnCut.holderLeftUnanswered(turnCut.MERCURY_MOVED), by: "", unanswered: true, failed: false }
+  }
   const key = transcriptMessages.mint()
   let params: Map<string, json.Value> = new Map()
   params.set("kind", { kind: "string", string: "tool" })

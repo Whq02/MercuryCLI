@@ -118,6 +118,12 @@ function reject(mut t: schema.Tree, mut b: schema.Table, id: int, fix: string) {
   }
 }
 
+function local(mut t: schema.Tree, mut b: schema.Table, id: int, fix: string, certain: bool) {
+  const complete = certain && t.projection.size > 0 && b.error == "" && id >= 0 && !t.currentFiles.has(syntax.unit(t, t.nodes[id].tok))
+  reject(t, b, id, fix)
+  if (complete) { b.localErrors.set(b.error, true) }
+}
+
 function flat(text: string): string {
   let out = ""
   let start = 0

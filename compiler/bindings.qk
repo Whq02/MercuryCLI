@@ -1,11 +1,14 @@
 const SPAN = 16777216
 
 function empty(): schema.Table {
-  return { symbols: new Map(), signatures: [], functions: [], initializers: [], mains: [], named: new Map(), unnamed: new Map(), private: new Map(), recheck: new Map(), globals: new Map(), fields: new Map(), reads: new Map(), labels: new Map(), spots: [], wrote: 0, ran: 0, locals: [], idle: new Map(), divided: -1, escaping: new Map(), needed: [], issued: [], repeated: [], sharing: [], callbacks: new Map(), forwards: new Map(), collected: new Map(), effectError: "", effectLacks: "", owed: new Map(), owedAt: new Map(), gives: 0, giver: -1, more: [], inferred: new Map(), deferred: -1, empties: [], pending: [], misfit: -1, wanted: 0, open: -1, wide: -1, signs: new Map(), floating: new Map(), kept: [], spans: [], closing: false, rescued: new Map(), unmet: new Map(), lacks: "", claims: false, error: "" }
+  return { symbols: new Map(), signatures: [], functions: [], initializers: [], mains: [], named: new Map(), unnamed: new Map(), typeUsers: [], guarded: growth.unseen(), parents: [], localErrors: new Map(), private: new Map(), recheck: new Map(), globals: new Map(), fields: new Map(), reads: new Map(), direct: new Map(), labels: new Map(), spots: [], wrote: 0, ran: 0, locals: [], idle: new Map(), divided: -1, escaping: new Map(), needed: [], issued: [], repeated: [], sharing: [], callbacks: new Map(), forwards: new Map(), collected: new Map(), effectError: "", effectLacks: "", traceUnits: [], asking: "", tracing: false, covered: new Map(), owed: new Map(), owedAt: new Map(), gives: 0, giver: -1, more: [], inferred: new Map(), deferred: -1, empties: [], pending: [], misfit: -1, wanted: 0, open: -1, wide: -1, signs: new Map(), floating: new Map(), kept: [], spans: [], closing: false, rescued: new Map(), unmet: new Map(), lacks: "", claims: false, error: "" }
 }
 
 function root(mut t: schema.Tree, mut b: schema.Table, root: int, file: int) {
   t.roots.push(root)
+  if (t.nodes[root].tag == tag.GLOBAL && t.files[file].supplied) {
+    doorProviders.register(t, b, root)
+  }
   t.shadows.set(String(file) + ":" + t.nodes[root].text, t.nodes[root].tag == tag.GLOBAL || t.nodes[root].tag == tag.MEMORY)
   if (t.nodes[root].tag == tag.MEMORY) {
     const had = t.memories.get(t.files[file].name)
@@ -193,12 +196,22 @@ function meant(t: schema.Tree, id: int): int {
   return folded >= 0 && !t.spaces.has(text) && t.shadows.has(String(syntax.unit(t, t.nodes[id].tok)) + ":" + text) ? -1 : folded
 }
 
+function bindingAt(t: schema.Tree, decl: int): string {
+  const tagOf = t.nodes[decl].tag
+  const kind = tagOf == tag.MEMORY ? "top-level let" : tagOf == tag.CONST_DECL ? "const" : tagOf == tag.LET_DECL ? "let" : tagOf == tag.PARAM || tagOf == tag.MUT_PARAM ? "parameter" : "local"
+  return `the ${kind} ${t.nodes[decl].text} at ${diag.where(t, t.nodes[decl].tok)}`
+}
+
 function hidden(t: schema.Tree, receiver: int, name: string): string {
-  if (t.nodes[receiver].tag != tag.NAME || unit(t, t.nodes[receiver].text) < 0) {
+  const decl = t.nodes[receiver].ref
+  if (t.nodes[receiver].tag != tag.NAME || decl < 0 || t.nodes[decl].tag == tag.GLOBAL) {
     return ""
   }
   const word = t.nodes[receiver].text
-  return `rename the local ${word}: it hides the file ${t.files[unit(t, word)].name}.qk here, so ${word}.${name} is read as part of the local`
+  const file = unit(t, word)
+  if (file < 0 && !t.doors.spaces.has(word)) { return "" }
+  const module = file < 0 ? word : t.files[file].name
+  return `rename ${bindingAt(t, decl)}: it hides the module ${module} in ${word}.${name}`
 }
 
 function namespace(t: schema.Tree, word: string): string {
@@ -274,9 +287,14 @@ function resolve(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
     t.nodes[id].tag = tag.NONE_LIT
     return typekey.NONE
   } else if (b.globals.get(file * SPAN + ast.key(t, id)) == null && !b.symbols.has(syntax.named(space, name))) {
+    const door = doortable.long(name)
+    if ((door == "files" || door == "clock") && doorProviders.selected(t, b, id, door) >= 0) {
+      diag.reject(t, b, id, `call ${door} operations directly or wrap the call in a function: a supplied door is not a value`)
+      return 0
+    }
     const near = nearby(t, s, name)
     if (near != "") {
-      diag.reject(t, b, id, `write ${near}: nothing here is named ${name}`)
+      diag.local(t, b, id, `write ${near}: nothing here is named ${name}`, true)
       return 0
     }
   }
@@ -312,10 +330,39 @@ function symbol(mut t: schema.Tree, mut b: schema.Table, id: int, key: string): 
     const kind = t.nodes[id].tag == tag.TYPE_NAME ? typed(key.slice(dot + 1, key.length), t.nodes[id].text) : ""
     const instead = kind != "" ? kind : foreign(key) != "" ? foreign(key) : dot > 0 && namespace(t, head) == "" && !t.doors.spaces.has(head) ? stray(t, head) : ""
     const other = instead != "" ? instead : elsewhere(b, key, t.nodes[id].tag == tag.NAME || t.nodes[id].tag == tag.TYPE_NAME && t.nodes[id].text.indexOf(".") < 0)
-    diag.reject(t, b, id, other != "" ? other : `declare ${key} or fix the spelling: nothing outside the tree can be named`)
+    const bare = t.nodes[id].tag == tag.NAME
+    const local = (bare || t.nodes[id].tag == tag.MEMBER) && complete(t, head, key.slice(dot + 1, key.length), bare)
+    diag.local(t, b, id, other != "" ? other : `declare ${key} or fix the spelling: nothing outside the tree can be named`, local)
     return -1
   }
   return permitted(t, b, id, decl)
+}
+
+function close(name: string, other: string): bool {
+  if (name.length + 1 < other.length || name.length > other.length + 1) { return false }
+  return distance(name, other) < 2
+}
+
+function complete(t: schema.Tree, module: string, name: string, bare: bool): bool {
+  if (t.projection.size == 0 || t.projection.get(unit(t, module)) != true) { return false }
+  for (let i = 0; i < t.priorFaces.length; i += 1) {
+    if (t.projection.get(i) == true) { continue }
+    const faces = t.priorFaces[i]
+    if (faces.has(name)) { return false }
+    if (!bare && t.files[i].text.indexOf(name) < 0) { continue }
+    for (const other of faces.keys()) {
+      if (other.indexOf(".") >= 0) { continue }
+      if (bare && close(name, other)) { return false }
+      const head = faces[other]
+      if (head.indexOf("fails") < 0) { continue }
+      const parts = head.split(":")
+      for (const failure of parts[parts.length - 1].split("|")) {
+        const short = failure.slice(failure.indexOf(".") + 1, failure.length)
+        if (bare ? close(name, short) : name == short) { return false }
+      }
+    }
+  }
+  return true
 }
 
 function alias(door: string, name: string): string {

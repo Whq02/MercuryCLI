@@ -10,34 +10,28 @@ const SAME = ["==", "==="]
 
 const OTHER = ["!=", "!=="]
 
-function check(t: schema.Tree, mut b: schema.Table) {
+function check(t: schema.Tree, mut b: schema.Table, graph: callers.Calls) {
   let look: Look = { found: [], path: [], steps: [] }
-  for (const fn of b.functions) {
-    const body = t.nodes[fn].kids[3]
-    if (body >= 0 && !bindings.moduleOf(t, fn).startsWith("rt_")) {
-      walk(t, b, look, body, false)
-      if (look.found.length >= MOST) { break }
-    }
+  for (const path of graph.chains) {
+    look.path = path
+    chain(t, b, look, path[0])
+    if (look.found.length >= MOST) { break }
   }
   if (look.found.length > 0 && b.error == "") {
     b.error = look.found.slice(0, MOST).join("\n")
   }
 }
 
-function walk(t: schema.Tree, b: schema.Table, mut look: Look, id: int, inner: bool) {
-  if (id < 0) {
-    return
-  }
+function note(t: schema.Tree, mut graph: callers.Calls, id: int, parent: int, index: int) {
   const kids = t.nodes[id].kids
-  if (t.nodes[id].tag == tag.IF_STMT && !inner && kids.length > 2 && kids[2] >= 0 && t.nodes[kids[2]].tag == tag.IF_STMT) {
-    chain(t, b, look, id)
+  if (index == 2 && t.nodes[parent].tag == tag.IF_STMT || kids.length <= 2 || kids[2] < 0 || t.nodes[kids[2]].tag != tag.IF_STMT) { return }
+  let path = [id]
+  let at = parent
+  while (at >= 0) {
+    path.push(at)
+    at = callers.above(graph, at)
   }
-  if (kids.length == 0) { return }
-  look.path.push(id)
-  for (let i = 0; i < kids.length; i += 1) {
-    walk(t, b, look, kids[i], t.nodes[id].tag == tag.IF_STMT && i == 2)
-  }
-  look.path.pop()
+  graph.chains.push(path)
 }
 
 function quoted(t: schema.Tree, kids: int[]): int {
@@ -183,13 +177,13 @@ function relevant(t: schema.Tree, id: int, root: int, tests: bool): bool {
   return false
 }
 
-function prefix(t: schema.Tree, mut look: Look, head: int, original: int, named: bool) {
+function prefix(t: schema.Tree, mut look: Look, original: int, named: bool) {
   const root = stale.root(t, original)
   const path = look.path
   while (look.steps.length > 0) { look.steps.pop() }
-  for (let i = 0; i < path.length; i += 1) {
+  for (let i = path.length - 1; i > 0; i -= 1) {
     const id = path[i]
-    const next = i + 1 == path.length ? head : path[i + 1]
+    const next = path[i - 1]
     const kind = t.nodes[id].tag
     const kids = t.nodes[id].kids
     if (kind == tag.BLOCK) {
@@ -287,7 +281,7 @@ function chain(t: schema.Tree, b: schema.Table, mut look: Look, head: int) {
   for (const label of named ? names : labelsOf(t, b, original)) {
     if (tests.labels.indexOf(label) >= 0) { continue }
     if (!prepared) {
-      prefix(t, look, head, original, named)
+      prefix(t, look, original, named)
       prepared = true
     }
     if (look.steps.length == 0 || reaches(t, look.steps, tests.subject, original, label, named)) {

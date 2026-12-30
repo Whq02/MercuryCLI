@@ -1,0 +1,242 @@
+type Key = { value: int, kind: int }
+type Rest = { id: int, from: int }
+
+const DIFFERENCE = 0
+const EXACT = 1
+const REAL = 2
+const TEXT = 3
+const SPELLED = 4
+const DOWN = 8
+const MOST = 15
+const MARK = "#"
+const SIGN = "(_>0.0?1:(_<0.0?-1:0))"
+
+function source(t: schema.Tree, arrow: int): int {
+  const call = t.nodes[t.nodes[arrow].kids[1]]
+  if (call.tag != tag.CALL || call.ref < 0 || call.kids.length != 3 || (call.m & 15) != 0) { return arrow }
+  const fn = t.nodes[call.ref]
+  if (fn.tag != tag.FN || fn.ty != typekey.INT || fn.kids.length != 4 || fn.kids[3] < 0 || ast.isDoor(t, call.ref) || ast.fnGuard(t, call.ref) >= 0 || t.nodes[fn.kids[2]].kids.length != 0) { return arrow }
+  const params = t.nodes[t.nodes[arrow].kids[0]].kids
+  const named = t.nodes[fn.kids[0]].kids
+  if (params.length != 2 || named.length != 2) { return arrow }
+  for (let k = 0; k < params.length; k += 1) {
+    const arg = t.nodes[call.kids[k + 1]]
+    if (arg.tag != tag.NAME || arg.ref != params[k] || (arg.m & 15) != 0 || t.nodes[named[k]].tag != tag.PARAM || t.nodes[named[k]].ty != arg.ty || closures.shared(t, named[k])) { return arrow }
+  }
+  return found(t, call.ref).length > 0 ? call.ref : arrow
+}
+
+function body(t: schema.Tree, source: int): int {
+  return t.nodes[source].kids[t.nodes[source].tag == tag.FN ? 3 : 1]
+}
+
+function found(t: schema.Tree, arrow: int): Key[] {
+  const params = t.nodes[t.nodes[arrow].kids[0]].kids
+  let keys: Key[] = []
+  if (params.length != 2 || t.nodes[params[0]].ty != t.nodes[params[1]].ty || !told(t, params, { id: body(t, arrow), from: 0 }, false, keys) || keys.length > MOST) { return [] }
+  return keys
+}
+
+function told(t: schema.Tree, params: int[], rest: Rest, apart: bool, mut keys: Key[]): bool {
+  const node = t.nodes[rest.id]
+  if (node.tag == tag.BLOCK) {
+    if (rest.from >= node.kids.length) { return false }
+    const step = t.nodes[node.kids[rest.from]]
+    if (step.tag == tag.CONST_DECL && !apart) {
+      const next = held(t, rest.id, rest.from)
+      return next.id >= 0 && told(t, params, { id: step.kids[1], from: 0 }, false, keys) && told(t, params, next, false, keys)
+    }
+    if (step.tag == tag.RETURN_STMT) { return step.kids.length == 1 && step.kids[0] >= 0 && told(t, params, { id: step.kids[0], from: 0 }, apart, keys) }
+  }
+  if (node.tag == tag.INTEGER) { return node.text == "0" && !apart }
+  const ways = split(t, rest)
+  if (ways.length == 3) { return choice(t, params, ways[0].id, ways[1], ways[2], apart, keys) }
+  if (node.tag == tag.CALL && node.target == "spelt.localeCompare" && !apart) {
+    const args = ast.tail(t, rest.id, 1)
+    return args.length == 2 && pair(t, params, args[0], args[1], SPELLED, false, keys)
+  }
+  if (node.tag == tag.LIFT && !apart) {
+    if (!told(t, params, { id: node.kids[0], from: 0 }, false, keys)) { return false }
+    if (drawn(t, node.kids[1], -1) == SIGN) { return true }
+    const next = after(t, node.kids[1], -1)
+    return next >= 0 && told(t, params, { id: next, from: 0 }, false, keys)
+  }
+  return node.tag == tag.BINARY && node.text == "-" && pair(t, params, node.kids[0], node.kids[1], typekey.real(t.nodes[node.kids[0]].ty) ? REAL : DIFFERENCE, false, keys)
+}
+
+function after(t: schema.Tree, id: int, name: int): int {
+  const node = t.nodes[id]
+  if (node.tag != tag.TERNARY) { return -1 }
+  const whole = drawn(t, node.kids[0], name) + "?" + drawn(t, node.kids[1], name)
+  return whole == "_!=0?_" || whole == "_>0.0||_<0.0?[_;" + SIGN + "]" ? node.kids[2] : -1
+}
+
+function held(t: schema.Tree, block: int, at: int): Rest {
+  const steps = t.nodes[block].kids
+  if (at + 1 >= steps.length || typekey.real(t.nodes[steps[at]].ty)) { return { id: -1, from: 0 } }
+  const next = t.nodes[steps[at + 1]]
+  if (next.tag == tag.IF_STMT) { return { id: drawn(t, steps[at + 1], steps[at]) == "if(_!=0){return _}" ? block : -1, from: at + 2 } }
+  if (next.tag != tag.RETURN_STMT || next.kids.length != 1 || next.kids[0] < 0) { return { id: -1, from: 0 } }
+  const value = t.nodes[next.kids[0]]
+  const lifted = value.tag == tag.LIFT && t.nodes[value.kids[0]].tag == tag.NAME && t.nodes[value.kids[0]].ref == steps[at]
+  return { id: after(t, lifted ? value.kids[1] : next.kids[0], steps[at]), from: 0 }
+}
+
+function drawn(t: schema.Tree, id: int, held: int): string {
+  if (id < 0) { return "" }
+  const node = t.nodes[id]
+  if (node.tag == tag.HOLE || held >= 0 && node.tag == tag.NAME && node.ref == held) { return "_" }
+  if (node.tag == tag.INTEGER || node.tag == tag.FLOAT_LIT) { return node.text }
+  if (node.tag == tag.UNARY) { return node.text + drawn(t, node.kids[0], held) }
+  if (node.tag == tag.BINARY) { return drawn(t, node.kids[0], held) + node.text + drawn(t, node.kids[1], held) }
+  if (node.tag == tag.TERNARY) { return `(${drawn(t, node.kids[0], held)}?${drawn(t, node.kids[1], held)}:${drawn(t, node.kids[2], held)})` }
+  if (node.tag == tag.LIFT) { return `[${drawn(t, node.kids[0], held)};${drawn(t, node.kids[1], held)}]` }
+  if (node.tag == tag.IF_STMT) { return `if(${drawn(t, node.kids[0], held)})${drawn(t, node.kids[1], held)}${drawn(t, node.kids[2], held)}` }
+  if (node.tag == tag.BLOCK) { return node.kids.length == 1 ? "{" + drawn(t, node.kids[0], held) + "}" : "?" }
+  return node.tag == tag.RETURN_STMT && node.kids.length == 1 ? "return " + drawn(t, node.kids[0], held) : "?"
+}
+
+function leaves(t: schema.Tree, id: int): bool {
+  const node = t.nodes[id]
+  return node.tag == tag.RETURN_STMT || node.tag == tag.BLOCK && node.kids.length == 1 && t.nodes[node.kids[0]].tag == tag.RETURN_STMT
+}
+
+function choice(t: schema.Tree, params: int[], test: int, yes: Rest, no: Rest, apart: bool, mut keys: Key[]): bool {
+  const node = t.nodes[test]
+  if (node.tag != tag.BINARY) { return false }
+  const at = keys.length
+  if ((node.text == "!=" || node.text == "==") && !apart) {
+    const differs = node.text == "!="
+    let known: Key[] = []
+    if (!pair(t, params, node.kids[0], node.kids[1], EXACT, false, known)) { return false }
+    if (!told(t, params, differs ? yes : no, true, keys) || keys.length != at + 1) { return false }
+    return mirrors(t, known[0].value, keys[at].value, -1, -1) && told(t, params, differs ? no : yes, false, keys)
+  }
+  if (node.text != "<" && node.text != ">") { return false }
+  const side = sign(t, yes)
+  if (side == 0 || !pair(t, params, node.kids[0], node.kids[1], ordered(t, node.kids[0]), node.text == "<" == side > 0, keys)) { return false }
+  if (sign(t, no) == 0 - side) { return apart || side < 0 }
+  const other = split(t, no)
+  if (other.length != 3 || apart) { return false }
+  const back = t.nodes[other[0].id]
+  let second: Key[] = []
+  if (back.tag != tag.BINARY || back.text != "<" && back.text != ">" || sign(t, other[1]) != 0 - side) { return false }
+  if (!pair(t, params, back.kids[0], back.kids[1], ordered(t, back.kids[0]), back.text == "<" == side < 0, second)) { return false }
+  return second[0].kind == keys[at].kind && mirrors(t, second[0].value, keys[at].value, -1, -1) && told(t, params, other[2], false, keys)
+}
+
+function split(t: schema.Tree, rest: Rest): Rest[] {
+  const node = t.nodes[rest.id]
+  if (node.tag == tag.TERNARY) { return [{ id: node.kids[0], from: 0 }, { id: node.kids[1], from: 0 }, { id: node.kids[2], from: 0 }] }
+  if (node.tag == tag.BLOCK && rest.from >= node.kids.length) { return [] }
+  const step = node.tag == tag.BLOCK ? t.nodes[node.kids[rest.from]] : node
+  if (step.tag == tag.RETURN_STMT && step.kids.length == 1 && step.kids[0] >= 0) { return split(t, { id: step.kids[0], from: 0 }) }
+  if (step.tag != tag.IF_STMT || !leaves(t, step.kids[1]) || step.kids[2] < 0 && node.tag != tag.BLOCK) { return [] }
+  return [{ id: step.kids[0], from: 0 }, { id: step.kids[1], from: 0 }, step.kids[2] >= 0 ? { id: step.kids[2], from: 0 } : { id: rest.id, from: rest.from + 1 }]
+}
+
+function sign(t: schema.Tree, rest: Rest): int {
+  const node = t.nodes[rest.id]
+  if (node.tag == tag.BLOCK) {
+    const step = rest.from < node.kids.length ? t.nodes[node.kids[rest.from]] : node
+    return step.tag == tag.RETURN_STMT && step.kids.length == 1 && step.kids[0] >= 0 ? sign(t, { id: step.kids[0], from: 0 }) : 0
+  }
+  if (node.tag == tag.INTEGER) { return node.text == "1" ? 1 : node.text == "-1" ? -1 : 0 }
+  return node.tag == tag.UNARY && node.text == "-" && t.nodes[node.kids[0]].tag == tag.INTEGER && t.nodes[node.kids[0]].text == "1" ? -1 : 0
+}
+
+function ordered(t: schema.Tree, id: int): int {
+  const ty = t.nodes[id].ty
+  return t.plains[ty] == typekey.STRING ? TEXT : typekey.real(ty) ? REAL : EXACT
+}
+
+function pair(t: schema.Tree, params: int[], left: int, right: int, kind: int, down: bool, mut keys: Key[]): bool {
+  const ty = t.nodes[left].ty
+  if (kind == TEXT || kind == SPELLED ? t.plains[ty] != typekey.STRING : ty != typekey.INT && ty != typekey.BOOL && ty != typekey.FLOAT && t.plains[ty] != typekey.STRING) { return false }
+  if (plain(t, left, params) && mirrors(t, left, right, params[0], params[1])) {
+    keys.push({ value: left, kind: down ? kind + DOWN : kind })
+    return true
+  }
+  if (plain(t, right, params) && mirrors(t, right, left, params[0], params[1])) {
+    keys.push({ value: right, kind: down ? kind : kind + DOWN })
+    return true
+  }
+  return false
+}
+
+function plain(t: schema.Tree, id: int, params: int[]): bool {
+  return chains.calm(t, id, ast.home(t, params[0]), 0) && !mentions(t, id, params[1])
+}
+
+function mentions(t: schema.Tree, id: int, decl: int): bool {
+  if (id < 0) { return false }
+  if (t.nodes[id].tag == tag.NAME && t.nodes[id].ref == decl) { return true }
+  for (const kid of t.nodes[id].kids) {
+    if (mentions(t, kid, decl)) { return true }
+  }
+  return false
+}
+
+function mirrors(t: schema.Tree, x: int, y: int, own: int, other: int): bool {
+  if (x < 0 || y < 0) { return x == y }
+  const a = t.nodes[x]
+  const b = t.nodes[y]
+  if (a.tag != b.tag || a.ty != b.ty || a.kids.length != b.kids.length || (a.m & 15) != (b.m & 15) || a.target != b.target) { return false }
+  if (own >= 0 && a.tag == tag.NAME && a.ref == own) { return b.ref == other }
+  if (a.text != b.text || a.ref != b.ref) { return false }
+  for (let k = 0; k < a.kids.length; k += 1) {
+    if (!mirrors(t, a.kids[k], b.kids[k], own, other)) { return false }
+  }
+  return true
+}
+
+function kinds(keys: Key[]): int {
+  let packed = 0
+  for (let k = 0; k < keys.length; k += 1) { packed = packed | keys[k].kind << 4 * k }
+  return packed
+}
+
+const ROW = "$order"
+
+function entries(t: schema.Tree, b: schema.Table, mut functions: schema.Piece[]) {
+  if (t.target.debug) { return }
+  let rows = t
+  for (const id of t.arrows) {
+    if (!closures.lifted(t, id) || t.nodes[t.nodes[id].kids[0]].kids.length != 2) { continue }
+    const saved = rowviews.mode(t, id) == rowviews.VIEW
+    const from = source(t, id)
+    const keys = found(t, from)
+    if (!saved && keys.length == 0) { continue }
+    const held = from == id ? closures.captures(t, b, id) : []
+    const name = closures.ARROW + orders.symbol(t, id)
+    if (saved) {
+      for (const param of t.nodes[t.nodes[from].kids[0]].kids) { rows.views.set(param, rowviews.VIEW) }
+      let compare = closures.entry(rows, b, from, held)
+      compare.name = name
+      functions.push(compare)
+    }
+    if (keys.length > 0) { functions.push(entry(saved ? rows : t, b, from, name, held, keys)) }
+  }
+}
+
+function entry(t: schema.Tree, b: schema.Table, id: int, name: string, held: int[], keys: Key[]): schema.Piece {
+  let p = closures.opened(t, id, held, name + MARK)
+  const turn = ast.home(t, t.nodes[t.nodes[id].kids[0]].kids[1])
+  for (let k = 0; k < keys.length; k += 1) {
+    const next = ilist.label(p)
+    if (k + 1 < keys.length) {
+      ilist.load(p, turn)
+      ilist.number(p, k)
+      ilist.binary(p, "==")
+      ilist.zero(p, next)
+    }
+    emitexpr.value(t, b, p, keys[k].value)
+    const kind = keys[k].kind & 7
+    if (kind == REAL) { ilist.call(p, "rt_ranks.real", 1) }
+    if (kind == TEXT) { ilist.call(p, "rt_text.first", 1) }
+    if (kind == SPELLED) { ilist.call(p, "spelt.first", 1) }
+    ilist.finish(p)
+    ilist.here(p, next)
+  }
+  return p
+}

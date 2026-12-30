@@ -1,0 +1,105 @@
+function simple(t: schema.Tree, id: int, read: int): bool {
+  if (id < 0) { return false }
+  if (id == read) { return true }
+  const node = t.nodes[id]
+  const kind = node.tag
+  if (kind == tag.NAME || kind == tag.INTEGER || kind == tag.STRING_LIT || kind == tag.FLOAT_LIT || kind == tag.BOOL_LIT || kind == tag.NONE_LIT) { return true }
+  if (kind == tag.UNARY) {
+    if (node.text != "-" && node.text != "+" && node.text != "~" && node.text != "!" && node.text != casts.AS) { return false }
+  } else if (kind != tag.MEMBER && kind != tag.BINARY && kind != tag.LIST_LIT && kind != tag.RECORD_LIT && kind != tag.ENTRY && kind != tag.TEMPLATE) {
+    return false
+  }
+  for (const kid of node.kids) {
+    if (!simple(t, kid, read)) { return false }
+  }
+  return true
+}
+
+function safe(t: schema.Tree, key: int, value: int, read: int): bool {
+  return simple(t, key, -1) && simple(t, value, read)
+}
+
+function temporary(block: int): string {
+  return `held:${block}`
+}
+
+function block(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): bool {
+  const kids = t.nodes[id].kids
+  const set = t.nodes[id].tag == tag.CALL_STMT && t.nodes[id].text == "" && t.nodes[kids[0]].tag == tag.CALL && t.nodes[kids[0]].kids.length == 3
+  const call = set ? kids[0] : id
+  const place = t.nodes[call].kids[0]
+  if (set ? t.nodes[place].tag != tag.MEMBER || t.nodes[place].text != "set" : t.nodes[id].tag != tag.ASSIGN || t.nodes[id].text != "=" || t.nodes[place].tag != tag.INDEX) { return false }
+  const map = t.nodes[place].kids[0]
+  const key = set ? t.nodes[call].kids[1] : t.nodes[place].kids[1]
+  const value = t.nodes[call].kids[set ? 2 : 1]
+  const kind = t.nodes[value].tag
+  const spread = (kind == tag.LIST_LIT && t.nodes[value].kids.length > 1 || kind == tag.RECORD_LIT) && t.nodes[value].text == "" && t.nodes[value].kids.length > 0 && first(t, value) >= 0
+  if (!spread && kind != tag.TEMPLATE && (kind != tag.BINARY || t.nodes[value].text != "+")) { return false }
+  let over = value
+  if (spread) { over = t.nodes[value].kids[0] }
+  while (t.nodes[over].tag == tag.BINARY && t.nodes[over].text == "+" && t.nodes[t.nodes[over].kids[0]].tag == tag.BINARY && t.nodes[t.nodes[over].kids[0]].text == "+") { over = t.nodes[over].kids[0] }
+  const at = kind == tag.TEMPLATE && t.nodes[t.nodes[value].kids[0]].text == "" ? 1 : 0
+  const held = t.nodes[over].kids[at]
+  if (!asks(t, held, map, key, set) || !local(t, s, map)) { return false }
+  const read = t.nodes[held].tag == tag.INDEX ? held : t.nodes[held].kids[0]
+  if (!safe(t, key, value, read) || t.forms[expressions.infer(t, b, s, map, 0)] != typekey.MAP || b.error != "") { return false }
+  const item = typekey.value(t, t.nodes[map].ty)
+  if (kind == tag.LIST_LIT ? t.forms[item] != typekey.LIST : kind == tag.RECORD_LIT ? t.forms[item] != typekey.NAMED : item != typekey.STRING) { return false }
+  const tok = t.nodes[id].tok
+  const name = temporary(id)
+  t.nodes[over].kids[at] = ast.add(t, tag.NAME, name, tok, t.emptyKids)
+  let items = [ast.add(t, kind == tag.LIST_LIT || kind == tag.RECORD_LIT ? tag.CONST_DECL : tag.LET_DECL, name, tok, [-1, held])]
+  if (kind == tag.LIST_LIT) {
+    let args = [ast.add(t, tag.MEMBER, "push", tok, [ast.add(t, tag.NAME, name, tok, t.emptyKids)])]
+    for (const item of t.nodes[value].kids.slice(1, t.nodes[value].kids.length)) { args.push(item) }
+    items.push(ast.add(t, tag.CALL_STMT, "", tok, [ast.add(t, tag.CALL, "", tok, args)]))
+  } else if (kind != tag.RECORD_LIT) {
+    items.push(ast.add(t, tag.ASSIGN, "=", tok, [ast.add(t, tag.NAME, name, tok, t.emptyKids), value]))
+  }
+  if (kind != tag.RECORD_LIT) { t.nodes[call].kids[set ? 2 : 1] = ast.add(t, tag.NAME, name, tok, t.emptyKids) }
+  items.push(ast.add(t, t.nodes[id].tag, t.nodes[id].text, tok, t.nodes[id].kids))
+  t.nodes[id].tag = tag.BLOCK
+  t.nodes[id].text = ""
+  t.nodes[id].kids = items
+  bindings.note(t, b)
+  return true
+}
+
+function mark(mut t: schema.Tree, mut b: schema.Table, id: int) {
+  const node = t.nodes[id]
+  const put = node.tag == tag.ASSIGN ? id : node.kids[0]
+  if (b.error != "" || (node.tag == tag.ASSIGN ? node.text != "=" || !emitwrite.keyed(t, node.kids[0]) : t.nodes[put].tag != tag.CALL || t.nodes[put].target != builtin.SET)) { return }
+  const value = t.nodes[put].kids[node.tag == tag.ASSIGN ? 1 : 2]
+  const from = t.nodes[value].tag == tag.RECORD_LIT ? inPlace.spread(t, value) : -1
+  if (from < 0 || !accumulate.local(t, from)) { return }
+  const key = node.tag == tag.ASSIGN ? t.nodes[node.kids[0]].kids[1] : t.nodes[put].kids[1]
+  if (safe(t, key, value, -1)) { closures.wrote(t, b, t.nodes[from].ref, id) }
+}
+
+function first(t: schema.Tree, literal: int): int {
+  const entry = t.nodes[literal].kids[0]
+  return t.nodes[entry].tag == tag.ENTRY && t.nodes[entry].kids.length == 1 && (t.nodes[literal].tag == tag.LIST_LIT || (t.nodes[entry].tok & 7) == tokenkind.PUNCT) ? entry : -1
+}
+
+function local(t: schema.Tree, s: schema.Scope, id: int): bool {
+  return t.nodes[id].tag == tag.NAME ? scopes.local(t, s, ast.key(t, id)) >= 0 : t.nodes[id].tag == tag.MEMBER && local(t, s, t.nodes[id].kids[0])
+}
+
+function asks(t: schema.Tree, id: int, map: int, key: int, set: bool): bool {
+  const node = t.nodes[id]
+  if (node.tag == tag.BINARY && node.text == "??" || node.tag == tag.UNARY && node.text == casts.AS && node.kids.length == 1) {
+    const get = t.nodes[node.kids[0]]
+    return get.tag == tag.CALL && get.kids.length == 2 && t.nodes[get.kids[0]].tag == tag.MEMBER && t.nodes[get.kids[0]].text == "get" && equal(t, t.nodes[get.kids[0]].kids[0], map) && equal(t, get.kids[1], key)
+  }
+  return set && node.tag == tag.INDEX && equal(t, node.kids[0], map) && equal(t, node.kids[1], key)
+}
+
+function equal(t: schema.Tree, a: int, b: int): bool {
+  const x = t.nodes[a]
+  const y = t.nodes[b]
+  if (x.tag != y.tag || x.text != y.text || x.kids.length != y.kids.length || x.tag == tag.CALL || x.tag == tag.ARROW) { return false }
+  for (let i = 0; i < x.kids.length; i += 1) {
+    if (x.kids[i] < 0 || y.kids[i] < 0 || !equal(t, x.kids[i], y.kids[i])) { return false }
+  }
+  return true
+}

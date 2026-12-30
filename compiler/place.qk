@@ -135,9 +135,9 @@ function root(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int,
       if (!closures.shares(t, from)) {
         return refuse(t, b, id, `copy ${t.nodes[from].text} into a let and change that: an arrow shares a let, a const, a parameter or a loop's item with the function around it, not ${t.nodes[from].tag == tag.PARAM ? "another arrow's parameter" : "a name a pattern binds"}`)
       }
-      t.shared.set(t.nodes[from].tok, true)
       t.changed.set(t.nodes[from].tok, true)
     }
+    if (outer && closures.captured(t, closures.host(t, s.fn), found)) { t.shared.set(t.nodes[from].tok, true) }
     if (op != "" && kind == tag.MUT_PARAM && t.changing.size > 0 && t.changing.has(t.nodes[found].tok)) {
       return refuse(t, b, id, "mark parameter " + name + " mut to replace the caller's whole value")
     }
@@ -167,13 +167,15 @@ function root(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int,
   if (stray >= 0) {
     return refuse(t, b, id, memory.outside(t, stray, s))
   }
-  return refuse(t, b, id, `change a let name or a mut parameter; ${name} is neither`)
+  diag.local(t, b, id, `change a let name or a mut parameter; ${name} is neither`, true)
+  return 0
 }
 
 function field(mut t: schema.Tree, mut b: schema.Table, id: int, owner: int, open: int): int {
   const name = t.nodes[id].text
   let ty = 0
-  for (const decl of tagged.decls(t, b, t.types[typekey.base(t, owner)])) {
+  const declarations = tagged.decls(t, b, t.types[typekey.base(t, owner)])
+  for (const decl of declarations) {
     for (const arm of tagged.left(ast.typeDeclArms(t, decl), open)) {
       if (records.outside(t, id, arm)) {
         return refuse(t, b, id, `${t.types[owner]} is sealed; change ${name} in ${bindings.moduleOf(t, arm)} instead`)
@@ -195,7 +197,8 @@ function field(mut t: schema.Tree, mut b: schema.Table, id: int, owner: int, ope
     }
   }
   if (ty == 0) {
-    return refuse(t, b, id, `${t.types[owner]} has no field ${name} to change`)
+    diag.local(t, b, id, `${t.types[owner]} has no field ${name} to change`, declarations.length > 0)
+    return 0
   }
   t.nodes[id].ty = ty
   return ty

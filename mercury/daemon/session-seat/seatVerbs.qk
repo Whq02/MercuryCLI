@@ -100,7 +100,7 @@ function rewindSession(sessionId: string, mode: string, userMessageId: string, d
     return refusedRewind(mode, "no-channel", failure.words)
   }
   if (failure.kind == "left" || failure.kind == "silent") {
-    return refusedRewind(mode, "no-answer", `${failure.words} \u{2014} nothing is assumed restored`)
+    return refusedRewind(mode, "no-answer", `${failure.words} \u{2014} ${failure.kind == "silent" ? "it can still finish" : "it can be incomplete"}`)
   }
   if (failure.kind == "older") {
     return refusedRewind(mode, "runner-older", `the session's runner predates the rewind verb \u{2014} ${product.binaryName()} daemon restart when ready, then reopen the session`)
@@ -185,6 +185,26 @@ function readSessionRecord(sessionId: string, path: string, from: int): SeatVerb
     return said("applied", json.stringify(reply.result))
   }
   return crewVerbRefusal(reply.failure, `this session's runner predates the record link${itemGap.GAP}${product.binaryName()} daemon restart, then reopen the session`)
+}
+
+const CANNOT_LEAVE_ITS_CREW = "the process of this chat is of a version that cannot leave its crew"
+
+function crewFollows(sessionId: string, by: string, mover: int, now: bool, lets: bool): SeatVerbReply uses files, shell, screen, network, clock, random, secrets fails storeLock.LockBusy | concourseStore.RecordsUnread {
+  const rec = seatState.liveRecordBySession(sessionId)
+  if (rec == null) {
+    return said("refused", UNKNOWN_SESSION_DETAIL)
+  }
+  const reply = asked(rec, new Map([["mover", jsonvalue.number(mover)], ["now", jsonvalue.flag(now)], ["lets", jsonvalue.flag(lets)]]), { verb: "crewFollows", label: null, refreshFacts: false })
+  if (!reply.ok) {
+    return crewVerbRefusal(reply.failure, CANNOT_LEAVE_ITS_CREW)
+  }
+  if (jsonvalue.isTrue(wirecore.at(reply.result, "left"))) {
+    roster.expectExit(rec.runnerId, true)
+    concourseMarks.markConcourseWorkerTurnSettled(rec.runnerId)
+    park.leftItsCrew(rec.runnerId, by)
+    daemonLogStamp.say(`[daemon] ${rec.runnerId} left ahead of its crew: pid ${rec.pid ?? 0} ends what they still do`)
+  }
+  return appliedDetail(reply.result)
 }
 
 function pauseSessionGate(sessionId: string, paused: bool, mover: int | null, handsOver: bool): SeatVerbReply uses files, shell, screen, network, clock, random, secrets {
@@ -285,11 +305,11 @@ function takenBackAtRest(rec: concourseRecord.ConcourseWorkerRecordV1, id: strin
   if (record == null || !folders.exists(record) || workerIdentity.workerPidAlive(rec) || roster.has(rec.runnerId).alive) {
     return null
   }
-  const line = queueRow.open(queueRow.rowsOf(record)).find(row => row.id == id)
+  const line = queueRow.open(queueRow.rowsOf(record)).find(row => row.id == id) catch { return null }
   if (line == null) {
     return null
   }
-  const said = queueRow.said(line).text
+  const said = wirecore.text(queueRow.fieldsOf(line), "content") catch { return null }
   const row: messageQueueTypes.QueueOperationMessage = { operation: "pop", timestamp: dates.iso(clock.now()), sessionId: rec.sessionId, content: said, commandUuid: id, mode: line.mode }
   return transcriptsWriter.kept(record, transcriptsWriter.queueNote(row)) ? said : null
 }
