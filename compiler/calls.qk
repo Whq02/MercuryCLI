@@ -156,7 +156,7 @@ function fill(mut t: schema.Tree, id: int, params: int[]) {
       t.nodes[id].kids.push(here)
     } else if (t.nodes[left].kids.length > 1) {
       t.nodes[id].kids.push(ast.copy(t, t.nodes[left].kids[1]))
-    } else if (t.nodes[left].target == typekey.OMITTED) {
+    } else if (t.nodes[left].target == typekey.OMITTED || t.omitted.has(left)) {
       t.nodes[id].kids.push(ast.add(t, tag.NONE_LIT, "", t.nodes[id].tok, t.emptyKids))
     } else {
       break
@@ -201,14 +201,10 @@ function lend(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
     }
     b.wrote += 1
     const captured = t.nodes[param].ref
-    const local = captured >= 0 && t.nodes[captured].tag == tag.PARAM && t.nodes[s.fn].tag == tag.FN
-    const given = local ? expressions.infer(t, b, s, arg, t.nodes[param].ty) : place.writable(t, b, s, arg, true)
-    if (local) {
-      closures.wrote(t, b, captured, arg)
-    }
+    const given = captured >= 0 ? place.reach(t, b, s, arg, true, place.HANDED) : place.writable(t, b, s, arg, true)
     const inside = t.nodes[arg].tag != tag.NAME
     const from = emitcall.root(t, b, arg)
-    const handed = local ? captured : inside ? -1 : t.nodes[arg].ref
+    const handed = inside ? -1 : t.nodes[arg].ref
     if (t.whole && b.error == "" && handed >= 0) {
       const decl = closures.origin(t, handed)
       const kind = t.nodes[decl].tag
@@ -322,8 +318,8 @@ function intrinsic(name: string): string {
       return callbackAbi.WATCH_TAKE
     case "nativeInputHeard":
       return callbackAbi.INPUT_HEARD
-    case "nativeContained":
-      return callbackAbi.CONTAINED
+    case "nativeSentryPosted":
+      return callbackAbi.SENTRY_POSTED
     case "nativeCloseHeard":
       return callbackAbi.CLOSE_HEARD
     case "nativeEventAddress":

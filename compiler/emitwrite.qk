@@ -6,30 +6,34 @@ function beforeValue(t: schema.Tree, id: int, source: int): bool {
 }
 
 function reusable(t: schema.Tree, b: schema.Table, target: int): bool {
-  if (t.live.size == 0 && !t.observed) { return true }
+  if (!t.observed && (t.live.size == 0 || !t.target.own)) { return true }
   const root = emitcall.root(t, b, target)
   return root >= 0 && !emitcall.loose(t, root)
 }
 
 function assign(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const target = t.nodes[id].kids[0]
-  const renewed = t.live.size == 0 && t.nodes[id].text == "=" && keyed(t, target) ? accumulate.renewed(t, b, p, id, t.nodes[target].kids[0], t.nodes[target].kids[1], t.nodes[id].kids[1], false) : accumulate.OLD
+  const renewed = t.nodes[id].text == "=" && keyed(t, target) && !loans.lent(t, t.nodes[t.nodes[target].kids[0]].ty) ? accumulate.renewed(t, b, p, id, t.nodes[target].kids[0], t.nodes[target].kids[1], t.nodes[id].kids[1], false) : accumulate.OLD
   const source = renewed.from >= 0 ? renewed.from : t.nodes[id].kids[1]
   const convert = (t.nodes[source].m & 15)
   const ty = convert == builtin.WIDEN || convert == builtin.UNBOX_WIDE ? typekey.FLOAT : t.nodes[source].ty
   const operator = t.nodes[id].text
   const early = beforeValue(t, target, source)
+  if (operator == "=" && accumulate.respreads(t, b, target, source)) { loans.respread(t, b, p, target, source) }
   if (t.nodes[target].tag == tag.NAME && rowviews.mode(t, t.nodes[target].ref) == rowviews.CELL) {
     rowviews.renew(t, b, p, t.nodes[target].ref, source)
   } else if (rowviews.laid(t, target)) {
     rowviews.replace(t, b, p, t.nodes[target].ref, source)
   } else if (t.nodes[target].tag == tag.NAME) {
+    if (operator != "=" || !accumulate.keeps(t, b, target, source) && !accumulate.narrows(t, b, target, source)) {
+      loans.renewing(t, b, p, target)
+    }
     if (operator == "=") {
       if (reusable(t, b, target) && (accumulate.append(t, b, p, target, source) || accumulate.narrow(t, b, p, target, source) || inPlace.change(t, b, p, target, source) || inPlace.turn(t, b, p, target, source))) { return }
       emitexpr.value(t, b, p, source)
       if (typekey.heap(t.nodes[target].ty)) {
         holds.keep(t, p, source)
-        replace(t, p, target)
+        replace(t, p, target, accumulate.keeps(t, b, target, source))
         return
       }
     } else if (t.nodes[id].target != "") {
@@ -78,7 +82,7 @@ function assign(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       }
       compound(t, b, p, target, source, operator, ty)
       if (typekey.heap(t.nodes[target].ty)) {
-        replace(t, p, target)
+        replace(t, p, target, false)
         return
       }
     }
@@ -119,7 +123,7 @@ function assign(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     }
     const at = locate(t, b, p, target, taken)
     ilist.load(p, held)
-    commit(t, p, target, at)
+    commit(t, p, target, at, accumulate.keeps(t, b, target, source))
     if (renewed.over >= 0) { ilist.here(p, renewed.over) }
   }
 }
@@ -142,6 +146,11 @@ function lengthen(t: schema.Tree, b: schema.Table, mut p: schema.Piece, target: 
     ilist.save(p, piece)
   }
   opened(t, b, p, target, taken)
+  if (loans.written(t, target) && !accumulate.keeps(t, b, target, source)) {
+    ilist.heap(p)
+    ilist.swap(p)
+    ilist.call(p, "rt_lookup.replace", 2)
+  }
   if (late) {
     ilist.load(p, piece)
     ilist.load(p, before)
@@ -161,6 +170,7 @@ function opened(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, t
 
 function write(t: schema.Tree, b: schema.Table, mut p: schema.Piece, target: int, source: int) {
   const early = beforeValue(t, target, source)
+  if (accumulate.respreads(t, b, target, source)) { loans.respread(t, b, p, target, source) }
   if (!early && reusable(t, b, target) && (accumulate.append(t, b, p, target, source) || accumulate.narrow(t, b, p, target, source) || inPlace.change(t, b, p, target, source) || inPlace.turn(t, b, p, target, source))) { return }
   const taken = early ? first(t, b, p, target) : -1
   emitexpr.value(t, b, p, source)
@@ -170,7 +180,7 @@ function write(t: schema.Tree, b: schema.Table, mut p: schema.Piece, target: int
   ilist.save(p, held)
   const at = locate(t, b, p, target, taken)
   ilist.load(p, held)
-  commit(t, p, target, at)
+  commit(t, p, target, at, accumulate.keeps(t, b, target, source))
 }
 
 function joinedNumbers(t: schema.Tree, b: schema.Table, id: int, target: int): bool {
@@ -384,7 +394,7 @@ function install(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, 
     ilist.load(p, key)
     ilist.swap(p)
   }
-  commit(t, p, id, settled(t, b, id))
+  commit(t, p, id, settled(t, b, id), false)
 }
 
 function stored(t: schema.Tree, id: int): int {
@@ -392,8 +402,8 @@ function stored(t: schema.Tree, id: int): int {
   return t.nodes[id].tag == tag.MEMBER && ref >= 0 ? t.nodes[ref].ty : t.nodes[id].ty
 }
 
-function commit(t: schema.Tree, mut p: schema.Piece, id: int, at: int) {
-  if (t.live.size > 0 && direct(t, id, at) && !flat.item(t, id)) {
+function commit(t: schema.Tree, mut p: schema.Piece, id: int, at: int, appended: bool) {
+  if (!appended && direct(t, id, at) && !flat.item(t, id) && loans.written(t, id)) {
     ilist.swap(p)
     ilist.heap(p)
     ilist.swap(p)
@@ -413,21 +423,21 @@ function commit(t: schema.Tree, mut p: schema.Piece, id: int, at: int) {
     ilist.swap(p)
     holds.keep(t, p, t.nodes[id].kids[1])
     ilist.swap(p)
-    entry(t, p, t.nodes[id].kids[0])
+    entry(t, p, t.nodes[id].kids[0], appended)
     ilist.drop(p)
   } else {
-    ilist.call(p, t.live.size > 0 ? "rt_lookup.field" : "rt_record.set", 3)
+    ilist.call(p, t.lentFields.has(t.nodes[id].text) ? "rt_lookup.field" : "rt_record.set", 3)
     ilist.drop(p)
   }
 }
 
-function entry(t: schema.Tree, mut p: schema.Piece, map: int) {
+function entry(t: schema.Tree, mut p: schema.Piece, map: int, appended: bool) {
   const limit = retention.bound(t, map)
   if (limit > 0) {
     ilist.number(p, limit)
-    ilist.call(p, t.live.size > 0 ? "rt_lookup.cached" : "rt_map.cached", 5)
+    ilist.call(p, loans.lent(t, t.nodes[map].ty) ? "rt_lookup.cached" : "rt_map.cached", 5)
   } else {
-    ilist.call(p, t.live.size > 0 ? "rt_lookup.set" : "rt_map.set", 4)
+    ilist.call(p, !appended && loans.lent(t, t.nodes[map].ty) ? "rt_lookup.set" : "rt_map.set", 4)
   }
 }
 
@@ -475,7 +485,7 @@ function access(t: schema.Tree, id: int, verb: string): string {
 }
 
 function keyed(t: schema.Tree, id: int): bool {
-  return t.nodes[id].tag == tag.INDEX && t.forms[t.nodes[t.nodes[id].kids[0]].ty] == typekey.MAP
+  return t.nodes[id].tag == tag.INDEX && t.forms[typekey.base(t, t.nodes[t.nodes[id].kids[0]].ty)] == typekey.MAP
 }
 
 function arms(t: schema.Tree, b: schema.Table, id: int): int[] {
@@ -523,21 +533,36 @@ function lend(t: schema.Tree, mut p: schema.Piece, slot: int, ty: int) {
   }
 }
 
-function replace(t: schema.Tree, mut p: schema.Piece, id: int) {
+function replace(t: schema.Tree, mut p: schema.Piece, id: int, appended: bool) {
   seen(t, p, id)
   if (forwarded(t, id)) {
     pointer(t, p, id)
     loans.resolve(t, p, t.nodes[id].ref, true)
-    if (t.live.size > 0) {
+    if (!appended && loans.written(t, id)) {
       ilist.heap(p)
       ilist.swap(p)
       ilist.call(p, "rt_lookup.exchange", 2)
     }
+    if (p.name.startsWith("spelt.")) { itemized(p) }
     ilist.swap(p)
     holds.put(p)
   } else {
     holds.store(p, slot(t, id))
   }
+}
+
+function itemized(mut p: schema.Piece) {
+  const at = ilist.temp(p)
+  const value = ilist.temp(p)
+  ilist.save(p, at)
+  ilist.save(p, value)
+  ilist.heap(p)
+  ilist.load(p, at)
+  ilist.load(p, value)
+  ilist.call(p, "rt_sequence.itemized", 3)
+  ilist.drop(p)
+  ilist.load(p, value)
+  ilist.load(p, at)
 }
 
 function seen(t: schema.Tree, mut p: schema.Piece, id: int) {

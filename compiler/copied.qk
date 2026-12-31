@@ -1,7 +1,12 @@
 type Last = { tok: int, stmt: int, list: int, loops: int[], strict: bool }
 
+const COPIES = ["entries", "values", "slice", "filter", "concat", "sort", "reverse", "flat", "get", "at", "find", "findLast"]
+
+const SPELT = ["numbered", "pairs", "flat"]
+
 function check(mut t: schema.Tree, mut b: schema.Table, loop: int, decl: int) {
-  if (b.error != "" || !place(t, t.nodes[loop].kids[0])) {
+  const over = t.nodes[loop].kids[0]
+  if (b.error != "" || !kept(t, over) || t.caught.has(closures.origin(t, decl))) {
     return
   }
   const body = t.nodes[loop].kids[1]
@@ -14,11 +19,68 @@ function check(mut t: schema.Tree, mut b: schema.Table, loop: int, decl: int) {
   }
   up = []
   loops = []
-  if (used(t, body, decl, up, loops, last, false)) {
+  if (used(t, b, body, decl, up, loops, last, false)) {
     return
   }
   const name = t.nodes[decl].text
-  diag.reject(t, b, last.stmt, "this changes " + name + ", the loop's own copy of the item, and nothing reads " + name + " afterwards: to change what the loop goes over, loop over its indexes and write through them, as in for (let i = 0; i < xs.length; i += 1) { xs[i].field = value }, or m.set(key, value) for a map")
+  const key = t.nodes[loop].text
+  const list = decl == loop || key.startsWith("[") ? -1 : source(t, over)
+  const form = list >= 0 && place(t, list) ? t.forms[typekey.base(t, t.nodes[list].ty)] : 0
+  if (form == typekey.LIST || form == typekey.MAP) {
+    const held = words(t, list)
+    diag.reject(t, b, last.stmt, `this changes ${name}, a copy of what ${held} holds, and nothing reads ${name} afterwards: write ${changed(t, last.stmt, decl, `${held}[${key}]`)}`)
+    return
+  }
+  diag.reject(t, b, last.stmt, looped(name))
+}
+
+function looped(name: string): string {
+  return "this changes " + name + ", the loop's own copy of the item, and nothing reads " + name + " afterwards: to change what the loop goes over, loop over its indexes and write through them, as in for (let i = 0; i < xs.length; i += 1) { xs[i].field = value }, or m.set(key, value) for a map"
+}
+
+function kept(t: schema.Tree, id: int): bool {
+  if (place(t, id)) {
+    return true
+  }
+  const node = t.nodes[id]
+  if (node.tag == tag.BINARY && node.text == "??" || node.tag == tag.UNARY && node.text == casts.AS && node.kids.length == 1) {
+    return kept(t, node.kids[0])
+  }
+  if (node.tag == tag.TERNARY) {
+    return kept(t, node.kids[1]) || kept(t, node.kids[2])
+  }
+  if (node.tag == tag.LIST_LIT) {
+    for (const item of node.kids) {
+      if (t.nodes[item].tag == tag.ENTRY && t.nodes[item].text == "..." && kept(t, t.nodes[item].kids[0])) { return true }
+    }
+    return false
+  }
+  const from = source(t, id)
+  return from >= 0 && kept(t, from)
+}
+
+function projected(t: schema.Tree, arrow: int): bool {
+  if (t.nodes[arrow].tag != tag.ARROW || t.nodes[t.nodes[arrow].kids[0]].kids.length == 0) { return false }
+  const param = t.nodes[t.nodes[arrow].kids[0]].kids[0]
+  let at = t.nodes[arrow].kids[1]
+  while (t.nodes[at].tag == tag.MEMBER || t.nodes[at].tag == tag.INDEX) {
+    at = t.nodes[at].kids[0]
+  }
+  return t.nodes[at].tag == tag.NAME && t.nodes[at].ref == param
+}
+
+function source(t: schema.Tree, id: int): int {
+  const node = t.nodes[id]
+  if (node.tag != tag.CALL || t.nodes[node.kids[0]].tag != tag.MEMBER) {
+    return -1
+  }
+  const name = t.nodes[node.kids[0]].text
+  const receiver = emitbuiltin.receiver(t, id)
+  if (t.nodes[receiver].text == "spelt") {
+    return SPELT.indexOf(name) >= 0 && node.kids.length > 1 ? node.kids[1] : -1
+  }
+  const taken = (name == "map" || name == "flatMap") && node.kids.length == 2 && projected(t, node.kids[1])
+  return taken || COPIES.indexOf(name) >= 0 ? receiver : -1
 }
 
 function dropped(mut t: schema.Tree, mut b: schema.Table, block: int, decl: int) {
@@ -32,19 +94,54 @@ function dropped(mut t: schema.Tree, mut b: schema.Table, block: int, decl: int)
   if (last.tok < 0 || t.nodes[last.stmt].tag == tag.ASSIGN && t.nodes[t.nodes[last.stmt].kids[0]].tag == tag.NAME) { return }
   up = []
   loops = []
-  if (used(t, block, decl, up, loops, last, false)) { return }
+  if (used(t, b, block, decl, up, loops, last, false)) { return }
   const name = t.nodes[decl].text
   const kids = t.nodes[from].kids
+  if (t.nodes[from].tag == tag.MEMBER) {
+    const loop = loopOf(t, kids[0])
+    const field = named(t, from)
+    diag.reject(t, b, last.stmt, loop >= 0 && t.nodes[kids[0]].text.startsWith("[") && !place(t, t.nodes[loop].kids[0]) ? looped(name) : `this changes ${name}, a copy of ${field}, and nothing reads ${name} afterwards: write ${changed(t, last.stmt, decl, field)}`)
+    return
+  }
   const list = t.nodes[from].tag == tag.INDEX ? kids[0] : emitbuiltin.receiver(t, from)
+  const spelt = t.nodes[from].tag == tag.INDEX && t.nodes[list].tag == tag.NAME && t.nodes[list].text.startsWith("[") ? t.nodes[list].text.slice(t.nodes[list].text.indexOf("]") + 1, t.nodes[list].text.length) : ""
+  if (spelt != "") {
+    const holder = spelt.slice(spelt.indexOf("]") + 1, spelt.length)
+    diag.reject(t, b, last.stmt, `this changes ${name}, a copy of what ${holder} holds, and nothing reads ${name} afterwards: write ${changed(t, last.stmt, decl, `${holder}[${spelt.slice(0, spelt.indexOf("]"))}]`)}`)
+    return
+  }
+  const held = named(t, list)
   const finds = t.nodes[from].target == builtin.FIND || t.nodes[from].target == builtin.FIND_LAST
   const at = finds ? `${name}At` : key(t, from, list)
-  const place = `${words(t, list)}[${at}]`
-  const first = finds ? `const ${at} = ${words(t, list)}.${t.nodes[from].target == builtin.FIND ? "findIndex" : "findLastIndex"}(…), and where it is not -1 ` : ""
-  diag.reject(t, b, last.stmt, `this changes ${name}, a copy of what ${words(t, list)} holds, and nothing reads ${name} afterwards: write ${first}${changed(t, last.stmt, decl, place)}`)
+  const place = `${held}[${at}]`
+  const first = finds ? `const ${at} = ${held}.${t.nodes[from].target == builtin.FIND ? "findIndex" : "findLastIndex"}(…), and where it is not -1 ` : ""
+  diag.reject(t, b, last.stmt, `this changes ${name}, a copy of what ${held} holds, and nothing reads ${name} afterwards: write ${first}${changed(t, last.stmt, decl, place)}`)
+}
+
+function loopOf(t: schema.Tree, id: int): int {
+  const node = t.nodes[id]
+  return node.tag == tag.NAME && node.ref >= 0 && t.nodes[node.ref].tag == tag.FOR_OF ? node.ref : -1
+}
+
+function named(t: schema.Tree, id: int): string {
+  const node = t.nodes[id]
+  const loop = loopOf(t, id)
+  if (loop >= 0 && node.text.startsWith("[")) { return `${named(t, t.nodes[loop].kids[0])}[i]` }
+  if (node.tag == tag.NAME && node.text.startsWith("[") && node.ref >= 0) {
+    const made = t.nodes[node.ref]
+    if (made.kids.length > 1 && made.kids[1] >= 0) { return named(t, made.kids[1]) }
+  }
+  if (node.tag == tag.MEMBER) { return `${named(t, node.kids[0])}.${node.text}` }
+  if (node.tag == tag.INDEX) { return `${named(t, node.kids[0])}[${words(t, node.kids[1])}]` }
+  return words(t, id)
 }
 
 function looked(t: schema.Tree, id: int): int {
   const node = t.nodes[id]
+  if (node.tag == tag.MEMBER) {
+    const loop = loopOf(t, node.kids[0])
+    return kept(t, loop >= 0 ? t.nodes[loop].kids[0] : node.kids[0]) ? id : -1
+  }
   if (node.tag == tag.BINARY && node.text == "??") { return looked(t, node.kids[0]) }
   if (node.tag == tag.UNARY && node.text == casts.AS && node.kids.length == 1) { return looked(t, node.kids[0]) }
   if (node.tag == tag.INDEX) { return t.nodes[node.kids[0]].ty != typekey.STRING && place(t, node.kids[0]) ? id : -1 }
@@ -80,6 +177,11 @@ function words(t: schema.Tree, id: int): string {
 
 function changed(t: schema.Tree, stmt: int, decl: int, place: string): string {
   const kids = t.nodes[stmt].kids
+  const callee = t.nodes[kids[0]]
+  if (t.nodes[stmt].tag == tag.CALL && callee.tag == tag.MEMBER && t.nodes[callee.kids[0]].text == "spelt" && kids.length > 1) {
+    const word = callee.text == "cut" || callee.text == "spliced" ? "splice" : callee.text
+    return `${moved(t, kids[1], decl, place)}${word == "shorten" ? ".length = …" : `.${word}(…)`}`
+  }
   return `${moved(t, kids[0], decl, place)}${t.nodes[stmt].tag == tag.ASSIGN ? ` ${t.nodes[stmt].text} …` : "(…)"}`
 }
 
@@ -216,7 +318,25 @@ function spared(t: schema.Tree, path: int, last: Last): bool {
 
 function gives(t: schema.Tree, up: int[], id: int): bool {
   const parent = above(t, up, id)
-  return t.nodes[parent].tag == tag.CALL && (t.nodes[parent].ref >= 0 || t.nodes[up[up.indexOf(parent) - 1]].tag != tag.CALL_STMT)
+  if (t.nodes[parent].tag != tag.CALL) { return false }
+  const callee = t.nodes[t.nodes[parent].kids[0]]
+  return t.nodes[parent].ref >= 0 && (callee.tag != tag.MEMBER || t.nodes[callee.kids[0]].text != "spelt") || t.nodes[up[up.indexOf(parent) - 1]].tag != tag.CALL_STMT
+}
+
+function shows(t: schema.Tree, b: schema.Table, up: int[], id: int): bool {
+  const parent = above(t, up, id)
+  if (t.nodes[parent].tag != tag.CALL) { return false }
+  if (t.nodes[up[up.indexOf(parent) - 1]].tag != tag.CALL_STMT) { return true }
+  const fn = t.nodes[parent].ref
+  if (fn < 0) { return false }
+  if (t.nodes[fn].tag != tag.FN || t.nodes[t.nodes[fn].kids[2]].kids.length > 0 || t.nodes[fn].kids.length > 4) { return true }
+  let held = 0
+  for (const param of t.nodes[t.nodes[fn].kids[0]].kids) {
+    if (t.nodes[param].tag == tag.MUT_PARAM) { held += 1 }
+    let seen: Map<int, bool> = new Map()
+    if (memory.holds(t, b, t.nodes[param].ty, typekey.FUNCTION, seen)) { return true }
+  }
+  return held != 1
 }
 
 function absence(t: schema.Tree, up: int[], id: int): bool {
@@ -242,13 +362,13 @@ function shared(loops: int[], others: int[]): bool {
   return false
 }
 
-function used(t: schema.Tree, id: int, decl: int, mut up: int[], mut loops: int[], last: Last, within: bool): bool {
+function used(t: schema.Tree, b: schema.Table, id: int, decl: int, mut up: int[], mut loops: int[], last: Last, within: bool): bool {
   if (id < 0) {
     return false
   }
   if (t.nodes[id].tag == tag.NAME && t.nodes[id].ref == decl) {
     if (writes(t, up, id)) {
-      return last.strict && gives(t, up, id)
+      return shows(t, b, up, id) || last.strict && gives(t, up, id)
     }
     const path = top(t, up, id)
     if (path == id && absence(t, up, id)) { return false }
@@ -263,7 +383,7 @@ function used(t: schema.Tree, id: int, decl: int, mut up: int[], mut loops: int[
   }
   let found = false
   for (const kid of t.nodes[id].kids) {
-    found = found || used(t, kid, decl, up, loops, last, within || id == last.stmt)
+    found = found || used(t, b, kid, decl, up, loops, last, within || id == last.stmt)
   }
   if (looping(t, id)) {
     loops.pop()

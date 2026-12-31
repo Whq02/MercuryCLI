@@ -1,0 +1,772 @@
+type Digest = { a: int, b: int }
+type Notes = { asks: string[], calls: string[], must: bool[], barred: bool }
+type File = { data: string, id: int, names: int, first: int, count: int, bits: int, heads: int, next: int, spots: int, words: int, blob: int, end: int }
+type Store = { active: bool, lent: bool, path: string, key: Digest, base: File, more: File, index: Map<string, int>, numbers: Map<int, int>, checked: Map<string, bool>, flags: int, made: int, plain: int[], own: Digest[], early: int[], facts: int[], masks: int[], found: int[], ids: Map<string, int>, fresh: string[], out: int[], added: int[], used: int }
+
+const MAGIC = 0x31306e66716b0001
+const HEAD = 16
+const NONE = 0xffffffff
+const SEED = 0x51ed270b7a14c3e5
+const GOLD = 0x9e3779b97f4a7c15
+const GRAIN = 0xc2b2ae3d27d4eb4f
+const KNOWN = 1
+const BARRED = 2
+const SMALL = 0x736d616c6c
+const ENTRY = 9
+const LIMIT = 8388608
+const STEADY = 0x2000000000000000
+const PLACE = ".mercury/build"
+const TREES = "/.mercury/worktrees"
+const MADE = carried("compiler/ready/{target}", "macos-arm64 macos-x86-64 linux-x86-64 linux-arm64 windows-x86-64 windows-arm64")
+const MORE = carried("compiler/ready/{target}-new", "macos-arm64 macos-x86-64 linux-x86-64 linux-arm64 windows-x86-64 windows-arm64")
+const FEW = 262144
+
+function quiet(): Notes {
+  return { asks: [], calls: [], must: [], barred: true }
+}
+
+function nothing(): File {
+  return { data: "", id: 0, names: 0, first: 0, count: 0, bits: 0, heads: 0, next: 0, spots: 0, words: 0, blob: 0, end: 0 }
+}
+
+function shut(): Store {
+  return { active: false, lent: false, path: "", key: { a: 0, b: 0 }, base: nothing(), more: nothing(), index: new Map(), numbers: new Map(), checked: new Map(), flags: 0, made: 0, plain: [], own: [], early: [], facts: [], masks: [], found: [], ids: new Map(), fresh: [], out: [], added: [], used: 0 }
+}
+
+function mix(h: int, n: int): int {
+  const x = (h ^ n) * GOLD
+  return x ^ x >> 29
+}
+
+function stir(h: int, n: int): int {
+  const x = (h + n) * GRAIN
+  return x ^ x >> 31
+}
+
+function both(d: Digest, n: int): Digest {
+  return { a: mix(d.a, n), b: stir(d.b, n) }
+}
+
+function spelled(text: string): int {
+  let h = SEED ^ text.length
+  for (let i = 0; i < text.length; i += 1) { h = (h ^ text.charCodeAt(i)) * 0x100000001b3 }
+  return h ^ h >> 32
+}
+
+function word(data: string, k: int): int {
+  const i = k * 4
+  return data.charCodeAt(i) | data.charCodeAt(i + 1) << 8 | data.charCodeAt(i + 2) << 16 | data.charCodeAt(i + 3) << 24
+}
+
+function wide(data: string, k: int): int {
+  return word(data, k) | word(data, k + 1) << 32
+}
+
+function signed(data: string, k: int): int {
+  return word(data, k) << 32 >> 32
+}
+
+function number(mut out: int[], n: int) {
+  out.push(n & 0xffffffff)
+}
+
+function long(mut out: int[], n: int) {
+  out.push(n & 0xffffffff)
+  out.push(n >> 32 & 0xffffffff)
+}
+
+function opened(data: string, key: Digest, id: int): File {
+  let f = nothing()
+  const size = data.length / 4
+  if (size < HEAD || size * 4 != data.length || wide(data, 2) != MAGIC || wide(data, 4) != key.a || wide(data, 6) != key.b || wide(data, 8) != id) { return f }
+  if (folded(data, 2, size) != wide(data, 0)) { return f }
+  f.id = wide(data, 0)
+  f.names = word(data, 10)
+  f.count = word(data, 11)
+  f.bits = word(data, 12)
+  f.first = word(data, 13)
+  f.heads = HEAD
+  f.next = f.heads + (1 << f.bits)
+  f.spots = f.next + f.count
+  f.words = f.spots + f.count
+  f.blob = f.words + f.names + 1
+  f.data = data
+  return f
+}
+
+function folded(data: string, from: int, end: int): int {
+  let a = SEED
+  let b = GOLD
+  let c = GRAIN
+  let d = MAGIC
+  let k = from
+  while (k + 8 <= end) {
+    a = mix(a, wide(data, k))
+    b = mix(b, wide(data, k + 2))
+    c = mix(c, wide(data, k + 4))
+    d = mix(d, wide(data, k + 6))
+    k += 8
+  }
+  while (k < end) {
+    a = mix(a, word(data, k))
+    k += 1
+  }
+  return mix(mix(mix(a, b), c), d)
+}
+
+function summed(words: int[], from: int): int {
+  let a = SEED
+  let b = GOLD
+  let c = GRAIN
+  let d = MAGIC
+  let k = from
+  while (k + 8 <= words.length) {
+    a = mix(a, words[k] | words[k + 1] << 32)
+    b = mix(b, words[k + 2] | words[k + 3] << 32)
+    c = mix(c, words[k + 4] | words[k + 5] << 32)
+    d = mix(d, words[k + 6] | words[k + 7] << 32)
+    k += 8
+  }
+  while (k < words.length) {
+    a = mix(a, words[k])
+    k += 1
+  }
+  return mix(mix(mix(a, b), c), d)
+}
+
+function steady(shapes: schema.Shape[]): Map<int, int> {
+  let numbers: Map<int, int> = new Map()
+  let alike: Map<int, int> = new Map()
+  for (const shape of shapes) {
+    let h = shape.mark
+    for (const key of shape.keys) { h = mix(h, key < 0 ? key : 0) }
+    for (const held of shape.heap) { h = mix(h, held ? 1 : 2) }
+    const before = alike.get(h)
+    const turn = before == null ? 0 : before
+    alike.set(h, turn + 1)
+    const key = mix(h, turn) & STEADY - 1 | STEADY
+    numbers.set(shape.id, key)
+    numbers.set(key, shape.id)
+  }
+  return numbers
+}
+
+function shaped(numbers: Map<int, int>, n: int): int {
+  const tagged = n <= flat.TAGGED
+  const other = numbers.get(!tagged ? n : n <= 0 - STEADY ? 0 - n : flat.TAGGED - n)
+  return other == null ? n : !tagged ? other : other >= STEADY ? 0 - other : flat.TAGGED - other
+}
+
+function called(numbers: Map<int, int>, name: string): string {
+  const at = name.indexOf(closures.ARROW)
+  if (at < 0) { return name }
+  const from = at + closures.ARROW.length
+  let end = from
+  let n = 0
+  while (end < name.length && name.charCodeAt(end) >= 48 && name.charCodeAt(end) <= 57) {
+    n = n * 10 + name.charCodeAt(end) - 48
+    end += 1
+  }
+  const other = numbers.get(n)
+  return other == null ? name : name.slice(0, from) + String(other) + name.slice(end, name.length)
+}
+
+function digest(p: schema.Piece, numbers: Map<int, int>): Digest {
+  let a = spelled(called(numbers, p.name))
+  let b = a
+  const facts = [p.argc, p.slots, p.labels, p.jobBytes, (p.library ? 1 : 0) | (p.closed == true ? 2 : 0) | (p.cold ? 4 : 0) | (p.early == true ? 8 : 0) | (p.literalTable == true ? 16 : 0), p.turns.length, p.holding.length, p.locals.length, p.shows.length]
+  for (const n of facts) {
+    a = mix(a, n)
+    b = stir(b, n)
+  }
+  let places: Map<int, int> = new Map()
+  for (const word of p.ops) {
+    const code = word & 127
+    let n = ilist.value(p, word)
+    if (code == opcode.DATA) {
+      if (!places.has(n)) { places.set(n, places.size) }
+      n = places[n]
+    } else if (code == opcode.SHAPE && n != assembly.FORMS) {
+      n = shaped(numbers, n)
+    }
+    a = mix(mix(a, word & 255), n)
+    b = stir(stir(b, n), code)
+    if ((word >> 8 & 0xffffff) != 0) {
+      const text = spelled(code == opcode.DATA ? ilist.text(p, word) : called(numbers, ilist.text(p, word)))
+      a = mix(a, text)
+      b = stir(b, text)
+    }
+  }
+  for (const n of p.turns) {
+    a = mix(a, n)
+    b = stir(b, n)
+  }
+  for (const n of p.holding) {
+    a = mix(a, n)
+    b = stir(b, n)
+  }
+  for (const n of p.regions.keys()) {
+    a = mix(a, n)
+    b = stir(b, n)
+  }
+  for (const each of p.locals) {
+    a = mix(a, each.slot)
+    b = stir(b, each.slot)
+  }
+  for (const text of p.shows) {
+    a = mix(a, spelled(text))
+    b = stir(b, spelled(text))
+  }
+  return { a: a, b: b }
+}
+
+function text(f: File, id: int): string {
+  const k = id - f.first
+  const from = f.blob * 4
+  return f.data.slice(from + word(f.data, f.words + k), from + word(f.data, f.words + k + 1))
+}
+
+function named(s: Store, id: int): string {
+  return id < s.base.names ? text(s.base, id) : text(s.more, id)
+}
+
+function place(mut s: Store, id: int): int {
+  const known = s.found[id]
+  if (known != 0) { return known - 2 }
+  const at = s.index.get(called(s.numbers, named(s, id)))
+  s.found[id] = at == null ? 1 : at + 2
+  return at == null ? -1 : at
+}
+
+function visible(s: Store, at: int, before: int): int {
+  if (at < 0) { return NONE }
+  const mask = s.masks[at]
+  return mask == 0 || mask >> 32 >= before ? NONE : mask & 0xffffffff
+}
+
+function chained(f: File, d: Digest, entry: int): int {
+  if (f.count == 0) { return -1 }
+  let e = entry < 0 ? word(f.data, f.heads + (d.a & (1 << f.bits) - 1)) : word(f.data, f.next + entry)
+  while (e != 0) {
+    const at = word(f.data, f.spots + e - 1)
+    if (wide(f.data, at + 2) == d.a && wide(f.data, at + 4) == d.b) { return e - 1 }
+    e = word(f.data, f.next + e - 1)
+  }
+  return -1
+}
+
+function values(program: schema.Program, count: census.Census): int {
+  let seen = moduleEdges.filled(0, program.functions.length)
+  let open: int[] = []
+  for (let i = 0; i < program.functions.length; i += 1) {
+    if (!program.functions[i].name.startsWith(constants.READ) || program.functions[i].early != true) { continue }
+    seen[i] = 1
+    open.push(i)
+  }
+  while (open.length > 0) {
+    const at = open[open.length - 1]
+    open.pop()
+    for (let k = count.heads[at]; k < count.heads[at + 1]; k += 3) {
+      const to = count.calls[k]
+      if (seen[to] != 0) { continue }
+      seen[to] = 1
+      open.push(to)
+    }
+  }
+  let h = SEED
+  for (let i = 0; i < program.functions.length; i += 1) {
+    if (seen[i] != 0) { h = mix(h, count.digests[2 * i]) }
+  }
+  return h
+}
+
+function relayed(program: schema.Program): int {
+  let h = SEED
+  for (const p of program.functions) {
+    if (p.name.startsWith("rt_vector.")) { h = mix(h, spelled(p.name)) }
+  }
+  return h
+}
+
+function survey(mut s: Store, program: schema.Program, bodies: inline.Table, count: census.Census) {
+  s.index = count.index
+  s.numbers = count.numbers
+  s.plain = count.digests
+  s.made = values(program, count)
+  for (let i = 0; i < program.functions.length; i += 1) {
+    const name = program.functions[i].name
+    let d = both({ a: s.plain[2 * i], b: s.plain[2 * i + 1] }, s.flags | (s.checked.has(name) ? 64 : 0) | (bodies.hot.has(name) ? 128 : 0) | (bodies.fixed.has(name) ? 256 : 0))
+    const args = bodies.agreed.get(name)
+    if (args != null) {
+      for (const n of args) { d = both(d, n) }
+    }
+    if (name == "rt_os.matrixRelay") { d = both(d, relayed(program)) }
+    s.own.push(d)
+    s.masks.push(0)
+  }
+}
+
+function bounds(mut s: Store, program: schema.Program, bodies: inline.Table) {
+  for (let i = 0; i < program.functions.length; i += 1) {
+    const name = program.functions[i].name
+    let fact = name.startsWith(constants.READ) ? mix(SEED, s.made) : SEED
+    const small = bodies.small.get(name)
+    const late = small == null ? bodies.late.get(name) : null
+    if (small != null) { fact = mix(mix(fact, s.plain[2 * i]), inline.sorted(bodies, small, false)) }
+    if (late != null) { fact = mix(mix(fact, s.plain[2 * i]), inline.sorted(bodies, late, true)) }
+    s.early.push(fact)
+    s.facts.push(mix(fact, s.checked.has(name) ? 1 : 2))
+  }
+}
+
+function merged(mut s: Store, i: int, bodies: inline.Table, body: inline.Body) {
+  let fact = mix(mix(mix(s.facts[i], s.own[i].a), inline.sorted(bodies, body, false)), body.uses * 2 + (body.whole ? 1 : 0))
+  for (const name of body.code.names) {
+    const at = s.index.get(name)
+    if (at == null) { continue }
+    fact = mix(fact, s.early[at])
+  }
+  s.facts[i] = fact
+}
+
+function shape(s: Store, at: int, whole: int): Digest {
+  return whole == 0 ? both({ a: s.plain[2 * at], b: s.plain[2 * at + 1] }, SMALL) : both(s.own[at], SMALL + whole)
+}
+
+function body(mut s: Store, p: schema.Piece, count: census.Census, at: int, whole: int): inline.Body | null {
+  const key = shape(s, at, whole)
+  for (let part = 1; part >= 0; part -= 1) {
+    const f = part == 1 ? s.more : s.base
+    for (let e = chained(f, key, -1); e >= 0; e = chained(f, key, e)) {
+      if (!same(s, f, e, s.early)) { continue }
+      const from = word(f.data, f.spots + e)
+      const asks = word(f.data, from + 7)
+      const cost = signed(f.data, from + 6)
+      let k = from + ENTRY
+      let code = graph.empty(p.name, p.argc, 0)
+      for (let i = 0; i < asks && cost >= 0; i += 1) {
+        code.names.push(called(s.numbers, named(s, word(f.data, k))))
+        k += 3
+      }
+      k = from + ENTRY + 3 * asks
+      const bits = word(f.data, k + 2)
+      const entire = (bits & 8) != 0
+      let rows: int[] = []
+      for (let i = k + 3; i < from + word(f.data, from); i += 1) { rows.push(word(f.data, i)) }
+      return { tested: wide(f.data, k), code: code, cost: cost, rows: rows, uses: count.uses[at], sites: entire ? 0 : count.sites[at], raises: (bits & 1) != 0, steady: (bits & 2) != 0, whole: entire, own: (bits & 4) != 0 }
+    }
+  }
+  return null
+}
+
+function addBody(mut s: Store, at: int, whole: int, body: inline.Body) {
+  const key = shape(s, at, whole)
+  let out: int[] = [0, 0]
+  long(out, key.a)
+  long(out, key.b)
+  number(out, body.cost)
+  out.push(0)
+  out.push(0)
+  for (const name of whole == 0 ? [] : body.code.names) {
+    const to = s.index.get(name)
+    if (to == null) { continue }
+    out.push(intern(s, called(s.numbers, name)))
+    long(out, s.early[to])
+    out[7] += 1
+  }
+  long(out, body.tested)
+  out.push((body.raises ? 1 : 0) | (body.steady ? 2 : 0) | (body.own ? 4 : 0) | (body.whole ? 8 : 0))
+  for (const n of body.rows) { out.push(n) }
+  out[0] = out.length
+  s.added.push(s.out.length)
+  for (const each of out) { s.out.push(each) }
+}
+
+function same(mut s: Store, f: File, e: int, facts: int[]): bool {
+  const at = word(f.data, f.spots + e)
+  let k = at + ENTRY
+  for (let i = word(f.data, at + 7); i > 0; i -= 1) {
+    const to = place(s, word(f.data, k))
+    if (wide(f.data, k + 1) != (to < 0 ? 0 : facts[to])) { return false }
+    k += 3
+  }
+  return true
+}
+
+function fits(mut s: Store, f: File, e: int, before: int): bool {
+  const at = word(f.data, f.spots + e)
+  let k = at + ENTRY + 3 * word(f.data, at + 7)
+  for (let i = word(f.data, at + 8); i > 0; i -= 1) {
+    if (visible(s, place(s, word(f.data, k) >> 1), before) != word(f.data, k + 1)) { return false }
+    k += 2
+  }
+  return true
+}
+
+function last(mut s: Store, i: int): int {
+  for (let side = 1; side >= 0; side -= 1) {
+    const f = side == 1 ? s.more : s.base
+    let e = chained(f, s.own[i], -1)
+    while (e >= 0) {
+      if ((flags(f, e) & KNOWN) == 0 && same(s, f, e, s.facts) && fits(s, f, e, optimize.LAST)) { return e * 2 + side }
+      e = chained(f, s.own[i], e)
+    }
+  }
+  return -1
+}
+
+function side(s: Store, found: int): File {
+  return (found & 1) == 1 ? s.more : s.base
+}
+
+function flags(f: File, e: int): int {
+  return word(f.data, word(f.data, f.spots + e) + 1)
+}
+
+function mask(f: File, e: int): int {
+  return word(f.data, word(f.data, f.spots + e) + 6)
+}
+
+function calls(mut s: Store, f: File, e: int): int[] {
+  const at = word(f.data, f.spots + e)
+  let k = at + ENTRY + 3 * word(f.data, at + 7)
+  let out: int[] = []
+  for (let i = word(f.data, at + 8); i > 0; i -= 1) {
+    const call = word(f.data, k)
+    out.push(place(s, call >> 1) << 1 | call & 1)
+    k += 2
+  }
+  return out
+}
+
+function noted(mut a: schema.Code, g: graph.Graph, known: registers.Known | null) {
+  let notes = quiet()
+  let seen: Map<string, bool> = new Map()
+  for (const name of g.names) {
+    if (seen.has(name)) { continue }
+    seen.set(name, true)
+    notes.asks.push(name)
+  }
+  a.notes = notes
+  if (known == null) { return }
+  let called: Map<string, int> = new Map()
+  let lost = false
+  for (let b = 0; b < g.first.length; b += 1) {
+    for (let id = g.rank[b] < 0 ? -1 : g.first[b]; id >= 0; id = g.next[id]) {
+      const name = intelCode.callee(g, id)
+      if (name == "") { continue }
+      const must = g.op[id] == graph.CALL && !intelCode.slow(name)
+      lost = lost || must && registers.left(known, name, 0, []) == -1
+      const prior = called.get(name)
+      if (prior != null) {
+        notes.must[prior] = notes.must[prior] || must
+        continue
+      }
+      called.set(name, notes.calls.length)
+      notes.calls.push(name)
+      notes.must.push(must)
+    }
+  }
+  notes.barred = !lost && intelCode.spoiled(g, known, false) == -1
+  a.notes = notes
+}
+
+function intern(mut s: Store, name: string): int {
+  const count = s.base.names + s.more.names
+  if (s.ids.size == 0) {
+    for (let id = 0; id < count; id += 1) { s.ids.set(named(s, id), id) }
+  }
+  const known = s.ids.get(name)
+  if (known != null) { return known }
+  const id = count + s.fresh.length
+  s.fresh.push(name)
+  s.ids.set(name, id)
+  return id
+}
+
+function add(mut s: Store, i: int, held: int, before: int, part: assemblyBatch.Part) {
+  const code = part.code
+  const told = code.notes
+  const notes = told == null ? quiet() : told
+  let out: int[] = [0, (held >= 0 ? KNOWN : 0) | (notes.barred ? BARRED : 0)]
+  long(out, s.own[i].a)
+  long(out, s.own[i].b)
+  number(out, held)
+  out.push(0)
+  out.push(0)
+  let calls: Map<string, bool> = new Map()
+  for (const name of notes.calls) { calls.set(name, true) }
+  for (const name of notes.asks) {
+    const to = s.index.get(name)
+    if (to == null && !calls.has(name)) { continue }
+    out.push(intern(s, called(s.numbers, name)))
+    long(out, to == null ? 0 : s.facts[to])
+    out[7] += 1
+  }
+  for (let k = 0; k < notes.calls.length; k += 1) {
+    const to = s.index.get(notes.calls[k])
+    if (to == null) {
+      if (notes.must[k]) { out[1] = out[1] | BARRED }
+      continue
+    }
+    out.push(intern(s, called(s.numbers, notes.calls[k])) << 1 | (notes.must[k] ? 1 : 0))
+    out.push(visible(s, to, before))
+    out[8] += 1
+  }
+  out.push(code.size)
+  out.push(code.words.length)
+  for (const each of code.words) { out.push(each) }
+  out.push(code.frameBytes.size)
+  for (const name of code.frameBytes.keys()) {
+    out.push(intern(s, called(s.numbers, name)))
+    number(out, code.frameBytes[name])
+  }
+  out.push(code.labels.length)
+  for (const each of code.labels) { number(out, each) }
+  out.push(code.names.size)
+  for (const name of code.names.keys()) {
+    out.push(intern(s, called(s.numbers, name)))
+    out.push(code.names[name])
+  }
+  out.push(code.shapes.size)
+  for (const shape of code.shapes.keys()) {
+    long(out, shaped(s.numbers, shape))
+    out.push(code.shapes[shape])
+  }
+  out.push(code.texts.length)
+  for (let k = 0; k < code.texts.length; k += 1) {
+    out.push(intern(s, code.texts[k]))
+    out.push(code.pooled[k])
+  }
+  out.push(code.patches.length)
+  for (const each of code.patches) { long(out, each) }
+  out.push(code.sources.length)
+  for (const text of code.sources) { out.push(intern(s, text)) }
+  out.push(code.rows.length / 3)
+  for (let k = 0; k < code.rows.length; k += 3) {
+    number(out, code.rows[k])
+    number(out, code.rows[k + 1])
+    long(out, code.rows[k + 2])
+  }
+  out.push(part.specs.length)
+  for (const text of part.specs) { out.push(intern(s, called(s.numbers, text))) }
+  out.push(part.stubs.length)
+  for (const each of part.stubs) { long(out, each) }
+  out[0] = out.length
+  s.added.push(s.out.length)
+  for (const each of out) { s.out.push(each & 0xffffffff) }
+}
+
+function part(mut s: Store, found: int, blank: schema.Code): assemblyBatch.Part {
+  const f = side(s, found)
+  const data = f.data
+  const at = word(data, f.spots + (found >> 1))
+  s.used += word(data, at)
+  let code = blank
+  let k = at + ENTRY + 3 * word(data, at + 7) + 2 * word(data, at + 8)
+  code.size = word(data, k)
+  let end = k + 2 + word(data, k + 1)
+  k += 2
+  let words: int[] = []
+  while (k < end) {
+    words.push(word(data, k))
+    k += 1
+  }
+  code.words = words
+  end = k + 1 + 2 * word(data, k)
+  k += 1
+  while (k < end) {
+    code.frameBytes.set(called(s.numbers, named(s, word(data, k))), signed(data, k + 1))
+    k += 2
+  }
+  end = k + 1 + word(data, k)
+  let labels: int[] = []
+  k += 1
+  while (k < end) {
+    labels.push(signed(data, k))
+    k += 1
+  }
+  code.labels = labels
+  end = k + 1 + 2 * word(data, k)
+  let names: Map<string, int> = new Map()
+  k += 1
+  while (k < end) {
+    names.set(called(s.numbers, named(s, word(data, k))), word(data, k + 1))
+    k += 2
+  }
+  code.names = names
+  end = k + 1 + 3 * word(data, k)
+  let shapes: Map<int, int> = new Map()
+  k += 1
+  while (k < end) {
+    shapes.set(shaped(s.numbers, wide(data, k)), word(data, k + 2))
+    k += 3
+  }
+  code.shapes = shapes
+  end = k + 1 + 2 * word(data, k)
+  let texts: string[] = []
+  let pooled: int[] = []
+  k += 1
+  while (k < end) {
+    texts.push(named(s, word(data, k)))
+    pooled.push(word(data, k + 1))
+    k += 2
+  }
+  code.texts = texts
+  code.pooled = pooled
+  end = k + 1 + 2 * word(data, k)
+  let patches: int[] = []
+  k += 1
+  while (k < end) {
+    patches.push(wide(data, k))
+    k += 2
+  }
+  code.patches = patches
+  end = k + 1 + word(data, k)
+  let sources: string[] = []
+  k += 1
+  while (k < end) {
+    sources.push(named(s, word(data, k)))
+    k += 1
+  }
+  code.sources = sources
+  end = k + 1 + 4 * word(data, k)
+  let rows: int[] = []
+  k += 1
+  while (k < end) {
+    rows.push(signed(data, k))
+    rows.push(signed(data, k + 1))
+    rows.push(wide(data, k + 2))
+    k += 4
+  }
+  code.rows = rows
+  end = k + 1 + word(data, k)
+  let specs: string[] = []
+  k += 1
+  while (k < end) {
+    specs.push(called(s.numbers, named(s, word(data, k))))
+    k += 1
+  }
+  end = k + 1 + 2 * word(data, k)
+  let stubs: int[] = []
+  k += 1
+  while (k < end) {
+    stubs.push(wide(data, k))
+    k += 2
+  }
+  return { code: code, specs: specs, stubs: stubs }
+}
+
+function sheet(s: Store, all: bool): int[] {
+  const first = all ? 0 : s.base.names
+  let names: string[] = []
+  for (let k = first; k < s.base.names + s.more.names; k += 1) { names.push(named(s, k)) }
+  for (const name of s.fresh) { names.push(name) }
+  const count = (all ? s.base.count : 0) + s.more.count + s.added.length
+  let bits = 0
+  while (1 << bits < count) { bits += 1 }
+  let blob: int[] = []
+  let spots = [0]
+  let held = 0
+  let size = 0
+  for (const name of names) {
+    for (let i = 0; i < name.length; i += 1) {
+      held = held | name.charCodeAt(i) << (size & 3) * 8
+      size += 1
+      if ((size & 3) != 0) { continue }
+      blob.push(held)
+      held = 0
+    }
+    spots.push(size)
+  }
+  if ((size & 3) != 0) { blob.push(held) }
+  let out: int[] = [0, 0]
+  long(out, MAGIC)
+  long(out, s.key.a)
+  long(out, s.key.b)
+  long(out, all ? 0 : s.base.id)
+  for (const n of [names.length, count, bits, first, 0, 0]) { out.push(n) }
+  const heads = out.length
+  const next = heads + (1 << bits)
+  const starts = next + count
+  bytebuf.pad(out, starts + count)
+  for (const each of spots) { out.push(each) }
+  for (const each of blob) { out.push(each) }
+  let at = 0
+  for (let part = all ? 0 : 1; part < 3; part += 1) {
+    const f = part == 0 ? s.base : s.more
+    const n = part == 2 ? s.added.length : f.count
+    for (let e = 0; e < n; e += 1) {
+      const from = part == 2 ? s.added[e] : word(f.data, f.spots + e)
+      out[starts + at] = out.length
+      if (part == 2) {
+        for (let k = from; k < from + s.out[from]; k += 1) { out.push(s.out[k]) }
+      } else {
+        const end = from + word(f.data, from)
+        for (let k = from; k < end; k += 1) { out.push(word(f.data, k)) }
+      }
+      const bucket = heads + (out[out[starts + at] + 2] & (1 << bits) - 1)
+      out[next + at] = out[bucket]
+      at += 1
+      out[bucket] = at
+    }
+  }
+  const sum = summed(out, 2)
+  out[0] = sum & 0xffffffff
+  out[1] = sum >> 32 & 0xffffffff
+  return out
+}
+
+function above(path: string): int {
+  let cut = path.length - 1
+  while (cut >= 0 && path.charCodeAt(cut) != 47) { cut -= 1 }
+  return cut
+}
+
+function shared(): string uses files {
+  const here = files.kept(".")
+  if (here == null) { return "" }
+  const path = here.startsWith("/") ? here : here.split("\\").join("/")
+  const cut = above(path)
+  return cut > 0 && path.slice(0, cut).endsWith(TREES) ? `${path.slice(0, cut - TREES.length)}/${PLACE}` : ""
+}
+
+function open(target: string, wanted: bool, folder: string): Store uses files {
+  let s = shut()
+  const about = files.build()
+  if (about == "") { return s }
+  const named = folder != "" ? folder : shared()
+  const here = named != "" || files.kept(".mercury") != null
+  const own = wanted && MADE != null && MADE != "" && target == files.target()
+  if (!here && !own) { return s }
+  s.active = true
+  s.path = here ? `${named == "" ? PLACE : named}/functions-${target}` : ""
+  s.key = { a: spelled(about + target), b: spelled(target + about) }
+  const base = here ? files.kept(s.path) : null
+  s.base = opened(base == null ? "" : base, s.key, 0)
+  if (s.base.id == 0 && own && MADE != null) {
+    s.base = opened(MADE, s.key, 0)
+    s.lent = s.base.id != 0
+  }
+  let more = s.base.id == 0 || s.lent || !here ? null : files.kept(s.path + "-new")
+  if (s.lent) { more = MORE }
+  if (more != null && more != "") { s.more = opened(more, s.key, s.base.id) }
+  s.found = moduleEdges.filled(0, s.base.names + s.more.names)
+  return s
+}
+
+function lost(s: Store): bool uses files {
+  if (s.base.id != 0 && !s.lent) { return false }
+  const text = files.kept(s.path)
+  return text == null || text == ""
+}
+
+function keep(s: Store) uses files {
+  if (s.path == "") { return }
+  const more = s.more.data.length / 4 + s.out.length
+  const all = s.base.id == 0 || s.lent || more > s.base.data.length / 64 + FEW
+  const words = all && s.base.data.length / 4 + more > LIMIT + 2 * (s.used + s.out.length) ? [] : sheet(s, all)
+  files.keep(all ? s.path : s.path + "-new", words, words.length * 4)
+  const place = s.path.slice(0, above(s.path))
+  if ((s.base.id == 0 || s.lent) && place.endsWith(PLACE)) { files.keep(place + "/.gitignore", [0xa2a], 2) }
+}

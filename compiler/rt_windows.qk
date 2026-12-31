@@ -7,6 +7,11 @@ const CONNECT = 20
 const SELECT = 21
 const SEND = 22
 const RECV = 23
+const READ_EVENT = layout.WATCHES
+const READ_PENDING = 0x103
+const READ_LOOK = 30000
+const READ_SOON = 1
+const READ_ALONE = 2
 const CLOSE_SOCKET = 24
 const SHUT_SOCKET = 199
 const SET_SOCK_OPT = 25
@@ -83,6 +88,9 @@ function reserve(size: number): int {
 
 const OVERHANG = false
 const PIECES = false
+const FIRST = 0x100000
+const CARVING = 22
+const SLAB = 0x4000000
 
 function reserveMapped(size: number): int {
   const extent = rt_heap.reservation(size)
@@ -96,7 +104,7 @@ function reserveMapped(size: number): int {
 
 function growPages(base: block, old: number, size: number): int {
   if (size > rt_heap.reservation(old)) return 0
-  return reusePages(base, size) == 0 ? base : 0
+  return reusePages(base + old, size - old) == 0 ? base : 0
 }
 
 function discardPages(base: int, size: number): int {
@@ -453,14 +461,12 @@ function alarmed(h: block): bool {
   const room = load(h + layout.HURT)
   if (load(room + BELL) == 0) {
     const data = rt_heap.alloc(h, rt_job.READ_BYTES)
-    store(data + rt_job.FILE_INPUT, rt_job.SENTRY_INPUT)
     store(data + rt_job.NOTE_PATH, h)
-    store(data + rt_job.HAND, 0)
     store(data + rt_job.PRIVATE_HEAP, rt_arena.begin(h))
     store(load(data + rt_job.PRIVATE_HEAP) + layout.COUNTED, 1)
     store(room + SENTRY, data)
     store(room + BELL, syscall(CREATE_EVENT, 0, 0, 0, 0, 0, 0))
-    if (syscall(CREATE_THREAD, 0, WORKER_STACK, nativeContained(), data, 0, 0) == 0) { return false }
+    if (syscall(CREATE_THREAD, 0, WORKER_STACK, nativeSentryPosted(), data, 0, 0) == 0) { return false }
   }
   store(room + ASKED, load(room + ASKED) + 1)
   syscall(SET_EVENT, load(room + BELL), 0, 0, 0, 0, 0)
@@ -498,6 +504,18 @@ function sentry(owner: block) {
       rt_fault.last(owner)
     }
   }
+}
+
+function sentryPosted(data: block): int {
+  const heap = load(data + rt_job.PRIVATE_HEAP)
+  const landing = stackBytes(104)
+  if (rt_fault.arm(landing) == 0) {
+    store(heap + layout.WORKER, landing)
+    sentry(load(data + rt_job.NOTE_PATH))
+  } else {
+    store(heap + rt_heap.FRAMES, 0)
+  }
+  return 0
 }
 
 function answers(h: block, size: number): bool {
@@ -605,6 +623,15 @@ function quit(status: number): int {
 
 function write(fd: handle, ptr: block, size: number): int {
   return writeTo(fd, ptr, size, false)
+}
+
+function writeLine(fd: handle, ptr: block, size: number): int {
+  if (size < 512) {
+    const line = rt_bytes.copy(stackSpare(512), ptr, size)
+    store8(line + size, 10)
+    return rt_stream.send(fd, line, size + 1)
+  }
+  return rt_stream.splitLine(fd, ptr, size)
 }
 
 function writeTo(fd: handle, ptr: block, size: number, painting: bool): int {
@@ -1276,10 +1303,6 @@ function netWrite(h: block, fd: handle, ptr: block, size: number, limit: number)
   return sent == -10035 ? 0 : sent
 }
 
-function netFirst(h: block, fd: handle, ptr: block, size: number, _limit: number, _found: slot): int {
-  return netRead(h, fd, ptr, size, 0)
-}
-
 function netRead(h: block, fd: handle, ptr: block, size: number, limit: number): int {
   const pipe = named(fd)
   if (pipe != 0) {
@@ -1668,6 +1691,8 @@ function resize(h: block, process: int, cols: int, rows: int): int {
   return (syscall(RESIZE_PSEUDO, load(process + 72), cols & 0xffff | (rows & 0xffff) << 16, 0, 0, 0, 0) & 0xffffffff) == 0 ? 0 : -22
 }
 
+const CMD_LINE = 8191
+const ORDER_AROUND = 52
 const PSEUDO_CONSOLE = 146
 const RESIZE_PSEUDO = 147
 const CLOSE_PSEUDO = 148
@@ -1679,6 +1704,7 @@ function start(h: block, command: block, env: map, boxed: number, folder: block,
   const tty = (boxed & 4) != 0
   const place = folder == 0 ? 0 : folderName(h, folder)
   const confined = boxed & 1
+  const ours = (boxed & 8) != 0
   const shielded = shield(h)
   if (shielded < 0) {
     return shielded
@@ -1693,7 +1719,11 @@ function start(h: block, command: block, env: map, boxed: number, folder: block,
     return size == 0 ? failure() : -206
   }
   const parts = boxed >> 48 & 0x7fff
-  const given = parts > 0 ? 0 : order(h, command, units)
+  if (parts == 0 && overlong(units, size)) {
+    return -206
+  }
+  const near = !tty && !ours && confined == 0 && writes == 0 && beside(h, parts)
+  const given = parts > 0 || near ? 0 : order(h, command, units)
   const shelter = confined == 0 ? 0 : temp(h)
   const temp = env == 0 || confined != 0 ? 0 : variable(h, literal("TEMP"))
   const vars = env == 0 ? 0 : rt_args.block(h, env, app, size, confined == 0 ? temp : shelter, given)
@@ -1702,7 +1732,7 @@ function start(h: block, command: block, env: map, boxed: number, folder: block,
     rt_share.lose(h, shelter)
     return rt_args.cleared(h, given, vars)
   }
-  const line = parts > 0 ? spelled(h, command, parts, folder) : outer(h, app, size)
+  const line = parts > 0 ? spelled(h, command, parts, folder) : near ? quoted(h, literal("cmd.exe /d /s /c \""), command, units) : outer(h, app, size)
   if (line == 0) {
     rt_share.lose(h, shelter)
     return launched(h, given, vars, line, -22)
@@ -1745,7 +1775,6 @@ function start(h: block, command: block, env: map, boxed: number, folder: block,
       store(process + 72, load(startup + 112))
     }
   }
-  const ours = (boxed & 8) != 0
   if (ok) {
     const attributes = ours ? 1 : 2
     syscall(ATTRIBUTE_LIST, 0, attributes, 0, startup + 120, 0, 0)
@@ -1778,7 +1807,7 @@ function start(h: block, command: block, env: map, boxed: number, folder: block,
       store(startup + 88, logged(handle(1)))
       store(startup + 96, (syscall(SAME_HANDLE, handle(1), handle(2), 0, 0, 0, 0) & 0xffffffff) != 0 ? load(startup + 88) : logged(handle(2)))
     }
-    const flags = (tty || ours && !bare ? 0x80000 : 0x8080000) | (vars == 0 ? 0 : 0x400)
+    const flags = (tty || ours && !bare ? 0x80000 : near ? 0x80200 : 0x8080000) | (vars == 0 ? 0 : 0x400)
     const image = parts > 0 ? 0 : app
     const made = token == 0 ? syscall(CREATE_PROCESS, image, line, 0, 0, tty ? 0 : 1, flags, vars, place, startup, cell + 128) : syscall(CREATE_PROCESS_AS, token, image, line, 0, 0, tty ? 0 : 1, flags, vars, place, startup, cell + 128)
     ok = (made & 0xffffffff) != 0
@@ -1816,6 +1845,14 @@ function start(h: block, command: block, env: map, boxed: number, folder: block,
     return rt_heap.freed(h, process, failed)
   }
   return process
+}
+
+function beside(h: block, parts: number): bool {
+  if (rt_screen.taken(h)) {
+    return false
+  }
+  const input = syscall(GET_CONSOLE_CP, 0, 0, 0, 0, 0, 0) & 0xffffffff
+  return input != 0 && (parts > 0 || input == 65001 && (syscall(GET_CONSOLE_OUTPUT_CP, 0, 0, 0, 0, 0, 0) & 0xffffffff) == 65001)
 }
 
 const NT_CREATE_FILE = 99
@@ -2016,8 +2053,15 @@ function spelled(h: block, command: block, parts: number, folder: block): int {
   return rt_heap.freed(h, bytes, wide)
 }
 
+function overlong(units: number, size: number): bool {
+  return units - 1 > CMD_LINE - ORDER_AROUND - size
+}
+
 function order(h: block, command: block, units: number): int {
-  const head = literal("\"set \"QUICKSILVER_COMMAND=\" & ")
+  return quoted(h, literal("\"set \"QUICKSILVER_COMMAND=\" & "), command, units)
+}
+
+function quoted(h: block, head: text, command: block, units: number): int {
   const given = rt_heap.alloc(h, 2 * units + 2 * load(head + layout.LENGTH) + 16)
   const at = rt_args.piece(given, 0, head)
   syscall(MULTI_BYTE_TO_WIDE_CHAR, 65001, 8, command, -1, given + at, units)
@@ -2674,29 +2718,29 @@ function lstat(h: block, path: block): int {
 }
 
 function stated(h: block, fd: handle): int {
-  const info = stackBytes(56)
-  if ((syscall(GET_FILE_INFORMATION, fd, info, 0, 0, 0, 0) & 0xffffffff) == 0) {
+  const state = stackBytes(16)
+  const volume = stackBytes(24)
+  const info = stackBytes(104)
+  if (!queried(syscall(rt_ospath.QUERY_VOLUME, fd, state, volume, 24, 1, 0)) || !queried(syscall(rt_ospath.ASK, fd, state, info, 104, 18, 0))) {
     return -13
   }
-  const marks = load(info) & 0xffffffff
-  const size = (load(info + 32) & 0xffffffff) << 32 | load(info + 36) & 0xffffffff
-  const written = (load(info + 20) - 116444736000000000) * 100
-  const packed = rt_fileops.known(h, (marks & 0x400) != 0 ? 10 : (marks & 0x10) != 0 ? 4 : 8, size, written)
+  const marks = load(info + 32) & 0xffffffff
+  const written = (load(info + 16) - 116444736000000000) * 100
+  const packed = rt_fileops.known(h, (marks & 0x400) != 0 ? 10 : (marks & 0x10) != 0 ? 4 : 8, load(info + 48), written)
   rt_fileops.put(packed, 17, (marks & 1) != 0 ? 0x124 : 0x1b6)
-  rt_fileops.put(packed, 25, (load(info + 12) - 116444736000000000) * 100)
-  rt_fileops.put(packed, 41, (load(info + 4) - 116444736000000000) * 100)
-  rt_fileops.put(packed, 49, load(info + 28) & 0xffffffff)
-  rt_fileops.put(packed, 57, (load(info + 44) & 0xffffffff) << 32 | load(info + 48) & 0xffffffff)
-  rt_fileops.put(packed, 65, load(info + 40) & 0xffffffff)
-  store(info + 24, 0)
-  syscall(HANDLE_FACTS, fd, 0, info, 40, 0, 0)
+  rt_fileops.put(packed, 25, (load(info + 8) - 116444736000000000) * 100)
   rt_fileops.put(packed, 33, load(info + 24) == 0 ? written : (load(info + 24) - 116444736000000000) * 100)
-  store(info, 0)
-  syscall(HANDLE_FACTS, fd, 1, info, 24, 0, 0)
-  return rt_fileops.put(packed, 81, load(info) >> 9)
+  rt_fileops.put(packed, 41, (load(info) - 116444736000000000) * 100)
+  rt_fileops.put(packed, 49, load(volume + 8) & 0xffffffff)
+  rt_fileops.put(packed, 57, load(info + 64))
+  rt_fileops.put(packed, 65, load(info + 56) & 0xffffffff)
+  return rt_fileops.put(packed, 81, load(info + 40) >> 9)
 }
 
-const HANDLE_FACTS = 85
+function queried(status: int): bool {
+  const code = status & 0xffffffff
+  return code == 0 || code == 0x80000005
+}
 
 function truncate(h: block, path: block, size: number): int {
   const name = pathName(h, path)
@@ -2987,28 +3031,32 @@ function privateDir(h: block, path: block): int {
   const marks = (syscall(GET_FILE_INFORMATION, fd, info, 0, 0, 0, 0) & 0xffffffff) == 0 ? 0xffffffff : load(info) & 0xffffffff
   let done = marks == 0xffffffff ? -13 : (marks & 0x400) != 0 ? -40 : (marks & 0x10) == 0 ? -20 : 0
   if (done == 0 && !rt_ospath.listless(h, fd) && rt_winstore.private(h, fd) != fd) {
-    done = !rt_winstore.ownedBy(h, fd, owner) ? -1 : both < 0 ? both : (syscall(rt_ospath.WRITE_ACL, fd, 4, guard, 0, 0, 0) & 0xffffffff) >= 0x80000000 ? -13 : 0
+    done = !rt_winstore.ownedBy(h, fd, owner) ? (rt_winstore.claimable(h, fd, owner) ? claimed(h, fd, name, guard) : -1) : both < 0 ? both : (syscall(rt_ospath.WRITE_ACL, fd, 4, guard, 0, 0, 0) & 0xffffffff) >= 0x80000000 ? -13 : 0
   }
   close(fd)
   return done
+}
+
+function claimed(h: block, held: handle, name: block, guard: block): int {
+  const fd = moved(syscall(CREATE_WIDE_FILE, name, 0xe0000, 7, 0, 3, 0x2200000, 0))
+  if (fd < 0) {
+    return fd
+  }
+  const done = (syscall(rt_ospath.WRITE_ACL, fd, 5, guard, 0, 0, 0) & 0xffffffff) >= 0x80000000 ? -13 : 0
+  close(fd)
+  return done != 0 || rt_winstore.private(h, held) == held ? done : -1
 }
 
 function entry(path: block, state: block): int {
   const found = state + 16
   if (load(state) == 0) {
     const length = rt_bytes.strlen(path)
-    let name = state + 1536
-    if (length + 2 >= 248) {
-      const pattern = rt_heap.scratch(heap(), length + 8)
-      rt_bytes.copy(pattern, path, length)
-      store(pattern + length, 0x2a5c)
-      name = pathName(heap(), pattern)
-      if (name == 0) { return -2 }
-    } else {
-      const units = syscall(MULTI_BYTE_TO_WIDE_CHAR, 65001, 8, path, -1, name, 3324) & 0xffffffff
-      if (units < 2) { return -2 }
-      store(name + units * 2 - 2, 0x2a005c)
-    }
+    if (length == 0) { return -2 }
+    const pattern = rt_heap.scratch(heap(), length + 8)
+    rt_bytes.copy(pattern, path, length)
+    store(pattern + length, 0x2a5c)
+    const name = pathName(heap(), pattern)
+    if (name == 0) { return -2 }
     const search = syscall(FIND_FIRST_FILE, name, 1, found, 0, 0, 2)
     if (search == -1) {
       const error = syscall(GET_LAST_ERROR, 0, 0, 0, 0, 0, 0) & 0xffffffff
@@ -4075,12 +4123,12 @@ function lockRange(h: block, path: block, at: int, size: number, exclusive: int)
   store(span + 16, at)
   store(span + 24, 0)
   const held = syscall(LOCK_FILE_EX, fd, exclusive != 0 ? 3 : 1, 0, size & 0xffffffff, size >> 32, span) & 0xffffffff
-  const why = held != 0 ? 0 : linux(syscall(GET_LAST_ERROR, 0, 0, 0, 0, 0, 0) & 0xffffffff)
   if (held != 0) {
     return fd
   }
+  const why = syscall(GET_LAST_ERROR, 0, 0, 0, 0, 0, 0) & 0xffffffff
   close(fd)
-  return why == -32 || why == -33 ? -11 : why
+  return why == 32 || why == 33 ? -11 : linux(why)
 }
 
 function openPlace(h: block, path: block): int {
@@ -4239,6 +4287,9 @@ function detach(h: block, command: block, env: map, parts: number, folder: block
   const size = syscall(GET_SYSTEM_DIRECTORY, app, 240, 0, 0, 0, 0) & 0xffffffff
   if (size == 0 || size >= 240) {
     return size == 0 ? failure() : -206
+  }
+  if (parts == 0 && overlong(units, size)) {
+    return -206
   }
   const given = parts > 0 ? 0 : order(h, command, units)
   const temp = env == 0 ? 0 : variable(h, literal("TEMP"))
@@ -4649,4 +4700,54 @@ function reaped(data: block) {
     syscall(WAIT, load(query + 96), 0xffffffff, 0, 0, 0, 0)
     reapLookup(heap)
   }
+}
+
+function readIssue(status: int): int {
+  switch (status) {
+    case -64: return -10054
+    case -1236: return -10053
+    case -121: return -10060
+  }
+  return status
+}
+
+function arrives(h: block, read: block, until: number): bool {
+  while (load(read) == READ_PENDING) {
+    if (steady(h) > until) return false
+  }
+  return true
+}
+
+function readEvent(): int {
+  const event = syscall(CREATE_EVENT, 0, 1, 0, 0, 0, 0)
+  const facts = stackBytes(48)
+  syscall(PROCESS_FACT, -1, 0, facts, 48, 0, 0)
+  const processors = load(facts + 16)
+  return event == 0 || (processors & (processors - 1)) != 0 ? event : event | READ_ALONE
+}
+
+function netFirst(h: block, fd: handle, ptr: block, size: number, limit: number, found: slot): int {
+  if (limit < SHORT_PAUSE_MS || named(fd) != 0 || load(h + rt_heap.CREW) != 0 || limit > rt_network.LOOKS_MS && !rt_handles.local(found)) {
+    return netRead(h, fd, ptr, size, 0)
+  }
+  let kept = load(h + READ_EVENT)
+  if (kept == 0) {
+    kept = readEvent()
+    if (kept == 0) return netRead(h, fd, ptr, size, 0)
+    store(h + READ_EVENT, kept)
+  }
+  const event = kept & -4
+  const read = stackBytes(40)
+  store(read + 24, event)
+  if ((syscall(READ_FILE, fd, ptr, size, 0, read, 0) & 0xffffffff) != 0) return load(read + 8)
+  const status = failure()
+  if (status != IO_PENDING) return readIssue(status)
+  const wait = rt_job.slice(h, limit)
+  const until = steady(h) + READ_LOOK
+  const waited = (kept & 3) == READ_SOON && wait > 0 && arrives(h, read, until) ? 0 : syscall(WAIT, event, wait, 0, 0, 0, 0) & 0xffffffff
+  store(h + READ_EVENT, (kept & -2) | (waited == 0 && steady(h) <= until ? READ_SOON : 0))
+  if (waited != 0) syscall(CANCEL_IO, fd, read, 0, 0, 0, 0)
+  if ((syscall(OVERLAPPED_RESULT, fd, read, read + 32, 1, 0, 0) & 0xffffffff) != 0) return load(read + 32) & 0xffffffff
+  const issue = failure()
+  return waited == 258 && issue == NAMED_ABORTED ? -110 : readIssue(issue)
 }

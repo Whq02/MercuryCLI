@@ -304,7 +304,7 @@ function listed<T>(xs: T[]): string {
 }
 
 function unshift<T>(mut xs: T[], x: T): int {
-  xs = [x, ...xs]
+  xs = [...xs.slice(0, 0), x, ...xs.slice(0)]
   return xs.length
 }
 
@@ -324,6 +324,10 @@ function splice<T>(mut xs: T[], start: int, count: int): T[] {
 
 function cut<T>(mut xs: T[], start: int): T[] {
   return splice(xs, start, xs.length)
+}
+
+function shorten<T>(mut xs: T[], length: int) {
+  xs = xs.slice(0, length)
 }
 
 function spliced<T>(mut xs: T[], start: int, count: int, x: T): T[] {
@@ -364,6 +368,10 @@ function localeCompare(a: string, b: string): int {
     }
     i += 1
     j += 1
+    while (i < a.length && j < b.length && a.charCodeAt(i) == b.charCodeAt(j)) {
+      i += 1
+      j += 1
+    }
   }
   if (i < a.length || j < b.length) {
     return i < a.length ? 1 : -1
@@ -498,17 +506,21 @@ function standing(path: string): string | null uses files fails files.Denied {
   }
 }
 
-type Lines = { path: string, inode: int, size: int, at: int, rest: string[], rows: string[], row: int, done: bool }
+type Lines = { path: string, inode: int, size: int, at: int, piece: string, begin: int, last: bool, rest: string[], rows: string[], row: int, done: bool }
 
 const PIECE = 262144
+const BATCH = 16384
 
 function lines(path: string): Lines {
-  return { path, inode: 0, size: 0, at: 0, rest: [], rows: [], row: 0, done: false }
+  return { path, inode: 0, size: 0, at: 0, piece: "", begin: 0, last: false, rest: [], rows: [], row: 0, done: false }
 }
 
 function next(mut it: Lines): string | null uses files fails files.NotFound | files.Denied {
   while (it.row == it.rows.length && !it.done) {
-    filled(it)
+    if (it.begin == it.piece.length && !it.last) {
+      filled(it)
+    }
+    batch(it)
   }
   if (it.row == it.rows.length) {
     return null
@@ -526,25 +538,37 @@ function filled(mut it: Lines) uses files fails files.NotFound | files.Denied {
     fail files.NotFound { path: it.path }
   }
   const left = it.size - it.at
-  const piece = files.part(it.path, it.at, it.size > 0 && left < PIECE ? left : PIECE)
-  it.at += piece.length
   it.row = 0
   it.rows = []
-  it.done = piece == "" || it.at == it.size
-  if (it.done) {
-    it.rest.push(piece)
-    it.rows = it.rest.join("").split("\n")
-    if (it.rows[it.rows.length - 1] == "") {
-      it.rows.pop()
+  it.piece = ""
+  it.begin = 0
+  it.piece = files.part(it.path, it.at, it.size > 0 && left < PIECE ? left : PIECE)
+  it.at += it.piece.length
+  it.last = it.piece == "" || it.at == it.size
+}
+
+function batch(mut it: Lines) {
+  const end = it.begin + BATCH
+  const part = end < it.piece.length ? it.piece.slice(it.begin, end) : it.piece.slice(it.begin)
+  it.begin += part.length
+  it.row = 0
+  it.rows = []
+  it.rows = part.split("\n")
+  const tail = it.rows.pop() ?? ""
+  if (it.rows.length > 0 && it.rest.length > 0) {
+    it.rest.push(it.rows[0])
+    it.rows[0] = it.rest.join("")
+    it.rest = []
+  }
+  if (tail != "") {
+    it.rest.push(tail)
+  }
+  if (it.last && it.begin == it.piece.length) {
+    const ending = it.rest.join("")
+    if (ending != "") {
+      it.rows.push(ending)
     }
-    return
+    it.rest = []
+    it.done = true
   }
-  const cut = piece.lastIndexOf("\n")
-  if (cut < 0) {
-    it.rest.push(piece)
-    return
-  }
-  it.rest.push(piece.slice(0, cut))
-  it.rows = it.rest.join("").split("\n")
-  it.rest = [piece.slice(cut + 1)]
 }

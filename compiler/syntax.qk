@@ -63,6 +63,8 @@ function built(name: string): string {
 }
 
 function wanted(t: schema.Tree, word: int): string {
+  const habit = habitual(t)
+  if (habit != "") { return habit }
   const here = text(t)
   const before = t.cursor > 0 ? at(t, t.cursor - 1) : ""
   if (word == lex.MAP && before == "new" && kind(t) == tokenkind.ID) {
@@ -89,14 +91,120 @@ function wanted(t: schema.Tree, word: int): string {
   return ""
 }
 
+function operand(t: schema.Tree, index: int, instead: string): string {
+  if (index < 0) { return instead }
+  const which = (t.tokens[index] >> 24) & 7
+  const next = at(t, index + 1)
+  const part = next == "[" || next == "." || next == "(" || index > 0 && at(t, index - 1) == "."
+  return !part && (which == tokenkind.ID || which == tokenkind.NUMBER) ? at(t, index) : instead
+}
+
+function worded(t: schema.Tree, index: int): bool {
+  const code = t.tokens[index] & 16777215
+  return ((t.tokens[index] >> 24) & 7) == tokenkind.ID && (code < lex.IF || code > lex.FUNCTION)
+}
+
+function counted(t: schema.Tree): string {
+  let from = t.cursor - 1
+  if (from < 0 || fresh(t)) { return "" }
+  while (true) {
+    if (at(t, from) == "]") {
+      let depth = 1
+      while (depth > 0 && from > 0) {
+        from -= 1
+        depth += at(t, from) == "]" ? 1 : at(t, from) == "[" ? -1 : 0
+      }
+      if (depth > 0 || from == 0) { return "" }
+      from -= 1
+    } else if (!worded(t, from)) {
+      return ""
+    } else if (from >= 2 && at(t, from - 1) == ".") {
+      from -= 2
+    } else {
+      break
+    }
+  }
+  const text = t.files[t.file].text
+  const begin = ((t.tokens[from] >> 24) >> 3) - t.starts[t.file]
+  let end = ((t.tokens[t.cursor] >> 24) >> 3) - t.starts[t.file]
+  while (end > begin && text.charCodeAt(end - 1) == 32) { end -= 1 }
+  return text.slice(begin, end)
+}
+
+function prefixed(t: schema.Tree): bool {
+  if (t.cursor == 0 || fresh(t)) { return true }
+  const before = at(t, t.cursor - 1)
+  return before != "]" && before != ")" && !worded(t, t.cursor - 1) && ((t.tokens[t.cursor - 1] >> 24) & 7) != tokenkind.NUMBER
+}
+
+function arrowed(t: schema.Tree): bool {
+  let from = t.cursor - 1
+  if (from < 1 || at(t, from) != ")") { return from >= 1 && at(t, from - 1) == "async" }
+  let depth = 0
+  while (from > 0) {
+    if (at(t, from) == ")") {
+      depth += 1
+    } else if (at(t, from) == "(") {
+      depth -= 1
+    }
+    if (depth == 0) { break }
+    from -= 1
+  }
+  return from > 0 && at(t, from - 1) == "async"
+}
+
+function within(t: schema.Tree): string {
+  let depth = 0
+  let i = t.cursor - 1
+  while (i >= 0) {
+    const word = at(t, i)
+    if (word == ")" || word == "]" || word == "}") {
+      depth += 1
+    } else if (word == "(" || word == "[" || word == "{") {
+      if (depth == 0) { return word }
+      depth -= 1
+    }
+    i -= 1
+  }
+  return ""
+}
+
+function habitual(t: schema.Tree): string {
+  const here = text(t)
+  const before = t.cursor > 0 ? at(t, t.cursor - 1) : ""
+  const prior = t.cursor > 1 ? at(t, t.cursor - 2) : ""
+  if ((here == ">" || here == ">=") && before == ">>" && (t.tokens[t.cursor] >> 24) >> 3 == ((t.tokens[t.cursor - 1] >> 24) >> 3) + 2) {
+    const x = operand(t, t.cursor - 2, "x")
+    const n = operand(t, t.cursor + 1, "n")
+    return `write ${here == ">=" ? `${x} = ` : ""}(${x} & 0xffffffff) >> ${n} for 32 bits: there is no >>>`
+  }
+  if (here == "&" && (at(t, t.cursor + 1) == "{" || prior == ":")) {
+    return "write every field in one type, as in type B = { a: int, b: int }: there is no & between types"
+  }
+  if (here == "extends") {
+    return prior == "<" || prior == "," ? `leave out extends: a type parameter takes every type, and a parameter whose fields are read names its type, as in (x: ${at(t, t.cursor + 1)})` : "write every field in one type: there is no extends"
+  }
+  if (here == "=>" && arrowed(t) || before == "async" && kind(t) == tokenkind.ID && at(t, t.cursor + 1) == "=>") {
+    return "leave out async: any function may wait, and there is no async"
+  }
+  if (here == "(" && t.cursor > 1 && (prior == "{" || prior == ",") && ((t.tokens[t.cursor - 1] >> 24) & 7) == tokenkind.ID && within(t) == "{") {
+    return `write ${before}: (x: int) => …, a field that holds a function: a record has no methods`
+  }
+  return ""
+}
+
 function stray(t: schema.Tree): string {
   const here = text(t)
   if (here == "!" && t.cursor > 0 && kind(t) == tokenkind.PUNCT) {
     return "remove the !: test the value != null first, or put ?? and a fallback after it"
   }
-  if ((here == "++" || here == "--") && ((t.tokens[t.cursor + 1] >> 24) & 7) == tokenkind.ID) {
-    return `write ${at(t, t.cursor + 1)} ${here == "++" ? "+=" : "-="} 1 on its own line`
+  if (here == "++" || here == "--") {
+    const held = counted(t)
+    const named = held != "" ? held : prefixed(t) && ((t.tokens[t.cursor + 1] >> 24) & 7) == tokenkind.ID ? at(t, t.cursor + 1) : ""
+    if (named != "") { return `write ${named} ${here == "++" ? "+=" : "-="} 1 on its own line` }
   }
+  const habit = habitual(t)
+  if (habit != "") { return habit }
   if (here == "instanceof" && at(t, t.cursor + 1) == "Error") {
     return "read the fields of the failure, as in e.message for a failure that has a message, or write ${e} for its text: a catch names the failures that reach it, and there is no instanceof"
   }
@@ -120,7 +228,8 @@ function name(mut t: schema.Tree): int {
   const word = (t.tokens[at] & 16777215)
   if (((t.tokens[at] >> 24) & 7) != tokenkind.ID || word >= lex.IF && word <= lex.FUNCTION) {
     const keyed = ((t.tokens[at] >> 24) & 7) == tokenkind.NUMBER && (t.tokens[at + 1] & 16777215) == lex.COLON
-    diag.bad(t, at, ((t.tokens[at] >> 24) & 7) == tokenkind.ID ? `rename ${text(t)}: it is a keyword` : keyed ? `write the key as a string, "${text(t)}", or fill a Map<int, V> with .set(key, value)` : `write a name instead of ${seen(t)}`)
+    const made = text(t) == "*" && at > 0 && t.words[(t.tokens[at - 1] & 16777215)] == "function"
+    diag.bad(t, at, made ? "give the items back in a list, as in function f(): int[]: there are no generators" : ((t.tokens[at] >> 24) & 7) == tokenkind.ID ? `rename ${text(t)}: it is a keyword` : keyed ? `write the key as a string, "${text(t)}", or fill a Map<int, V> with .set(key, value)` : `write a name instead of ${seen(t)}`)
     return take(t)
   }
   advance(t, 1)

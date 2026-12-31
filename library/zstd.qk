@@ -217,6 +217,9 @@ function frame(mut s: State) fails BadData {
       s.at += kind == 0 ? length : 1
     }
   }
+  if (head.size >= 0 && s.made - s.start != head.size) {
+    fail BadData { at: s.at }
+  }
   s.at += head.summed ? 4 : 0
 }
 

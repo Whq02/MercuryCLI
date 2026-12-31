@@ -95,7 +95,7 @@ If `mise` or `nix` installed Mercury, `mercury update` changes nothing and tells
 - `mercury update --status` shows the versions on this computer.
 - `mercury update --rollback` goes back to the version before the last update.
 
-When a new release is out, the home screen and the chat show `v2.0.5 available` with the command `mercury update`. To hide that notice, set the environment variable `MERCURY_UPDATE_NOTICE` to `0`.
+When a new release is out, the home screen and the chat show `v2.0.6 available` with the command `mercury update`. To hide that notice, set the environment variable `MERCURY_UPDATE_NOTICE` to `0`.
 
 When you run `mercury update`, each open chat continues in the new version, with its crewmates, its windows and your phone. A chat at work moves between two of its steps, and each crewmate follows at its own next step. A long reply, a long command and a background command end in the version before. On Windows, a chat that started a background command stays in its version until that command ends.
 

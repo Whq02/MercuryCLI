@@ -1,4 +1,4 @@
-const DOORS = " files.read files.write files.catalog files.target files.image files.writeProgram screen.print screen.error clock.ticks clock.allocated "
+const DOORS = " files.read files.write files.catalog files.target files.image files.build files.kept files.keep files.writeProgram screen.print screen.error clock.ticks clock.allocated "
 
 const METHODS = "get, set, push, pop, keys, charCodeAt, slice, startsWith, endsWith, indexOf, split, join, has and delete, with .length and .size"
 
@@ -165,7 +165,7 @@ function general(code: int): string {
     case 33:
     case 36: return "this file declares no such name"
     case 34: return `Core's methods are ${METHODS}`
-    case 35: return "Core reaches only String.fromCharCode, String(x), parseInt, files.read, files.write, files.catalog, files.target, files.image, files.writeProgram, screen.print, screen.error, clock.ticks and clock.allocated"
+    case 35: return "Core reaches only String.fromCharCode, String(x), parseInt, files.read, files.write, files.catalog, files.target, files.image, files.build, files.kept, files.keep, files.writeProgram, screen.print, screen.error, clock.ticks and clock.allocated"
     case 37: return "end the template's ${ with } right after one expression, and build anything else with +"
     case 38: return "Core's slice takes two arguments; get, push, charCodeAt, startsWith, endsWith, indexOf, split, join, has and delete take one; set takes two; pop and keys none"
     case 40: return "write a shorter path: Core changes a value through 31 fields and indexes at most"

@@ -70,9 +70,11 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, fo
   const fn = t.nodes[id].ref
   const kids = t.nodes[id].kids
   if (fn >= 0) {
+    if (t.target.system == "efi") { efiImage.library(t, p, id) }
     if (emitbuiltin.jsonFile(t, b, p, id)) { return }
     const parameters = t.nodes[t.nodes[fn].kids[0]].kids
     const written = ((t.nodes[id].m & 16) != 0)
+    const mark = p.passing.length
     if (parts(t, parameters, kids)) {
       lend(t, b, p, id, parameters, written, form)
     } else {
@@ -89,6 +91,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, fo
       ilist.call(p, replace ? "rt_strings." + t.nodes[fn].text : name + form, kids.length - 1)
       check(t, p, fn, p.handler)
     }
+    holds.passed(p, mark)
     return
   }
   const target = t.nodes[id].target
@@ -143,7 +146,7 @@ function given(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, ar
 
 function parts(t: schema.Tree, parameters: int[], kids: int[]): bool {
   for (let i = 1; i < kids.length; i += 1) {
-    if (t.nodes[parameters[i - 1]].tag == tag.MUT_PARAM && (t.nodes[kids[i]].tag != tag.NAME || rowviews.mode(t, parameters[i - 1]) == rowviews.LAID || rowviews.laid(t, kids[i]))) {
+    if (t.nodes[parameters[i - 1]].tag == tag.MUT_PARAM && (t.nodes[kids[i]].tag != tag.NAME || t.live.has(kids[i]) || rowviews.mode(t, parameters[i - 1]) == rowviews.LAID || rowviews.laid(t, kids[i]))) {
       return true
     }
   }
@@ -214,7 +217,7 @@ function lend(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, par
     owners.push(-1)
     if (t.nodes[parameters[i - 1]].tag != tag.MUT_PARAM) { continue }
     if (t.live.has(kids[i])) {
-      loans.lend(t, b, p, kids[i], homes[i], live)
+      loans.lend(t, b, p, kids[i], homes[i], live, false, loans.told(t, t.nodes[id].ref, kids[i]), loans.required(t, t.nodes[parameters[i - 1]].ty), t.gone.has(parameters[i - 1]))
     } else if (t.nodes[kids[i]].tag != tag.NAME) {
       const holder = flat.start(t, t.nodes[kids[i]].kids[0])
       emitwrite.mutable(t, b, p, flat.item(t, holder) ? t.nodes[holder].kids[0] : holder, homes[i])
@@ -244,7 +247,7 @@ function lend(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, par
       ilist.save(p, lift + flat.PLACE)
       owners[i] = lift
       lifted.push(i)
-    } else if (counted && !t.freed.has(parameters[i - 1]) && !(laid && steady(t, b, kids[i]))) {
+    } else if (counted && !t.still.has(kids[i]) && !t.freed.has(parameters[i - 1]) && !(laid && steady(t, b, kids[i]))) {
       ilist.load(p, owners[i])
       holds.held(t, p, typekey.STRING)
       kept += 1

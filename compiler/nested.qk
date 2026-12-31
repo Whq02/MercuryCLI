@@ -137,7 +137,7 @@ function lift(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int)
   let g: Group = { locals: new Map(), helpers: new Map(), captures: new Map(), writes: new Map(), edges: [] }
   for (let i = 0; i < s.top; i += 1) {
     const decl = t.chain[i * 2 + 1]
-    if (t.nodes[decl].tag != tag.MEMORY) { g.locals.set(t.chain[i * 2], decl) }
+    if (decl >= 0 && t.nodes[decl].tag != tag.MEMORY) { g.locals.set(t.chain[i * 2], decl) }
   }
   let functions: int[] = []
   let items: int[] = []
@@ -195,6 +195,7 @@ function lift(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int)
       for (const decl of held) {
         const kind = t.nodes[decl].tag
         const share = kind == tag.LET_DECL || kind == tag.CONST_DECL || kind == tag.FOR_OF || kind == tag.MUT_PARAM || kind == tag.PARAM && (g.writes.has(decl) || t.shared.size > 0 && t.shared.has(t.nodes[decl].tok))
+        if (share && kind == tag.PARAM) { t.replaced.set(decl, true) }
         const param = ast.add(t, share ? tag.MUT_PARAM : tag.PARAM, alias(decl), t.nodes[fn].tok, [-1])
         t.nodes[param].ref = decl
         t.nodes[params].kids.push(param)

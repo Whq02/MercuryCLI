@@ -2,7 +2,8 @@ type Walk = { h: int, back: int, entry: int, end: int, line: int[] }
 type Step = { phi: int, by: int, wide: int, early: int }
 type Turn = { now: Map<int, int>, far: Map<int, int>, made: int[], spots: int[], block: int, door: int, arm: bool }
 
-const TURNS = 4
+const SHIFT = 2
+const TURNS = 1 << SHIFT
 const MOST = 16
 const BLOCKS = 6
 const REACH = 4096
@@ -165,7 +166,9 @@ function middle(mut g: graph.Graph, w: Walk, step: Step, bound: int, test: int):
 
 function open(mut g: graph.Graph, h: int, arm: bool): bool {
   const w = walked(g, h)
-  if (w.line.length == 0 || weight(g, w) > MOST) { return false }
+  if (w.line.length == 0) { return false }
+  const cost = weight(g, w)
+  if (cost > MOST) { return false }
   for (let id = g.first[w.entry]; id >= 0; id = g.next[id]) {
     if (g.op[id] == graph.LANES) { return false }
   }
@@ -186,17 +189,28 @@ function open(mut g: graph.Graph, h: int, arm: bool): bool {
     bound = middle(g, w, step, bound, test)
     if (bound < 0) { return false }
   }
+  const fixed = bound < 0 || g.op[bound] == graph.CONST
+  const limit = bound < 0 ? g.m[last] : fixed ? g.n[bound] : 0
+  const certain = test == graph.NE
+  if (certain) {
+    const first = g.pool[g.x[step.phi] + 1 - w.back]
+    if (!arm || !fixed || cost < 4 || g.op[first] != graph.CONST) { return false }
+    const start = g.n[first]
+    if (step.by == 1 && start < limit && limit - start > TURNS * unroll.TURNS) {
+      test = graph.LT
+    } else if (step.by == -1 && start > limit && start - limit > TURNS * unroll.TURNS) {
+      test = graph.GT
+    } else { return false }
+  }
   const up = test == graph.LT || test == graph.LE
   if (!up && test != graph.GT && test != graph.GE || step.wide < 0 && (step.by == 0 || step.by > 0 != up || step.by * TURNS >= REACH || step.by * TURNS <= 0 - REACH) || step.wide >= 0 && !up) { return false }
   const count = TURNS - 1 + step.early
-  const fixed = bound < 0 || g.op[bound] == graph.CONST
-  const limit = bound < 0 ? g.m[last] : fixed ? g.n[bound] : 0
   if (step.wide < 0 && fixed && (limit > 1 << 62 || limit < 0 - (1 << 62))) { return false }
-  build(g, w, step, test, bound, fixed, limit, count, arm)
+  build(g, w, step, test, bound, fixed, limit, count, arm, certain)
   return true
 }
 
-function build(mut g: graph.Graph, w: Walk, step: Step, test: int, bound: int, fixed: bool, limit: int, count: int, arm: bool) {
+function build(mut g: graph.Graph, w: Walk, step: Step, test: int, bound: int, fixed: bool, limit: int, count: int, arm: bool, certain: bool) {
   const entry = w.entry
   const h = w.h
   const from = 1 - w.back
@@ -222,7 +236,7 @@ function build(mut g: graph.Graph, w: Walk, step: Step, test: int, bound: int, f
     lim = put(g, at, graph.SUB, edge, all, 0, 0)
   }
   if (!fixed || step.wide >= 0) { at = asked(g, at, lim, edge, step.wide >= 0 || step.by > 0 ? graph.LT : graph.GT, doors) }
-  at = asked(g, at, g.pool[g.x[step.phi] + from], lim, test, doors)
+  if (!certain) { at = asked(g, at, g.pool[g.x[step.phi] + from], lim, test, doors) }
   const f = graph.block(g)
   const again = graph.block(g)
   const out = graph.block(g)
@@ -268,6 +282,10 @@ function build(mut g: graph.Graph, w: Walk, step: Step, test: int, bound: int, f
     graph.put(g, door, graph.JUMP, graph.VOID, -1, -1, 0, 0)
   }
   for (let i = 0; i < phis.length; i += 1) {
+    if (certain) {
+      g.pool[g.x[phis[i]] + from] = ends[i]
+      continue
+    }
     const phi = graph.put(g, meet, graph.PHI, g.ty[phis[i]], -1, -1, g.n[phis[i]], g.at[phis[i]])
     const first = g.pool[g.x[phis[i]] + from]
     g.x[phi] = g.pool.length
@@ -321,11 +339,26 @@ function gather(g: graph.Graph, w: Walk, mut fixed: Map<int, bool>) {
   }
 }
 
+function repeated(g: graph.Graph, w: Walk, id: int): int {
+  if (g.f[id] != 0 || g.b[id] < 0 || g.ty[id] != graph.INT) { return -1 }
+  const swap = g.op[id] == graph.ADD && still(g, g.a[id], w.h)
+  const phi = swap ? g.b[id] : g.a[id]
+  if (g.op[phi] != graph.PHI || g.home[phi] != w.h || g.pool[g.x[phi] + w.back] != id || !still(g, swap ? g.a[id] : g.b[id], w.h)) { return -1 }
+  for (const b of w.line) {
+    for (let by = g.first[b]; by >= 0; by = g.next[by]) {
+      if (by != id && by != phi && (fuse.named(g, phi, by) != 0 || fuse.named(g, id, by) != 0)) { return -1 }
+    }
+  }
+  return phi
+}
+
 function copied(mut g: graph.Graph, w: Walk, mut t: Turn, phis: int[], mut start: Map<int, int>, fixed: Map<int, bool>, turn: int) {
   for (const b of w.line) {
     for (let id = g.first[b]; id >= 0; id = g.next[id]) {
       const op = g.op[id]
       if (op == graph.PHI || op == graph.JUMP || op == graph.BRANCH || cheap(op) && turn > 0 || fixed.has(id) && turn > 0) { continue }
+      const group = t.arm && (op == graph.ADD || op == graph.SUB) ? repeated(g, w, id) : -1
+      if (group >= 0 && turn > 0) { continue }
       const from = g.a[id] < 0 ? null : start.get(g.a[id])
       if (from != null && g.op[g.a[id]] == graph.PHI && g.pool[g.x[g.a[id]] + w.back] == id) {
         t.now.set(id, t.now[g.a[id]])
@@ -357,7 +390,8 @@ function copied(mut g: graph.Graph, w: Walk, mut t: Turn, phis: int[], mut start
       for (let i = 0; i < g.k[id]; i += 1) { args.push(real(g, t, g.pool[g.x[id] + i])) }
       const made = graph.node(g, op, g.ty[id], a, other, g.n[id], g.at[id])
       g.c[made] = third
-      g.f[made] = g.f[id]
+      g.f[made] = group >= 0 ? SHIFT << graph.BEND : g.f[id]
+      if (group >= 0 && group == g.b[id]) { fuse.swap(g, made) }
       g.m[made] = g.m[id]
       if (spot) { placed(g, t, id, made, start) }
       if (fixed.has(id) || cheap(op)) { graph.before(g, g.last[t.door], made) } else { graph.append(g, t.block, made) }

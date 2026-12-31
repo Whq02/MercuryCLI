@@ -52,7 +52,7 @@ if [ ! -x "$quick" ] || [ ! -d "$from" ]; then
     if [ -n "$home" ] && [ -x "$home/$d/quick" ] && [ -d "$home/$d/quick.src" ]; then
         quick=$home/$d/quick
         from=$home/$d/quick.src
-    elif command -v quick > /dev/null; then
+    elif command -v quick > /dev/null && quick --check compiler/*.qk > /dev/null 2>&1; then
         quick=quick
         from=compiler
     else

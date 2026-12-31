@@ -78,6 +78,7 @@ function change(mut g: graph.Graph, uses: int[], id: int) {
   if ((g.f[id] & graph.FIXED) != 0 || by < 0 || simplify.outside(g, id) || !whole(g, id) || digit(g.op[by]) < 0 || uses[by] != 1 || g.home[by] != g.home[id]) { return }
   if ((g.f[by] & (graph.NARROW | graph.HALF)) != 0) { return }
   const fixed = (g.f[by] & graph.FIXED) != 0
+  if (fixed && !select.wide(g.m[by])) { return }
   let load = g.a[by]
   let other = g.b[by]
   if (!fixed && g.op[by] != graph.SUB && !same(g, load, id)) {

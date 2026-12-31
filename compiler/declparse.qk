@@ -315,6 +315,9 @@ function typeDecl(mut t: schema.Tree): int {
   syntax.eat(t, lex.OR)
   let arms: int[] = []
   const nullable = alternatives(t, arms)
+  if (syntax.text(t) == "&") {
+    diag.bad(t, t.cursor, "write every field in one type, as in type B = { a: int, b: int }: there is no & between types")
+  }
   if (arms.length == 0) {
     diag.bad(t, at, `give ${syntax.at(t, at)} a type besides null`)
   }
@@ -409,6 +412,9 @@ function label(mut t: schema.Tree): int {
 function binding(mut t: schema.Tree, kind: int): int {
   const at = syntax.name(t)
   const annotation = syntax.eat(t, lex.COLON) ? typeName(t) : -1
+  if (t.error == "" && annotation >= 0 && syntax.text(t) == "&") {
+    diag.bad(t, t.cursor, "write every field in one type, as in type B = { a: int, b: int }: there is no & between types")
+  }
   if (t.error == "" && kind == tag.LET_DECL && annotation >= 0 && !syntax.sees(t, lex.ASSIGN)) {
     t.nodes[annotation].text = syntax.optional(t.nodes[annotation].text)
     return ast.word(t, kind, at, [annotation, ast.leaf(t, tag.NONE_LIT, "", at)])
@@ -426,6 +432,7 @@ function binding(mut t: schema.Tree, kind: int): int {
 
 function spell(mut t: schema.Tree): string {
   const start = t.cursor
+  const split = t.mended.length
   const spelling = plain(t)
   if (!syntax.sees(t, lex.OR)) {
     return spelling
@@ -434,6 +441,11 @@ function spell(mut t: schema.Tree): string {
   if ((next == lex.NULL || next == lex.NONE || syntax.at(t, t.cursor + 1) == "undefined") && (t.tokens[t.cursor + 2] & 16777215) != lex.OR) {
     syntax.advance(t, 2)
     return syntax.optional(spelling)
+  }
+  while (t.mended.length > split) {
+    t.tokens[t.mended[t.mended.length - 2]] = t.mended[t.mended.length - 1]
+    t.mended.pop()
+    t.mended.pop()
   }
   t.cursor = start
   let arms: int[] = []
@@ -489,6 +501,9 @@ function plain(mut t: schema.Tree): string {
   } else {
     const first = syntax.name(t)
     const word = syntax.at(t, first)
+    if (word == "keyof" && syntax.kind(t) == tokenkind.ID && !syntax.fresh(t) && (syntax.text(t) == "typeof" || syntax.text(t).charCodeAt(0) >= 65 && syntax.text(t).charCodeAt(0) <= 90)) {
+      diag.bad(t, first, "write the labels, as in key: \"a\" | \"b\": there is no keyof")
+    }
     spelling = word == "number" && t.floated.size > 0 && t.floated.has((t.tokens[first] >> 24)) ? syntax.FLOAT : word == "number" || word == "duration" ? syntax.INT : word == "boolean" ? syntax.BOOL : word == "unknown" || word == "any" ? "json.Value" : rtkinds.word(word) && rtkinds.runtime(t) ? syntax.INT : word
     if ((word == "Map" || word == "Record") && syntax.eat(t, lex.LT)) {
       const keyType = spell(t)

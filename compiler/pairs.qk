@@ -22,14 +22,62 @@ function declare(mut t: schema.Tree, fixed: bool): int {
   const value = exprparse.expr(t, 0)
   let items: int[] = []
   if (annotation < 0 && written(t, value)) {
+    if (defaulted(t, own)) { settled(t, value, open, items) }
     fill(t, value, reads, rest)
-  } else {
+  } else if (annotation >= 0 || !direct(t, own, open, value)) {
     items.push(rescue.wrap(t, ast.at(t, tag.CONST_DECL, `[${open}]`, open, [annotation, value])))
   }
   for (const item of own) {
     items.push(item)
   }
   return ast.at(t, tag.BLOCK, "", open, items)
+}
+
+function direct(mut t: schema.Tree, own: int[], open: int, value: int): bool {
+  if (t.error != "") { return false }
+  let root = value
+  while (t.nodes[root].tag == tag.MEMBER) {
+    root = t.nodes[root].kids[0]
+  }
+  if (t.nodes[root].tag != tag.NAME) { return false }
+  if (defaulted(t, own)) { return false }
+  for (const item of own) {
+    if (t.nodes[item].text == t.nodes[root].text) { return false }
+  }
+  for (const item of own) {
+    take(t, item, `[${open}]`, value)
+  }
+  return true
+}
+
+function take(mut t: schema.Tree, id: int, hidden: string, value: int) {
+  for (let i = 0; i < t.nodes[id].kids.length; i += 1) {
+    const kid = t.nodes[id].kids[i]
+    if (kid >= 0 && t.nodes[kid].tag == tag.NAME && t.nodes[kid].text == hidden) {
+      t.nodes[id].kids[i] = ast.copy(t, value)
+    } else if (kid >= 0) {
+      take(t, kid, hidden, value)
+    }
+  }
+}
+
+function defaulted(t: schema.Tree, own: int[]): bool {
+  for (const item of own) {
+    if (preset(t, item)) { return true }
+  }
+  return false
+}
+
+function settled(mut t: schema.Tree, value: int, open: int, mut items: int[]) {
+  for (let i = 0; i < t.nodes[value].kids.length; i += 1) {
+    const item = t.nodes[value].kids[i]
+    const kind = t.nodes[item].tag
+    if (kind == tag.INTEGER || kind == tag.FLOAT_LIT || kind == tag.STRING_LIT || kind == tag.BOOL_LIT || kind == tag.NONE_LIT) { continue }
+    if ((kind == tag.LIST_LIT || kind == tag.RECORD_LIT) && t.nodes[item].kids.length == 0) { continue }
+    const name = `[${open}:${i}]`
+    items.push(rescue.wrap(t, ast.at(t, tag.CONST_DECL, name, open, [-1, item])))
+    t.nodes[value].kids[i] = ast.leaf(t, tag.NAME, name, open)
+  }
 }
 
 function preset(t: schema.Tree, read: int): bool {

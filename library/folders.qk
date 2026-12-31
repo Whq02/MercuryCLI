@@ -1,19 +1,19 @@
 function make(path: string) uses files fails NotFound | Denied {
-  if (folder(path)) {
-    return
-  }
-  let end = path.length - 1
-  while (end > 0 && path[end] != "/" && path[end] != "\\") {
+  if (folder(path)) { return }
+  let ends = [path.length]
+  let end = path.length
+  while (end > 0) {
     end -= 1
+    while (end > 0 && path[end] != "/" && path[end] != "\\") { end -= 1 }
+    if (end == 0 || folder(path.slice(0, end))) { break }
+    ends.push(end)
   }
-  if (end > 0) {
-    make(path.slice(0, end))
-  }
-  try {
-    files.mkdir(path)
-  } catch (e: NotFound | Denied) {
-    if (!folder(path)) {
-      fail e
+  for (let i = ends.length - 1; i >= 0; i -= 1) {
+    const name = i == 0 ? path : path.slice(0, ends[i])
+    try {
+      files.mkdir(name)
+    } catch (e: NotFound | Denied) {
+      if (!folder(name)) { fail e }
     }
   }
 }
@@ -21,12 +21,33 @@ function make(path: string) uses files fails NotFound | Denied {
 function remove(path: string) uses files fails Denied {
   try {
     if (files.lstat(path).kind == "folder") {
+      let pending: [string, bool][] = []
       for (const entry of files.list(path)) {
-        remove(`${path}/${entry.name}`)
+        pending.push([`${path}/${entry.name}`, false])
+        removeChildren(pending)
       }
     }
     files.remove(path)
   } catch (e: NotFound) {
+  }
+}
+
+function removeChildren(mut pending: [string, bool][]) uses files fails Denied from folders {
+  while (pending.length > 0) {
+    const [name, visited] = pending[pending.length - 1]
+    pending.pop()
+    try {
+      if (!visited && files.lstat(name).kind == "folder") {
+        const entries = files.list(name)
+        pending.push([name, true])
+        for (let i = entries.length - 1; i >= 0; i -= 1) {
+          pending.push([`${name}/${entries[i].name}`, false])
+        }
+      } else {
+        files.remove(name)
+      }
+    } catch (e: NotFound) {
+    }
   }
 }
 

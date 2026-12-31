@@ -17,6 +17,9 @@ function normalize(system: Style, text: string): string {
 
 function join(system: Style, base: string, tail: string): string {
   const win = system == "windows"
+  if (!win && clean(base) && clean(tail) && tail.charCodeAt(0) != 47) {
+    return base == "/" ? `/${tail}` : `${base}/${tail}`
+  }
   const after = pieces(win, tail)
   const lead = after.root
   if (absolute(win, lead)) {
@@ -88,12 +91,19 @@ function isAbsolute(system: Style, text: string): bool {
 
 function dirname(system: Style, text: string): string {
   const win = system == "windows"
+  if (!win && clean(text)) {
+    const cut = text.lastIndexOf("/")
+    return cut < 0 ? "." : cut == 0 ? "/" : text.slice(0, cut)
+  }
   const p = pieces(win, text)
   const keep = p.names.length > 0 ? p.names.length - 1 : 0
   return spelled(win, { root: p.root, names: p.names.slice(0, keep) })
 }
 
 function basename(system: Style, text: string): string {
+  if (system == "posix" && clean(text)) {
+    return text.slice(text.lastIndexOf("/") + 1)
+  }
   const all = pieces(system == "windows", text).names
   return all.length > 0 ? all[all.length - 1] : ""
 }
@@ -271,6 +281,24 @@ function plain(name: string): bool {
     }
   }
   return true
+}
+
+function clean(text: string): bool {
+  const n = text.length
+  if (n == 0 || n > 1 && text.charCodeAt(n - 1) == 47) {
+    return false
+  }
+  let start = text.charCodeAt(0) == 47 ? 1 : 0
+  for (let i = start; i < n; i += 1) {
+    if (text.charCodeAt(i) == 47) {
+      if (i == start || i - start < 3 && text.charCodeAt(start) == 46 && text.charCodeAt(i - 1) == 46) {
+        return false
+      }
+      start = i + 1
+    }
+  }
+  const size = n - start
+  return size == 0 || size > 2 || text.charCodeAt(start) != 46 || text.charCodeAt(n - 1) != 46
 }
 
 function dots(name: string): int {

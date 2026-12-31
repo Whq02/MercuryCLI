@@ -1,0 +1,32 @@
+const ADVAPI32 = "advapi32.dll"
+const SC_MANAGER_CONNECT = 1
+const SERVICE_QUERY_STATUS = 4
+const SC_STATUS_PROCESS_INFO = 0
+const SERVICE_WIN32_OWN_PROCESS = 16
+const SERVICE_RUNNING = 4
+const STATUS_BYTES = 36
+const PID_AT = 28
+
+door function runningPid(name: string): int | null uses shell {
+  try {
+    const open = windowNative.symbol(ADVAPI32, "OpenServiceW")
+    const query = windowNative.symbol(ADVAPI32, "QueryServiceStatusEx")
+    const close = windowNative.symbol(ADVAPI32, "CloseServiceHandle")
+    const manager = system.call(windowNative.symbol(ADVAPI32, "OpenSCManagerW"), "ppp>p", [0, 0, SC_MANAGER_CONNECT])
+    if (manager == 0) return null
+    const wide = windowNative.wide(name)
+    const service = system.call(open, "ppp>p", [manager, wide, SERVICE_QUERY_STATUS])
+    system.release(wide)
+    system.call(close, "p>i", [manager])
+    if (service == 0) return null
+    const status = system.memory(STATUS_BYTES + 4)
+    const read = system.call(query, "ppppp>i", [service, SC_STATUS_PROCESS_INFO, status, STATUS_BYTES, status + STATUS_BYTES]) != 0
+    system.call(close, "p>i", [service])
+    const running = read && system.word(status, 4) == SERVICE_WIN32_OWN_PROCESS && system.word(status + 4, 4) == SERVICE_RUNNING
+    const pid = running ? system.word(status + PID_AT, 4) : 0
+    system.release(status)
+    return pid > 0 ? pid : null
+  } catch (e: system.Missing) {
+    return null
+  }
+}

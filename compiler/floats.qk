@@ -42,8 +42,18 @@ function keep(t: schema.Tree, mut b: schema.Table) {
   }
 }
 
-function shown(t: schema.Tree, mut b: schema.Table, id: int) {
+function shown(t: schema.Tree, mut b: schema.Table, id: int, call: int) {
+  let had: Map<int, int> = new Map()
+  for (const site of b.floating.keys()) {
+    const cause = b.floating.get(site)
+    if (cause == null) { continue }
+    had.set(site, cause)
+  }
   expressions.fractional(t, b, behind(t, id))
+  for (const site of b.floating.keys()) {
+    const before = had.get(site)
+    b.floating.set(site, before == null ? t.nodes[call].tok : before)
+  }
   const site = holder(t, b, id, syntax.INT, 0)
   if (!fresh(t, site)) {
     return

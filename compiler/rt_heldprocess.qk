@@ -493,7 +493,7 @@ function owed(child: block): bool {
 function mute(child: block) {
   const process = load(child)
   store(child + HUSHED, 0)
-  if (load(process + 40) >= 0) {
+  if ((load(child + 48) & 4) == 0 && load(process + 40) >= 0) {
     rt_os.withdraw(process)
     rt_os.close(load(process + 40))
     store(process + 40, -1)

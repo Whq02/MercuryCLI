@@ -191,7 +191,9 @@ function duplicate(mut t: schema.Tree, fn: int): int {
     const ref = twins.get(t.nodes[id].ref)
     if (ref != null && ref != now) { t.nodes[id].ref = ref }
     if (t.written.has(old)) { t.written.set(id, t.written[old]) }
-    if (t.caught.has(old)) { t.caught.set(id, true) }
+    if (t.caught.has(old)) { t.caught.set(id, t.caught[old]) }
+    if (t.replaced.has(old)) { t.replaced.set(id, true) }
+    if (t.omitted.has(old)) { t.omitted.set(id, true) }
     if (t.stirs.has(-1 - old)) { t.stirs.set(-1 - id, t.stirs[-1 - old]) }
   }
   return now

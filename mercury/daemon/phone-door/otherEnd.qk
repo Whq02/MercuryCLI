@@ -3,7 +3,7 @@ const LOOPBACK = "127.0.0.1"
 const PROC_LOOPBACK = "0100007F"
 const LISTENER_PID = regex.compile("^p(\\d+)$", "m")
 
-type OtherEnd = { kind: "holders", holders: operatorCaller.PeerProcess[] } | { kind: "unread", unread: string }
+type OtherEnd = { kind: "holders", holders: operatorCaller.PeerProcess[] } | { kind: "forwarder" } | { kind: "unread", unread: string }
 
 function unnamed(fault: string): string {
   return `the process on the other end of the connection could not be named (${fault})`
@@ -92,6 +92,14 @@ function holdersOnLinux(doorPort: int, remotePort: int): OtherEnd uses files, sh
 
 const LOOPBACK_WORD = 16777343
 
+function forwardedByTailscale(pid: int): bool uses shell {
+  const service = windowsService.runningPid("Tailscale")
+  if (service == null || service <= 0) return false
+  if (pid == service) return true
+  const worker = shell.process(pid)
+  return worker != null && worker.parent == service && worker.name != "" && worker.name == shell.process(service)?.name
+}
+
 function holdersOnWindows(doorPort: int, remotePort: int): OtherEnd uses shell {
   const table = tcpTable.onWindows(tcpTable.V4)
   const fault = table.fault
@@ -99,7 +107,10 @@ function holdersOnWindows(doorPort: int, remotePort: int): OtherEnd uses shell {
     return { kind: "unread", unread: unnamed(fault) }
   }
   const held = table.rows.find(row => row.state == tcpTable.ESTABLISHED && row.localAddr == LOOPBACK_WORD && row.localPort == remotePort && row.remoteAddr == LOOPBACK_WORD && row.remotePort == doorPort)
-  return started(held == null ? [] : [held.pid])
+  if (held == null || held.pid <= 0) {
+    return { kind: "unread", unread: "Windows did not name the process that opened the connection" }
+  }
+  return forwardedByTailscale(held.pid) ? { kind: "forwarder" } : started([held.pid])
 }
 
 function listenerOnWindows(port: int): int | null uses shell {

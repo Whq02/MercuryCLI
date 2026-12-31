@@ -1,10 +1,9 @@
 type Body = { tested: int, code: graph.Graph, cost: int, rows: int[], uses: int, sites: int, raises: bool, steady: bool, whole: bool, own: bool }
-type Table = { agreed: Map<string, int[]>, small: Map<string, Body>, late: Map<string, Body>, fixed: Map<string, bool>, hot: Map<string, bool>, most: int, wide: int, share: int, made: finished.Machine }
+type Table = { agreed: Map<string, int[]>, small: Map<string, Body>, late: Map<string, Body>, prior: Map<string, Body>, fixed: Map<string, bool>, hot: Map<string, bool>, most: int, wide: int, share: int, made: finished.Machine, extra: string[], light: int[] }
 type Asked = { program: schema.Program, uses: int[], sites: int[] }
 type Region = { cost: int[], exits: int[], clean: bool[] }
 
 const REST = 0x40000
-const LONG = 400
 const RARE = 32
 const WIDEST = 40
 const OWN = 64
@@ -13,21 +12,26 @@ const PARTLY = 8
 const BUDGET = 240
 const FREE = 8192
 const SHARE = 24
+const EARLY = 1
+const ENTIRE = 2
+const HELD = 4
+const ASKED = 8
+const DRAWN = 16
 const MAKING = ["rt_arena.below", "rt_arena.pause", "rt_arena.resume", "rt_constants.fix", "rt_constants.keep", "rt_heap.clear", "rt_heap.refill", "rt_list.make", "rt_record.blank", "rt_rows.make"]
 
 function empty(): Table {
-  return { agreed: new Map(), small: new Map(), late: new Map(), fixed: new Map(), hot: new Map(), most: 0, wide: 0, share: 0, made: finished.empty() }
+  return { agreed: new Map(), small: new Map(), late: new Map(), prior: new Map(), fixed: new Map(), hot: new Map(), most: 0, wide: 0, share: 0, made: finished.empty(), extra: [], light: [] }
 }
 
 function repeated(p: schema.Piece): int[] {
-  let labels: Map<int, int> = new Map()
+  let labels = moduleEdges.filled(-1, p.labels)
   let turns: int[] = []
   for (let i = 0; i < p.ops.length; i += 1) {
     const op = p.ops[i] & 127
-    if (op == opcode.LABEL) { labels.set(p.ops[i] >> 32, i) }
+    if (op == opcode.LABEL) { labels[p.ops[i] >> 32] = i }
     if (op != opcode.JUMP && op != opcode.ZERO) { continue }
-    const from = labels.get(p.ops[i] >> 32)
-    if (from == null) { continue }
+    const from = labels[p.ops[i] >> 32]
+    if (from < 0) { continue }
     if (turns.length == 0) { turns = moduleEdges.filled(0, p.ops.length) }
     turns[from] += 1
     turns[i] -= 1
@@ -186,10 +190,42 @@ function popHeaders(mut g: graph.Graph) {
   }
 }
 
+function packed(source: graph.Graph): graph.Graph {
+  let g = source
+  let ids = graph.blanks(g, source.op.length)
+  let count = 0
+  for (const b of source.order) {
+    for (let id = source.first[b]; id >= 0; id = source.next[id]) {
+      ids[id] = count
+      count += 1
+    }
+  }
+  if (count < source.ty.length) {
+    g.op = []
+    g.pool = []
+    g.first = graph.blanks(g, source.first.length)
+    g.last = graph.blanks(g, source.last.length)
+    graph.reserve(g, count)
+    for (const b of source.order) {
+      for (let id = source.first[b]; id >= 0; id = source.next[id]) {
+        const at = graph.put(g, b, source.op[id], source.ty[id], value(ids, source.a[id]), value(ids, source.b[id]), source.n[id], source.at[id])
+        g.c[at] = value(ids, source.c[id])
+        g.f[at] = source.f[id]
+        g.m[at] = source.m[id]
+        g.x[at] = g.pool.length
+        g.k[at] = source.k[id]
+        for (let k = 0; k < source.k[id]; k += 1) { g.pool.push(value(ids, source.pool[source.x[id] + k])) }
+      }
+    }
+  }
+  g.buffers = { zeros: [], missing: [] }
+  return g
+}
+
 function bodyOf(asked: Asked, at: int): Body {
   const uses = asked.uses[at]
   let g = graphBuild.made(asked.program.functions[at])
-  if (g.error != "") { return unfit(g) }
+  if (g.error != "") { return unfit([]) }
   graph.shape(g)
   let cost = tidy(g)
   if (known.pops(g.name)) { popHeaders(g) }
@@ -199,9 +235,8 @@ function bodyOf(asked: Asked, at: int): Body {
   if ((cost > (own ? OWN : WIDEST) || g.framed || g.name.startsWith(constants.READ) || recursive(g)) && g.preds[0].length == 0) {
     cost = shorten(g, raises, PARTLY) ? tidy(g) : -1
   }
-  if (cost < 0 || g.framed || g.preds[0].length != 0 || recursive(g)) { return unfit(g) }
-  g.buffers = { zeros: [], missing: [] }
-  return { tested: tested(g), code: g, cost: cost, rows: rows(g), uses: uses, sites: asked.sites[at], raises: raises, steady: early, whole: false, own: own }
+  if (cost < 0 || g.framed || g.preds[0].length != 0 || recursive(g)) { return unfit([]) }
+  return { tested: tested(g), code: packed(g), cost: cost, rows: rows(g), uses: uses, sites: asked.sites[at], raises: raises, steady: early, whole: false, own: own }
 }
 
 function added(body: Body): int { return body.cost - 3 - body.code.argc }
@@ -239,10 +274,10 @@ function leaf(g: graph.Graph): bool {
 
 function wholeOf(asked: Asked, table: Table, at: int): Body {
   let g = graphBuild.made(asked.program.functions[at])
-  if (g.error != "") { return unfit(g) }
+  if (g.error != "") { return unfit([]) }
   const uses = asked.uses[at]
   const inner = g.framed || g.name.endsWith(rowviews.GIVES) || laid(g)
-  if (uses != 2 && !inner) { return unfit(g) }
+  if (uses != 2 && !inner) { return unfit([]) }
   graph.shape(g)
   run(g, table)
   if (g.held.length > 0) {
@@ -252,10 +287,17 @@ function wholeOf(asked: Asked, table: Table, at: int): Body {
   select.rounding(g)
   const cost = tidy(g)
   const whole = uses == 1 || uses == 2 && leaf(g)
-  if (!whole && (!inner || table.small.has(g.name) || !incidental(asked.program.functions[at]))) { return unfit(g) }
-  if (cost > (whole ? WHOLE : OWN) || g.framed || g.preds[0].length != 0 || recursive(g)) { return unfit(g) }
-  g.buffers = { zeros: [], missing: [] }
-  return { tested: whole ? 0 : tested(g), code: g, cost: cost, rows: whole ? [] : rows(g), uses: uses, sites: whole ? 0 : asked.sites[at], raises: g.op.indexOf(graph.RAISE) >= 0, steady: false, whole: whole, own: true }
+  if (!whole && (!inner || table.small.has(g.name) || !incidental(asked.program.functions[at]))) { return unfit(g.names) }
+  if (cost > (whole ? WHOLE : OWN) || g.framed || g.preds[0].length != 0 || recursive(g)) { return unfit(g.names) }
+  return { tested: whole ? 0 : tested(g), code: packed(g), cost: cost, rows: whole ? [] : rows(g), uses: uses, sites: whole ? 0 : asked.sites[at], raises: g.op.indexOf(graph.RAISE) >= 0, steady: false, whole: whole, own: true }
+}
+
+function sorted(t: Table, body: Body, late: bool): int {
+  let most = body.own ? t.wide : t.most
+  if (body.sites > 0 && t.share / body.sites < most) { most = t.share / body.sites }
+  if (most > body.cost) { most = body.cost }
+  if (most < 1) { most = 1 }
+  return 1 | (late ? 2 : 0) | (body.uses == 1 ? 4 : 0) | most << 3
 }
 
 function limits(mut out: Table, steps: int) {
@@ -282,83 +324,154 @@ function level(sums: int[], room: int): int {
   return most
 }
 
-function unfit(g: graph.Graph): Body {
-  return { tested: 0, code: graph.empty(g.name, 0, 0), cost: -1, rows: [], uses: 0, sites: 0, raises: false, steady: false, whole: false, own: false }
+function unfit(names: string[]): Body {
+  let g = graph.empty("", 0, 0)
+  g.names = names
+  return { tested: 0, code: g, cost: -1, rows: [], uses: 0, sites: 0, raises: false, steady: false, whole: false, own: false }
 }
 
-function table(program: schema.Program, enabled: bool): Table {
+function complete(program: schema.Program): Table {
+  let shut = ready.shut()
+  return table(program, census.taken(program, true, false), shut)
+}
+
+function table(program: schema.Program, count: census.Census, mut s: ready.Store): Table {
   let out = empty()
-  if (!enabled) { return out }
   out.made = finished.machine(program)
-  let calls: moduleEdges.Graph = { names: [], ids: new Map(), next: [], heads: [] }
-  let uses: int[] = []
-  let sites: int[] = []
-  let steps = 0
-  for (const p of program.functions) {
-    calls.ids.set(p.name, calls.names.length)
-    calls.names.push(p.name)
-    calls.next.push([])
-    uses.push(0)
-    sites.push(0)
-    steps += p.ops.length
-  }
   for (let i = 0; i < program.functions.length; i += 1) {
-    const p = program.functions[i]
-    const turns = repeated(p)
-    for (let site = 0; site < p.ops.length; site += 1) {
-      const word = p.ops[site]
-      const op = word & 127
-      if (op == opcode.BINARY && word >> 32 != 0) { out.fixed.set(p.name, true) }
-      if (op != opcode.CALL && op != opcode.FUNC) { continue }
-      const name = ilist.text(p, word)
-      if (name == stackUse.GUARD && p.name.startsWith("rt_") && op == opcode.CALL) {
-        out.fixed.set(p.name, true)
-      }
-      const to = calls.ids.get(name)
-      if (to == null) { continue }
-      uses[to] += 1
-      if (to == i || turns.length > 0 && turns[site] > 0) {
-        out.hot.set(name, true)
-        sites[to] += 1
-      }
-      calls.next[i].push(to)
-      calls.next[i].push(site)
-    }
+    if ((count.marks[i] & census.APART) != 0) { continue }
+    if ((count.marks[i] & census.FIXED) != 0) { out.fixed.set(program.functions[i].name, true) }
+    if (count.hot[i]) { out.hot.set(program.functions[i].name, true) }
   }
-  for (let i = 0; i < calls.next.length; i += 1) {
-    if (!out.hot.has(calls.names[i])) { continue }
-    for (let j = 0; j < calls.next[i].length; j += 2) { sites[calls.next[i][j]] += 1 }
-  }
-  if (!program.scheduled) { agreed(out, program, calls) }
+  if (!program.scheduled) { agreed(out, program, count) }
+  allcores.agree(out, program)
+  if (s.active) { ready.survey(s, program, out, count) }
+  const asked: Asked = { program: program, uses: count.uses, sites: count.sites }
   let wanted: int[] = []
-  for (let i = 0; i < program.functions.length; i += 1) {
-    const p = program.functions[i]
-    if (uses[i] == 0 || sites[i] == 0 && uses[i] > 1 && p.ops.length > RARE || p.ops.length > LONG && !p.name.startsWith(constants.READ) || out.fixed.has(p.name)) { continue }
-    if (x64call.sited(p.name) || p.name.startsWith(allcores.PREFIX) || p.name.startsWith("rt_bytes.") || p.name == "rt_text.alike" || p.name == "rt_record.blank" || p.name == "rt_heap.box" || known.makes(p.name) || !graphBuild.able(p)) { continue }
-    wanted.push(i)
-  }
-  const asked: Asked = { program: program, uses: uses, sites: sites }
   let bodies: Body[] = []
-  for (const at of wanted) { bodies.push(arena bodyOf(asked, at)) }
+  let missed: int[] = []
+  let asks: int[] = []
+  for (let i = 0; i < program.functions.length; i += 1) {
+    out.light.push(0)
+    if ((count.marks[i] & (census.FIT | census.FIXED)) != census.FIT || count.uses[i] == 0 || count.sites[i] == 0 && count.uses[i] > 1 && program.functions[i].ops.length > RARE) { continue }
+    wanted.push(i)
+    const kept = s.active ? ready.body(s, program.functions[i], count, i, 0) : null
+    if (kept == null) {
+      missed.push(bodies.length)
+      asks.push(i)
+      bodies.push(unfit([]))
+      continue
+    }
+    out.light[i] = kept.cost < 0 ? 0 : EARLY
+    bodies.push(kept)
+  }
+  let made: Body[] = []
+  for (const at of asks) { made.push(arena bodyOf(asked, at)) }
+  for (let k = 0; k < asks.length; k += 1) {
+    bodies[missed[k]] = made[k]
+    if (s.active) { ready.addBody(s, asks[k], 0, made[k]) }
+  }
   for (let i = 0; i < wanted.length; i += 1) {
     const name = program.functions[wanted[i]].name
     if (bodies[i].cost < 0) { continue }
+    out.light[wanted[i]] = out.light[wanted[i]] | HELD
     if (known.watches(name)) { out.late.set(name, bodies[i]) } else { out.small.set(name, bodies[i]) }
   }
-  limits(out, steps)
+  limits(out, count.steps)
+  if (s.active) { ready.bounds(s, program, out) }
   let single: int[] = []
+  let entire: Body[] = []
+  missed = []
+  asks = []
   for (const at of wanted) {
     const p = program.functions[at]
     const body = out.small.get(p.name)
-    if (sites[at] == 0 || p.name.startsWith("rt_") || p.name.startsWith(constants.READ)) { continue }
-    if (uses[at] <= 2 && (body == null || added(body) > out.wide) || body == null && incidental(p)) { single.push(at) }
+    if (count.sites[at] == 0 || p.name.startsWith("rt_") || p.name.startsWith(constants.READ)) { continue }
+    const near = count.uses[at] <= 2 && (body == null || added(body) > out.wide)
+    if (!near && (body != null || !incidental(p))) { continue }
+    single.push(at)
+    const kept = s.active ? ready.body(s, p, count, at, folds(count, at)) : null
+    if (kept == null) {
+      missed.push(entire.length)
+      asks.push(at)
+      entire.push(unfit([]))
+      continue
+    }
+    if (kept.cost >= 0) { out.light[at] = out.light[at] | ENTIRE }
+    entire.push(kept)
   }
-  let entire: Body[] = []
-  for (const at of single) { entire.push(arena wholeOf(asked, out, at)) }
+  if (s.active) { filled(out, asked, gathered(out, count, asks, ASKED)) }
+  made = []
+  for (const at of asks) { made.push(arena wholeOf(asked, out, at)) }
+  for (let k = 0; k < asks.length; k += 1) {
+    entire[missed[k]] = made[k]
+    if (s.active) { ready.addBody(s, asks[k], folds(count, asks[k]), made[k]) }
+  }
   for (let i = 0; i < single.length; i += 1) {
-    if (entire[i].cost >= 0) { out.small.set(program.functions[single[i]].name, entire[i]) }
+    if (entire[i].cost < 0) { continue }
+    const name = program.functions[single[i]].name
+    const prior = out.small.get(name)
+    if (prior == null) { out.extra.push(name) } else { out.prior.set(name, prior) }
+    out.light[single[i]] = out.light[single[i]] | HELD
+    out.small.set(name, entire[i])
+    if (s.active) { ready.merged(s, single[i], out, entire[i]) }
   }
   return out
+}
+
+function folds(count: census.Census, at: int): int {
+  return count.uses[at] > 2 ? 3 : count.uses[at]
+}
+
+function gathered(mut t: Table, count: census.Census, from: int[], mark: int): int[] {
+  let open = from
+  let found: int[] = []
+  while (open.length > 0) {
+    const at = open[open.length - 1]
+    open.pop()
+    for (let k = count.heads[at]; k < count.heads[at + 1]; k += 3) {
+      const to = count.calls[k]
+      if ((t.light[to] & (mark | HELD)) != HELD) { continue }
+      t.light[to] = t.light[to] | mark
+      open.push(to)
+      if ((t.light[to] & (EARLY | ENTIRE)) != 0) { found.push(to) }
+    }
+  }
+  return found
+}
+
+function filled(mut t: Table, asked: Asked, light: int[]) {
+  let early: int[] = []
+  for (const at of light) {
+    if ((t.light[at] & EARLY) != 0) { early.push(at) }
+  }
+  let made: Body[] = []
+  for (const at of early) { made.push(arena bodyOf(asked, at)) }
+  for (let k = 0; k < early.length; k += 1) {
+    const name = asked.program.functions[early[k]].name
+    t.light[early[k]] = t.light[early[k]] ^ EARLY
+    if (t.prior.has(name)) { t.prior.set(name, made[k]) } else if (known.watches(name)) { t.late.set(name, made[k]) } else { t.small.set(name, made[k]) }
+  }
+}
+
+function drawn(mut t: Table, asked: Asked, count: census.Census, from: int[]) {
+  const light = gathered(t, count, from, DRAWN)
+  if (light.length == 0) { return }
+  filled(t, asked, light)
+  let late: int[] = []
+  for (const at of light) {
+    if ((t.light[at] & ENTIRE) != 0) { late.push(at) }
+  }
+  if (late.length == 0) { return }
+  let view = t
+  for (const name of t.prior.keys()) { view.small.set(name, t.prior[name]) }
+  for (const name of t.extra) { view.small.delete(name) }
+  let made: Body[] = []
+  for (const at of late) { made.push(arena wholeOf(asked, view, at)) }
+  for (let k = 0; k < late.length; k += 1) {
+    t.light[late[k]] = t.light[late[k]] ^ ENTIRE
+    t.small.set(asked.program.functions[late[k]].name, made[k])
+  }
 }
 
 function value(ids: int[], id: int): int {
@@ -402,6 +515,9 @@ function merge(mut g: graph.Graph, call: int, failed: int, h: graph.Graph, from:
   const start = g.first.length
   for (let b = 0; b < h.first.length; b += 1) { graph.block(g) }
   const tail = graph.block(g)
+  if (h.name.startsWith("rt_")) {
+    for (let b = start; b <= tail; b += 1) { g.foreign.push(b) }
+  }
   let values: int[] = []
   let errors: int[] = []
   graph.put(g, from, graph.JUMP, graph.VOID, -1, -1, 0, 0)
@@ -606,6 +722,12 @@ function charge(g: graph.Graph, id: int, body: Body, checked: bool, hot: bool, t
   return growth <= (body.own ? table.wide : table.most) && growth * body.sites <= table.share ? growth : -1
 }
 
+function whole(mut g: graph.Graph, id: int, body: Body): bool {
+  if (body.code.op.length > 0) { return true }
+  g.error = `${g.name} needs the code of ${g.names[g.n[id]]}, which the compiler did not take from .mercury/build: build with --no-cache and report this`
+  return false
+}
+
 function batch(mut g: graph.Graph, table: Table, bodies: Map<string, Body>, limit: int, entry: int[], reads: bool): int {
   const hot = table.hot.has(g.name)
   let budget = limit
@@ -627,7 +749,7 @@ function batch(mut g: graph.Graph, table: Table, bodies: Map<string, Body>, limi
       const body = called && (reads || !finished.pending(g, id)) ? bodies.get(g.names[g.n[id]]) : null
       const failed = next >= 0 && g.op[next] == graph.FAILED ? next : -1
       const cost = body == null ? -1 : charge(g, id, body, failed >= 0, hot || g.depth[b] > 0, table)
-      if (body != null && cost >= 0 && cost <= budget && body.code.argc == g.k[id]) {
+      if (body != null && cost >= 0 && cost <= budget && body.code.argc == g.k[id] && whole(g, id, body)) {
         if (to == b) {
           const prev = g.prev[id]
           g.last[b] = prev
@@ -640,6 +762,7 @@ function batch(mut g: graph.Graph, table: Table, bodies: Map<string, Body>, limi
           g.home[failed] = -1
           next = g.next[failed]
         }
+        if (body.code.reached) { g.reached = true }
         to = merge(g, id, failed, body.code, to)
         budget -= cost
         changed = true
@@ -681,20 +804,22 @@ function immutable(p: schema.Piece): int[] {
   return constants
 }
 
-function agreed(mut out: Table, program: schema.Program, calls: moduleEdges.Graph) {
+function agreed(mut out: Table, program: schema.Program, count: census.Census) {
   let args: int[][] = []
   let blocked: bool[] = []
-  for (const p of program.functions) {
+  for (let i = 0; i < program.functions.length; i += 1) {
+    const p = program.functions[i]
     args.push([])
-    blocked.push(p.argc == 0 || p.name.startsWith("rt_") || p.name.startsWith("@") || p.name == "main.main" || out.fixed.has(p.name))
+    blocked.push((count.marks[i] & census.APART) != 0 || p.argc == 0 || p.name.startsWith("rt_") || p.name.startsWith("@") || p.name == "main.main" || out.fixed.has(p.name))
   }
-  for (let i = 0; i < calls.next.length; i += 1) {
+  for (let i = 0; i < program.functions.length; i += 1) {
+    if ((count.marks[i] & census.APART) != 0) { continue }
     const p = program.functions[i]
     let constants: int[] = []
-    for (let j = 0; j < calls.next[i].length; j += 2) {
-      const to = calls.next[i][j]
+    for (let j = count.heads[i]; j < count.heads[i + 1]; j += 3) {
+      const to = count.calls[j]
       if (blocked[to]) { continue }
-      const site = calls.next[i][j + 1]
+      const site = count.calls[j + 1]
       const argc = program.functions[to].argc
       if ((p.ops[site] & 127) != opcode.CALL || p.ops[site] >> 32 != argc) {
         blocked[to] = true
@@ -727,7 +852,7 @@ function agreed(mut out: Table, program: schema.Program, calls: moduleEdges.Grap
     }
   }
   for (let i = 0; i < args.length; i += 1) {
-    if (!blocked[i] && args[i].length > 0) { out.agreed.set(calls.names[i], args[i]) }
+    if (!blocked[i] && args[i].length > 0) { out.agreed.set(program.functions[i].name, args[i]) }
   }
 }
 

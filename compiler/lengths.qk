@@ -10,13 +10,13 @@ function calm(g: graph.Graph, id: int, list: int): bool {
   const op = g.op[id]
   if (op == graph.STORE) {
     const kind = g.f[id] >> graph.CLASS & 255
-    return kind == graph.WORD || kind == graph.PLACE || kind == graph.KEPT || known.inside(kind)
+    return kind == graph.WORD || kind == graph.PLACE || kind == graph.KEPT || kind == graph.COPY || known.inside(kind)
   }
   if (op == graph.PUSH) { return g.a[id] == list || apart.lists(g, g.a[id], list) }
   if (op == graph.CALL) { return named(g.names[g.n[id]]) }
   if (op == graph.COLD) {
     const name = g.names[g.n[id]]
-    return (g.f[id] & graph.TRAP) != 0 || name == "math.sqrt" || name == "rt_share.unique" || name == "rt_share.own"
+    return (g.f[id] & graph.TRAP) != 0 || name == "math.sqrt" || apart.within(name)
   }
   return op != graph.INVOKE && op != graph.SYSTEM
 }

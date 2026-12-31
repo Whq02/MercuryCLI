@@ -47,6 +47,7 @@ function verify(mut t: schema.Tree, mut b: schema.Table) {
   }
   for (const id of t.arenas) {
     const call = t.nodes[id].kids[0]
+    if (t.nodes[call].ref < 0) { continue }
     const uses = t.nodes[t.nodes[t.nodes[call].ref].kids[2]].kids
     const reads = looking(t, uses)
     if (doors || reads) {

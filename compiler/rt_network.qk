@@ -310,14 +310,23 @@ function send(h: block, fd: handle, ask: list, framed: bool): int {
     return deliver(h, native, bytes + layout.TEXT, size, 0, limited(h, limit), 0, 0)
   }
   if (framed && size <= 4096) { return smallSend(h, native, bytes, size, limit) }
-  const raw = rt_heap.spare(h, size)
-  packList(bytes, raw, size)
-  return rt_heap.freed(h, raw, deliver(h, native, raw, size, 0, limited(h, limit), 0, 0))
+  const raw = rt_heap.spare(h, size < CHUNK ? size : CHUNK)
+  let done = 0
+  let end = 0
+  while (done < size) {
+    const piece = size - done < CHUNK ? size - done : CHUNK
+    packList(bytes, done, raw, piece)
+    if (done == 0) { end = limited(h, limit) }
+    const sent = deliver(h, native, raw, piece, 0, end, 0, 0)
+    if (sent < 0) { return rt_heap.freed(h, raw, sent) }
+    done += sent
+  }
+  return rt_heap.freed(h, raw, done)
 }
 
 function smallSend(h: block, native: handle, bytes: list, size: number, limit: number): int {
   const raw = stackSpare(4096)
-  packList(bytes, raw, size)
+  packList(bytes, 0, raw, size)
   return deliver(h, native, raw, size, 0, limited(h, limit), 0, 0)
 }
 
@@ -327,12 +336,12 @@ function pack(ask: list, raw: block) {
   if (load(ask + layout.LENGTH) > 2) {
     rt_bytes.copy(raw, bytes + layout.TEXT, size)
   } else {
-    packList(bytes, raw, size)
+    packList(bytes, 0, raw, size)
   }
 }
 
-function packList(bytes: list, raw: block, size: number) {
-  let src = load(bytes + layout.DATA)
+function packList(bytes: list, start: number, raw: block, size: number) {
+  let src = load(bytes + layout.DATA) + start * 8
   let dst = raw
   const end = raw + size
   while (dst + 8 <= end) {
@@ -449,7 +458,7 @@ function smallRead(h: block, native: handle, room: number, limit: number, found:
 
 function received(h: block, raw: block, got: number, packed: bool): int {
   if (got < 0) { return got }
-  if (packed) { return rt_text.from(h, raw, got) }
+  if (packed) { return rt_text.piece(h, raw, got) }
   const list = rt_list.make(h, 0, got)
   let dst = load(list + layout.DATA)
   let src = raw

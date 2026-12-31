@@ -1,0 +1,67 @@
+type Want = { name: string, file: string, entry: string, stage: graphics.Stage }
+type Wish = { language: "hlsl" | "metal", exact: bool, held: bool, rows: bool, defines: Map<string, string> }
+
+function joined(tokens: hlslTokens.Token[]): string {
+  let text = ""
+  let file = ""
+  let line = 0
+  for (const t of tokens) {
+    if (t.file != file || t.line < line || t.line > line + 8) {
+      text += `\n#line ${t.line} "${t.file}"\n`
+    } else {
+      for (let i = line; i < t.line; i += 1) { text += "\n" }
+    }
+    file = t.file
+    line = t.line
+    text += t.kind == "text" ? `"${t.text}" ` : `${t.text} `
+  }
+  return text
+}
+
+function placed(tree: hlsl.Program, title: string, members: hlsl.Member[], from: int, own: bool, at: hlslTokens.Token, mut into: Map<string, int>) fails hlslTokens.Wrong {
+  for (const member of members) {
+    const name = own ? member.name.slice(0, member.name.length - 1) : member.name
+    const known = into.get(`${title}.${name}`) ?? from + member.at
+    if (known != from + member.at) { fail hlslTokens.Wrong { file: at.file, line: at.line, reason: `${title}.${name} lies at ${from + member.at} here and at ${known} in another file of this pack: give one of the two blocks another name` } }
+    into.set(`${title}.${name}`, known)
+    const inside = tree.structs.find(s => s.name == member.type)
+    if (inside == null) { continue }
+    placed(tree, `${title}.${name}`, hlsl.laid(hlsl.over(tree), inside.fields).members, from + member.at, own, at, into)
+  }
+}
+
+function made(given: Map<string, string>, wants: Want[], wish: Wish): graphics.Pack fails hlslTokens.Wrong {
+  let files = new Map(given)
+  let shaders: graphics.Shader[] = []
+  let members: Map<string, int> = new Map()
+  let trees: Map<string, hlsl.Program> = new Map()
+  let texts: Map<string, string> = new Map()
+  for (const plain of wants) {
+    const own = plain.file.endsWith(".qk")
+    const want: Want = own ? { ...plain, file: `${plain.file} ${plain.entry}` } : plain
+    if (own && !files.has(want.file)) { files.set(want.file, cardSource.shader(files.get(plain.file) ?? "", plain.file, plain.entry)) }
+    if (!trees.has(want.file)) {
+      const tokens = hlslTokens.read(files, want.file, wish.defines)
+      const tree = hlsl.parse(tokens, wish.rows)
+      for (const block of tree.blocks) {
+        const at = tokens.findIndex((t, i) => t.text == block.name && i > 0 && tokens[i - 1].kind == "name")
+        placed(tree, block.name, block.members, 0, own, tokens[Math.max(at, 0)], members)
+        members.set(block.name, Math.max(block.bytes, members.get(block.name) ?? 0))
+      }
+      trees.set(want.file, tree)
+      texts.set(want.file, `${wish.rows ? "#pragma pack_matrix(row_major)\n" : ""}${joined(tokens)}`)
+    }
+    const tree = trees[want.file]
+    const shader = hlslMetal.write(tree, want.entry, want.stage, { exact: wish.exact || own, held: wish.held || own })
+    if (wish.language == "metal") {
+      shaders.push({ name: want.name, stage: want.stage, language: "metal", entry: "entry_", text: shader.text, slots: shader.slots, inputs: shader.inputs, group: shader.group })
+    } else {
+      shaders.push({ name: want.name, stage: want.stage, language: "hlsl", entry: want.entry, text: texts[want.file], slots: shader.slots, inputs: shader.inputs, group: shader.group })
+    }
+  }
+  return { shaders, members }
+}
+
+function text(pack: graphics.Pack): string {
+  return json.stringify(pack)
+}

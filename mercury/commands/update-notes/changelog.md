@@ -1,5 +1,138 @@
 # Mercury changelog
 
+## 2.0.6
+- In Quicksilver, `const` now keeps the text that a function makes for it.
+- On Windows, `files.move` with a relative path moves the file and does not replace a file that is there.
+- On macOS and Linux, `files.move` moves a file from the current folder by a relative name.
+- On Windows, Mercury accepts a paired phone through Tailscale.
+- A program can read text from a `const` table and use no new memory.
+- A program can read native numbers into an array that it has.
+- A program can get the number of native calls that it made between two times.
+- Programs use less time for calculations with small numbers.
+- Programs use less time to add groups of numbers.
+- The guide shows how a loop reads and writes native numbers.
+- A PNG file with an incorrect header or with not sufficient picture data gives `png.BadImage`.
+- On Windows, a range of a file that a different program holds gives `files.Locked` and not `files.Denied`.
+- The JPEG writer repeats the last colour row for the last row of the picture.
+- When a file operation is refused because the destination file is there, the error names the destination.
+- A job can report a failure inside a larger expression.
+- A function that gives an object can call a known function that it got as an argument.
+- The compiler uses less time to check `const` values in large programs.
+- The JPEG library skips a whole segment before it searches for the next segment.
+- A value that the program checked for `null` can go through a loop as a `mut` argument.
+- `b += next(b) catch { 9 }` now adds to the old value of `b`, as the long form does.
+- The JPEG library refuses a picture that is not complete or that has missing bits.
+- The `zstd` library refuses a frame when its size is different from the size in its header.
+- `queues["a"].pop() ?? { … }` builds again.
+- Programs use less memory for short messages, file searches, large arrays, and large `Map` and `Set` values.
+- On ARM64, many loops with `+`, `-` and `*` run faster.
+- Programs read parts of a file and the fields of a `split` string in less time.
+- On macOS, a large array can become larger and the program does not copy each row.
+- Jobs use less memory when they start and when they wait.
+- The compiler uses less memory when many functions contain text.
+- `folders.make` and `folders.remove` build in a program without `--checked-recursion`.
+- `windowNative.symbol` finds a known system function and uses no new memory.
+- On Windows, programs use less memory to add items to large arrays.
+- Programs can use less memory when they start.
+- On Windows, when a function calls itself without end and the program uses `catch`, the first error message is `stack overflow`.
+- In `regex`, an atomic group with a `*?` part, for example `(?>b*?)b`, finds the same text as Python.
+- A Quicksilver program can start from the `UEFI` of an x64 computer. `library/efi.qk` gives the screen, the files and the time.
+- A function can have an entry of a `Map` as a `mut` parameter. When a `=>` function writes to the same entry during that function call, each change now stays.
+- An array that the program makes empty keeps a small part of its memory for the next items.
+- `Math.hypot` accepts three numbers.
+- In `regex`, a group with a number of turns, for example `{2,5}`, continues after a turn that matches no text.
+- `system.call` gives a native structure of 2 or 4 `double` values to a function and uses no new memory.
+- A change to an entry of a `Map` in a field that can be `null` no longer stops the program.
+- The program does not copy a tree that a function holds when it only reads a key.
+- An object can hold a local name for a `const` text again. Release 2.0.5 refused this program.
+- For Intel processors, the compiler makes the code of each function one time and on all processor cores.
+- A function can have an item of an array or a field of an object as a `mut` parameter. When a `=>` function writes to it during that function call, each change now stays.
+- `v = { ...v, part: { ...v.part, x: e } }` runs again. In release 2.0.5, the program ended with status 70.
+- The program reads an object that a function or `find` gives and uses no new memory.
+- When you send an `urgent` message to a crewmate, its background commands continue until the crewmate ends its next turn.
+- `t.kids = [...t.kids, t]` runs again. In release 2.0.5, the program ended with `stack overflow`.
+- A loop over pairs that gives the second name to a `files` function builds again.
+- A `mut` parameter is now a second name for the value that the caller gave. If the function call moves or removes that value, the program stops with a `Fault`.
+- An index gives `null` to a name of type `T | null` when no item is there. Before, the program stopped with `missing key`.
+- A `UEFI` program can use SHA-256, AES-GCM and PNG.
+- The compiler keeps the machine code of each function in the folder `.mercury/build` of the project. The next time, it uses the functions that did not change.
+- `json.stringify` writes each type with `|` that `json.parse` reads.
+- A new `Map` or `Set` with no type gives a message that shows how to write the type.
+- The compiler uses less time for a long function.
+- If the comparison of a `sort` changes the array that it sorts, the program stops with a `Fault` or the compiler refuses the program. Before, the order was incorrect.
+- A program that waits for work uses less processor time.
+- Do not use a `.mercury` folder that a different user made. The compiler uses the files in `.mercury/build` as they are.
+- In a new project, the compiler uses less time for a small program, because it has the machine code of its runtime functions.
+- A new library, `library/graphics.qk`, lets a program use the graphics card with the same function calls on Windows and macOS.
+- A `.hlsl` file for Direct3D also runs on macOS.
+- One Quicksilver function can run on the processor and on the graphics card, and gives the same picture.
+- On Windows, `files.list` and `folders.remove` find a relative folder that has a long full path.
+- An `arena` call in a `finally` block or in a function with a type parameter builds.
+- A program that reads a file line by line uses less memory.
+- The compiler uses less memory for a large program.
+- A `sort` of names or paths that start with the same characters uses less time.
+- With `--own`, the comparison of a `sort` reads and changes the same variables as the code around it.
+- `sort` gives the same order when its comparison changes a variable and when it does not.
+- A web server on Windows answers requests from a local connection faster.
+- Many programs for Windows are smaller.
+- On Windows, `files.stat` and `files.list` use less time.
+- In a UTF-8 terminal on Windows, a shell command of a program runs faster.
+- On Windows, a shell command that is longer than the system permits gives an error. Before, no command ran and the result was 0.
+- A `Fault` that the program handles with `catch` uses less processor time.
+- `add(n, later(() => { n += 1 }))` keeps the change that `add` makes to `n` through a `mut` parameter. Before, the result was incorrect.
+- The type `Map<string, Map<string, int>> | string` builds.
+- `quick --wide` shows for each loop that contains no other loop if it processes many numbers at the same time. If it does not, it gives the reason.
+- The compiler reads its source files on all processor cores.
+- `graphics.finished` gives the built form of the `.hlsl` files of a program, so the program starts faster on Windows.
+- With `library/gameWindow.qk`, a program can open a window and read the keyboard and the mouse with the same function calls on macOS and Windows.
+- A function in an object or an array keeps the variables that it shares with the code around it. In release 2.0.5, its changes did not stay.
+- The compiler refuses `text.split(/ /)` in a `=>` function with a message. Before, the compiler stopped there.
+- `quick --no-cache` does not read or write `.mercury/build`. Use it for a program that you give to other users.
+- A function that adds to a text line by line builds again. In release 2.0.5, the compiler did not end for 17 lines of this type.
+- The result type that a `=>` function states applies to a type parameter.
+- The program changes a part of a `Map` in its position when it takes the part, changes it and puts it back.
+- A table of pairs in the source, for example `new Map([["k0", 0.5]])`, builds and runs faster.
+- On Windows, `shell.wait` no longer stops a program that runs in a `pty`.
+- The compiler refuses a change that no code reads, for example `row.push(i)` in a loop over `rows.entries()`, and shows the line to write.
+- `quick --no-heap NAME` proves that the function NAME gets no new memory block, or shows each line that gets one.
+- Programs join paths and read the parts of a path in less time.
+- When a `Fault` stops a `sort`, the items keep the order that they had before.
+- A program that uses `library/regex.qk` builds without `--checked-recursion`.
+- A loop over `xs.entries()` reads the array itself and makes no array of pairs.
+- The compiler finds a library file by its folder, so `./library/regex.qk`, `.\library\regex.qk` and the full path build.
+- A `=>` function made in a function inside a function reads the later value of a variable. Before, it read the old value.
+- The compiler no longer stops at an incorrect name in a `=>` function of a function that has `uses`. It shows the line.
+- A default value in a pattern runs after the program reads each written value near it.
+- After you change one line, the compiler uses less time for a large program.
+- Each file of the library builds without `--checked-recursion`.
+- Programs with long functions are smaller.
+- The first key or value of a large `Map` or `Set` uses the same time as in a small one.
+- After an error in a pattern, the compiler shows the line and no longer stops.
+- The compiler refuses 13 TypeScript forms, for example `a++` as a value, and shows what to write.
+- A long function call that a loop runs on a different processor core uses its memory again.
+- When a function writes to a `Map` in an object, a second variable that the caller copied from that object no longer changes.
+- `window.open({ keys: true })` gives the keyboard to the window after the user clicks it.
+- With `--cache FOLDER`, the worktrees of a project share the machine code of their functions.
+- The compiler uses `PROJECT/.mercury/build` for a project in `PROJECT/.mercury/worktrees/NAME`.
+- A function inside a function can write to the parts of a parameter only if the parameter is `mut`. Before, it changed the array of the caller.
+- After a `=>` function gives a new value to a `mut` parameter, the program reads the new value. Release 2.0.5 read the old value.
+- A loop in a function with a job no longer ends after the first turn.
+- In a Windows window that runs as administrator, the files that the program made are the files of the user.
+- A new library, `library/gameSound.qk`, lets a program use 64 sounds at the same time with the same function calls on macOS and Windows.
+- An array or a text that becomes larger in an `arena` call uses its memory again.
+- The program changes a row of an array or a field of an object in its position when it takes, changes and returns it.
+- A `mut` parameter can hold a field of a value with a `|` type. When the function call changes that type, the field stays correct or the program stops.
+- The compiler stops where `n / w` of two integers must give a `float`, for example in `const x: float = 8 / 2`. It shows the two lines to write.
+- A `sort` keeps each change that its comparison makes to an item of the array.
+- Code for the graphics card from a Quicksilver function gives correct comparisons on Windows.
+- On Intel and AMD processors, `xs[i] &= 0xffffffff` changes the item. In release 2.0.5, the item did not change.
+- After a program tests a value, a function call that can write to the value cancels the test. The compiler then refuses the read. Before, the program showed an incorrect number.
+- In a loop over an array that has no name, `item.filter(…).length` no longer releases the array while the loop reads it. In release 2.0.5, the result was incorrect.
+- The compiler refuses `~x` when `x` is a `float`, and shows the functions to use. Before, the result of `~x` was `-x - 1`.
+- The compiler refuses `x.toFixed(2)` when `x` is an `int`, and shows what to write. Before, a program showed `2.00` for `5 / 2` that it got from an array or a function. When the value before `??` is `int | null` and the value after it is a `float`, the result is a `float`. Before, the compiler refused `const v: float = m.get("b") ?? 2.5` for a `Map<string, int>`.
+- When a loop reads a number from an array that a `=>` function also changes, the program no longer copies the array in each turn. The loop uses less time.
+- When the compiler refuses a value that the program gives to `Math.abs`, `Math.max` or `new Set`, the message shows the line of the program. Before, it showed a line of the compiler.
+
 ## 2.0.5
 - If a program changes the order of the lines in a large file, your chat no longer waits for a long time.
 - If Mercury cannot download its language tools, a chat that works on code does not use a processor core all the time.

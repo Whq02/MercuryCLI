@@ -460,6 +460,7 @@ function producer(t: schema.Tree, b: schema.Table, mut p: schema.Piece, kids: in
   p.given.push(decl)
   p.given.push(join)
   holds.open(t, p)
+  if (t.target.report == true) { dwarf.mark(t, p, loop.tok) }
   if (loop.tag == tag.WHILE_STMT) {
     emitloop.repeat(t, b, p, loop.kids[0], body, -1, -1, id)
   } else {

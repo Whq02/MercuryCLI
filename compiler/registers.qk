@@ -30,12 +30,18 @@ type Work = {
   calls: int[],
   toll: int[],
   lost: int[],
-  guest: int[]
+  guest: int[],
+  base: int
 }
+
+type Known = { masks: Map<string, int>, near: Map<string, int>, before: int }
 
 const WIDE = 62
 const FULL = 1024
 const MOST = 0x10000000
+const HUGE = 1024
+const TRIED = 64
+const NEAR = 8
 const LOW = 0xffffffff
 
 function layout(g: graph.Graph): int[] {
@@ -369,14 +375,35 @@ function meet(w: Work, x: int, y: int): bool {
     const one = w.spans[i]
     const two = w.spans[j]
     if ((one & LOW) <= two >> 32) {
-      i += 1
+      i = beyond(w, i + 1, last, two >> 32)
     } else if ((two & LOW) <= one >> 32) {
-      j += 1
+      j = beyond(w, j + 1, end, one >> 32)
     } else {
       return true
     }
   }
   return false
+}
+
+function beyond(w: Work, from: int, last: int, place: int): int {
+  let low = from
+  let step = 1
+  while (low + step <= last && (w.spans[low + step - 1] & LOW) <= place) {
+    low += step
+    step *= 2
+  }
+  let high = low + step <= last ? low + step - 1 : last
+  while (low < high) {
+    const middle = (low + high) / 2
+    if ((w.spans[middle] & LOW) <= place) { low = middle + 1 } else { high = middle }
+  }
+  return low
+}
+
+function holding(w: Work, id: int, place: int): bool {
+  const last = w.first[id] + w.count[id]
+  const at = beyond(w, w.first[id], last, place)
+  return at < last && w.spans[at] >> 32 <= place
 }
 
 function unite(g: graph.Graph, mut w: Work, x: int, y: int) {
@@ -430,14 +457,23 @@ function coalesce(g: graph.Graph, plan: Plan, mut w: Work) {
 function taken(busy: int[], from: int, w: Work, id: int): bool {
   const last = w.first[id] + w.count[id]
   for (let i = w.first[id]; i < last; i += 1) {
-    let at = w.spans[i] >> 32
+    const at = w.spans[i] >> 32
     const end = w.spans[i] & LOW
-    while (at < end) {
-      const word = at / WIDE
-      const low = at - word * WIDE
-      const high = end - word * WIDE < WIDE ? end - word * WIDE : WIDE
-      if ((busy[from + word] & ((1 << high) - (1 << low))) != 0) { return true }
-      at = (word + 1) * WIDE
+    if (at >= end) { continue }
+    const head = at / WIDE
+    const tail = (end - 1) / WIDE
+    if (head == tail) {
+      if ((busy[from + head] & ((1 << (end - tail * WIDE)) - (1 << (at - head * WIDE)))) != 0) { return true }
+      continue
+    }
+    if ((busy[from + head] & ((1 << WIDE) - (1 << (at - head * WIDE)))) != 0 || (busy[from + tail] & ((1 << (end - tail * WIDE)) - 1)) != 0) { return true }
+    let word = head + 1
+    while (word < tail) {
+      const s = word / WIDE
+      const low = word - s * WIDE
+      const high = tail - s * WIDE < WIDE ? tail - s * WIDE : WIDE
+      if ((busy[from + w.base + s] & ((1 << high) - (1 << low))) != 0) { return true }
+      word = (s + 1) * WIDE
     }
   }
   return false
@@ -453,6 +489,7 @@ function take(mut busy: int[], from: int, w: Work, id: int) {
       const low = at - word * WIDE
       const high = end - word * WIDE < WIDE ? end - word * WIDE : WIDE
       busy[from + word] = busy[from + word] | ((1 << high) - (1 << low))
+      busy[from + w.base + word / WIDE] = busy[from + w.base + word / WIDE] | 1 << word % WIDE
       at = (word + 1) * WIDE
     }
   }
@@ -468,6 +505,7 @@ function drop(mut busy: int[], from: int, w: Work, id: int) {
       const low = at - word * WIDE
       const high = end - word * WIDE < WIDE ? end - word * WIDE : WIDE
       busy[from + word] = busy[from + word] ^ ((1 << high) - (1 << low))
+      if (busy[from + word] == 0) { busy[from + w.base + word / WIDE] = busy[from + w.base + word / WIDE] ^ (1 << word % WIDE) }
       at = (word + 1) * WIDE
     }
   }
@@ -505,18 +543,17 @@ function crossed(w: Work, id: int, row: int): int {
   return sum
 }
 
-function left(spoils: Map<string, int>, caller: string, name: string, count: int, passed: int[]): int {
-  const kept = spoils.get(name)
-  if (kept == null) { return -1 }
-  const own = spoils.get(caller)
-  if (own != null && kept >> 32 >= own >> 32) { return -1 }
+function left(known: Known, name: string, count: int, passed: int[]): int {
+  let kept = known.near.get(name)
+  if (kept == null) { kept = known.masks.get(name) }
+  if (kept == null || kept < 0 || kept >> 32 >= known.before) { return -1 }
   let out = kept & LOW
   for (let i = 0; i < count && i < passed.length; i += 1) { out = out | 1 << passed[i] }
   return out
 }
 
-function lost(g: graph.Graph, passed: int[], spoils: Map<string, int>, id: int): int {
-  return g.op[id] == graph.CALL ? left(spoils, g.name, g.names[g.n[id]], g.k[id], passed) : -1
+function lost(g: graph.Graph, passed: int[], known: Known, id: int): int {
+  return g.op[id] == graph.CALL ? left(known, g.names[g.n[id]], g.k[id], passed) : -1
 }
 
 function shares(mut w: Work, bank: Bank) {
@@ -604,19 +641,21 @@ function idle(g: graph.Graph, w: Work, id: int): bool {
   return !holds(g, id) || select.cheap(g.op[id]) && w.uses[id] < 0
 }
 
-function mark(mut busy: int[], from: int, at: int) {
+function mark(mut busy: int[], from: int, base: int, at: int) {
   const word = from + at / WIDE
   busy[word] = busy[word] | 1 << at % WIDE
+  const all = from + base + at / WIDE / WIDE
+  busy[all] = busy[all] | 1 << at / WIDE % WIDE
 }
 
-function fix(g: graph.Graph, plan: Plan, bank: Bank, mut busy: int[]) {
+function fix(g: graph.Graph, plan: Plan, bank: Bank, base: int, mut busy: int[]) {
   for (const b of plan.line) {
     for (let id = g.first[b]; id >= 0; id = g.next[id]) {
       const op = g.op[id]
       const at = plan.spot[id] + 1
       let lost: int[] = []
       if (clobbers(op)) {
-        if (g.next[id] >= 0 && g.op[g.next[id]] == graph.FAILED) { mark(busy, bank.failure * plan.words, at + 1) }
+        if (g.next[id] >= 0 && g.op[g.next[id]] == graph.FAILED) { mark(busy, bank.failure * plan.words, base, at + 1) }
       } else if (op == graph.DIV || op == graph.REM) {
         lost = bank.divide
       } else if (op == graph.HIGH || op == graph.SHIGH) {
@@ -624,7 +663,7 @@ function fix(g: graph.Graph, plan: Plan, bank: Bank, mut busy: int[]) {
       } else if (op >= graph.SHL && op <= graph.ROTL && g.b[id] >= 0) {
         lost = bank.shift
       }
-      for (const r of lost) { mark(busy, r * plan.words, at) }
+      for (const r of lost) { mark(busy, r * plan.words, base, at) }
     }
   }
 }
@@ -636,7 +675,7 @@ function like(mut w: Work, id: int, r: int, gain: int) {
   w.wish[to] = w.liked.length - 1
 }
 
-function wishes(g: graph.Graph, plan: Plan, mut w: Work, bank: Bank, spoils: Map<string, int>) {
+function wishes(g: graph.Graph, plan: Plan, mut w: Work, bank: Bank, known: Known) {
   for (const b of plan.line) {
     const gain = plan.heat[b]
     for (let id = g.first[b]; id >= 0; id = g.next[id]) {
@@ -645,7 +684,7 @@ function wishes(g: graph.Graph, plan: Plan, mut w: Work, bank: Bank, spoils: Map
         like(w, id, bank.result, gain)
         w.calls.push(plan.spot[id] + 1)
         w.toll.push(w.toll[w.toll.length - 1] + gain)
-        w.lost.push(lost(g, bank.passed, spoils, id))
+        w.lost.push(lost(g, bank.passed, known, id))
         if (op == graph.CALL && g.names[g.n[id]].startsWith(nativeAbi.PREFIX)) {
           const homes = nativeAbi.homes(g.names[g.n[id]])
           for (let i = 0; i < g.k[id]; i += 1) {
@@ -685,29 +724,105 @@ function seat(g: graph.Graph, mut plan: Plan, mut busy: int[], w: Work, bank: Ba
   return true
 }
 
-function worth(g: graph.Graph, w: Work, id: int, toll: bool): int {
-  return toll ? w.cost[id] - crossed(w, id, 0) * (g.ty[id] == graph.REALS ? 4 : 2) : w.cost[id]
+function worth(g: graph.Graph, w: Work, mut over: int[], id: int, toll: bool): int {
+  if (!toll) { return w.cost[id] }
+  if (over[id] < 0) { over[id] = crossed(w, id, 0) * (g.ty[id] == graph.REALS ? 4 : 2) }
+  return w.cost[id] - over[id]
 }
 
-function swap(g: graph.Graph, mut plan: Plan, mut busy: int[], w: Work, mut owners: int[][], left: int[], id: int, r: int, toll: bool, mut gone: int[], keep: bool): int {
+function ceilings(g: graph.Graph, w: Work, mut over: int[], left: int[], real: bool): int[] {
+  let keys: int[] = []
+  for (const id of left) {
+    if ((g.ty[id] == graph.REALS) == real) { keys.push((w.spans[w.first[id] + w.count[id] - 1] & LOW) << 24 | id) }
+  }
+  order(keys)
+  let places: int[] = []
+  let plain: int[] = []
+  let tolled: int[] = []
+  for (const key of keys) {
+    const id = key & 0xffffff
+    let at = places.length - 1
+    while (at >= 0 && at > places.length - NEAR && !holding(w, id, places[at])) { at -= 1 }
+    if (at < 0 || !holding(w, id, places[at])) {
+      at = places.length
+      places.push(holding(w, id, (key >> 24) - 1) ? (key >> 24) - 1 : -1)
+      plain.push(0)
+      tolled.push(0)
+    }
+    const value = worth(g, w, over, id, false)
+    const less = worth(g, w, over, id, true)
+    if (value > plain[at]) { plain[at] = value }
+    if (less > tolled[at]) { tolled[at] = less }
+  }
+  let out = [0, 0]
+  for (let i = 0; i < places.length; i += 1) {
+    out[0] += plain[i]
+    out[1] += tolled[i]
+  }
+  return out
+}
+
+function debts(g: graph.Graph, w: Work, mut over: int[], owners: int[][]): int[] {
+  let out: int[] = []
+  for (const row of owners) {
+    let sum = 0
+    for (const id of row) {
+      const value = worth(g, w, over, id, true)
+      if (value < 0) { sum -= value }
+    }
+    out.push(sum)
+  }
+  return out
+}
+
+function clash(busy: int[], from: int, w: Work, id: int, mut seen: int[], at: int): bool {
+  const last = w.first[id] + w.count[id]
+  for (let i = w.first[id]; i < last; i += 1) {
+    const start = w.spans[i] >> 32
+    const end = w.spans[i] & LOW
+    let word = start / WIDE
+    while (word * WIDE < end) {
+      const low = start > word * WIDE ? start - word * WIDE : 0
+      const high = end - word * WIDE < WIDE ? end - word * WIDE : WIDE
+      const mask = (1 << high) - (1 << low)
+      if ((busy[from + word] & mask) != 0) {
+        seen[at] = from + word
+        seen[at + 1] = mask
+        return true
+      }
+      word += 1
+      while (word % WIDE == 0 && (word + WIDE) * WIDE <= end && busy[from + w.base + word / WIDE] == 0) { word += WIDE }
+    }
+  }
+  return false
+}
+
+function swap(g: graph.Graph, mut plan: Plan, mut busy: int[], w: Work, mut over: int[], mut owners: int[][], left: int[], id: int, r: int, toll: bool, mut gone: int[], keep: bool, most: int, mut seen: int[]): int {
   const from = r * plan.words
+  let gain = 0
   let out: int[] = []
   let stay: int[] = []
   for (const u of owners[r]) {
-    if (meet(w, id, u)) { out.push(u) } else { stay.push(u) }
+    if (!meet(w, id, u)) {
+      stay.push(u)
+      continue
+    }
+    out.push(u)
+    gain -= worth(g, w, over, u, toll)
+    if (!keep && most + gain <= 0) { return 0 }
   }
   if (out.length == 0) { return 0 }
-  let gain = 0
-  for (const u of out) {
-    drop(busy, from, w, u)
-    gain -= worth(g, w, u, toll)
-  }
+  for (const u of out) { drop(busy, from, w, u) }
+  while (seen.length < 2 * owners.length * left.length) { seen.push(0) }
   let got: int[] = []
   if (!taken(busy, from, w, id)) {
-    for (const v of left) {
-      if (plan.reg[v] >= 0 || g.ty[v] != g.ty[id] || taken(busy, from, w, v)) { continue }
-      const value = worth(g, w, v, toll)
-      if (value <= 0) { continue }
+    for (let i = 0; i < left.length; i += 1) {
+      const at = 2 * (r * left.length + i)
+      if ((busy[seen[at]] & seen[at + 1]) != 0) { continue }
+      const v = left[i]
+      if (plan.reg[v] >= 0 || g.ty[v] != g.ty[id]) { continue }
+      const value = worth(g, w, over, v, toll)
+      if (value <= 0 || clash(busy, from, w, v, seen, at)) { continue }
       take(busy, from, w, v)
       got.push(v)
       gain += value
@@ -731,17 +846,27 @@ function swap(g: graph.Graph, mut plan: Plan, mut busy: int[], w: Work, mut owne
 }
 
 function oust(g: graph.Graph, mut plan: Plan, mut busy: int[], w: Work, bank: Bank, mut owners: int[][], left: int[]): int[] {
+  if (left.length == 0) { return left }
   let gone: int[] = []
-  for (const id of left) {
+  let over: int[] = []
+  for (let i = 0; i < g.op.length; i += 1) { over.push(-1) }
+  let seen: int[] = []
+  const whole = ceilings(g, w, over, left, false)
+  const broken = ceilings(g, w, over, left, true)
+  let debt = debts(g, w, over, owners)
+  const fewer = HUGE - (left.length - HUGE) / 4
+  const first = left.length > HUGE ? left.slice(0, fewer > TRIED ? fewer : TRIED) : left
+  for (const id of first) {
     if (plan.reg[id] >= 0) { continue }
     const real = g.ty[id] == graph.REALS
     const early = real ? bank.reals : bank.early
     const late = real ? bank.deep : bank.late
+    const most = real ? broken : whole
     let best = 0
     let to = -1
     let toll = false
     for (const r of early) {
-      const gain = swap(g, plan, busy, w, owners, left, id, r, true, gone, false)
+      const gain = swap(g, plan, busy, w, over, owners, left, id, r, true, gone, false, most[1] + debt[r] - best, seen)
       if (gain > best) {
         best = gain
         to = r
@@ -749,7 +874,7 @@ function oust(g: graph.Graph, mut plan: Plan, mut busy: int[], w: Work, bank: Ba
       }
     }
     for (const r of late) {
-      const gain = swap(g, plan, busy, w, owners, left, id, r, false, gone, false)
+      const gain = swap(g, plan, busy, w, over, owners, left, id, r, false, gone, false, most[0] - best, seen)
       if (gain > best) {
         best = gain
         to = r
@@ -758,8 +883,9 @@ function oust(g: graph.Graph, mut plan: Plan, mut busy: int[], w: Work, bank: Ba
     }
     if (to < 0) { continue }
     const from = gone.length
-    swap(g, plan, busy, w, owners, left, id, to, toll, gone, true)
+    swap(g, plan, busy, w, over, owners, left, id, to, toll, gone, true, 0, seen)
     for (let i = from; i < gone.length; i += 1) { seat(g, plan, busy, w, bank, owners, gone[i]) }
+    debt = debts(g, w, over, owners)
   }
   let rest: int[] = []
   for (const id of left) {
@@ -771,23 +897,24 @@ function oust(g: graph.Graph, mut plan: Plan, mut busy: int[], w: Work, bank: Ba
   return rest
 }
 
-function allot(mut g: graph.Graph, bank: Bank, fast: bool, spoils: Map<string, int>): Plan {
+function allot(mut g: graph.Graph, bank: Bank, fast: bool, known: Known): Plan {
   const count = g.op.length
   const blocks = g.first.length
   let plan: Plan = { line: layout(g), from: graph.zeros(g, blocks), to: graph.zeros(g, blocks), spot: graph.blanks(g, count), reg: graph.blanks(g, count), slot: graph.blanks(g, count), slots: 0, busy: [], words: 0, heat: heat(g), passed: fast ? bank.passed : [], used: 0 }
-  let w: Work = { boss: graph.blanks(g, count), spans: [], first: graph.zeros(g, count), count: graph.zeros(g, count), cost: graph.zeros(g, count), uses: graph.blanks(g, count), link: [], sites: [], wish: graph.blanks(g, count), others: [], liked: [], calls: [], toll: [0], lost: [], guest: graph.blanks(g, bank.count) }
+  let w: Work = { boss: graph.blanks(g, count), spans: [], first: graph.zeros(g, count), count: graph.zeros(g, count), cost: graph.zeros(g, count), uses: graph.blanks(g, count), link: [], sites: [], wish: graph.blanks(g, count), others: [], liked: [], calls: [], toll: [0], lost: [], guest: graph.blanks(g, bank.count), base: 0 }
   number(g, plan)
   gather(g, plan, w, bank.divide.length > 0)
   ranges(g, plan, bank, w)
   coalesce(g, plan, w)
-  wishes(g, plan, w, bank, spoils)
+  wishes(g, plan, w, bank, known)
   shares(w, bank)
   for (let id = g.first[0]; id >= 0 && plan.passed.length > 0; id = g.next[id]) {
     if (g.op[id] == graph.PARAM && !idle(g, w, id)) { w.guest[plan.passed[g.n[id]]] = boss(w, id) }
   }
-  plan.words = (plan.to[plan.line[plan.line.length - 1]] + 4) / WIDE + 1
+  w.base = (plan.to[plan.line[plan.line.length - 1]] + 4) / WIDE + 1
+  plan.words = w.base + w.base / WIDE + 1
   let busy = graph.zeros(g, bank.count * plan.words)
-  fix(g, plan, bank, busy)
+  fix(g, plan, bank, w.base, busy)
   let keys: int[] = []
   for (const b of plan.line) {
     for (let id = g.first[b]; id >= 0; id = g.next[id]) {

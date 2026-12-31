@@ -1,0 +1,314 @@
+type Wish = { title: string, width: int, height: int, hidden: bool }
+
+const WINDOW: Wish = { title: "Quicksilver", width: 1280, height: 720, hidden: false }
+
+const A = 4
+const B = 5
+const C = 6
+const D = 7
+const E = 8
+const F = 9
+const G = 10
+const H = 11
+const I = 12
+const J = 13
+const K = 14
+const L = 15
+const M = 16
+const N = 17
+const O = 18
+const P = 19
+const Q = 20
+const R = 21
+const S = 22
+const T = 23
+const U = 24
+const V = 25
+const W = 26
+const X = 27
+const Y = 28
+const Z = 29
+const DIGIT_1 = 30
+const DIGIT_9 = 38
+const DIGIT_0 = 39
+const ENTER = 40
+const ESCAPE = 41
+const BACKSPACE = 42
+const TAB = 43
+const SPACE = 44
+const MINUS = 45
+const EQUALS = 46
+const LEFT_BRACKET = 47
+const RIGHT_BRACKET = 48
+const BACKSLASH = 49
+const SEMICOLON = 51
+const QUOTE = 52
+const GRAVE = 53
+const COMMA = 54
+const PERIOD = 55
+const SLASH = 56
+const CAPS_LOCK = 57
+const F1 = 58
+const F12 = 69
+const PRINT_SCREEN = 70
+const SCROLL_LOCK = 71
+const PAUSE = 72
+const INSERT = 73
+const HOME = 74
+const PAGE_UP = 75
+const DELETE = 76
+const END = 77
+const PAGE_DOWN = 78
+const RIGHT = 79
+const LEFT = 80
+const DOWN = 81
+const UP = 82
+const NUM_LOCK = 83
+const KEYPAD_DIVIDE = 84
+const KEYPAD_MULTIPLY = 85
+const KEYPAD_MINUS = 86
+const KEYPAD_PLUS = 87
+const KEYPAD_ENTER = 88
+const KEYPAD_1 = 89
+const KEYPAD_9 = 97
+const KEYPAD_0 = 98
+const KEYPAD_POINT = 99
+const BESIDE_SHIFT = 100
+const MENU = 101
+const LEFT_CONTROL = 224
+const LEFT_SHIFT = 225
+const LEFT_ALT = 226
+const LEFT_COMMAND = 227
+const RIGHT_CONTROL = 228
+const RIGHT_SHIFT = 229
+const RIGHT_ALT = 230
+const RIGHT_COMMAND = 231
+const MOUSE_LEFT = 256
+const MOUSE_RIGHT = 257
+const MOUSE_MIDDLE = 258
+const MOUSE_BACK = 259
+const MOUSE_FORWARD = 260
+
+const PAD_UP = 0
+const PAD_DOWN = 1
+const PAD_LEFT = 2
+const PAD_RIGHT = 3
+const PAD_START = 4
+const PAD_BACK = 5
+const PAD_LEFT_STICK = 6
+const PAD_RIGHT_STICK = 7
+const PAD_LEFT_SHOULDER = 8
+const PAD_RIGHT_SHOULDER = 9
+const PAD_A = 12
+const PAD_B = 13
+const PAD_X = 14
+const PAD_Y = 15
+
+const AXIS_LEFT_X = 0
+const AXIS_LEFT_Y = 1
+const AXIS_RIGHT_X = 2
+const AXIS_RIGHT_Y = 3
+const AXIS_LEFT_TRIGGER = 4
+const AXIS_RIGHT_TRIGGER = 5
+
+const KEYS = 512
+const MOST_PADS = 4
+const MOST_TYPED = 64
+
+const HELD = 0
+const WENT = 512
+const LET = 1024
+const SINCE = 1536
+const PADS = 5632
+const PAD = 128
+const PAD_NOW = 8
+const PAD_BEFORE = 16
+const PAD_AXES = 24
+const TYPED = 6144
+const WIDE = 6656
+const HIGH = 6664
+const SCALE = 6672
+const AT_X = 6680
+const AT_Y = 6688
+const STEP_X = 6696
+const STEP_Y = 6704
+const WHEEL = 6712
+const WROTE = 6720
+const CLOSING = 6728
+const FRONT = 6736
+const SEEN = 6744
+const HOLDS = 6752
+const NOW = 6760
+const VEILS = 6768
+const OWN = 6784
+const ROOM = 8192
+
+let core = 0
+door function state(): int { return core }
+
+door function open(wish: Wish): string uses shell {
+  if (state() != 0) { return "a program has one window" }
+  if (graphics.SYSTEM != "macos" && graphics.SYSTEM != "windows") { return `no window on ${graphics.SYSTEM} yet` }
+  begun(system.memory(ROOM))
+  try {
+    if (graphics.SYSTEM == "macos") { gameWindowMac.open(wish) } else { gameWindowWin.open(wish) }
+    for (let turns = 0; !wish.hidden && (turns < 3 || turns < 30 && !seen()); turns += 1) { step(10) }
+    return ""
+  } catch (e: system.Missing) {
+    ended()
+    return e.name
+  }
+}
+
+door function begun(at: int) { core = at }
+door function ended() uses shell {
+  system.release(core)
+  core = 0
+}
+
+door function close() uses shell {
+  if (state() == 0) { return }
+  hold(false)
+  veil(false)
+  point([], 0, 0, 0)
+  if (graphics.SYSTEM == "macos") { gameWindowMac.close() } else { gameWindowWin.close() }
+  ended()
+}
+
+door function step(ms: int) uses shell {
+  const at = state()
+  if (at == 0) { return }
+  for (let i = WENT; i < SINCE; i += 8) { system.setWord(at + i, 8, 0) }
+  for (const place of [STEP_X, STEP_Y, WHEEL]) { system.setReal(at + place, 8, 0.0) }
+  system.setWord(at + WROTE, 8, 0)
+  for (let i = 0; i < MOST_PADS; i += 1) { system.setWord(at + PADS + PAD * i + PAD_BEFORE, 8, system.word(at + PADS + PAD * i + PAD_NOW, 8)) }
+  if (graphics.SYSTEM == "macos") { gameWindowMac.step(ms) } else { gameWindowWin.step(ms) }
+}
+
+door function handle(): int uses shell {
+  if (state() == 0) { return 0 }
+  return graphics.SYSTEM == "macos" ? gameWindowMac.handle() : gameWindowWin.handle()
+}
+
+door function flag(place: int): bool uses shell { return core != 0 && system.word(core + place, 8) != 0 }
+door function number(place: int): float uses shell { return core == 0 ? 0.0 : system.real(core + place, 8) }
+door function whole(place: int): int uses shell { return core == 0 ? 0 : system.word(core + place, 8) }
+
+door function width(): int uses shell { return whole(WIDE) }
+door function height(): int uses shell { return whole(HIGH) }
+door function scale(): float uses shell { return number(SCALE) }
+door function closing(): bool uses shell { return flag(CLOSING) }
+door function stay() uses shell { if (core != 0) { system.setWord(core + CLOSING, 8, 0) } }
+door function front(): bool uses shell { return flag(FRONT) }
+door function seen(): bool uses shell { return flag(SEEN) }
+
+door function named(title: string) uses shell {
+  if (state() == 0) { return }
+  if (graphics.SYSTEM == "macos") { gameWindowMac.named(title) } else { gameWindowWin.named(title) }
+}
+
+door function sized(width: int, height: int) uses shell {
+  if (state() == 0 || width < 1 || height < 1) { return }
+  if (graphics.SYSTEM == "macos") { gameWindowMac.sized(width, height) } else { gameWindowWin.sized(width, height) }
+}
+
+door function full(on: bool) uses shell {
+  if (state() == 0) { return }
+  if (graphics.SYSTEM == "macos") { gameWindowMac.full(on) } else { gameWindowWin.full(on) }
+}
+
+door function filling(): bool uses shell { return state() != 0 && (graphics.SYSTEM == "macos" ? gameWindowMac.filling() : gameWindowWin.filling()) }
+
+door function hold(on: bool) uses shell {
+  if (state() == 0 || flag(HOLDS) == on) { return }
+  system.setWord(state() + HOLDS, 8, on ? 1 : 0)
+  holding(on && front())
+  veiled()
+}
+
+door function veil(on: bool) uses shell {
+  if (state() == 0 || flag(VEILS) == on) { return }
+  system.setWord(state() + VEILS, 8, on ? 1 : 0)
+  veiled()
+}
+
+door function hidden(): bool uses shell { return front() && (flag(HOLDS) || flag(VEILS)) }
+door function veiled() uses shell { if (graphics.SYSTEM == "macos") { gameWindowMac.veiled() } else { gameWindowWin.veiled() } }
+
+door function point(colours: int[], side: int, x: int, y: int) uses shell {
+  if (state() == 0) { return }
+  if (colours.length != side * side || side > 256 || x < 0 || y < 0 || side > 0 && (x >= side || y >= side)) {
+    graphics.fault(`point: ${colours.length} colours are no pointer of ${side} x ${side} with its tip at ${x}, ${y}`)
+    return
+  }
+  try {
+    if (graphics.SYSTEM == "macos") { gameWindowMac.point(colours, side, x, y) } else { gameWindowWin.point(colours, side, x, y) }
+  } catch (e: system.Missing) { graphics.fault(e.name) }
+}
+
+door function holding(on: bool) uses shell {
+  if (graphics.SYSTEM == "macos") { gameWindowMac.hold(on) } else { gameWindowWin.hold(on) }
+}
+
+door function byte(from: int, key: int): int uses shell { return core == 0 || key < 0 || key >= KEYS ? 0 : system.word(core + from + key, 1) }
+
+door function down(key: int): bool uses shell { return byte(HELD, key) != 0 }
+door function pressed(key: int): bool uses shell { return byte(WENT, key) != 0 }
+door function released(key: int): bool uses shell { return byte(LET, key) != 0 }
+door function age(key: int): int uses shell { return core == 0 || key < 0 || key >= KEYS ? 0 : system.word(core + NOW, 8) - system.word(core + SINCE + 8 * key, 8) & 0xffffffff }
+
+door function mouseX(): float uses shell { return number(AT_X) }
+door function mouseY(): float uses shell { return number(AT_Y) }
+door function stepX(): float uses shell { return number(STEP_X) }
+door function stepY(): float uses shell { return number(STEP_Y) }
+door function wheel(): float uses shell { return number(WHEEL) }
+
+door function typed(): int uses shell { return whole(WROTE) }
+door function letter(at: int): int uses shell { return core == 0 || at < 0 || at >= system.word(core + WROTE, 8) ? 0 : system.word(core + TYPED + 8 * at, 8) }
+
+door function padAt(pad: int): int { return core == 0 || pad < 0 || pad >= MOST_PADS ? 0 : core + PADS + PAD * pad }
+door function pad(index: int): bool uses shell {
+  const at = padAt(index)
+  return at != 0 && system.word(at, 8) != 0
+}
+door function button(pad: int, which: int): bool uses shell {
+  const at = padAt(pad)
+  return at != 0 && (system.word(at + PAD_NOW, 8) >> which & 1) != 0
+}
+door function tapped(pad: int, which: int): bool uses shell {
+  const at = padAt(pad)
+  return at != 0 && ((system.word(at + PAD_NOW, 8) & ~system.word(at + PAD_BEFORE, 8)) >> which & 1) != 0
+}
+door function axis(pad: int, which: int): float uses shell {
+  const at = padAt(pad)
+  return at == 0 || which < 0 || which > AXIS_RIGHT_TRIGGER ? 0.0 : system.real(at + PAD_AXES + 8 * which, 8)
+}
+door function shake(pad: int, low: float, high: float): bool uses shell { return padAt(pad) != 0 && graphics.SYSTEM == "windows" && gameWindowWin.shake(pad, low, high) }
+
+door function key(code: int, on: bool, when: int) uses shell {
+  if (code <= 0 || code >= KEYS || (system.word(core + HELD + code, 1) != 0) == on) { return }
+  system.setWord(core + HELD + code, 1, on ? 1 : 0)
+  system.setWord(core + (on ? WENT : LET) + code, 1, 1)
+  system.setWord(core + SINCE + 8 * code, 8, when)
+}
+
+door function freed(when: int) uses shell {
+  for (let code = 1; code < KEYS; code += 1) { key(code, false, when) }
+}
+
+door function wrote(code: int) uses shell {
+  const count = system.word(core + WROTE, 8)
+  if (count >= MOST_TYPED || code < 32 || code == 127 || code >= 0xe000 && code < 0xf900) { return }
+  system.setWord(core + TYPED + 8 * count, 8, code)
+  system.setWord(core + WROTE, 8, count + 1)
+}
+
+door function added(place: int, by: float) uses shell { system.setReal(core + place, 8, system.real(core + place, 8) + by) }
+
+door function fronted(on: bool, when: int) uses shell {
+  if (flag(FRONT) == on) { return }
+  system.setWord(state() + FRONT, 8, on ? 1 : 0)
+  if (!on) { freed(when) }
+  if (flag(HOLDS)) { holding(on) }
+  veiled()
+}

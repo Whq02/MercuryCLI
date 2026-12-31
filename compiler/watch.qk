@@ -1,0 +1,120 @@
+const SUFFIX = "$watched"
+const OWN = "rt_share.own"
+const UNIQUE = "rt_share.unique"
+const OWNED = "rt_share.ownWatched"
+const SINGLE = "rt_share.uniqueWatched"
+const WATCHED = ["rt_share.ownWatched", "rt_share.uniqueWatched"]
+
+function applied(program: schema.Program, names: string[]): schema.Program {
+  let index: Map<string, int> = new Map()
+  for (let i = 0; i < program.functions.length; i += 1) { index.set(program.functions[i].name, i) }
+  let roots: Map<string, bool> = new Map()
+  for (const name of names) {
+    for (const root of noheap.named(program, name)) { roots.set(root, true) }
+  }
+  let reach: string[] = []
+  let seen: Map<string, bool> = new Map()
+  let callers: Map<string, string[]> = new Map()
+  let copying: Map<string, bool> = new Map()
+  let queue: string[] = []
+  for (const root of roots.keys()) {
+    seen.set(root, true)
+    reach.push(root)
+  }
+  for (let k = 0; k < reach.length; k += 1) {
+    const at = index.get(reach[k])
+    if (at == null) { continue }
+    for (const callee of references(program.functions[at])) {
+      if (callee == OWN || callee == UNIQUE) {
+        if (!copying.has(reach[k])) {
+          copying.set(reach[k], true)
+          queue.push(reach[k])
+        }
+        continue
+      }
+      if (!index.has(callee)) { continue }
+      let known: string[] = []
+      const before = callers.get(callee)
+      if (before != null) { known = before }
+      known.push(reach[k])
+      callers.set(callee, known)
+      if (!seen.has(callee)) {
+        seen.set(callee, true)
+        reach.push(callee)
+      }
+    }
+  }
+  for (let k = 0; k < queue.length; k += 1) {
+    const above = callers.get(queue[k])
+    if (above == null) { continue }
+    for (const caller of above) {
+      if (!copying.has(caller)) {
+        copying.set(caller, true)
+        queue.push(caller)
+      }
+    }
+  }
+  let renamed: Map<string, string> = new Map()
+  for (const name of queue) { renamed.set(name, roots.has(name) ? name : name + SUFFIX) }
+  renamed.set(OWN, OWNED)
+  renamed.set(UNIQUE, SINGLE)
+  let out = program
+  for (const name of queue) {
+    const at = index.get(name)
+    if (at == null) { continue }
+    let clone = rewritten(program.functions[at], renamed)
+    const to = renamed.get(name)
+    if (to != null) { clone.name = to }
+    if (roots.has(name)) { out.functions[at] = clone } else { out.functions.push(clone) }
+  }
+  return used(out)
+}
+
+function references(p: schema.Piece): string[] {
+  let found: string[] = []
+  for (const word of p.ops) {
+    if (calls(p, word)) { found.push(ilist.text(p, word)) }
+  }
+  for (const job of p.jobCalls) { found.push(job) }
+  return found
+}
+
+function calls(p: schema.Piece, word: int): bool {
+  const op = word & 127
+  return op == opcode.CALL || op == opcode.NAMED || op == opcode.SPAWN || op == opcode.FUNC && ilist.text(p, word).indexOf(allcores.PREFIX) >= 0
+}
+
+function rewritten(p: schema.Piece, renamed: Map<string, string>): schema.Piece {
+  let out = p
+  for (let i = 0; i < out.ops.length; i += 1) {
+    const word = out.ops[i]
+    if (!calls(out, word)) { continue }
+    const to = renamed.get(ilist.text(out, word))
+    if (to == null) { continue }
+    out.ops[i] = word - ((word >> 8 & 0xffffff) << 8) + (out.texts.length << 8)
+    out.texts.push(to)
+  }
+  for (let i = 0; i < out.jobCalls.length; i += 1) {
+    const to = renamed.get(out.jobCalls[i])
+    if (to == null) { continue }
+    out.jobCalls[i] = to
+  }
+  return out
+}
+
+function used(program: schema.Program): schema.Program {
+  let wanted: Map<string, bool> = new Map()
+  for (const p of program.functions) {
+    for (const callee of references(p)) {
+      if (WATCHED.indexOf(callee) >= 0 && WATCHED.indexOf(p.name) < 0) { wanted.set(callee, true) }
+    }
+  }
+  if (wanted.has(OWNED)) { wanted.set(SINGLE, true) }
+  let kept: schema.Piece[] = []
+  for (const p of program.functions) {
+    if (WATCHED.indexOf(p.name) < 0 || wanted.has(p.name)) { kept.push(p) }
+  }
+  let out = program
+  out.functions = kept
+  return out
+}

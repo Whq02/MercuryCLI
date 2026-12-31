@@ -149,7 +149,7 @@ function judged(t: schema.Tree, root: string | null, each: int): bool {
 
 function owned(t: schema.Tree, root: string | null, each: int): bool {
   const file = t.files[syntax.unit(t, t.nodes[each].tok)]
-  return file.supplied && !file.path.startsWith("compiler/") && !file.path.startsWith("library/") && statements.own(root, file.path)
+  return file.supplied && !file.path.startsWith("compiler/") && !statements.within(file.path, "library") && statements.own(root, file.path)
 }
 
 function under(t: schema.Tree, b: schema.Table, each: int, used: Map<int, bool>): int[] {

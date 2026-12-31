@@ -29,9 +29,8 @@ function expr(mut t: schema.Tree, floor: int): int {
   } else if (code == lex.TILDE && (site & 7) == tokenkind.PUNCT) {
     suffix = 0
     syntax.advance(t, 1)
-    const zero = ast.leaf(t, tag.INTEGER, "0", start)
     const one = ast.leaf(t, tag.INTEGER, "1", start)
-    left = ast.put(t, tag.BINARY, "-", -1, site, [ast.put(t, tag.BINARY, "-", -1, site, [zero, expr(t, 12)]), one])
+    left = ast.put(t, tag.BINARY, "^", -1, site, [expr(t, 12), ast.put(t, tag.UNARY, "-", -1, site, [one])])
   } else if ((site & 7) != tokenkind.ID) {
     left = atoms.primary(t, code)
   } else if (code == lex.TRUE || code == lex.FALSE) {

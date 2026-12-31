@@ -1,4 +1,5 @@
 const WORD = 0xffffffff
+const SIGN = 0x8000000000000000
 
 function wide(n: int): bool {
   return n >= -0x80000000 && n < 0x80000000
@@ -375,8 +376,67 @@ function positive(g: graph.Graph, id: int, depth: int): bool {
   return positive(g, g.a[id], depth + 1) && positive(g, g.b[id], depth + 1)
 }
 
+function flips(g: graph.Graph, id: int): bool {
+  return g.op[id] == graph.XOR && g.b[id] >= 0 && g.op[g.b[id]] == graph.CONST && g.n[g.b[id]] == SIGN
+}
+
+function negated(mut g: graph.Graph, id: int, from: int) {
+  const node = graph.node(g, graph.FNEG, graph.REALS, from, -1, 0, g.at[id])
+  graph.before(g, id, node)
+  g.op[id] = graph.BITS
+  g.a[id] = node
+  g.b[id] = -1
+  g.f[id] = 0
+}
+
+function negations(mut g: graph.Graph) {
+  if (g.op.indexOf(graph.XOR) < 0) { return }
+  simplify.live(g, true)
+  let used = graph.zeros(g, g.op.length)
+  let found: int[] = []
+  for (const b of g.order) {
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      const op = g.op[id]
+      const flip = flips(g, id)
+      if (flip) { found.push(id) }
+      if (g.a[id] >= 0 && !flip) { used[g.a[id]] = used[g.a[id]] | (op == graph.REAL ? 1 : 2) }
+      if (g.b[id] >= 0) { used[g.b[id]] = used[g.b[id]] | 2 }
+      if (g.c[id] >= 0 && !(op == graph.STORE && (g.f[id] & 15) == 3)) { used[g.c[id]] = used[g.c[id]] | 2 }
+      for (let j = g.x[id]; j < g.x[id] + g.k[id]; j += 1) {
+        const x = g.pool[j]
+        if (x >= 0) { used[x] = used[x] | 2 }
+      }
+    }
+  }
+  if (found.length == 0) { return }
+  for (const id of found) {
+    const x = g.a[id]
+    if (g.op[x] == graph.LOAD && (g.f[x] & 15) == 3 && (used[x] & 2) == 0 && ((used[x] | used[id]) & 1) != 0) {
+      g.ty[x] = graph.REALS
+    }
+  }
+  for (const id of found) {
+    const x = g.a[id]
+    if (g.op[x] == graph.BITS) {
+      negated(g, id, g.a[x])
+    } else if (g.op[x] == graph.LOAD && g.ty[x] == graph.REALS) {
+      negated(g, id, x)
+    }
+  }
+  for (const b of g.order) {
+    let next = -1
+    for (let id = g.first[b]; id >= 0; id = next) {
+      next = g.next[id]
+      if (g.op[id] != graph.REAL || g.a[id] < 0) { continue }
+      graph.resolve(g, id)
+      if (g.op[g.a[id]] == graph.LOAD && g.ty[g.a[id]] == graph.REALS) { graph.replace(g, id, g.a[id]) }
+    }
+  }
+}
+
 function run(mut g: graph.Graph, arm: bool) {
   quotients(g)
+  if (arm) { negations(g) }
   let divided = false
   const seen = simplify.live(g, true)
   for (const b of g.order) {

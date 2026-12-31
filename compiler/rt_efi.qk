@@ -1,0 +1,312 @@
+const OVERHANG = false
+const PIECES = false
+const FIRST = 0x10000
+const CARVING = 18
+const SLAB = 0x100000
+const TABLE = layout.FIRMWARE + 8
+const HELD = layout.FIRMWARE + 16
+const MOST = layout.FIRMWARE + 24
+const STRIDE = layout.FIRMWARE + 32
+const CON_OUT = 64
+const STD_ERR = 80
+const BOOT_SERVICES = 96
+const OUTPUT_STRING = 8
+const ALLOCATE_PAGES = 40
+const FREE_PAGES = 48
+const EXIT = 216
+const STALL = 248
+const LOCATE_PROTOCOL = 320
+const LOADER_DATA = 2
+const PAGE = 4096
+const PART = 240
+const LONGEST = 1 << 40
+const VENDOR_ERROR = 0xc000000000000000
+
+function firmware(service: number): int {
+  return load(load(load(nativeEpochBase() + TABLE) + BOOT_SERVICES) + service)
+}
+
+function pages(size: number): number {
+  return (size + PAGE - 1) & -PAGE
+}
+
+function reserve(size: number): int {
+  const bytes = pages(size)
+  const cell = stackBytes(8)
+  if (size <= 0 || bytes < size || syscall(firmware(ALLOCATE_PAGES), 0, LOADER_DATA, bytes / PAGE, cell, 0, 0) != 0) {
+    return 0
+  }
+  const root = nativeEpochBase()
+  const held = load(root + HELD) + bytes
+  store(root + HELD, held)
+  if (held > load(root + MOST)) { store(root + MOST, held) }
+  rt_heap.clear(load(cell), bytes + 8)
+  return load(cell)
+}
+
+function reserveMapped(size: number): int {
+  return reserve(size)
+}
+
+function unreserve(base: block, size: number): int {
+  if (syscall(firmware(FREE_PAGES), base, pages(size) / PAGE, 0, 0, 0, 0) != 0) {
+    return -1
+  }
+  const root = nativeEpochBase()
+  store(root + HELD, load(root + HELD) - pages(size))
+  return 0
+}
+
+function growPages(_base: block, _old: number, _size: number): int {
+  return 0
+}
+
+function discardPages(_base: int, _size: number): int {
+  return -1
+}
+
+function reusePages(_base: int, _size: number): int {
+  return 0
+}
+
+function releaseTail(base: int, size: number): int {
+  return unreserve(base, size)
+}
+
+function borrow(_h: block, size: number): int {
+  const bytes = size + 64
+  if (bytes < 64) {
+    return 0
+  }
+  const base = reserve(bytes)
+  if (base == 0) {
+    return 0
+  }
+  store(base, bytes)
+  return base + 64
+}
+
+function repay(_h: block, address: int): int {
+  const base = address - 64
+  return unreserve(base, load(base))
+}
+
+function used(_h: block): int {
+  return load(nativeEpochBase() + HELD)
+}
+
+function peak(_h: block): int {
+  return load(nativeEpochBase() + MOST)
+}
+
+function asked(_h: block): int {
+  return 0
+}
+
+function installed(_h: block): int {
+  return 0
+}
+
+function steady(_h: block): int {
+  return rt_segment.tick()
+}
+
+function randomFill(_ptr: block, _size: number): int {
+  return -1
+}
+
+function alarm(_h: block, _ms: number): int {
+  return 0
+}
+
+function unsignalled(): int {
+  return 0
+}
+
+function machine(_h: block, built: int): int {
+  return built
+}
+
+function armDigests(_h: block): int {
+  return 0
+}
+
+function skipped(h: block, what: text, at: text) {
+  rt_fault.ended(h, what, at)
+}
+
+function dropped(h: block, _state: block, what: text, at: text): int {
+  return rt_fault.ended(h, what, at)
+}
+
+function lowered(_h: block, _state: block, _task: block, _before: int, _what: text, _at: text) {}
+
+function made(_h: block, _base: block, _total: number) {}
+
+function spanOpened(_h: block, _base: block, _size: number, _room: int) {}
+
+function spanClosed(_h: block, _base: block) {}
+
+function stack(size: number): int {
+  const low = reserve(size)
+  return low == 0 ? rt_fail.deplete(0) : low + pages(size)
+}
+
+function begin(h: block, size: number): int {
+  store(nativeEpochBase(), h)
+  store(h + layout.CENSUS, rt_segment.OFF)
+  rt_fault.stack(h, size)
+  return 0
+}
+
+function leave(status: number): int {
+  rt_fault.ending(heap())
+  return quit(status)
+}
+
+function quit(status: number): int {
+  const result = status == 0 ? 0 : VENDOR_ERROR | status
+  return syscall(firmware(EXIT), load(nativeEpochBase() + layout.FIRMWARE), result, 0, 0, 0, 0)
+}
+
+function image(_h: block): int {
+  return load(nativeEpochBase() + layout.FIRMWARE)
+}
+
+function table(_h: block): int {
+  return load(nativeEpochBase() + TABLE)
+}
+
+function outside(h: block): int {
+  const root = nativeEpochBase()
+  rt_arena.claim(root + layout.STRAYS, -load(root + layout.STRAYS))
+  const words = literal("the firmware called the function at ")
+  const rest = literal(" through system.callback while no system.call ran: the function did not run, and the firmware got 0. Give the firmware an address of system.mailbox")
+  return rt_fault.raise(h, rt_text.joined(h, rt_text.joined(h, words, rt_fault.place(h, load(root + rt_epoch.STRAY), 0)), rest))
+}
+
+function console(h: block, operation: number, a: int, b: int): int {
+  const op = operation & layout.OPERATION
+  if (op == 62) {
+    return rt_jsonwrite.print(h, a, b)
+  }
+  const fd = op == 5 || op == 111 ? 2 : 1
+  if (op == 4 || op == 5) {
+    return rt_stream.line(h, fd, a)
+  }
+  return rt_stream.written(fd, rt_stream.send(fd, a + layout.TEXT, load(a + layout.LENGTH)))
+}
+
+function writeLine(fd: handle, ptr: block, size: number): int {
+  return rt_stream.splitLine(fd, ptr, size)
+}
+
+function writeTo(fd: handle, ptr: block, size: number, _painting: bool): int {
+  return bare(fd, ptr, size)
+}
+
+function bare(fd: handle, ptr: block, size: number): int {
+  const table = load(nativeEpochBase() + TABLE)
+  const errors = fd == 2 ? load(table + STD_ERR) : 0
+  const channel = errors == 0 ? load(table + CON_OUT) : errors
+  if (channel == 0) {
+    return -1
+  }
+  const part: text = stackBytes(264)
+  let at = 0
+  while (at < size) {
+    let count = size - at
+    if (count > PART) {
+      count = PART
+      while (count > PART - 4 && (load8(ptr + at + count) & 0xc0) == 0x80) {
+        count -= 1
+      }
+    }
+    store(part + layout.LENGTH, count)
+    rt_bytes.copy(part + layout.TEXT, ptr + at, count)
+    if (shown(channel, part) != 0) {
+      return -1
+    }
+    at += count
+  }
+  return size
+}
+
+function shown(channel: block, text: text): int {
+  const units = stackBytes(968)
+  let size = 0
+  let prior = 0
+  let i = 0
+  while (i < load(text + layout.LENGTH)) {
+    const decoded = rt_utf8.decode(text, i)
+    const point = decoded <= 1 ? 0xfffd : decoded >> 3
+    i += decoded < 0 ? 0 - decoded : decoded & 7
+    if (point == 10 && prior != 13) {
+      size = unit(units, size, 13)
+    }
+    if (point >= 0x10000) {
+      size = unit(units, size, 0xd800 | ((point - 0x10000) >> 10))
+      size = unit(units, size, 0xdc00 | (point & 1023))
+    } else if (point != 0) {
+      size = unit(units, size, point)
+    }
+    prior = point
+  }
+  unit(units, size, 0)
+  return size == 0 ? 0 : syscall(load(channel + OUTPUT_STRING), channel, units, 0, 0, 0, 0)
+}
+
+function unit(units: block, size: number, value: number): number {
+  store8(units + size, value)
+  store8(units + size + 1, value >> 8)
+  return size + 2
+}
+
+function sleep(h: block, ms: number): int {
+  if (ms <= 0) {
+    return 0
+  }
+  const micros = (ms < LONGEST ? ms : LONGEST) * 1000
+  return syscall(firmware(STALL), micros, 0, 0, 0, 0, 0) == 0 ? 0 : rt_fault.raise(h, literal("the firmware could not wait"))
+}
+
+const MODE = 24
+const MODE_INFO = 8
+const INFO_SIZE = 16
+const FRAME_BASE = 24
+const FRAME_SIZE = 32
+const BLUE_GREEN_RED = 1
+
+function graphics(): block {
+  const guid = stackBytes(24)
+  store(guid, 0x4a3823dc9042a9de)
+  store(guid + 8, 0x6a5180d0de7afb96)
+  const status = syscall(firmware(LOCATE_PROTOCOL), guid, 0, guid + 16, 0, 0, 0)
+  return status == 0 ? load(guid + 16) : 0
+}
+
+function fits(info: block, size: number, width: number, height: number): bool {
+  return info != 0 && size >= 36 && load32(info + 4) == width && load32(info + 8) == height && load32(info + 12) == BLUE_GREEN_RED && load32(info + 32) >= width
+}
+
+function framebuffer(_h: block, width: number, height: number): block {
+  const root = nativeEpochBase()
+  store(root + STRIDE, 0)
+  if (width <= 0 || height <= 0 || height > 0x7fffffff) { return 0 }
+  const gop = graphics()
+  if (gop == 0) { return 0 }
+  const mode = load(gop + MODE)
+  if (mode == 0) { return 0 }
+  const info = load(mode + MODE_INFO)
+  if (!fits(info, load(mode + INFO_SIZE), width, height)) { return 0 }
+  const stride = load32(info + 32)
+  const base = load(mode + FRAME_BASE)
+  if (base <= 0 || (base & 3) != 0 || stride > (0x7fffffffffffffff - base) / 4 / height) { return 0 }
+  if (stride * height * 4 > load(mode + FRAME_SIZE)) { return 0 }
+  store(root + STRIDE, stride)
+  return base
+}
+
+function frameStride(_h: block): number {
+  return load(nativeEpochBase() + STRIDE)
+}

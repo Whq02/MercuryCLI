@@ -373,7 +373,7 @@ function judgedConnection(fd: int, doorPort: int): requests.Admitted | null uses
     listener.refuse(fd, "403 Forbidden", verdict.words, peer.port)
     return null
   }
-  return { forwarder: reach.forwarderOf(peer.port), unnamed: verdict.unnamed }
+  return { forwarder: verdict.localOnly ? { kind: "none" } : reach.forwarderOf(peer.port), unnamed: verdict.unnamed }
 }
 
 function connection(fd: int, doorPort: int, serial: int): int uses files, shell, screen, network, clock, random, secrets {

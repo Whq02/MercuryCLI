@@ -110,8 +110,16 @@ function stopRead(data: block) {
   store(data + rt_job.READ_STOP, 1)
 }
 
+function children(h: block, path: text, sorted: bool, prefixes: list): int {
+  return !abroad(h, path, true) ? rt_files.REFUSED : rt_fileops.found(h, path + layout.TEXT, rt_heap.scratch(h, rt_fileops.STATE), sorted, prefixes)
+}
+
 function abroad(h: block, path: text, whole: bool): bool {
   return rt_safeopen.abroad(h, 0, path, whole)
+}
+
+function stat(h: block, path: text, follow: bool): int {
+  return !abroad(h, path, false) ? rt_files.REFUSED : follow ? rt_os.stat(h, path + layout.TEXT) : rt_os.lstat(h, path + layout.TEXT)
 }
 
 function special(h: block, path: text): int {

@@ -47,9 +47,33 @@ function keys(h: block, ptr: map): list {
   return listed(h, ptr, layout.DATA, load(ptr + layout.STRING_KEYS))
 }
 
+function firstKeys(h: block, ptr: map): list {
+  return leading(h, ptr, layout.DATA, load(ptr + layout.STRING_KEYS))
+}
+
+function firstValues(h: block, ptr: map): list {
+  return leading(h, ptr, layout.VALUES, load32(ptr + layout.SHAPE) == layout.MAP_REFS_SHAPE ? 1 : 0)
+}
+
+function front(ptr: map, field: int): int {
+  if (load(ptr + layout.LENGTH) == 0) return 0
+  const holes = load32(ptr + layout.HOLES)
+  if (holes == 0) return load(ptr + field)
+  return load(ptr + field) + rt_map.oldest(ptr, holes) * 8
+}
+
+function leading(h: block, ptr: map, field: int, refs: int): list {
+  if (load(ptr + layout.LENGTH) == 0) return rt_list.make(h, refs, 0)
+  const item = load(load(ptr + field) + rt_map.oldest(ptr, load32(ptr + layout.HOLES)) * 8)
+  const out = rt_list.make(h, refs, 1)
+  store(load(out + layout.DATA), refs == 0 ? item : rt_share.gain(item))
+  store(out + layout.LENGTH, 1)
+  return out
+}
+
 function listed(h: block, ptr: map, field: int, refs: int): list {
   const count = load(ptr + layout.LENGTH)
-  const holes = load(ptr + layout.HOLES)
+  const holes = load32(ptr + layout.HOLES)
   const out = rt_list.make(h, refs, count)
   const from = load(ptr + field)
   const data = load(out + layout.DATA)
@@ -107,8 +131,19 @@ const OWNER = 16
 const KEY = 24
 const KIND = 32
 const SAVED = 40
+const INNER = 64
+const ARM = 72
+const MARK = 80
+const TOLD = 88
 
 function place(ptr: int, key: int, kind: int): slot {
+  if (kind == 0) return spot(ptr, key)
+  if (kind >= 6) return rt_record.spot(ptr, key)
+  if (kind >= 4) return ptr + layout.FIELDS + key * 8
+  return kind == 1 ? rt_flags.spot(ptr, key) : rt_list.spot(ptr, key)
+}
+
+function spotted(ptr: int, key: int, kind: int): slot {
   if (kind == 0) return spot(ptr, key)
   if (kind >= 6) return rt_record.spot(ptr, key)
   if (kind >= 4) return ptr + layout.FIELDS + key * 8
@@ -119,14 +154,9 @@ function resolve(h: block, address: int, write: bool): slot {
   let next = 0
   while (address < 0) {
     const frame = 0 - address
-    const owner = load(frame + OWNER)
-    if (owner == 0) {
-      address = load(frame + KEY)
-    } else {
-      store(frame + SAVED, next)
-      next = frame
-      address = owner
-    }
+    store(frame + SAVED, next)
+    next = frame
+    address = load(frame + OWNER)
   }
   while (next != 0) {
     const ptr = write ? rt_share.own(h, address) : load(address)
@@ -134,6 +164,57 @@ function resolve(h: block, address: int, write: bool): slot {
     next = load(next + SAVED)
   }
   return address
+}
+
+function checked(h: block, address: int, write: bool): slot {
+  const leaf = 0 - address
+  let next = 0
+  while (address < 0) {
+    const frame = 0 - address
+    store(frame + SAVED, next)
+    next = frame
+    address = load(frame + OWNER)
+  }
+  while (next != 0) {
+    const kind = load(next + KIND)
+    if (kind != 8) {
+      if (load(address) == 0) { stopped(h, next) }
+      const ptr = write ? rt_share.own(h, address) : load(address)
+      if (!fits(next, ptr)) { stopped(h, next) }
+      address = spotted(ptr, load(next + KEY), kind)
+    }
+    next = load(next + SAVED)
+  }
+  if ((load(leaf + INNER) & 2) != 0 && load(address) == 0) { stopped(h, leaf) }
+  return address
+}
+
+function peek(h: block, address: int): slot {
+  let next = 0
+  while (address < 0) {
+    const frame = 0 - address
+    store(frame + SAVED, next)
+    next = frame
+    address = load(frame + OWNER)
+  }
+  while (next != 0) {
+    const kind = load(next + KIND)
+    if (kind != 8) {
+      const ptr = load(address)
+      if (ptr == 0 || !fits(next, ptr)) { return 0 }
+      address = spotted(ptr, load(next + KEY), kind)
+    }
+    next = load(next + SAVED)
+  }
+  return address
+}
+
+function seen(h: block, address: int): slot {
+  return address < 0 ? checked(h, address, false) : address
+}
+
+function reached(h: block, address: int): slot {
+  return address < 0 ? checked(h, address, true) : address
 }
 
 function read(h: block, address: int): slot {
@@ -148,23 +229,59 @@ function active(frame: block): bool {
   return load(frame + 8) == frame + SAVED && load(frame + OWNER) != 0
 }
 
-function lend(h: block, owner: int, key: int, kind: int, frame: block): int {
-  const parent = change(h, owner)
-  const at = place(rt_share.own(h, parent), key, kind)
+function lend(h: block, owner: int, key: int, packed: int, frame: block, told: int): int {
+  const kind = packed & 15
+  place(rt_share.own(h, change(h, owner)), key, kind)
   store(frame + OWNER, owner)
   store(frame + KEY, key)
   store(frame + KIND, kind)
   store(frame + SAVED + layout.LENGTH, 0)
-  for (let prior = load(h + rt_heap.FRAMES); prior != 0; prior = load(prior)) {
-    if (active(prior) && read(h, load(prior + OWNER)) == parent && read(h, 0 - prior) == at) {
-      store(frame + OWNER, 0)
-      store(frame + KEY, 0 - prior)
-      break
-    }
-  }
+  store(frame + INNER, packed >> 4)
+  store(frame + MARK, jobbed(h, frame))
+  store(frame + TOLD, told)
   const table: text = frame + SAVED
   rt_fault.watch(h, frame, table)
   return 0 - frame
+}
+
+function held(h: block, frame: block, owner: int, key: int, packed: int, told: int): int {
+  store(frame + OWNER, owner)
+  store(frame + KEY, key)
+  store(frame + KIND, packed & 15)
+  store(frame + SAVED + layout.LENGTH, 0)
+  store(frame + INNER, packed >> 4)
+  store(frame + MARK, jobbed(h, frame))
+  store(frame + TOLD, told)
+  const table: text = frame + SAVED
+  rt_fault.watch(h, frame, table)
+  return 0 - frame
+}
+
+function lendGone(h: block, owner: int, key: int, packed: int, frame: block, told: int): int {
+  const ptr = rt_share.own(h, reached(h, owner))
+  spotted(ptr, key, packed & 15)
+  if ((packed & 128) != 0) { store(frame + ARM, load32(ptr + layout.SHAPE)) }
+  return held(h, frame, owner, key, packed, told)
+}
+
+function fits(frame: block, ptr: block): bool {
+  if (load(frame + KIND) < 6) { return true }
+  if ((load(frame + INNER) & 8) != 0) { return load32(ptr + layout.SHAPE) == load(frame + ARM) }
+  return rt_record.has(ptr, load(frame + KEY))
+}
+
+function named(h: block, owner: int, frame: block, told: int): int {
+  return held(h, frame, owner, 0, 8 + 96, told)
+}
+
+function jobbed(h: block, frame: block): int {
+  const state = load(h + rt_job.STATE)
+  const task = state == 0 ? 0 : load(state + rt_job.CURRENT)
+  if (task == 0) { return 0 }
+  for (let f = load(task + rt_job.FRAME); f != 0; f = load(f + rt_job.PARENT)) {
+    if (frame >= f && frame < f + rt_job.sized(f)) { return 1 }
+  }
+  return 0
 }
 
 function finish(h: block, address: int): int {
@@ -172,38 +289,90 @@ function finish(h: block, address: int): int {
   let link = h + rt_heap.FRAMES
   while (load(link) != frame) { link = load(link) }
   store(link, load(frame))
-  if (load(frame + SAVED + layout.LENGTH) != 0) return rt_share.lose(h, load(frame + SAVED))
   return 0
 }
 
-function detach(frame: block, ptr: block, at: slot) {
-  const kind = load(frame + KIND)
-  const ref = kind == 0 ? load32(ptr + layout.SHAPE) == layout.MAP_REFS_SHAPE : kind > 1 && (kind & 1) != 0
-  const value = kind == 1 ? load8(at) : load(at)
-  store(frame + SAVED, ref ? rt_share.gain(value) : value)
-  if (ref) {
-    store32(frame + SAVED + layout.TEXT, 0x40 | (SAVED / 8) << 24)
-    store(frame + SAVED + layout.LENGTH, 4)
+function stopped(h: block, frame: block) {
+  const told: text = load(frame + TOLD)
+  rt_fault.raise(h, told)
+}
+
+function parts(h: block, ptr: block, from: int, to: int) {
+  for (let frame = load(h + rt_heap.FRAMES); frame != 0; frame = load(frame)) {
+    if (!active(frame) || load(frame + KIND) >= 4) { continue }
+    const holder = (load(frame + INNER) & 4) != 0 ? peek(h, load(frame + OWNER)) : read(h, load(frame + OWNER))
+    if (holder == 0 || load(holder) != ptr) { continue }
+    if (load(frame + KIND) == 0 || load(frame + KEY) >= from && load(frame + KEY) < to) { stopped(h, frame) }
   }
-  store(frame + OWNER, 0)
-  store(frame + KEY, frame + SAVED)
+}
+
+function moving(h: block, ptr: block, from: int) {
+  parts(h, ptr, from, 9223372036854775807)
+}
+
+function reordering(h: block, ptr: block) {
+  if (load(ptr + layout.LENGTH) > 1) { moving(h, ptr, 0) }
+}
+
+function renamed(h: block, record: record, key: int): int {
+  replacing(h, record + layout.FIELDS + rt_record.slot(record, key) * 8)
+  return 0
+}
+
+function popping(h: block, ptr: block) {
+  if (load(h + rt_heap.FRAMES) != 0) { moving(h, ptr, load(ptr + layout.LENGTH) - 1) }
+}
+
+function narrowing(h: block, ptr: block, start: number, end: number) {
+  const size = load(ptr + layout.LENGTH)
+  const low = rt_text.clip(start, size)
+  const high = rt_text.clip(end, size)
+  moving(h, ptr, low > 0 || high <= low ? 0 : high)
+}
+
+function relisted(h: block, ptr: block, start: number, end: number) {
+  moving(h, ptr, 0)
+}
+
+function closing(h: block, ptr: block, start: number, end: number) {
+  const size = load(ptr + layout.LENGTH)
+  const low = rt_text.clip(start, size)
+  const high = rt_text.clip(end, size)
+  if (high != low) { moving(h, ptr, high < low ? high : low) }
+}
+
+function inserting(h: block, ptr: block, start: number, end: number) {
+  const size = load(ptr + layout.LENGTH)
+  const low = rt_text.clip(start, size)
+  const high = rt_text.clip(end, size)
+  parts(h, ptr, high < low ? high : low, high == low + 1 ? high : 9223372036854775807)
+}
+
+function replacing(h: block, at: int) {
+  for (let frame = load(h + rt_heap.FRAMES); frame != 0; frame = load(frame)) {
+    if (!active(frame) || load(frame + KIND) >= 4) { continue }
+    let up = load(frame + OWNER)
+    while (up != 0) {
+      if (((load(frame + INNER) & 4) != 0 ? peek(h, up) : read(h, up)) == at) { stopped(h, frame) }
+      up = up < 0 ? load(0 - up + OWNER) : 0
+    }
+  }
+}
+
+function removing(h: block, at: int) {
+  for (let frame = load(h + rt_heap.FRAMES); frame != 0; frame = load(frame)) {
+    if (active(frame) && ((load(frame + INNER) & 4) != 0 ? peek(h, 0 - frame) : read(h, 0 - frame)) == at) { stopped(h, frame) }
+  }
+  replacing(h, at)
 }
 
 function exchange(h: block, owner: slot): slot {
-  for (let frame = load(h + rt_heap.FRAMES); frame != 0; frame = load(frame)) {
-    if (active(frame) && read(h, load(frame + OWNER)) == owner) {
-      detach(frame, load(owner), read(h, 0 - frame))
-    }
-  }
+  replacing(h, owner)
   return owner
 }
 
 function replace(h: block, at: slot): slot {
-  for (let frame = load(h + rt_heap.FRAMES); frame != 0; frame = load(frame)) {
-    if (active(frame) && read(h, 0 - frame) == at) {
-      detach(frame, load(read(h, load(frame + OWNER))), at)
-    }
-  }
+  replacing(h, at)
   return at
 }
 
@@ -219,13 +388,21 @@ function changing(h: block, ptr: map, key: text) {
   if (at != 0) replace(h, at)
 }
 
+function rekeyed(h: block, ptr: map, key: text): int {
+  changing(h, ptr, key)
+  return 0
+}
+
 function set(h: block, ptr: map, key: text, value: int): int {
   changing(h, ptr, key)
   return rt_map.set(h, ptr, key, value)
 }
 
 function erase(h: block, ptr: map, key: text): int {
-  changing(h, ptr, key)
+  if (load(h + rt_heap.FRAMES) != 0) {
+    const at = slot(ptr, key)
+    if (at != 0) removing(h, at)
+  }
   return rt_map.erase(h, ptr, key)
 }
 

@@ -1,0 +1,399 @@
+type Failed = { call: string, status: int }
+type Picture = { frame: canvas.Frame, stride: int }
+type Counter = { at: int, rate: int }
+type Program = { at: int, size: int }
+
+const SHAPES = [">p", "p>p", "pp>p", "ppp>p", "pppp>p", "ppppp>p", "pppppp>p", "ppppppp>p"]
+
+const RUNTIME = 88
+const BOOT = 96
+const TABLES = 104
+const TABLE_LIST = 112
+
+const MEMORY_MAP = 56
+const FREE_POOL = 72
+const HANDLE_PROTOCOL = 152
+const SET_WATCHDOG = 256
+const CONNECT_CONTROLLER = 264
+const DISCONNECT_CONTROLLER = 272
+const LOCATE_HANDLES = 312
+const LOCATE_PROTOCOL = 320
+const RESET_SYSTEM = 104
+const EXIT_BOOT = 232
+const CONSOLE_FIELDS = [40, 48, 56, 64, 72, 80, 96]
+
+const LOADED_IMAGE = "5b1b31a1-9562-11d2-8e3f-00a0c969723b"
+const FILE_SYSTEM = "964e5b22-6459-11d2-8e39-00a0c969723b"
+const FILE_INFO = "09576e92-6d3f-11d2-8e39-00a0c969723b"
+const DEVICE_PATH = "09576e91-6d3f-11d2-8e39-00a0c969723b"
+const GRAPHICS = "9042a9de-23dc-4a38-96fb-7aded080516a"
+const RANDOM = "3152bca5-eade-433d-862e-c01cdc291f44"
+const ACPI = "8868e871-e4f1-11d3-bc22-0080c73c8881"
+const USB = "2b2f68d6-0cd2-44cf-8e8b-bba20b1b5b75"
+
+const INVALID = 0x8000000000000002
+const VOLUME_FULL = 0x800000000000000b
+const NOT_FOUND = 0x800000000000000e
+const CORRUPTED = 0x800000000000001b
+const END_OF_FILE = 0x800000000000001f
+const TIMEOUT = 0x8000000000000012
+const DEVICE_ERROR = 0x8000000000000007
+const NOT_RUN = 1
+
+const HEAD = 32
+const FOUND = 16
+const COUNT = 24
+const REQUEST = 32
+const RESULT = 40
+const INFO = 1024
+const INFO_BYTES = 1024
+const NAME = 80
+const LONGEST_NAME = 255
+
+const FILE_OPEN = 8
+const FILE_CLOSE = 16
+const FILE_DELETE = 24
+const FILE_READ = 32
+const FILE_WRITE = 40
+const FILE_GET_INFO = 64
+const FILE_SET_INFO = 72
+const FILE_FLUSH = 80
+const READING = 1
+const WRITING = 3
+const MAKING = 0x8000000000000003
+const PIECE = 65536
+
+const STALLED = -1
+const TIMED_OUT = -2
+const GONE = -3
+const USB_CONTROL = 0
+const USB_BULK = 8
+const USB_INTERRUPT = 24
+const USB_INTERFACE = 64
+const USB_ENDPOINT = 72
+
+let room = 0
+let counter: Counter | null = null
+
+door function scratch(): int uses shell {
+  if (room == 0) { room = system.memory(4096) }
+  return room
+}
+
+door function called(table: int, entry: int, args: int[]): int uses shell {
+  return system.call(system.word(table + entry, 8), SHAPES[args.length], args)
+}
+
+door function boot(entry: int, args: int[]): int uses shell {
+  return called(system.word(efi.table() + BOOT, 8), entry, args)
+}
+
+function must(call: string, status: int) fails Failed {
+  if (status != 0) { fail Failed { call, status: status & 0x7fffffffffffffff } }
+}
+
+door function identify(at: int, guid: string) uses shell {
+  const parts = guid.split("-")
+  const tail = parts[3] + parts[4]
+  system.setWord(at, 4, parseInt(parts[0], 16))
+  system.setWord(at + 4, 2, parseInt(parts[1], 16))
+  system.setWord(at + 6, 2, parseInt(parts[2], 16))
+  for (let i = 0; i < 8; i += 1) { system.setWord(at + 8 + i, 1, parseInt(tail.slice(2 * i, 2 * i + 2), 16)) }
+}
+
+door function service(guid: string): int uses shell {
+  const at = scratch()
+  identify(at, guid)
+  return boot(LOCATE_PROTOCOL, [at, 0, at + FOUND]) == 0 ? system.word(at + FOUND, 8) : 0
+}
+
+door function open(handle: int, guid: string): int uses shell {
+  const at = scratch()
+  identify(at, guid)
+  return boot(HANDLE_PROTOCOL, [handle, at, at + FOUND]) == 0 ? system.word(at + FOUND, 8) : 0
+}
+
+door function handles(guid: string): int[] uses shell {
+  const at = scratch()
+  if (guid != "") { identify(at, guid) }
+  if (boot(LOCATE_HANDLES, [guid == "" ? 0 : 2, at, 0, at + COUNT, at + FOUND]) != 0) { return [] }
+  const list = system.word(at + FOUND, 8)
+  const found = system.takeWords(list, 8, system.word(at + COUNT, 8))
+  boot(FREE_POOL, [list])
+  return found
+}
+
+door function connect() uses shell {
+  for (const handle of handles("")) { boot(CONNECT_CONTROLLER, [handle, 0, 0, 1]) }
+}
+
+door function path(handle: int): string uses shell {
+  const first = open(handle, DEVICE_PATH)
+  if (first == 0) { return "" }
+  let at = first
+  while (system.word(at, 1) != 0x7f && system.word(at + 2, 2) >= 4) { at += system.word(at + 2, 2) }
+  return system.read(first, at - first)
+}
+
+door function configured(guid: string): int uses shell {
+  const at = scratch()
+  identify(at, guid)
+  const list = system.word(efi.table() + TABLE_LIST, 8)
+  const count = system.word(efi.table() + TABLES, 8)
+  for (let entry = list; entry < list + 24 * count; entry += 24) {
+    if (system.word(entry, 8) == system.word(at, 8) && system.word(entry + 8, 8) == system.word(at + 8, 8)) { return system.word(entry + 16, 8) }
+  }
+  return 0
+}
+
+door function acpi(signature: string): int uses shell {
+  const root = configured(ACPI)
+  if (root == 0) { return 0 }
+  const list = system.word(root + 24, 8)
+  const end = list + system.word(list + 4, 4)
+  for (let at = list + 36; at + 8 <= end; at += 8) {
+    const found = system.word(at, 8)
+    if (system.read(found, 4) == signature) { return found }
+  }
+  return 0
+}
+
+door function stopwatch(): Counter | null uses shell {
+  const found = acpi("HPET")
+  if (found == 0 || system.word(found + 40, 1) != 0) { return null }
+  const at = system.word(found + 44, 8)
+  const period = system.word(at + 4, 4)
+  if (period == 0 || (system.word(at, 4) & 0x2000) == 0) { return null }
+  system.setWord(at + 16, 4, system.word(at + 16, 4) | 1)
+  return { at: at + 240, rate: 1000000000000 / period }
+}
+
+door function ticks(): int uses shell {
+  if (counter == null) { counter = stopwatch() }
+  const c = counter as Counter
+  let high = system.word(c.at + 4, 4)
+  let low = system.word(c.at, 4)
+  while (system.word(c.at + 4, 4) != high) {
+    high = system.word(c.at + 4, 4)
+    low = system.word(c.at, 4)
+  }
+  return (high << 32 | low) / c.rate
+}
+
+door function random(): int | null uses shell {
+  const source = service(RANDOM)
+  const at = scratch()
+  if (source == 0 || called(source, 8, [source, 0, 8, at + FOUND]) != 0) { return null }
+  return system.word(at + FOUND, 8)
+}
+
+door function watchdog(seconds: int) uses shell fails Failed {
+  must("SetWatchdogTimer", boot(SET_WATCHDOG, [seconds, 0x10000, 0, 0]))
+}
+
+door function map(at: int, room: int): int uses shell {
+  system.setWord(at, 8, room - HEAD)
+  return boot(MEMORY_MAP, [at, at + HEAD, at + 8, at + 16, at + 24])
+}
+
+door function leave(key: int): int uses shell {
+  const status = boot(EXIT_BOOT, [efi.image(), key])
+  if (status == 0) {
+    for (const field of CONSOLE_FIELDS) { system.setWord(efi.table() + field, 8, 0) }
+  }
+  return status
+}
+
+door function reset() uses shell {
+  called(system.word(efi.table() + RUNTIME, 8), RESET_SYSTEM, [0, 0, 0, 0])
+}
+
+door function powerOff() uses shell {
+  called(system.word(efi.table() + RUNTIME, 8), RESET_SYSTEM, [2, 0, 0, 0])
+}
+
+door function picture(): Picture | null uses shell {
+  for (const handle of handles(GRAPHICS)) {
+    const mode = system.word(open(handle, GRAPHICS) + 24, 8)
+    const info = system.word(mode + 8, 8)
+    const pixels = system.word(mode + 24, 8)
+    if (pixels != 0 && system.word(info + 12, 4) == 1) {
+      return { frame: { width: system.word(info + 4, 4), height: system.word(info + 8, 4), scale: 1.0, pixels }, stride: system.word(info + 32, 4) }
+    }
+  }
+  return null
+}
+
+door function wide(at: int, text: string): int uses shell {
+  let out = at
+  for (const c of text) {
+    const point = c.codePointAt(0)
+    if (point > 0xffff) {
+      system.setWord(out, 2, 0xd7c0 + (point >> 10))
+      system.setWord(out + 2, 2, 0xdc00 | (point & 1023))
+      out += 4
+    } else {
+      system.setWord(out, 2, point == 47 ? 92 : point)
+      out += 2
+    }
+  }
+  system.setWord(out, 2, 0)
+  return out + 2 - at
+}
+
+door function program(): Program uses shell {
+  const loaded = open(efi.image(), LOADED_IMAGE)
+  return { at: system.word(loaded + 64, 8), size: system.word(loaded + 72, 8) }
+}
+
+door function volume(): int uses shell fails Failed {
+  const loaded = open(efi.image(), LOADED_IMAGE)
+  const source = loaded == 0 ? 0 : open(system.word(loaded + 24, 8), FILE_SYSTEM)
+  const at = scratch()
+  must("OpenVolume", source == 0 ? NOT_FOUND : called(source, 8, [source, at + FOUND]))
+  return system.word(at + FOUND, 8)
+}
+
+door function entry(path: string, mode: int): int uses shell fails Failed {
+  const root = volume()
+  const name = system.memory(2 * path.length + 2)
+  const at = scratch()
+  wide(name, path)
+  const status = called(root, FILE_OPEN, [root, at + FOUND, name, mode, 0])
+  system.release(name)
+  called(root, FILE_CLOSE, [root])
+  if (status == NOT_FOUND) { return 0 }
+  must("Open", status)
+  return system.word(at + FOUND, 8)
+}
+
+door function known(file: int): int uses shell fails Failed {
+  const at = scratch()
+  identify(at, FILE_INFO)
+  system.setWord(at + COUNT, 8, INFO_BYTES)
+  must("GetInfo", called(file, FILE_GET_INFO, [file, at, at + COUNT, at + INFO]))
+  return at + INFO
+}
+
+door function moved(call: string, file: int, step: int, at: int, bytes: int): int uses shell fails Failed {
+  const count = scratch() + COUNT
+  system.setWord(count, 8, bytes)
+  must(call, called(file, step, [file, count, at]))
+  return system.word(count, 8)
+}
+
+door function read(path: string): string | null uses shell fails Failed {
+  const file = entry(path, READING)
+  if (file == 0) { return null }
+  const piece = system.memory(PIECE)
+  let text = ""
+  try {
+    const info = known(file)
+    must("Read", (system.word(info + 72, 8) & 16) != 0 ? INVALID : 0)
+    const size = system.word(info + 8, 8)
+    while (text.length < size) {
+      const got = moved("Read", file, FILE_READ, piece, PIECE)
+      must("Read", got == 0 ? END_OF_FILE : 0)
+      text += system.read(piece, got)
+    }
+  } finally {
+    system.release(piece)
+    called(file, FILE_CLOSE, [file])
+  }
+  return text
+}
+
+door function put(path: string, bytes: string) uses shell fails Failed {
+  const file = entry(path, MAKING)
+  must("Open", file == 0 ? NOT_FOUND : 0)
+  const piece = system.memory(PIECE)
+  try {
+    for (let at = 0; at < bytes.length; at += PIECE) {
+      const part = bytes.slice(at, at + PIECE)
+      system.write(piece, part)
+      must("Write", moved("Write", file, FILE_WRITE, piece, part.length) != part.length ? VOLUME_FULL : 0)
+    }
+    must("Flush", called(file, FILE_FLUSH, [file]))
+  } finally {
+    system.release(piece)
+    called(file, FILE_CLOSE, [file])
+  }
+}
+
+door function write(path: string, bytes: string) uses shell fails Failed {
+  const fresh = `${path}.new`
+  remove(fresh)
+  put(fresh, bytes)
+  must("Write", read(fresh) != bytes ? CORRUPTED : 0)
+  remove(path)
+  rename(fresh, path.slice(path.lastIndexOf("/") + 1))
+}
+
+door function remove(path: string): bool uses shell fails Failed {
+  const file = entry(path, WRITING)
+  if (file == 0) { return false }
+  must("Delete", called(file, FILE_DELETE, [file]))
+  return true
+}
+
+door function rename(path: string, name: string) uses shell fails Failed {
+  const file = entry(path, WRITING)
+  must("Open", file == 0 ? NOT_FOUND : 0)
+  try {
+    must("SetInfo", name.length > LONGEST_NAME ? INVALID : 0)
+    const info = known(file)
+    const size = NAME + wide(info + NAME, name)
+    system.setWord(info, 8, size)
+    must("SetInfo", called(file, FILE_SET_INFO, [file, scratch(), size, info]))
+  } finally {
+    called(file, FILE_CLOSE, [file])
+  }
+}
+
+door function alone(handle: int): int uses shell {
+  boot(DISCONNECT_CONTROLLER, [handle, 0, 0])
+  return open(handle, USB)
+}
+
+door function control(handle: int, type: int, request: int, value: int, index: int, at: int, length: int, ms: int): int uses shell {
+  const io = alone(handle)
+  if (io == 0) { return GONE }
+  const inward = type >= 128
+  const here = scratch()
+  system.setWord(here + REQUEST, 8, type | request << 8 | value << 16 | index << 32 | length << 48)
+  system.setWord(here + RESULT, 8, NOT_RUN)
+  if (inward) {
+    for (let i = 0; i < length; i += 1) { system.setWord(at + i, 1, 0) }
+  }
+  const status = called(io, USB_CONTROL, [io, here + REQUEST, length == 0 ? 2 : inward ? 0 : 1, Math.max(ms, 1), length == 0 ? 0 : at, length, here + RESULT])
+  const result = system.word(here + RESULT, 4)
+  const short = inward && status == DEVICE_ERROR && result == 0
+  return status == 0 || short ? length : outcome(status, result, 0)
+}
+
+door function bulk(handle: int, endpoint: int, at: int, length: int, ms: int): int uses shell {
+  return transfer(handle, USB_BULK, endpoint, at, length, ms)
+}
+
+door function interrupt(handle: int, endpoint: int, at: int, length: int, ms: int): int uses shell {
+  return transfer(handle, USB_INTERRUPT, endpoint, at, length, ms)
+}
+
+door function transfer(handle: int, step: int, endpoint: int, at: int, length: int, ms: int): int uses shell {
+  const io = alone(handle)
+  if (io == 0) { return GONE }
+  const here = scratch()
+  system.setWord(here + COUNT, 8, length)
+  system.setWord(here + RESULT, 8, 0)
+  const status = called(io, step, [io, endpoint, at, here + COUNT, Math.max(ms, 1), here + RESULT])
+  const moved = outcome(status, system.word(here + RESULT, 4), system.word(here + COUNT, 8))
+  if (moved == STALLED) { control(handle, 2, 1, 0, endpoint, 0, 0, 1000) }
+  return moved
+}
+
+function outcome(status: int, result: int, moved: int): int {
+  if (status == 0) { return moved }
+  if ((result & 2) != 0) { return STALLED }
+  if (status != TIMEOUT && (result & 64) == 0) { return GONE }
+  return moved > 0 ? moved : TIMED_OUT
+}

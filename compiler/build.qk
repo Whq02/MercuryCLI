@@ -20,6 +20,9 @@ function fromTree(name: string): bool {
 
 function read(sources: string[], given: Map<string, string>, target: schema.Target, runtime: string, door: string, carrying: bool, check: bool, counting: bool, meter: times.Meter): front.Front uses files, clock fails NotFound | Denied {
   let t = schema.empty([], target)
+  if (target.system == "efi") {
+    t.whole = true
+  }
   let timing = meter
   shelf.open(t, sources, given, runtime, door)
   times.mark(timing, "open")

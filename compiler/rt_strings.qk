@@ -353,14 +353,17 @@ function splitPart(h: block, text: text, sep: text, limit: number, index: number
   if (gap == 1) {
     while (count < most && start <= size) {
       const end = fieldEnd(text, start, sep)
-      if (count == index) { return rt_text.piece(h, base + start, end - start) }
+      if (count == index) {
+        if (end == size && start == 0) return rt_share.gain(text)
+        return rt_text.portion(h, base + start, end - start, true)
+      }
       count += 1
       start = end + 1
     }
   } else {
     while (count < most && start <= size) {
       const end = start > size - gap ? -1 : rt_search.findFrom(text, sep, start)
-      if (count == index) { return rt_text.piece(h, base + start, (end < 0 ? size : end) - start) }
+      if (count == index) { return rt_text.portion(h, base + start, (end < 0 ? size : end) - start, true) }
       count += 1
       if (end < 0) { break }
       start = end + gap

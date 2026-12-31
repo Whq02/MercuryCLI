@@ -1,7 +1,7 @@
 const SPAN = 16777216
 
 function empty(): schema.Table {
-  return { symbols: new Map(), signatures: [], functions: [], initializers: [], mains: [], named: new Map(), unnamed: new Map(), typeUsers: [], guarded: growth.unseen(), parents: [], localErrors: new Map(), private: new Map(), recheck: new Map(), globals: new Map(), fields: new Map(), reads: new Map(), direct: new Map(), labels: new Map(), spots: [], wrote: 0, ran: 0, locals: [], idle: new Map(), divided: -1, escaping: new Map(), needed: [], issued: [], repeated: [], sharing: [], callbacks: new Map(), forwards: new Map(), collected: new Map(), effectError: "", effectLacks: "", traceUnits: [], asking: "", tracing: false, covered: new Map(), owed: new Map(), owedAt: new Map(), gives: 0, giver: -1, more: [], inferred: new Map(), deferred: -1, empties: [], pending: [], misfit: -1, wanted: 0, open: -1, wide: -1, signs: new Map(), floating: new Map(), kept: [], spans: [], closing: false, rescued: new Map(), unmet: new Map(), lacks: "", claims: false, error: "" }
+  return { symbols: new Map(), signatures: [], functions: [], initializers: [], mains: [], named: new Map(), unnamed: new Map(), typeUsers: [], guarded: growth.unseen(), parents: [], localErrors: new Map(), private: new Map(), recheck: new Map(), globals: new Map(), fields: new Map(), reads: new Map(), direct: new Map(), labels: new Map(), spots: [], wrote: 0, ran: 0, locals: [], idle: new Map(), divided: -1, escaping: new Map(), needed: [], hollow: [], blamed: [], issued: [], repeated: [], sharing: [], callbacks: new Map(), asked: new Map(), forwards: new Map(), collected: new Map(), effectError: "", effectLacks: "", traceUnits: [], asking: "", tracing: false, covered: new Map(), owed: new Map(), owedAt: new Map(), gives: 0, giver: -1, more: [], inferred: new Map(), deferred: -1, empties: [], pending: [], misfit: -1, wanted: 0, open: -1, wide: -1, signs: new Map(), floating: new Map(), kept: [], spans: [], closing: false, rescued: new Map(), unmet: new Map(), lacks: "", claims: false, error: "" }
 }
 
 function root(mut t: schema.Tree, mut b: schema.Table, root: int, file: int) {
@@ -464,7 +464,9 @@ function nearby(t: schema.Tree, s: schema.Scope, name: string): string {
   let near = ""
   let best = 3
   for (let i = 0; i < s.top; i += 1) {
-    const text = t.nodes[t.chain[i * 2 + 1]].text
+    const decl = t.chain[i * 2 + 1]
+    if (decl < 0) { continue }
+    const text = t.nodes[decl].text
     const apart = text.indexOf("[") < 0 ? distance(name, text) : 3
     if (apart < best) {
       best = apart
@@ -500,6 +502,8 @@ function typed(name: string, text: string): string {
   const open = text.indexOf("<")
   const inner = open >= 0 && text.endsWith(">") ? text.slice(open + 1, text.length - 1) : "T"
   switch (name) {
+    case "Partial":
+      return "write the type with a?: int for each field that may be left out: there is no Partial"
     case "Set":
     case "ReadonlySet":
       return `write Map<${inner}, bool> and test with .has(x): there is no Set type`
@@ -524,6 +528,12 @@ function typed(name: string, text: string): string {
 function foreign(key: string): string {
   const dot = key.indexOf(".")
   const name = key.slice(dot + 1, key.length)
+  if (name == "this" || key.slice(0, dot) == "this") {
+    return "take the record as a parameter and read its field by that name, as in a.n: there is no this"
+  }
+  if (name == "BigInt") {
+    return "write the number alone, or int.parse(text) for a text: an int holds 64 bits and there is no BigInt"
+  }
   const meant = alias(key.slice(0, dot), name)
   if (meant != "") {
     return `write ${key.slice(0, dot)}.${meant}: ${key.slice(0, dot)} has no ${name}`

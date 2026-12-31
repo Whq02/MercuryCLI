@@ -623,12 +623,12 @@ function inspect(mut t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<
   const called = doortable.called(t.doors, callee < 0 ? target : "")
   if (direct && callee < 0 && called.name == "" && target != builtin.TO_NUMBER) { return }
   if (fn >= 0) {
-    const held = called.name.startsWith("secrets.") ? "secrets" : called.name.startsWith("system.") ? "system" : called.call == "rt_random.secret" || called.call == "rt_random.connected" || called.call == "rt_os.generated" || called.call == "rt_job.heeds" || called.call.startsWith("rt_handles.") ? called.name : ""
+    const held = called.name.startsWith("secrets.") ? "secrets" : called.name.startsWith("system.") && target != builtin.FILL ? "system" : called.name.startsWith("efi.") ? "efi" : called.call == "rt_random.secret" || called.call == "rt_random.connected" || called.call == "rt_os.generated" || called.call == "rt_job.heeds" || called.call.startsWith("rt_handles.") ? called.name : ""
     if (direct && callee >= 0 && runtime(t, callee) && !runtime(t, fn)) {
       refuse(t, b, id, `call ${t.nodes[callee].target} only from rt_ files`)
     } else if (held != "" && !ast.isDoor(t, fn)) {
       const name = t.nodes[fn].tag == tag.FN ? t.nodes[fn].text : ""
-      const example = held == "jobs.release" ? "door function discard(token: int) { jobs.release(token) }" : held == "jobs.cancel" ? "door function stop(token: int) { jobs.cancel(token); jobs.release(token) }" : `door function key(): string uses secrets { return secrets.env("KEY") ?? "" }`
+      const example = held == "efi" ? "door function firmware(): int uses shell { return efi.table() }" : held == "system" && t.target.system == "efi" ? "door function display(): int uses shell { return system.framebuffer(1440, 900) }" : held == "jobs.release" ? "door function discard(token: int) { jobs.release(token) }" : held == "jobs.cancel" ? "door function stop(token: int) { jobs.cancel(token); jobs.release(token) }" : `door function key(): string uses secrets { return secrets.env("KEY") ?? "" }`
       refuse(t, b, id, name != "" && name != "main" && name.indexOf("[") < 0 ? `write door function ${name} to call ${held} there: ${held} is reached only inside a door function` : `call ${held} only inside a door function, as in ${example}`)
     } else if (called.call == "rt_job.heeds" && !memory.named(t, b, fn)) {
       refuse(t, b, id, `name the door memory to heed in door function ${t.nodes[fn].text}: jobs.heeds wakes the ticket when another job changes a top-level let that this function names`)
@@ -739,7 +739,7 @@ function opens(t: schema.Tree, target: string): string[] {
   if (called.name == "" || called.name == "files.system" || called.name == "clock.budget" || called.name == "vow.broken" || called.name.startsWith("jobs.")) {
     return []
   }
-  return called.name == "screen.readHiddenConnecting" ? ["screen", "network"] : called.name.startsWith("system.") ? ["shell"] : [doorFor(t, target)]
+  return called.name == "screen.readHiddenConnecting" ? ["screen", "network"] : called.name.startsWith("system.") || called.name.startsWith("efi.") ? ["shell"] : [doorFor(t, target)]
 }
 
 function uses(t: schema.Tree, fn: int): string[] {

@@ -5,19 +5,26 @@ function walk(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     case tag.WHILE_STMT:
       if (!bulk.prefix(t, b, p, kids[0], kids[1])) {
         repeat(t, b, p, kids[0], kids[1], -1, -1, id)
-      }
+      } else { handed(t, p, id, RUNTIME) }
     case tag.FOR_STMT:
-      if (!parallel.push(t, b, p, id) && !bulk.loop(t, b, p, id)) { plain(t, b, p, id) }
+      if (parallel.push(t, b, p, id)) {
+        handed(t, p, id, CORES)
+      } else if (!bulk.loop(t, b, p, id)) { plain(t, b, p, id) } else { handed(t, p, id, RUNTIME) }
     case tag.FOR_OF:
       if (t.nodes[id].ref >= 0) {
         pull(t, b, p, id)
-      } else if (!parallel.push(t, b, p, id) && (traverse.counted(t, kids[0]) || !bulk.loop(t, b, p, id))) {
-        plain(t, b, p, id)
-      }
+      } else if (parallel.push(t, b, p, id)) {
+        handed(t, p, id, CORES)
+      } else if (traverse.counted(t, kids[0]) || !bulk.loop(t, b, p, id)) { plain(t, b, p, id) } else { handed(t, p, id, RUNTIME) }
     case tag.SWITCH_STMT:
       choose(t, b, p, id)
   }
   holds.close(t, p)
+}
+
+function handed(t: schema.Tree, mut p: schema.Piece, id: int, how: string) {
+  if (t.target.report != true) { return }
+  p.notes.push(`${dwarf.spelled(t, t.nodes[id].tok)}: ${how}`)
 }
 
 function plain(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
@@ -37,6 +44,8 @@ function ordinary(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int)
 }
 
 const SCALAR_START = 4
+const RUNTIME = "the runtime does this loop in one call"
+const CORES = "its turns are shared among the cores"
 
 function scanning(t: schema.Tree, condition: int, body: int): bool {
   const test = t.nodes[condition]
@@ -139,8 +148,13 @@ function iterate(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
   const index = ilist.temp(p)
   const end = split >= 0 && t.nodes[t.nodes[source].kids[1]].text != "" && !t.target.debug && !closures.shared(t, id) && spans(t, t.nodes[id].kids[1], id) ? ilist.temp(p) : -1
   const gap = second >= 0 && t.forms[ty] == typekey.MAP ? ilist.temp(p) : -1
-  const fixed = flat.fixed(t, iterable, second >= 0)
-  const paired = second >= 0 && (flat.rows(t, ty) || fixed != "")
+  const count = second >= 0 && t.forms[ty] == typekey.LIST && t.nodes[source].target == builtin.ENTRIES ? ilist.temp(p) : -1
+  const fixed = flat.fixed(t, iterable, second >= 0 && count < 0)
+  if (second < 0 && split < 0 && !indexed && fixed == "" && t.forms[ty] == typekey.MAP && (column == layout.DATA || typekey.value(t, ty) != typekey.BOOL) && (t.nodes[iterable].tag == tag.NAME || t.nodes[iterable].tag == tag.MEMBER) && !fresh.owned(t, iterable) && !closures.shared(t, id) && rowviews.mode(t, id) == 0 && leading.stops(t, t.nodes[id].kids[1])) {
+    glance(t, b, p, id, iterable, column)
+    return
+  }
+  const paired = second >= 0 && count < 0 && (flat.rows(t, ty) || fixed != "")
   const width = paired ? 16 : flat.size(t, ty)
   const top = ilist.label(p)
   const done = ilist.label(p)
@@ -269,13 +283,21 @@ function iterate(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
     ilist.binary(p, "<")
     ilist.zero(p, done)
     allcores.gate(t, b, p, id, index, list, done)
+    if (count >= 0) {
+      ilist.number(p, 0)
+      ilist.save(p, count)
+    }
     ilist.here(p, top)
-    if (paired) {
+    if (count >= 0) {
+      ilist.load(p, count)
+      own(t, b, p, id, id)
+      element(t, b, p, id, second, index, ty)
+    } else if (paired) {
       ilist.load(p, index)
       ilist.read(p)
       own(t, b, p, id, id)
     } else if (second < 0) {
-      element(t, b, p, id, index, ty)
+      element(t, b, p, id, id, index, ty)
     } else {
       ilist.load(p, index)
       flat.read(t, p, ty)
@@ -315,6 +337,7 @@ function iterate(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
   }
   enclose(t, b, p, t.nodes[id].kids[1], done, -1)
   emitexpr.forget(p, mark)
+  if (count >= 0) { copies.step(p, count) }
   if (text || indexed) {
     ilist.jump(p, top)
   } else {
@@ -329,15 +352,41 @@ function iterate(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
   if (fixed == "") { holds.left(p, list) }
 }
 
-function element(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, index: int, ty: int) {
+function glance(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, map: int, column: int) {
+  const item = t.nodes[id].ty
+  const slot = ilist.temp(p)
+  const held = ilist.temp(p)
+  const done = ilist.label(p)
+  const empty = ilist.label(p)
+  emitexpr.value(t, b, p, map)
+  ilist.number(p, column)
+  ilist.call(p, "rt_lookup.front", 2)
+  ilist.dup(p)
+  ilist.save(p, slot)
+  ilist.zero(p, empty)
+  ilist.load(p, slot)
+  flat.read(t, p, t.nodes[map].ty)
+  if (typekey.heap(item)) { holds.held(t, p, item) }
+  ilist.save(p, held)
+  ilist.load(p, held)
+  own(t, b, p, id, id)
+  const mark = p.given.length
+  enclose(t, b, p, t.nodes[id].kids[1], done, -1)
+  emitexpr.forget(p, mark)
+  ilist.here(p, done)
+  if (typekey.heap(item)) { holds.left(p, held) }
+  ilist.here(p, empty)
+}
+
+function element(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, name: int, index: int, ty: int) {
   ilist.load(p, index)
-  if (rowviews.mode(t, id) == 0) {
+  if (rowviews.mode(t, name) == 0) {
     flat.read(t, p, ty)
-    bound(t, b, p, id, id, ty)
+    bound(t, b, p, id, name, ty)
     return
   }
-  if (rowviews.mode(t, id) == rowviews.FRAME) { rowviews.boxed(t, p, flat.arm(t, ty), false) }
-  ilist.save(p, ast.home(t, id))
+  if (rowviews.mode(t, name) == rowviews.FRAME) { rowviews.boxed(t, p, flat.arm(t, ty), false) }
+  ilist.save(p, ast.home(t, name))
 }
 
 function item(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, list: int, at: int, name: int, ty: int) {
@@ -400,7 +449,11 @@ function head(mut p: schema.Piece, list: int, index: int, top: int, done: int) {
   ilist.zero(p, done)
 }
 
-function each(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+const APART = 0
+const LENT = 1
+const OWNED = 2
+
+function each(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, gives: int) {
   const arrow = ast.tail(t, id, 1)[0]
   const params = t.nodes[t.nodes[arrow].kids[0]].kids
   const target = t.nodes[id].target
@@ -426,7 +479,7 @@ function each(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     ilist.drop(p)
   }
   ilist.save(p, list)
-  const found = flat.rows(t, from) && (target == builtin.FIND || target == builtin.FIND_LAST)
+  const found = gives == APART && flat.rows(t, from) && (target == builtin.FIND || target == builtin.FIND_LAST)
   if (found) {
     ilist.number(p, 0)
     holds.declare(p, out)
@@ -468,8 +521,11 @@ function each(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     if (place) {
       ilist.load(p, at.turn)
     } else if (target == builtin.FIND || target == builtin.FIND_LAST) {
-      if (flat.rows(t, from)) {
-        picked(t, p, from, params.length > 0 ? params[0] : -1, item)
+      const param = params.length > 0 ? params[0] : -1
+      if (found) {
+        picked(t, p, from, param, item)
+      } else if (gives != APART) {
+        rowviews.sighted(t, p, flat.arm(t, from), item, rowviews.mode(t, param), gives == OWNED)
       } else {
         ilist.load(p, item)
       }
@@ -537,6 +593,7 @@ function each(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   if (found) {
     ilist.call(p, holds.GAIN, 1)
   }
+  if (ask && (target != builtin.FIND && target != builtin.FIND_LAST || typekey.scalar(typekey.element(t, from)))) { holds.spent(p, list) }
 }
 
 function picked(t: schema.Tree, mut p: schema.Piece, ty: int, param: int, home: int) {

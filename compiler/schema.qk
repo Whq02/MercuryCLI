@@ -38,6 +38,7 @@ type Tree = {
   orders: int[],
   comparisons: Map<int, int>,
   observed: bool,
+  systemCalls: bool,
   isolated: Map<int, bool>,
   arms: int[],
   fieldIds: Map<string, int>,
@@ -65,6 +66,9 @@ type Tree = {
   formed: Map<int, string>,
   lifted: Map<string, int>,
   changing: Map<int, bool>,
+  replaced: Map<int, bool>,
+  omitted: Map<int, bool>,
+  strict: Map<int, bool>,
   shared: Map<int, bool>,
   changed: Map<int, bool>,
   written: Map<int, int>,
@@ -124,8 +128,16 @@ type Tree = {
   unions: bool[],
   rows: int[],
   boxedLists: Map<int, bool>,
+  lentTypes: Map<int, bool>,
+  lentFields: Map<string, bool>,
+  spreadAlone: Map<int, bool>,
+  madeAnew: Map<int, bool>,
+  gone: Map<int, bool>,
+  wordInputs: Map<int, int>,
   live: Map<int, bool>,
+  still: Map<int, bool>,
   within: Map<int, int>,
+  leading: Map<int, bool>,
   leaves: Map<int, int[]>,
   views: Map<int, int>,
   turnable: Map<int, bool>,
@@ -173,10 +185,13 @@ type Table = {
   divided: int,
   escaping: Map<int, bool>,
   needed: int[],
+  hollow: int[],
+  blamed: int[],
   issued: int[],
   repeated: int[],
   sharing: int[],
   callbacks: Map<int, int>,
+  asked: Map<int, int[]>,
   forwards: Map<int, int[]>,
   collected: Map<string, bool>,
   effectError: string,
@@ -224,13 +239,14 @@ type Scope = {
   lifts: int[]
 }
 
-type Shape = { id: int, keys: int[], heap: bool[] }
+type Shape = { id: int, keys: int[], heap: bool[], mark: int }
 
 type Exit = { slot: int, stop: int, handler: int }
 
 type Piece = {
   name: string,
   library: bool,
+  cold: bool,
   argc: int,
   slots: int,
   ops: int[],
@@ -238,6 +254,7 @@ type Piece = {
   wide: int[],
   shows: string[],
   labels: int,
+  mades: int,
   breakTo: int,
   continueTo: int,
   aims: Map<string, int>,
@@ -265,11 +282,14 @@ type Piece = {
   regions: Map<int, int>,
   givers: int[],
   gives: int,
+  passing: int[],
   pair: int[],
   back: int,
   open: int,
   closed?: bool,
-  early?: bool
+  early?: bool,
+  literalTable?: bool,
+  notes: string[]
 }
 
 type Program = { functions: Piece[], shapes: Shape[], scheduled: bool, own: bool, views: dwarfvalues.Table, checkedRecursion?: bool, boundary?: stackUse.Boundary, counting?: bool, fromSeed?: bool }
@@ -280,6 +300,7 @@ type Code = {
   frameBytes: Map<string, int>,
   rare: Rare,
   trace: relink.Trace,
+  notes: ready.Notes | null,
   words: int[],
   size: int,
   stage: int[],
@@ -314,10 +335,10 @@ type Routine = { name: string, start: int, end: int, first: int, last: int, open
 
 type Image = { words: int[], size: int, error: string }
 
-type Target = { name: string, system: string, chip: string, format: string, start: int, iat: int, slots: int, debug: bool, limit: int, own: bool, proved: bool, alone: bool, unmerged: bool, born: int }
+type Target = { name: string, system: string, chip: string, format: string, start: int, stack: int, iat: int, slots: int, debug: bool, limit: int, own: bool, proved: bool, alone: bool, unmerged: bool, born: int, report?: bool, watching?: bool }
 
 function empty(files: Source[], target: Target): Tree {
-  let t: Tree = { files: files, stamp: 0, catalog: "", carried: new Map(), index: shelf.empty(), doors: doortable.table(), target: target, spaces: new Map(), shadows: new Map(), first: [], slots: [], words: [""], tokens: [], starts: [], pages: [], nodes: [], spill: [], emptyKids: [], roots: [], memories: new Map(), generic: false, typeArguments: false, arrows: [], untyped: [], chosen: new Map(), called: new Map(), cells: new Map(), anchors: new Map(), orders: [], comparisons: new Map(), observed: false, isolated: new Map(), arms: [], fieldIds: new Map(), arenas: [], failures: [], spawning: false, recording: false, sharing: false, editable: new Map(), vowCalls: new Map(), vowing: new Map(), heeding: false, beat: 0, stirs: new Map(), remembering: false, landing: false, growing: new Map(), recordPaths: new Map(), retention: new Map(), seals: [], gates: [], placed: new Map(), formed: new Map(), lifted: new Map(), changing: new Map(), shared: new Map(), changed: new Map(), written: new Map(), writes: 0, caught: new Map(), waits: new Map(), floated: new Map(), inferred: new Map(), ready: 0, resume: -1, pos: 0, start: 0, src: "", lateNames: [], cursor: 0, reviewing: false, parsed: 0, signatures: new Map(), priorUses: [], priorFaces: [], priorBodies: [], priorFloats: new Map(), verified: new Map(), currentFiles: new Map(), edited: new Map(), projection: new Map(), retainedLinks: [], retainedCalls: { sites: [], names: new Map() }, witness: growth.unseen(), fieldReaders: new Map(), jobUnits: new Map(), skimming: false, giving: 0, lexed: 0, whole: false, file: 0, kept: [], mended: [], slips: [], readWords: [], readSlots: [], readHomes: [], bodies: [], groups: [], group: 0, depth: 0, chain: [], heads: [], homes: [-1], types: [], typeIds: new Map(), forms: [], inner: [], outer: [], plains: [], lists: [], nulls: [], unions: [], rows: [], boxedLists: new Map(), live: new Map(), snapshotShares: new Map(), within: new Map(), leaves: new Map(), views: new Map(), turnable: new Map(), turned: new Map(), turns: new Map(), freed: new Map(), paired: new Map(), exposed: new Map(), folds: new Map(), prompt: new Map(), sigs: [], lines: [], error: "", turning: false, bounded: new Map() }
+  let t: Tree = { files: files, stamp: 0, catalog: "", carried: new Map(), index: shelf.empty(), doors: doortable.table(), target: target, spaces: new Map(), shadows: new Map(), first: [], slots: [], words: [""], tokens: [], starts: [], pages: [], nodes: [], spill: [], emptyKids: [], roots: [], memories: new Map(), generic: false, typeArguments: false, arrows: [], untyped: [], chosen: new Map(), called: new Map(), cells: new Map(), anchors: new Map(), orders: [], comparisons: new Map(), observed: false, systemCalls: false, isolated: new Map(), arms: [], fieldIds: new Map(), arenas: [], failures: [], spawning: false, recording: false, sharing: false, editable: new Map(), vowCalls: new Map(), vowing: new Map(), heeding: false, beat: 0, stirs: new Map(), remembering: false, landing: false, growing: new Map(), recordPaths: new Map(), retention: new Map(), seals: [], gates: [], placed: new Map(), formed: new Map(), lifted: new Map(), changing: new Map(), replaced: new Map(), omitted: new Map(), strict: new Map(), shared: new Map(), changed: new Map(), written: new Map(), writes: 0, caught: new Map(), waits: new Map(), floated: new Map(), inferred: new Map(), ready: 0, resume: -1, pos: 0, start: 0, src: "", lateNames: [], cursor: 0, reviewing: false, parsed: 0, signatures: new Map(), priorUses: [], priorFaces: [], priorBodies: [], priorFloats: new Map(), verified: new Map(), currentFiles: new Map(), edited: new Map(), projection: new Map(), retainedLinks: [], retainedCalls: { sites: [], names: new Map() }, witness: growth.unseen(), fieldReaders: new Map(), jobUnits: new Map(), skimming: false, giving: 0, lexed: 0, whole: false, file: 0, kept: [], mended: [], slips: [], readWords: [], readSlots: [], readHomes: [], bodies: [], groups: [], group: 0, depth: 0, chain: [], heads: [], homes: [-1], types: [], typeIds: new Map(), forms: [], inner: [], outer: [], plains: [], lists: [], nulls: [], unions: [], rows: [], boxedLists: new Map(), lentTypes: new Map(), lentFields: new Map(), gone: new Map(), wordInputs: new Map(), live: new Map(), still: new Map(), snapshotShares: new Map(), within: new Map(), leading: new Map(), spreadAlone: new Map(), leaves: new Map(), views: new Map(), turnable: new Map(), turned: new Map(), turns: new Map(), freed: new Map(), paired: new Map(), exposed: new Map(), folds: new Map(), prompt: new Map(), sigs: [], lines: [], error: "", turning: false, bounded: new Map(), madeAnew: new Map() }
   typekey.open(t)
   return t
 }

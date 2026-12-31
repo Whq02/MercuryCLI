@@ -149,17 +149,58 @@ function part(mut g: graph.Graph, id: int, from: int, low: int, width: int, sign
   g.f[id] = signed ? graph.FLIP : 0
 }
 
+function packFields(mut g: graph.Graph, blocks: int[]): bool {
+  let masks: Map<int, bool> = new Map()
+  let fields: int[] = []
+  for (const b of blocks) {
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      if (g.op[id] != graph.AND || g.f[id] != graph.FIXED) { continue }
+      const a = g.a[id]
+      const shifted = g.op[a] == graph.SHL && g.f[a] == graph.FIXED && g.home[a] == b
+      const mask = g.m[id]
+      if (masks.has(mask) && (shifted || masks[mask])) { return false }
+      masks.set(mask, shifted)
+      if (shifted) { fields.push(id) }
+    }
+  }
+  if (fields.length == 0) { return false }
+  const uses = simplify.live(g, false)
+  let changed = false
+  for (const id of fields) {
+    const shift = g.a[id]
+    if (g.home[id] < 0 || !lone(g, uses, shift, id)) { continue }
+    const by = g.m[shift] & 63
+    const width = simplify.power((g.m[id] >> by) + 1)
+    if (by == 0 || width <= 0 || by + width > 64) { continue }
+    part(g, id, g.a[shift], 0, width, false)
+    g.f[id] = by << graph.BEND
+    g.m[id] = 0
+    graph.remove(g, shift)
+    changed = true
+  }
+  return changed
+}
+
 function soft(op: int): bool {
   return op == graph.CALL || op == graph.INVOKE || op == graph.RETURN || op == graph.RAISE || op == graph.COLD
 }
 
-function dear(g: graph.Graph, id: int): bool {
-  return g.op[id] == graph.CONST && armCode.halves(g.n[id]) > 2 && arm64.bitmask(g.n[id]) < 0
+function straight(g: graph.Graph, b: int, head: int): bool {
+  if (g.preds[b].length != 1 || g.preds[b][0] != head || g.s0[b] != head || g.s1[b] >= 0 || g.preds[head].length != 2) { return false }
+  let room = armCode.S0
+  for (const block of [head, b]) {
+    for (let id = g.first[block]; id >= 0; id = g.next[id]) {
+      if (room == 0 || registers.clobbers(g.op[id])) { return false }
+      room -= 1
+    }
+  }
+  return true
 }
 
 function home(g: graph.Graph, id: int, b: int, spot: int): int {
-  if (g.depth[b] == 0 || !dear(g, id) || soft(g.op[spot])) { return b }
+  if (g.depth[b] == 0 || g.op[id] != graph.CONST || soft(g.op[spot])) { return b }
   let head = g.head[b]
+  if (armCode.halves(g.n[id]) <= 2 || arm64.bitmask(g.n[id]) >= 0) { return straight(g, b, head) ? g.idom[head] : b }
   while (g.over[head] >= 0) { head = g.over[head] }
   return g.idom[head]
 }
@@ -210,6 +251,26 @@ function bent(g: graph.Graph, uses: int[], id: int, by: int): int {
   if (!lone(g, uses, id, by)) { return 0 }
   if (op == graph.ADD) { return g.f[id] == graph.FIXED && g.m[id] == 1 || g.f[id] == 0 && simplify.value(g, g.b[id]) == 1 ? 1 : 0 }
   return op == graph.NOT ? 2 : op == graph.NEG ? 3 : 0
+}
+
+function differences(mut g: graph.Graph, plan: registers.Plan) {
+  if (plan.slots != 0 || g.argc > 8 || g.framed || g.packs.length != 0 || g.op.indexOf(graph.MUL) < 0) { return }
+  let changed = false
+  for (const b of plan.line) {
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      if (g.op[id] != graph.MUL || g.f[id] != 0) { continue }
+      const x = g.a[id]
+      const y = g.b[id]
+      if (y < 0 || g.op[y] != graph.CONST || g.n[y] >= 0 || plan.reg[x] < 0 || plan.reg[y] < 0 || plan.reg[id] < 0) { continue }
+      const by = simplify.power(1 - g.n[y])
+      if (by <= 0) { continue }
+      g.op[id] = graph.SUB
+      g.b[id] = x
+      g.f[id] = by << graph.BEND
+      changed = true
+    }
+  }
+  if (changed) { simplify.live(g, false) }
 }
 
 function choices(mut g: graph.Graph) {

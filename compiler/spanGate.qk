@@ -75,8 +75,12 @@ function add(t: schema.Tree, b: schema.Table, mut p: schema.Piece, loop: int[], 
   if (read < 0) { return false }
   const source = offset(t, read, init, false)
   if (source < 0) { return false }
+  const input = t.wordInputs.get(t.nodes[t.nodes[read].kids[0]].ref)
+  const narrow = read != pair[1] && input != null
+  if (!narrow && t.target.chip != "arm64") { return false }
   const done = ilist.label(p)
   const slow = ilist.label(p)
+  const tail = narrow ? ilist.label(p) : -1
   const out = ilist.temp(p)
   const from = ilist.temp(p)
   const left = ilist.temp(p)
@@ -97,20 +101,42 @@ function add(t: schema.Tree, b: schema.Table, mut p: schema.Piece, loop: int[], 
   emitwrite.current(t, p, t.nodes[read].kids[0])
   ilist.fetch(p, layout.DATA)
   ilist.load(p, from)
-  copies.apply(p, "*", 8)
+  if (input != scaledWords.BYTE) { copies.apply(p, "*", 8) }
   ilist.binary(p, "+")
   ilist.save(p, from)
   if (gain >= 0) {
     residual(t, b, p, pair[1], read)
     ilist.save(p, gain)
   }
-  lanes(p, out, from, left, gain, WIDTH, subtract)
-  ilist.load(p, left)
-  ilist.zero(p, done)
-  lanes(p, out, from, left, gain, 1, subtract)
-  ilist.jump(p, done)
+  if (narrow) {
+    ilist.load(p, gain)
+    copies.apply(p, ">>", 32)
+    ilist.unary(p, "!")
+    ilist.zero(p, slow)
+    ilist.load(p, out)
+    ilist.load(p, from)
+    ilist.load(p, gain)
+    ilist.load(p, left)
+    copies.apply(p, "/", WIDTH)
+    ilist.call(p, scaledWords.name(input == scaledWords.BYTE, subtract), 4)
+    ilist.drop(p)
+    ilist.load(p, left)
+    copies.apply(p, "&", WIDTH - 1)
+    ilist.zero(p, done)
+    ilist.load(p, left)
+    copies.apply(p, "&", 0 - WIDTH)
+    ilist.save(p, ast.home(t, init))
+    ilist.jump(p, tail)
+  } else {
+    lanes(p, out, from, left, gain, WIDTH, subtract)
+    ilist.load(p, left)
+    ilist.zero(p, done)
+    lanes(p, out, from, left, gain, 1, subtract)
+    ilist.jump(p, done)
+  }
   ilist.here(p, slow)
   emitstmt.walk(t, b, p, init)
+  if (narrow) { ilist.here(p, tail) }
   emitloop.repeat(t, b, p, loop[1], loop[3], loop[2], -1, -1)
   ilist.here(p, done)
   return true

@@ -25,6 +25,9 @@ function decode(data: string): Image fails BadImage {
     if (size < 0 || body + size + 4 > data.length) {
       fail BadImage { reason: "a chunk runs past the end" }
     }
+    if (zlib.crc32(data.slice(at + 4, body + size)) != zlib.word(data, body + size, true)) {
+      fail BadImage { reason: "a chunk does not match its check" }
+    }
     if (name == "IHDR") {
       if (width != 0 || size < 13) {
         fail BadImage { reason: "a header this reader does not know" }
@@ -47,7 +50,8 @@ function decode(data: string): Image fails BadImage {
     at = body + size + 4
   }
   const channels = color == 0 ? 1 : color == 2 ? 3 : color == 3 ? 1 : color == 4 ? 2 : color == 6 ? 4 : 0
-  if (width < 1 || height < 1 || channels == 0 || (depth != 1 && depth != 2 && depth != 4 && depth != 8 && depth != 16) || interlace > 1) {
+  const allowed = depth == 8 || depth == 16 && color != 3 || (color == 0 || color == 3) && (depth == 1 || depth == 2 || depth == 4)
+  if (width < 1 || width > 0x7fffffff || height < 1 || height > 0x7fffffff || channels == 0 || !allowed || interlace > 1) {
     fail BadImage { reason: "a header this reader does not know" }
   }
   if (interlace == 0 && color == 6 && depth == 8) {
@@ -62,9 +66,13 @@ function decode(data: string): Image fails BadImage {
     fail BadImage { reason: "its pixels do not unpack" }
   }
   const whole = interlace == 0
+  const bits = channels * depth
+  const least = ((width * bits + 7) >> 3) + 1
+  if (height > raw.length / least) {
+    fail BadImage { reason: "too few pixels" }
+  }
   let out = repeat(255, whole ? width * 4 : width * height * 4)
   let rows: string[] = []
-  const bits = channels * depth
   const step = (bits + 7) >> 3
   let from = 0
   for (let pass = 0; pass < (whole ? 1 : 7); pass += 1) {
@@ -76,7 +84,7 @@ function decode(data: string): Image fails BadImage {
     const down = (height - y0 + dy - 1) / dy
     const line = (across * bits + 7) >> 3
     if (across > 0 && down > 0) {
-      if (from + down * (line + 1) > raw.length) {
+      if (down > (raw.length - from) / (line + 1)) {
         fail BadImage { reason: "too few pixels" }
       }
       const straight = whole && depth == 8

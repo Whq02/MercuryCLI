@@ -1,0 +1,594 @@
+type Value = { text: string, type: string, sum: string, left: string, right: string, whole: bool, small: bool, rounded: bool }
+type Result = { type: string, wide: int, base: string }
+type Given = { name: string, type: string }
+type Reader = { tokens: hlslTokens.Token[], at: int, places: Map<string, int>, records: Map<string, Given[]>, pictures: Map<string, Result>, scopes: Map<string, string>[], made: string[], names: Map<string, string>, result: string, bound: Map<string, string> }
+
+const LEVELS: Map<string, int> = { "||": 1, "&&": 2, "|": 3, "^": 4, "&": 5, "==": 6, "!=": 6, "<": 7, ">": 7, "<=": 7, ">=": 7, "<<": 8, ">>": 8, "+": 9, "-": 9, "*": 10, "/": 10, "%": 10 }
+const COMPARES = ["==", "!=", "<", ">", "<=", ">="]
+const HELPERS = "float card_sum(float a, float b) { precise float r = a + b; return r; }\nfloat card_gap(float a, float b) { precise float r = a - b; return r; }\nfloat card_product(float a, float b) { precise float r = a * b; return r; }\nfloat card_float(int n) { precise float r = float(n >> 12) * 4096.0 + float(n & 4095); return r; }\nint card_bits(float a) { return a == 0.0 ? 0 : asint(a); }\nint card_left(int a, int n) { return (n & 32) != 0 ? 0 : a << (n & 31); }\nint card_right(int a, int n) { return (n & 32) != 0 ? (a < 0 ? -1 : 0) : a >> (n & 31); }\nstatic bool card_no;\n"
+
+function token(r: Reader): hlslTokens.Token {
+  return r.at < r.tokens.length ? r.tokens[r.at] : { ...r.tokens[r.tokens.length - 1], kind: "end", text: "", first: true }
+}
+
+function ahead(r: Reader, by: int): string { return r.at + by < r.tokens.length ? r.tokens[r.at + by].text : "" }
+
+function wrong(r: Reader, reason: string) fails hlslTokens.Wrong {
+  const t = r.tokens[Math.max(0, Math.min(r.at, r.tokens.length) - (token(r).first ? 1 : 0))]
+  fail hlslTokens.Wrong { file: t.file, line: t.line, reason }
+}
+
+function accept(mut r: Reader, text: string): bool {
+  if (token(r).text != text || token(r).kind == "text") { return false }
+  r.at += 1
+  return true
+}
+
+function expect(mut r: Reader, text: string) fails hlslTokens.Wrong {
+  if (!accept(r, text)) { wrong(r, `expected ${text}, found ${token(r).text}`) }
+}
+
+function name(mut r: Reader): string fails hlslTokens.Wrong {
+  const t = token(r)
+  if (t.kind != "name") { wrong(r, `expected a name, found ${t.text}`) }
+  r.at += 1
+  return t.text
+}
+
+function plain(text: string, type: string): Value { return { text, type, sum: "", left: "", right: "", whole: false, small: false, rounded: false } }
+
+function spelled(type: string): string { return type == "int" || type == "float" || type == "bool" ? type : `${type}_type` }
+
+function skip(mut r: Reader, open: string, close: string) {
+  let deep = 0
+  while (r.at < r.tokens.length) {
+    if (token(r).text == open) { deep += 1 }
+    if (token(r).text == close) {
+      deep -= 1
+      if (deep == 0) {
+        r.at += 1
+        return
+      }
+    }
+    r.at += 1
+  }
+}
+
+function indexed(mut r: Reader) {
+  while (r.at < r.tokens.length) {
+    const t = token(r)
+    if (t.first && (t.text == "function" || t.text == "type" || t.text == "const" || t.text == "let" || t.text == "door")) {
+      if (t.text != "door") { r.places.set(`${t.text} ${ahead(r, 1)}`, r.at) }
+      r.at += 1
+    } else if (t.text == "{") {
+      skip(r, "{", "}")
+    } else {
+      r.at += 1
+    }
+  }
+}
+
+function record(mut r: Reader, type: string) fails hlslTokens.Wrong {
+  if (type == "int" || type == "float" || type == "bool" || r.records.has(type)) { return }
+  const place = r.places.get(`type ${type}`)
+  if (place == null) { wrong(r, `a card takes int, float, bool and records of them, not ${type}`) }
+  const back = r.at
+  r.at = (place ?? 0) + 2
+  expect(r, "=")
+  expect(r, "{")
+  let fields: Given[] = []
+  while (!accept(r, "}")) {
+    const label = name(r)
+    expect(r, ":")
+    const inner = name(r)
+    record(r, inner)
+    fields.push({ name: label, type: inner })
+    accept(r, ",")
+  }
+  r.at = back
+  r.records.set(type, fields)
+  const inside = fields.map(f => `${spelled(f.type)} ${f.name}_;`).join(" ")
+  const params = fields.map(f => `${spelled(f.type)} ${f.name}`).join(", ")
+  const sets = fields.map(f => `made.${f.name}_ = ${f.name};`).join(" ")
+  r.made.push(`struct ${type}_type { ${inside} };\n${type}_type ${type}_made(${params}) { ${type}_type made; ${sets} return made; }\n`)
+}
+
+function fitted(mut r: Reader, v: Value, type: string): string fails hlslTokens.Wrong {
+  if (v.sum == "number") { wrong(r, `${v.text} is no number of 32 bits: write card.single(${v.text})`) }
+  if (v.sum != "") { wrong(r, `say where this is rounded to 32 bits: card.single(a ${v.sum} b)`) }
+  if (v.type == type) { return v.text }
+  if (v.type == "int" && type == "float") {
+    if (v.whole) { wrong(r, "name this whole quotient first: beside a float it is a fraction") }
+    if (!v.small) { wrong(r, "say where this whole number is rounded to 32 bits: card.single(n)") }
+    return `float(${v.text})`
+  }
+  wrong(r, `expected ${type}, found ${v.type}`)
+  return ""
+}
+
+function numeral(mut r: Reader): Value fails hlslTokens.Wrong {
+  const text = token(r).text
+  r.at += 1
+  if (text.startsWith("0x") || !text.includes(".") && !text.includes("e")) {
+    const n = hlslTokens.whole(text) ?? 0x80000000
+    if (n > 0x7fffffff) { wrong(r, `${text} does not fit into 32 bits`) }
+    return { ...plain(String(n), "int"), small: card.single(n) == n }
+  }
+  const x = parseFloat(text)
+  if (card.single(x) != x) { return { ...plain(text, "float"), sum: "number" } }
+  return plain(shown(x), "float")
+}
+
+function shown(x: float): string {
+  const text = String(x)
+  return text.includes(".") || text.includes("e") ? text : `${text}.0`
+}
+
+function literal(mut r: Reader, want: string): Value fails hlslTokens.Wrong {
+  let given: Map<string, Value> = new Map()
+  let from = ""
+  while (!accept(r, "}")) {
+    if (accept(r, ".") && accept(r, ".") && accept(r, ".")) {
+      const v = expression(r, 0, want)
+      from = fitted(r, v, v.type)
+      want = v.type
+    } else {
+      const label = name(r)
+      const type = want == "" ? "" : field(r, want, label)
+      given.set(label, accept(r, ":") ? expression(r, 0, type) : held(r, label))
+    }
+    accept(r, ",")
+  }
+  let type = want
+  if (type == "") {
+    for (const [title, fields] of r.records) {
+      if (fields.length == given.size && fields.every(f => given.has(f.name))) { type = title }
+    }
+  }
+  if (type == "") { wrong(r, "say the type of this record") }
+  let parts: string[] = []
+  for (const f of r.records[type]) {
+    const v = given.get(f.name)
+    if (v == null && from == "") { wrong(r, `this ${type} has no ${f.name}`) }
+    parts.push(v == null ? `${from}.${f.name}_` : fitted(r, v, f.type))
+  }
+  return plain(`${type}_made(${parts.join(", ")})`, type)
+}
+
+function field(r: Reader, type: string, label: string): string fails hlslTokens.Wrong {
+  const f = r.records.get(type)?.find(g => g.name == label)
+  if (f == null) { wrong(r, `${type} has no ${label}`) }
+  return f?.type ?? ""
+}
+
+function held(mut r: Reader, label: string): Value fails hlslTokens.Wrong {
+  for (let i = r.scopes.length - 1; i >= 0; i -= 1) {
+    const type = r.scopes[i].get(label)
+    if (type == null) { continue }
+    return plain(`${label}_`, type)
+  }
+  const place = r.places.get(`const ${label}`)
+  if (place == null) { wrong(r, `a card does not know ${label}`) }
+  const back = r.at
+  r.at = (place ?? 0) + 2
+  const want = accept(r, ":") ? name(r) : ""
+  expect(r, "=")
+  const v = expression(r, 0, want)
+  const text = fitted(r, v, want == "" ? v.type : want)
+  r.at = back
+  return { ...plain(`(${text})`, want == "" ? v.type : want), small: v.small }
+}
+
+function args(mut r: Reader): Value[] fails hlslTokens.Wrong {
+  let out: Value[] = []
+  while (!accept(r, ")")) {
+    out.push(expression(r, 0, ""))
+    accept(r, ",")
+  }
+  return out
+}
+
+function mathematics(mut r: Reader, title: string): Value fails hlslTokens.Wrong {
+  const a = args(r)
+  const type = a.some(v => v.type == "float") ? "float" : "int"
+  const whole = a.some(v => v.whole)
+  if (title == "min" || title == "max") {
+    let text = fitted(r, a[0], type)
+    for (const v of a.slice(1)) { text = `${title}(${text}, ${fitted(r, v, type)})` }
+    return { ...plain(text, type), whole }
+  }
+  if (title == "abs") { return { ...plain(`abs(${fitted(r, a[0], type)})`, type), whole } }
+  if (title == "floor" || title == "ceil") { return { ...plain(`int(${title}(${fitted(r, a[0], "float")}))`, "int"), rounded: true } }
+  if (title == "trunc") { return { ...plain(`int(${fitted(r, a[0], "float")})`, "int"), rounded: true } }
+  wrong(r, `cards do not agree on the last bit of Math.${title}`)
+  return a[0]
+}
+
+function carded(mut r: Reader, title: string): Value fails hlslTokens.Wrong {
+  const a = args(r)
+  const v = a[0]
+  if (title == "bits") { return plain(`card_bits(${fitted(r, v, "float")})`, "int") }
+  if (title == "of") { return plain(`asfloat(${fitted(r, v, "int")})`, "float") }
+  if (title != "single") { wrong(r, `card.${title} is not known`) }
+  if (v.type == "int" && !v.whole && !v.small) { return plain(`card_float(${v.text})`, "float") }
+  switch (v.sum) {
+    case "+": return plain(`card_sum(${v.left}, ${v.right})`, "float")
+    case "-": return plain(`card_gap(${v.left}, ${v.right})`, "float")
+    case "*": return plain(`card_product(${v.left}, ${v.right})`, "float")
+    case "number": return plain(shown(card.single(parseFloat(v.text))), "float")
+  }
+  return plain(fitted(r, v, "float"), "float")
+}
+
+function called(mut r: Reader, title: string): Value fails hlslTokens.Wrong {
+  const seen = r.bound.get(title)
+  if (seen != null) {
+    const a = args(r)
+    if (a.length != 2) { wrong(r, `${title} takes the place x, y of a point`) }
+    return plain(`${seen}_at(${fitted(r, a[0], "int")}, ${fitted(r, a[1], "int")})`, r.pictures[seen].type)
+  }
+  const place = r.places.get(`function ${title}`)
+  if (place == null) { wrong(r, `a card does not know the function ${title}`) }
+  const params = parameters(r, place ?? 0)
+  let bound: Map<string, string> = new Map()
+  let texts: string[] = []
+  for (let i = 0; i < params.length; i += 1) {
+    if (params[i].type == "picture") {
+      const label = name(r)
+      bound.set(params[i].name, r.bound.get(label) ?? label)
+    } else {
+      texts.push(fitted(r, expression(r, 0, params[i].type), params[i].type))
+    }
+    if (i < params.length - 1) { expect(r, ",") }
+  }
+  accept(r, ",")
+  expect(r, ")")
+  const full = written(r, title, place ?? 0, bound)
+  return plain(`${full}(${texts.join(", ")})`, returned(r, place ?? 0))
+}
+
+function parameters(mut r: Reader, place: int): Given[] fails hlslTokens.Wrong {
+  const back = r.at
+  r.at = place + 2
+  expect(r, "(")
+  let out: Given[] = []
+  while (!accept(r, ")")) {
+    const label = name(r)
+    expect(r, ":")
+    if (token(r).text == "(") {
+      skip(r, "(", ")")
+      expect(r, "=")
+      expect(r, ">")
+      name(r)
+      out.push({ name: label, type: "picture" })
+    } else {
+      const type = name(r)
+      record(r, type)
+      out.push({ name: label, type })
+    }
+    accept(r, ",")
+  }
+  r.at = back
+  return out
+}
+
+function returned(mut r: Reader, place: int): string fails hlslTokens.Wrong {
+  const back = r.at
+  r.at = place + 2
+  skip(r, "(", ")")
+  expect(r, ":")
+  const type = name(r)
+  r.at = back
+  record(r, type)
+  return type
+}
+
+function written(mut r: Reader, title: string, place: int, bound: Map<string, string>): string fails hlslTokens.Wrong {
+  let key = title
+  for (const [_, to] of bound) { key += ` ${to}` }
+  const known = r.names.get(key)
+  if (known == "") { wrong(r, `${title} calls itself: a card has no stack for that`) }
+  if (known != null) { return known }
+  r.names.set(key, "")
+  const full = bound.size == 0 ? `${title}_` : `${title}_${r.names.size}`
+  const result = returned(r, place)
+  let scope: Map<string, string> = new Map()
+  let params: string[] = []
+  for (const p of parameters(r, place)) {
+    if (p.type == "picture") { continue }
+    scope.set(p.name, p.type)
+    params.push(`${spelled(p.type)} ${p.name}_`)
+  }
+  const back = r.at
+  const scopes = r.scopes
+  const was = r.result
+  const before = r.bound
+  r.scopes = [scope]
+  r.result = result
+  r.bound = bound
+  r.at = place + 2
+  skip(r, "(", ")")
+  r.at += 2
+  const line = token(r).line
+  const file = token(r).file
+  const body = statement(r)
+  r.at = back
+  r.scopes = scopes
+  r.result = was
+  r.bound = before
+  r.made.push(`#line ${line} "${file}"\n${spelled(result)} ${full}(${params.join(", ")}) ${body}\n`)
+  r.names.set(key, full)
+  return full
+}
+
+function primary(mut r: Reader, want: string): Value fails hlslTokens.Wrong {
+  const t = token(r)
+  if (t.kind == "number") { return numeral(r) }
+  if (accept(r, "(")) {
+    const v = expression(r, 0, want)
+    expect(r, ")")
+    return v.sum == "" ? { ...v, text: `(${v.text})` } : v
+  }
+  if (accept(r, "{")) { return literal(r, want) }
+  if (accept(r, "-")) {
+    const v = primary(r, want)
+    if (v.sum == "number") { return { ...v, text: `-${v.text}` } }
+    return { ...v, text: `(-${fitted(r, v, v.type)})`, rounded: false }
+  }
+  if (accept(r, "~")) {
+    const v = primary(r, "int")
+    return { ...plain(`(~${fitted(r, v, "int")})`, "int"), whole: v.whole }
+  }
+  if (accept(r, "!")) { return plain(`(!${fitted(r, primary(r, "bool"), "bool")})`, "bool") }
+  if (accept(r, "true")) { return plain("true", "bool") }
+  if (accept(r, "false")) { return plain("false", "bool") }
+  const label = name(r)
+  let v: Value = plain("", "")
+  if ((label == "Math" || label == "card") && accept(r, ".")) {
+    const title = name(r)
+    expect(r, "(")
+    v = label == "Math" ? mathematics(r, title) : carded(r, title)
+  } else if (token(r).text == "(" && !token(r).first) {
+    r.at += 1
+    v = called(r, label)
+  } else {
+    v = held(r, label)
+  }
+  while (token(r).text == "." && !token(r).first) {
+    r.at += 1
+    const part = name(r)
+    v = plain(`${v.text}.${part}_`, field(r, v.type, part))
+  }
+  return v
+}
+
+function expression(mut r: Reader, least: int, want: string): Value fails hlslTokens.Wrong {
+  let a = primary(r, want)
+  for (; ;) {
+    const op = token(r).text
+    const level = LEVELS.get(op) ?? 0
+    if (level == 0 || level <= least || token(r).first && op == "-") { break }
+    r.at += 1
+    const b = expression(r, level, "")
+    const type = a.type == "float" || b.type == "float" ? "float" : a.type
+    const x = fitted(r, a, type)
+    const y = fitted(r, b, type)
+    if (COMPARES.includes(op)) {
+      a = plain(`((${x} ${op} ${y}) != card_no)`, "bool")
+    } else if (op == "&&" || op == "||") {
+      if (type != "bool") { wrong(r, `${op} joins two conditions`) }
+      a = plain(`(${x} ${op} ${y})`, "bool")
+    } else if (type == "float") {
+      if (op != "+" && op != "-" && op != "*") { wrong(r, `cards do not agree on the last bit of a ${op} b in floats`) }
+      a = { ...plain("", type), sum: op, left: x, right: y }
+    } else {
+      if (type != "int") { wrong(r, `${op} takes two numbers`) }
+      if (op == "/" && a.rounded && ten(y)) { wrong(r, "name this whole number first: Math.floor(x) / 10 is a fraction") }
+      const kept = op == "+" || op == "-" || op == "*" || op == "%"
+      a = { ...plain(op == "<<" || op == ">>" ? shifted(r, x, op, y) : `(${x} ${op} ${y})`, "int"), whole: op == "/" || kept && (a.whole || b.whole) }
+    }
+  }
+  if (least > 0 || !accept(r, "?")) { return a }
+  const yes = expression(r, 0, want)
+  expect(r, ":")
+  const no = expression(r, 0, want)
+  const type = yes.type == "float" || no.type == "float" ? "float" : yes.type
+  const parts = `${fitted(r, yes, type)} : ${fitted(r, no, type)}`
+  if (type != "int" && type != "float" && type != "bool") { wrong(r, "choose numbers here, not records: write an if") }
+  return { ...plain(`(${fitted(r, a, "bool")} ? ${parts})`, type), whole: yes.whole || no.whole }
+}
+
+function ten(text: string): bool {
+  const digits = text.replaceAll("(", "").replaceAll(")", "")
+  return digits.length > 1 && digits.startsWith("1") && digits.slice(1).replaceAll("0", "") == ""
+}
+
+function shifted(r: Reader, x: string, op: string, by: string): string fails hlslTokens.Wrong {
+  const n = hlslTokens.whole(by)
+  if (n == null) { return `${op == "<<" ? "card_left" : "card_right"}(${x}, ${by})` }
+  if (n > 31) { wrong(r, "a card shifts by 0 to 31 bits") }
+  return `(${x} ${op} ${by})`
+}
+
+function declared(mut r: Reader): string fails hlslTokens.Wrong {
+  const label = name(r)
+  const want = accept(r, ":") ? name(r) : ""
+  if (want != "") { record(r, want) }
+  expect(r, "=")
+  const v = expression(r, 0, want)
+  const type = want == "" ? v.type : want
+  const text = fitted(r, v, type)
+  r.scopes[r.scopes.length - 1].set(label, type)
+  return `${spelled(type)} ${label}_ = ${text}`
+}
+
+function changed(mut r: Reader): string fails hlslTokens.Wrong {
+  const to = primary(r, "")
+  const op = token(r).text
+  if (op != "=" && op.length < 2) { wrong(r, `a card keeps no value here: ${op}`) }
+  r.at += 1
+  const v = expression(r, 0, to.type)
+  if (op != "=" && to.type == "float") { wrong(r, `say where this is rounded to 32 bits: a = card.single(a ${op.slice(0, 1)} b)`) }
+  const text = fitted(r, v, to.type)
+  return op == "<<=" || op == ">>=" ? `${to.text} = ${shifted(r, to.text, op.slice(0, 2), text)}` : `${to.text} ${op} ${text}`
+}
+
+function statement(mut r: Reader): string fails hlslTokens.Wrong {
+  const line = `\n#line ${token(r).line} "${token(r).file}"\n`
+  if (accept(r, "{")) {
+    r.scopes.push(new Map())
+    let text = "{"
+    while (!accept(r, "}")) { text += statement(r) }
+    r.scopes.pop()
+    return `${text} }`
+  }
+  if (accept(r, "const") || accept(r, "let")) {
+    const text = declared(r)
+    accept(r, ";")
+    return `${line}${text};`
+  }
+  if (accept(r, "return")) {
+    const text = fitted(r, expression(r, 0, r.result), r.result)
+    accept(r, ";")
+    return `${line}return ${text};`
+  }
+  if (accept(r, "if")) {
+    expect(r, "(")
+    const test = fitted(r, expression(r, 0, "bool"), "bool")
+    expect(r, ")")
+    const yes = statement(r)
+    return `${line}if (${test}) ${yes}${accept(r, "else") ? ` else ${statement(r)}` : ""}`
+  }
+  if (accept(r, "for")) {
+    expect(r, "(")
+    expect(r, "let")
+    r.scopes.push(new Map())
+    const from = declared(r)
+    expect(r, ";")
+    const test = fitted(r, expression(r, 0, "bool"), "bool")
+    expect(r, ";")
+    const step = changed(r)
+    expect(r, ")")
+    const body = statement(r)
+    r.scopes.pop()
+    return `${line}[loop] for (${from}; ${test}; ${step}) ${body}`
+  }
+  const text = changed(r)
+  accept(r, ";")
+  return `${line}${text};`
+}
+
+function flat(r: Reader, type: string): string[] {
+  if (type == "int" || type == "float") { return [type] }
+  let out: string[] = []
+  for (const f of r.records.get(type) ?? []) { out.push(...flat(r, f.type)) }
+  return out
+}
+
+function ended(source: string, from: int): int {
+  const mark = source.charCodeAt(from)
+  let i = from + 1
+  while (i < source.length) {
+    const c = source.charCodeAt(i)
+    if (c == mark) { return i + 1 }
+    if (mark == 96 && c == 36 && hlslTokens.code(source, i + 1) == 123) {
+      i += 2
+      let deep = 1
+      while (i < source.length && deep > 0) {
+        const inner = source.charCodeAt(i)
+        deep += inner == 123 ? 1 : inner == 125 ? -1 : 0
+        i = inner == 34 || inner == 39 || inner == 96 ? ended(source, i) : i + 1
+      }
+      continue
+    }
+    i += c == 92 ? 2 : 1
+  }
+  return i
+}
+
+function quiet(source: string): string {
+  let out = ""
+  let from = 0
+  let i = 0
+  while (i < source.length) {
+    const c = source.charCodeAt(i)
+    const next = hlslTokens.code(source, i + 1)
+    let end = i + 1
+    let said = ""
+    if (c == 47 && (next == 47 || next == 42)) {
+      const close = source.indexOf(next == 47 ? "\n" : "*/", i + 2)
+      end = close < 0 ? source.length : next == 47 ? close : close + 2
+      said = " "
+    } else if (c == 34 || c == 39 || c == 96) {
+      end = ended(source, i)
+      said = "\"\""
+    } else if (hlslTokens.letter(c) || hlslTokens.digit(c)) {
+      while (hlslTokens.letter(hlslTokens.code(source, end)) || hlslTokens.digit(hlslTokens.code(source, end))) { end += 1 }
+      const word = source.slice(i, end)
+      if (hlslTokens.digit(c) && (word.includes("_") || word.startsWith("0b") || word.startsWith("0o"))) {
+        const digits = word.replaceAll("_", "")
+        said = digits.startsWith("0b") || digits.startsWith("0o") ? String(Number(digits)) : digits
+      }
+    }
+    if (said != "") {
+      out += source.slice(from, i) + said + "\n".repeat(source.slice(i, end).split("\n").length - 1)
+      from = end
+    }
+    i = end
+  }
+  return out + source.slice(from)
+}
+
+function shader(source: string, file: string, entry: string): string fails hlslTokens.Wrong {
+  let r: Reader = { tokens: hlslTokens.scan(quiet(source), file), at: 0, places: new Map(), records: new Map(), pictures: new Map(), scopes: [], made: [], names: new Map(), result: "", bound: new Map() }
+  indexed(r)
+  const place = r.places.get(`function ${entry}`)
+  if (place == null) { fail hlslTokens.Wrong { file, line: 1, reason: `${file} has no function ${entry}` } }
+  const at = place ?? 0
+  const params = parameters(r, at)
+  r.at = at + 2
+  expect(r, "(")
+  let bound: Map<string, string> = new Map()
+  let pictures = ""
+  let block = ""
+  let given: string[] = []
+  for (let i = 0; i < params.length; i += 1) {
+    name(r)
+    expect(r, ":")
+    if (params[i].type != "picture") {
+      name(r)
+      if (i > 1) { block += `    ${spelled(params[i].type)} ${params[i].name}_;\n` }
+      given.push(i == 0 ? "int(at.x)" : i == 1 ? "int(at.y)" : `${params[i].name}_`)
+    } else {
+      skip(r, "(", ")")
+      r.at += 2
+      const type = name(r)
+      record(r, type)
+      const parts = flat(r, type)
+      const base = parts[0]
+      if (parts.length == 0 || parts.length > 4 || parts.some(p => p != base)) { wrong(r, `a point of ${params[i].name} holds one to four numbers of one kind`) }
+      const letters = parts.map((_, k) => `t.${"xyzw".slice(k, k + 1)}`)
+      const wide = parts.length == 1 ? base : parts.length == 3 ? `${base}4` : `${base}${parts.length}`
+      const inside = type == base ? "return t;" : `return ${type}_made(${letters.join(", ")});`
+      pictures += `Texture2D<${wide}> ${params[i].name}_ : register(t${bound.size});\n${spelled(type)} ${params[i].name}_at(int x, int y) { ${wide} t = ${params[i].name}_.Load(int3(x, y, 0)); ${inside} }\n`
+      r.pictures.set(params[i].name, { type, wide: parts.length, base })
+      bound.set(params[i].name, params[i].name)
+    }
+    accept(r, ",")
+  }
+  const full = written(r, entry, at, bound)
+  const result = returned(r, at)
+  const parts = flat(r, result)
+  const fields = r.records.get(result) ?? []
+  if (parts.length == 0 || parts.length > 4 || fields.length > 0 && fields.length != parts.length) { wrong(r, `${entry} gives one to four numbers for a point`) }
+  const value = parts.map((base, k) => {
+    const text = fields.length == 0 ? "made" : `made.${fields[k].name}_`
+    return base == "int" ? `float(${text}) * 0.0039215688593685626983642578125` : text
+  })
+  const rest = ["0.0", "0.0", "0.0", "1.0"].slice(parts.length)
+  const cut = r.made.findIndex(text => text.startsWith("#line"))
+  const start = `cbuffer ${entry} : register(b0) {\n${block}};\n`
+  const all = `${HELPERS}${r.made.slice(0, cut).join("")}${block == "" ? "" : start}${pictures}${r.made.slice(cut).join("")}`
+  if (all.includes(` ${entry}(`)) { fail hlslTokens.Wrong { file, line: r.tokens[at].line, reason: `the shader has a function ${entry} of its own: give yours another name` } }
+  return `${all}float4 ${entry}(float4 at : SV_Position) : SV_Target { card_no = at.x < 0.0; ${spelled(result)} made = ${full}(${given.join(", ")}); return float4(${[...value, ...rest].join(", ")}); }\n`
+}

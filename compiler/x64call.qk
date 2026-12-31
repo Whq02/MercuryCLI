@@ -398,7 +398,7 @@ function trap(mut a: schema.Code, darwin: bool, known: bool) {
 
 function kernel(mut a: schema.Code, mut s: x64.Stack, n: int, target: schema.Target): bool {
   const count = s.cells.length
-  if (target.system == "windows" || n > 7 || n < 1 || count < n) {
+  if (target.format == "pe" || n > 7 || n < 1 || count < n) {
     return false
   }
   const top = s.cells.slice(count - n, count)
@@ -433,13 +433,13 @@ function kernel(mut a: schema.Code, mut s: x64.Stack, n: int, target: schema.Tar
 }
 
 function system(mut a: schema.Code, n: int, target: schema.Target) {
-  const windows = target.system == "windows"
-  const registers = windows ? [1, 2, 8, 9] : [7, 6, 2, 10, 8, 9]
+  const microsoft = target.format == "pe"
+  const registers = microsoft ? [1, 2, 8, 9] : [7, 6, 2, 10, 8, 9]
   const extra = n > 9 ? n - 5 : 4
   const room = 48 + ((8 * extra + 15) & -16)
   const top = 8 * (n - 1)
-  const base = windows ? x64.R11 : x64.RSP
-  if (windows) {
+  const base = microsoft ? x64.R11 : x64.RSP
+  if (microsoft) {
     x64.out(a, 0x1e38949)
     x64.stack(a, 0 - room)
     x64.out(a, 0x1f0e48348)
@@ -456,10 +456,14 @@ function system(mut a: schema.Code, n: int, target: schema.Target) {
       x64.move(a, 0x189, x64.RAX, x64.RSP, 8 * k - 8)
     }
   }
-  x64.move(a, 0x18b, windows ? x64.R11 : x64.RAX, base, top)
-  if (windows) {
-    x64.rel(a, 0x1058d48, assembly.IMPORTS)
-    x64.out(a, 0x1d814ff42)
+  x64.move(a, 0x18b, microsoft ? x64.R11 : x64.RAX, base, top)
+  if (microsoft) {
+    if (target.system == "efi") {
+      x64.out(a, 0x1d3ff41)
+    } else {
+      x64.rel(a, 0x1058d48, assembly.IMPORTS)
+      x64.out(a, 0x1d814ff42)
+    }
     x64.move(a, 0x18b, x64.RSP, x64.RSP, room - 8)
   } else {
     trap(a, target.system == "macos", false)

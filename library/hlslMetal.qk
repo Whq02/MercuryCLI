@@ -1,0 +1,1024 @@
+type Shader = { stage: graphics.Stage, entry: string, text: string, slots: graphics.Slot[], inputs: graphics.Input[], group: int[] }
+type Wish = { exact: bool, held: bool }
+type Spot = { pointer: string, block: bool, at: int, more: string, type: string, rows: bool }
+type Field = { label: string, type: string, mark: string, path: string }
+type Writer = { tree: hlsl.Program, wish: Wish, stage: graphics.Stage, helpers: Map<string, string>, deep: Map<string, bool>, writes: Map<string, bool>, reads: Map<string, bool>, before: string[], after: string[], spare: int, result: string, home: string, cased: bool, aims: int }
+
+const RESERVED = " alignas alignof and and_eq asm auto bitand bitor bool break case catch char class compl const constexpr const_cast continue decltype default delete do double dynamic_cast else enum explicit export extern false float for friend goto if inline int long mutable namespace new noexcept not not_eq nullptr operator or or_eq private protected public register reinterpret_cast return short signed sizeof static static_assert static_cast struct switch template this thread_local throw true try typedef typeid typename union unsigned using virtual void volatile wchar_t while xor xor_eq vertex fragment kernel constant device thread threadgroup sampler texture half bfloat uchar ushort uint ulong size_t ptrdiff_t access coord filter address metal main array vec matrix component level bias gradient2d gradient3d gradientcube texture1d texture2d texture3d texturecube depth2d depth2d_array texture2d_array texture_buffer select mix fract rint fma select min max clamp packed_float3 patch_control_point ray object mesh tile stage_in as_type discard_fragment atomic_uint atomic_int float2 float3 float4 "
+
+function safe(text: string): string {
+  return text.endsWith("_") || RESERVED.includes(` ${text} `) ? `${text}_` : text
+}
+
+function shape(type: string): hlsl.Shape {
+  return hlsl.shape(type) ?? { base: "", rows: 0, columns: 0 }
+}
+
+function structOf(w: Writer, type: string): hlsl.Struct | null {
+  return w.tree.structs.find(s => s.name == type) ?? null
+}
+
+function globalOf(w: Writer, name: string): hlsl.Global | null {
+  return w.tree.globals.find(g => g.name == name) ?? null
+}
+
+function stop(w: Writer, node: int, reason: string) fails hlslTokens.Wrong {
+  const n = w.tree.nodes[node]
+  fail hlslTokens.Wrong { file: n.file, line: n.line, reason }
+}
+
+function named(w: Writer, type: string, home: string): string {
+  if (type.includes("[")) { return `array<${named(w, hlsl.item(type), home)}, ${hlsl.count(type)}>` }
+  if (shape(type).rows > 0 || type == "void") { return type }
+  const head = hlsl.family(type)
+  const base = shape(hlsl.element(type)).base
+  if (hlsl.SAMPLERS.includes(head)) { return "sampler" }
+  if (hlsl.STORES.includes(head)) { return head.startsWith("RW") || head.startsWith("Append") || head.startsWith("Consume") ? "device uint*" : "device const uint*" }
+  if (!hlsl.TEXTURES.includes(head)) { return safe(type) }
+  const open = head.startsWith("RW")
+  const plain = open ? head.slice(2, head.length) : head
+  const deep = w.deep.has(home)
+  const forms: Map<string, string> = { Texture1D: "texture1d", Texture1DArray: "texture1d_array", Texture2D: "texture2d", Texture2DArray: "texture2d_array", Texture3D: "texture3d", TextureCube: "texturecube", TextureCubeArray: "texturecube_array", Texture2DMS: "texture2d_ms", Texture2DMSArray: "texture2d_ms_array", Buffer: "texture_buffer" }
+  const form = deep ? (forms[plain]).split("texture").join("depth") : forms[plain]
+  const way = open ? (w.writes.has(home) ? (w.reads.has(home) ? ", access::read_write" : ", access::write") : ", access::read") : ""
+  return `${form}<${base}${way}>`
+}
+
+function tight(w: Writer, type: string): int {
+  if (type.includes("[")) { return hlsl.count(type) * tight(w, hlsl.item(type)) }
+  const s = shape(type)
+  if (s.rows > 0) { return 4 * hlsl.size(s) }
+  let sum = 0
+  for (const field of structOf(w, type)?.fields ?? []) { sum += tight(w, field.type) }
+  return sum
+}
+
+function fixed(w: Writer, node: int): int | null {
+  const n = w.tree.nodes[node]
+  if (n.tag == "number" && !n.text.includes(".")) { return hlslTokens.whole(n.text) }
+  if (n.tag == "convert" && n.kids.length == 1) { return fixed(w, n.kids[0]) }
+  return null
+}
+
+function plus(a: string, b: string): string {
+  return a == "" ? b : `${a} + ${b}`
+}
+
+function spot(mut w: Writer, node: int): Spot | null fails hlslTokens.Wrong {
+  const n = w.tree.nodes[node]
+  if (n.tag == "member") {
+    const block = w.tree.blocks[n.kids[0]]
+    const member = block.members[n.kids[1]]
+    return { pointer: `${block.name}_block_`, block: true, at: member.at, more: "", type: member.type, rows: member.rows }
+  }
+  if (n.tag == "field") {
+    const under = spot(w, n.kids[0])
+    if (under == null) { return null }
+    const home = structOf(w, under.type)
+    if (home == null) { return null }
+    if (under.block) {
+      const found = hlsl.laid(hlsl.over(w.tree), home.fields).members.find(m => m.name == n.text)
+      return found == null ? null : { ...under, at: under.at + found.at, type: found.type, rows: found.rows }
+    }
+    let at = under.at
+    for (const field of home.fields) {
+      if (field.name == n.text) { return { ...under, at, type: field.type, rows: field.rows } }
+      at += tight(w, field.type)
+    }
+    return null
+  }
+  if (n.tag != "index") { return null }
+  const type = w.tree.nodes[n.kids[0]].type
+  const known = fixed(w, n.kids[1])
+  const head = hlsl.family(type)
+  if (!type.includes("[") && (head == "StructuredBuffer" || head == "RWStructuredBuffer")) {
+    const inner = hlsl.element(type)
+    const step = tight(w, inner) / 4
+    return { pointer: ex(w, n.kids[0]), block: false, at: known == null ? 0 : 4 * step * known, more: known == null ? `uint(${ex(w, n.kids[1])}) * ${step}u` : "", type: inner, rows: false }
+  }
+  if (!type.includes("[")) { return null }
+  const under = spot(w, n.kids[0])
+  if (under == null) { return null }
+  const inner = hlsl.item(under.type)
+  const step = under.block ? (hlsl.room(hlsl.over(w.tree), inner, under.rows) + 15) / 16 * 16 : tight(w, inner)
+  if (known != null) { return { ...under, at: under.at + step * known, type: inner } }
+  return { ...under, type: inner, more: plus(under.more, `uint(${ex(w, n.kids[1])}) * ${step / (under.block ? 16 : 4)}u`) }
+}
+
+function help(mut w: Writer, name: string, text: string): string {
+  if (!w.helpers.has(name)) { w.helpers.set(name, text) }
+  return name
+}
+
+function letters(from: int, count: int): string {
+  return "xyzw".slice(from, from + count)
+}
+
+function load(mut w: Writer, s: Spot): string fails hlslTokens.Wrong {
+  if (s.type.includes("[")) {
+    const inner = hlsl.item(s.type)
+    const step = s.block ? (hlsl.room(hlsl.over(w.tree), inner, s.rows) + 15) / 16 * 16 : tight(w, inner)
+    let parts: string[] = []
+    for (let i = 0; i < hlsl.count(s.type); i += 1) { parts.push(load(w, { ...s, type: inner, at: s.at + step * i })) }
+    return `${named(w, s.type, "")}{{${parts.join(", ")}}}`
+  }
+  const form = shape(s.type)
+  if (form.rows == 0) {
+    const home = structOf(w, s.type)
+    let parts: string[] = []
+    let at = 0
+    const members = s.block ? hlsl.laid(hlsl.over(w.tree), home?.fields ?? []).members : []
+    for (let i = 0; i < (home?.fields.length ?? 0); i += 1) {
+      const field = home?.fields[i] ?? fail hlslTokens.Wrong { file: "", line: 0, reason: `${s.type} is no struct` }
+      parts.push(load(w, { ...s, type: field.type, rows: field.rows, at: s.at + (s.block ? members[i].at : at) }))
+      at += tight(w, field.type)
+    }
+    return `${safe(s.type)}{${parts.join(", ")}}`
+  }
+  const wide = form.columns == 0 ? form.rows : s.rows ? form.columns : form.rows
+  const lines = form.columns == 0 ? 1 : s.rows ? form.rows : form.columns
+  let parts: string[] = []
+  for (let i = 0; i < lines; i += 1) {
+    if (s.block) {
+      const at = s.at + 16 * i
+      const row = `${s.pointer}[${plus(s.more, String(at / 16))}]`
+      const picked = wide == 4 ? "" : `.${letters(at % 16 / 4, wide)}`
+      parts.push(form.base == "float" ? `${row}${picked}` : form.base == "bool" ? `(as_type<uint4>(${row})${picked} != 0u)` : `as_type<${form.base}4>(${row})${picked}`)
+    } else {
+      const from = `${s.pointer}, ${plus(s.more, `${s.at / 4 + wide * i}u`)}`
+      const type = form.base == "bool" ? "uint" : form.base
+      const kind = wide == 1 ? type : `${type}${wide}`
+      const words = help(w, `words${wide}_`, `static uint${wide == 1 ? "" : wide} words${wide}_(device const uint* p, uint i) { return ${wide == 1 ? "p[i]" : `uint${wide}(${["p[i]", "p[i + 1]", "p[i + 2]", "p[i + 3]"].slice(0, wide).join(", ")})`}; }\n`)
+      parts.push(form.base == "bool" ? `(${words}(${from}) != 0u)` : `as_type<${kind}>(${words}(${from}))`)
+    }
+  }
+  if (form.columns == 0) { return parts[0] }
+  return s.rows ? `${s.type}(${parts.join(", ")})` : `metal::transpose(float${form.columns}x${form.rows}(${parts.join(", ")}))`
+}
+
+function put(mut w: Writer, s: Spot, value: string): string fails hlslTokens.Wrong {
+  const form = shape(s.type)
+  if (form.rows == 0 || form.columns > 0) {
+    const home = structOf(w, s.type) ?? fail hlslTokens.Wrong { file: "", line: 0, reason: `cannot store a ${s.type} in a buffer yet` }
+    w.spare += 1
+    const kept = `kept${w.spare}_`
+    let text = `const ${safe(s.type)} ${kept} = ${value};`
+    let at = 0
+    for (const field of home.fields) {
+      text += ` ${put(w, { ...s, type: field.type, at: s.at + at }, `${kept}.${safe(field.name)}`)};`
+      at += tight(w, field.type)
+    }
+    return `{ ${text} }`
+  }
+  const wide = form.rows
+  const from = plus(s.more, `${s.at / 4}u`)
+  const word = form.base == "bool" ? `uint${wide == 1 ? "" : wide}(${value})` : `as_type<uint${wide == 1 ? "" : wide}>(${value})`
+  const parts = ["p[i] = v.x;", "p[i + 1] = v.y;", "p[i + 2] = v.z;", "p[i + 3] = v.w;"].slice(0, wide).join(" ")
+  return `${help(w, `put${wide}_`, `static void put${wide}_(device uint* p, uint i, uint${wide == 1 ? "" : wide} v) { ${wide == 1 ? "p[i] = v;" : parts} }\n`)}(${s.pointer}, ${from}, ${word})`
+}
+
+function factor(mut w: Writer, node: int): string fails hlslTokens.Wrong {
+  const n = w.tree.nodes[node]
+  if (n.tag != "binary" || n.text != "*" || shape(n.type).base != "float" || shape(n.type).columns > 0) { return ex(w, node) }
+  return `(${factor(w, n.kids[0])} * ${factor(w, n.kids[1])})`
+}
+
+function apart(mut w: Writer, text: string): string {
+  return w.wish.held ? `${help(w, "held_", "template <typename T> static T held_(T x) { return metal::min(x, T(3.4028234e38f)); }\n")}(${text})` : text
+}
+
+function each(mut w: Writer, node: int): string[] fails hlslTokens.Wrong {
+  let out: string[] = []
+  for (const kid of w.tree.nodes[node].kids) { out.push(ex(w, kid)) }
+  return out
+}
+
+function cut(from: string, count: int): string {
+  return count == 4 ? from : `${from}.${letters(0, count)}`
+}
+
+function convert(mut w: Writer, node: int): string fails hlslTokens.Wrong {
+  const n = w.tree.nodes[node]
+  const inner = ex(w, n.kids[0])
+  const from = shape(w.tree.nodes[n.kids[0]].type)
+  const to = shape(n.type)
+  if (to.columns == 0 && from.columns == 0) {
+    if (from.rows == 1 && to.rows > 1) { return from.base == to.base ? `${n.type}(${inner})` : `${n.type}(${to.base}(${inner}))` }
+    const held = from.rows > to.rows ? cut(`(${inner})`, to.rows) : inner
+    return from.base == to.base ? held : `${n.type}(${held})`
+  }
+  if (to.columns > 0 && hlsl.size(from) == 1) {
+    const row = `float${to.columns}(${inner})`
+    return `${n.type}(${[row, row, row, row].slice(0, to.rows).join(", ")})`
+  }
+  if (to.columns > 0 && from.columns > 0) {
+    const kind = w.tree.nodes[n.kids[0]].type
+    const rows = ["m[0]", "m[1]", "m[2]", "m[3]"].slice(0, to.rows).map(row => from.columns == to.columns ? row : `${row}.${letters(0, to.columns)}`)
+    return `${help(w, `cut_${kind}_${n.type}_`, `static ${n.type} cut_${kind}_${n.type}_(${kind} m) { return ${n.type}(${rows.join(", ")}); }\n`)}(${inner})`
+  }
+  if (to.rows == 2 && to.columns == 2) { return `float2x2((${inner}).xy, (${inner}).zw)` }
+  if (from.rows == 2 && from.columns == 2) { return `float4((${inner})[0], (${inner})[1])` }
+  stop(w, node, `cannot turn this value into ${n.type}`)
+  return ""
+}
+
+function rowsOf(mut w: Writer, node: int): string fails hlslTokens.Wrong {
+  const n = w.tree.nodes[node]
+  const s = shape(n.type)
+  let rows: string[] = []
+  let row: string[] = []
+  let filled = 0
+  for (const kid of n.kids) {
+    const k = shape(w.tree.nodes[kid].type)
+    const text = ex(w, kid)
+    if (filled + hlsl.size(k) <= s.columns && k.columns == 0) {
+      row.push(text)
+      filled += k.rows
+    } else {
+      for (let i = 0; i < k.rows; i += 1) {
+        row.push(`(${text}).${letters(i, 1)}`)
+        filled += 1
+        if (filled == s.columns) {
+          rows.push(row.length == 1 ? row[0] : `float${s.columns}(${row.join(", ")})`)
+          row = []
+          filled = 0
+        }
+      }
+    }
+    if (filled == s.columns) {
+      rows.push(row.length == 1 ? row[0] : `float${s.columns}(${row.join(", ")})`)
+      row = []
+      filled = 0
+    }
+  }
+  return `${n.type}(${rows.join(", ")})`
+}
+
+function root(w: Writer, node: int): hlsl.Tag {
+  let at = node
+  while (["field", "swizzle", "cells", "index"].includes(w.tree.nodes[at].tag)) { at = w.tree.nodes[at].kids[0] }
+  return w.tree.nodes[at].tag
+}
+
+function given(w: Writer, n: hlsl.Node): int[] {
+  if (n.tag == "assign" || (n.tag == "postfix" || n.tag == "unary") && (n.text == "++" || n.text == "--")) { return n.kids.slice(0, 1) }
+  if (n.tag == "builtin" && (n.text == "sincos" || n.text == "modf") || n.tag == "method" && n.text == "GetDimensions") { return n.kids.slice(1) }
+  if (n.tag != "call") { return [] }
+  const f = w.tree.functions[parseInt(n.text) ?? 0]
+  return n.kids.filter((_, i) => f.params[i].way != "in")
+}
+
+function alters(w: Writer, node: int, inside: bool): bool {
+  let all: int[] = []
+  walk(w, node, all)
+  return all.some(at => {
+    const n = w.tree.nodes[at]
+    if (n.tag == "builtin" && hlsl.ATOMICS.includes(n.text) || n.tag == "method" && ["Store", "Interlocked", "Append", "Consume"].some(verb => n.text.startsWith(verb))) { return true }
+    if (given(w, n).some(kid => !inside || root(w, kid) != "local")) { return true }
+    const body = n.tag == "call" ? w.tree.functions[parseInt(n.text) ?? 0].body : -1
+    return body >= 0 && alters(w, body, true)
+  })
+}
+
+function both(mut w: Writer, rows: int, type: string, test: string, yes: string, no: string): string {
+  const text = `template <typename C, typename T> struct Either_ { C test; T yes; T no; T of() const { return pick(test, yes, no); } static T pick(bool c, T a, T b) { return c ? a : b; } template <int N> static T pick(metal::vec<bool, N> c, T a, T b) { return metal::select(b, a, c); } };\n`
+  return `${help(w, "Either_", text)}<bool${rows > 1 ? `${rows}` : ""}, ${type}>{${test}, ${yes}, ${no}}.of()`
+}
+
+function binary(mut w: Writer, node: int): string fails hlslTokens.Wrong {
+  const n = w.tree.nodes[node]
+  const s = shape(w.tree.nodes[n.kids[0]].type)
+  if ((n.text == "&&" || n.text == "||") && alters(w, n.kids[1], false)) {
+    const type = `bool${s.rows > 1 ? `${s.rows}` : ""}`
+    const sides = each(w, node)
+    return n.text == "&&" ? both(w, s.rows, type, sides[0], sides[1], `${type}(false)`) : both(w, s.rows, type, sides[0], `${type}(true)`, sides[1])
+  }
+  if (n.text == "*" && s.base == "float" && s.columns == 0) { return apart(w, factor(w, node)) }
+  const a = ex(w, n.kids[0])
+  const b = ex(w, n.kids[1])
+  if (s.columns > 0 && (n.text == "*" || n.text == "/")) {
+    for (let side = 0; side < 2; side += 1) {
+      const kid = w.tree.nodes[n.kids[side]]
+      if (kid.tag == "convert" && hlsl.size(shape(w.tree.nodes[kid.kids[0]].type)) == 1) {
+        const plain = ex(w, kid.kids[0])
+        const scalar = shape(w.tree.nodes[kid.kids[0]].type).base == "float" ? plain : `float(${plain})`
+        if (n.text == "*") { return `(${side == 0 ? b : a} * ${scalar})` }
+        if (side == 1) { return `(${a} * (1.0f / ${scalar}))` }
+      }
+    }
+    const lines = [0, 1, 2, 3].slice(0, s.rows).map(i => `a[${i}] ${n.text} b[${i}]`).join(", ")
+    const title = `${n.text == "*" ? "times" : "over"}_${n.type}_`
+    return `${help(w, title, `static ${n.type} ${title}(${n.type} a, ${n.type} b) { return ${n.type}(${lines}); }\n`)}(${a}, ${b})`
+  }
+  if (n.text == "%" && s.base == "float") { return `metal::fmod(${a}, ${b})` }
+  if (s.rows > 1 && n.text == "&&") { return `metal::select(bool${s.rows}(false), ${b}, ${a})` }
+  if (s.rows > 1 && n.text == "||") { return `metal::select(${b}, bool${s.rows}(true), ${a})` }
+  return `(${a} ${n.text} ${b})`
+}
+
+function ex(mut w: Writer, node: int): string fails hlslTokens.Wrong {
+  const n = w.tree.nodes[node]
+  switch (n.tag) {
+    case "number": return n.type == "float" ? `${n.text}f` : n.text
+    case "truth": return n.text
+    case "local": return safe(n.text)
+    case "global":
+      const g = globalOf(w, n.text)
+      return g != null && g.kind == "shared" && !g.type.includes("[") ? `(*${safe(n.text)})` : safe(n.text)
+    case "member", "field":
+      const held = spot(w, node)
+      return held != null ? load(w, held) : `${ex(w, n.kids[0])}.${safe(n.text)}`
+    case "index":
+      const type = w.tree.nodes[n.kids[0]].type
+      if (!type.includes("[") && hlsl.TEXTURES.includes(hlsl.family(type))) { return texel(w, type, ex(w, n.kids[0]), ex(w, n.kids[1])) }
+      const at = spot(w, node)
+      return at != null ? load(w, at) : `${ex(w, n.kids[0])}[${ex(w, n.kids[1])}]`
+    case "swizzle":
+      const from = shape(w.tree.nodes[n.kids[0]].type)
+      const inner = ex(w, n.kids[0])
+      if (from.rows == 1) { return n.text.length == 1 ? inner : `${n.type}(${inner})` }
+      return `${inner}.${n.text}`
+    case "cells":
+      let picked: string[] = []
+      for (let i = 0; i < n.text.length; i += 2) { picked.push(`${ex(w, n.kids[0])}[${n.text.slice(i, i + 1)}][${n.text.slice(i + 1, i + 2)}]`) }
+      return picked.length == 1 ? picked[0] : `${n.type}(${picked.join(", ")})`
+    case "unary":
+      if (n.text == "-" && shape(n.type).columns > 0) { return `(${ex(w, n.kids[0])} * -1.0f)` }
+      if (n.text == "++" || n.text == "--") { return spot(w, n.kids[0]) != null ? stopped(w, node, "write a += 1 on a line of its own here") : `(${n.text}${ex(w, n.kids[0])})` }
+      return `(${n.text}${ex(w, n.kids[0])})`
+    case "postfix": return spot(w, n.kids[0]) != null ? stopped(w, node, "write a += 1 on a line of its own here") : `(${ex(w, n.kids[0])}${n.text})`
+    case "binary": return binary(w, node)
+    case "choose":
+      const parts = each(w, node)
+      const rows = shape(w.tree.nodes[n.kids[0]].type).rows
+      if (alters(w, n.kids[1], false) || alters(w, n.kids[2], false)) { return both(w, rows, named(w, n.type, ""), parts[0], parts[1], parts[2]) }
+      return rows > 1 ? `metal::select(${parts[2]}, ${parts[1]}, ${parts[0]})` : `(${parts[0]} ? ${parts[1]} : ${parts[2]})`
+    case "assign": return special(w, n.kids[0]) ? stopped(w, node, "write this assignment on a line of its own") : `(${assigned(w, node)})`
+    case "comma": return `(${each(w, node).join(", ")})`
+    case "build": return shape(n.type).columns > 0 ? rowsOf(w, node) : `${n.type}(${each(w, node).join(", ")})`
+    case "convert": return convert(w, node)
+    case "zero": return `${named(w, n.type, "")}{}`
+    case "list": return n.type.includes("[") ? `${named(w, n.type, "")}{{${each(w, node).join(", ")}}}` : `${safe(n.type)}{${each(w, node).join(", ")}}`
+    case "call": return call(w, node)
+    case "builtin": return builtin(w, node)
+    case "method": return method(w, node)
+    default: return stopped(w, node, `${n.tag} is no value`)
+  }
+}
+
+function stopped(w: Writer, node: int, reason: string): string fails hlslTokens.Wrong {
+  stop(w, node, reason)
+  return ""
+}
+
+function lent(w: Writer, node: int): bool {
+  const n = w.tree.nodes[node]
+  if (n.tag == "global") {
+    const g = globalOf(w, n.text)
+    return g != null && g.kind != "resource" && g.kind != "shared"
+  }
+  return n.tag == "local" || (n.tag == "field" || n.tag == "index" && w.tree.nodes[n.kids[0]].type.includes("[")) && lent(w, n.kids[0])
+}
+
+function base(w: Writer, node: int): string {
+  let at = node
+  while (["field", "swizzle", "cells", "index"].includes(w.tree.nodes[at].tag)) { at = w.tree.nodes[at].kids[0] }
+  return w.tree.nodes[at].text
+}
+
+function changed(w: Writer, node: int): string[] {
+  let all: int[] = []
+  walk(w, node, all)
+  return all.flatMap(at => given(w, w.tree.nodes[at]).map(kid => base(w, kid)))
+}
+
+function call(mut w: Writer, node: int): string fails hlslTokens.Wrong {
+  const n = w.tree.nodes[node]
+  const f = w.tree.functions[parseInt(n.text) ?? 0]
+  const outs = range(n.kids.length).filter(i => f.params[i].way != "in")
+  const roots = outs.map(i => base(w, n.kids[i]))
+  let args: string[] = []
+  let enters: string[] = []
+  let leaves: string[] = []
+  for (let i = 0; i < n.kids.length; i += 1) {
+    const kid = w.tree.nodes[n.kids[i]]
+    if (f.params[i].way == "in") {
+      if (changed(w, n.kids[i]).some(name => roots.includes(name))) { stop(w, node, `give the argument that changes ${roots[0]} a line of its own before`) }
+      args.push(ex(w, n.kids[i]))
+      continue
+    }
+    const type = f.params[i].type
+    const alone = roots.filter(name => name == base(w, n.kids[i])).length == 1
+    if (alone && lent(w, n.kids[i]) && kid.type == type) {
+      args.push(ex(w, n.kids[i]))
+      continue
+    }
+    w.spare += 1
+    const kept = `given${w.spare}_`
+    w.before.push(`${named(w, type, "")} ${kept};`)
+    if (f.params[i].way == "inout") { enters.push(`${kept} = ${type == kid.type ? ex(w, n.kids[i]) : `${type}(${ex(w, n.kids[i])})`}`) }
+    const back = store(w, n.kids[i], type == kid.type ? kept : `${kid.type}(${kept})`)
+    if (back.startsWith("{")) { w.after.push(`${back};`) } else { leaves.push(back) }
+    args.push(kept)
+  }
+  const run = `${safe(f.name)}(${args.join(", ")})`
+  if (enters.length + leaves.length == 0) { return run }
+  if (f.type == "void") { return `(${[...enters, run, ...leaves].join(", ")})` }
+  w.spare += 1
+  const gave = `gave${w.spare}_`
+  w.before.push(`${named(w, f.type, "")} ${gave};`)
+  return `(${[...enters, `${gave} = ${run}`, ...leaves, gave].join(", ")})`
+}
+
+function dots(mut w: Writer, wide: int, args: string): string {
+  const sum = ["c.x", "c.y", "c.z", "c.w"].slice(0, wide).join(" + ")
+  return `${help(w, `dots${wide}_`, `template <typename T> static auto dots${wide}_(T a, T b) { T c = a * b; return ${sum}; }\n`)}(${args})`
+}
+
+function builtin(mut w: Writer, node: int): string fails hlslTokens.Wrong {
+  const n = w.tree.nodes[node]
+  if (hlsl.ATOMICS.includes(n.text)) { return atomic(w, n.text, target(w, n.kids[0]), n.kids, w.tree.nodes[n.kids[0]].type) }
+  const plain: Map<string, string> = { lerp: "mix", rsqrt: "rsqrt", ddx: "dfdx", ddy: "dfdy", ddx_coarse: "dfdx", ddx_fine: "dfdx", ddy_coarse: "dfdy", ddy_fine: "dfdy", round: "rint", countbits: "popcount", reversebits: "reverse_bits", atan2: "atan2" }
+  const a = each(w, node)
+  const all = a.join(", ")
+  switch (n.text) {
+    case "frac": return `${help(w, "frac_", "template <typename T> static T frac_(T x) { return x - metal::floor(x); }\n")}(${all})`
+    case "rcp": return `(1.0f / ${a[0]})`
+    case "degrees": return `(${a[0]} * 57.2957795f)`
+    case "radians": return `(${a[0]} * 0.01745329252f)`
+    case "mad": return `(${apart(w, `${a[0]} * ${a[1]}`)} + ${a[2]})`
+    case "sign": return `${n.type}(metal::sign(${n.type == "int" ? "float" : `float${shape(n.type).rows}`}(${a[0]})))`
+    case "length", "normalize": return hlsl.size(shape(w.tree.nodes[n.kids[0]].type)) == 1 ? (n.text == "length" ? `metal::abs(${a[0]})` : `metal::sign(${a[0]})`) : `metal::${n.text}(${a[0]})`
+    case "dot": return hlsl.size(shape(w.tree.nodes[n.kids[0]].type)) == 1 ? `(${a[0]} * ${a[1]})` : shape(n.type).base == "float" ? `metal::dot(${all})` : dots(w, shape(w.tree.nodes[n.kids[0]].type).rows, all)
+    case "any", "all": return shape(w.tree.nodes[n.kids[0]].type).rows == 1 ? a[0] : `metal::${n.text}(${a[0]})`
+    case "asfloat", "asint", "asuint": return n.type == w.tree.nodes[n.kids[0]].type ? a[0] : `as_type<${n.type}>(${a[0]})`
+    case "firstbitlow": return `${help(w, "lowest_", "template <typename T> static T lowest_(T x) { return metal::select(metal::ctz(x), T(0xffffffffu), x == T(0)); }\n")}(${a[0]})`
+    case "firstbithigh": return `${help(w, "highest_", "template <typename T> static T highest_(T x) { return metal::select(T(31) - metal::clz(x), T(0xffffffffu), x == T(0)); }\n")}(${a[0]})`
+    case "f16tof32": return shape(n.type).rows == 1 ? `float(as_type<half2>(${a[0]}).x)` : stopped(w, node, "f16tof32 takes one number at a time")
+    case "f32tof16": return shape(n.type).rows == 1 ? `(as_type<uint>(half2(half(${a[0]}), 0.0h)))` : stopped(w, node, "f32tof16 takes one number at a time")
+    case "transpose": return `metal::transpose(${a[0]})`
+    case "clip": return `if (${shape(w.tree.nodes[n.kids[0]].type).rows == 1 ? `${a[0]} < 0.0f` : `metal::any(${a[0]} < 0.0f)`}) { discard_fragment(); }`
+    case "sincos":
+      w.spare += 1
+      const angle = `angle${w.spare}_`
+      return `{ const auto ${angle} = ${a[0]}; ${store(w, n.kids[1], `metal::sin(${angle})`)}; ${store(w, n.kids[2], `metal::cos(${angle})`)}; }`
+    case "modf": return `${help(w, "parted_", "template <typename T> static T parted_(T x, thread T& whole) { whole = metal::trunc(x); return x - whole; }\n")}(${all})`
+    case "AllMemoryBarrier", "DeviceMemoryBarrier", "GroupMemoryBarrier", "AllMemoryBarrierWithGroupSync", "DeviceMemoryBarrierWithGroupSync", "GroupMemoryBarrierWithGroupSync":
+      return `threadgroup_barrier(${n.text.startsWith("Group") ? "mem_flags::mem_threadgroup" : n.text.startsWith("Device") ? "mem_flags::mem_device | mem_flags::mem_texture" : "mem_flags::mem_device | mem_flags::mem_texture | mem_flags::mem_threadgroup"})`
+    case "mul":
+      const left = shape(w.tree.nodes[n.kids[0]].type)
+      const right = shape(w.tree.nodes[n.kids[1]].type)
+      return left.columns > 0 && right.columns > 0 ? `(${a[1]} * ${a[0]})` : left.columns > 0 ? `(${a[1]} * ${a[0]})` : `(${a[1]} * ${a[0]})`
+  }
+  return `metal::${plain.get(n.text) ?? n.text}(${all})`
+}
+
+function target(mut w: Writer, node: int): string fails hlslTokens.Wrong {
+  const n = w.tree.nodes[node]
+  const kind = shape(n.type).base == "int" ? "atomic_int" : "atomic_uint"
+  const at = spot(w, node)
+  if (at != null) { return `(device ${kind}*)(${at.pointer} + ${plus(at.more, `${at.at / 4}u`)})` }
+  return `(threadgroup ${kind}*)(&${ex(w, node)})`
+}
+
+function atomic(mut w: Writer, name: string, place: string, kids: int[], type: string): string fails hlslTokens.Wrong {
+  const verbs: Map<string, string> = { InterlockedAdd: "fetch_add", InterlockedMin: "fetch_min", InterlockedMax: "fetch_max", InterlockedAnd: "fetch_and", InterlockedOr: "fetch_or", InterlockedXor: "fetch_xor", InterlockedExchange: "exchange" }
+  const verb = verbs.get(name)
+  if (verb == null) {
+    w.spare += 1
+    const kept = `compared${w.spare}_`
+    const swap = `${type} ${kept} = ${ex(w, kids[1])}; atomic_compare_exchange_weak_explicit(${place}, &${kept}, ${ex(w, kids[2])}, memory_order_relaxed, memory_order_relaxed)`
+    return kids.length > 3 ? `${swap}; ${store(w, kids[3], kept)}` : swap
+  }
+  const done = `atomic_${verb}_explicit(${place}, ${ex(w, kids[1])}, memory_order_relaxed)`
+  return kids.length > 2 ? store(w, kids[2], w.tree.nodes[kids[2]].type == type ? done : `${w.tree.nodes[kids[2]].type}(${done})`) : done
+}
+
+function parts(at: string, wide: int, layered: bool): string {
+  return layered ? `(${at}).${letters(0, wide - 1)}, uint(metal::max(metal::rint((${at}).${letters(wide - 1, 1)}), 0.0f))` : at
+}
+
+function thin(value: string, inner: string): string {
+  const s = shape(inner)
+  return s.rows == 4 || s.rows == 0 ? value : `${value}.${letters(0, s.rows)}`
+}
+
+function texel(w: Writer, type: string, object: string, at: string): string {
+  const head = hlsl.family(type)
+  const wide = hlsl.PLACES[head]
+  const place = head.endsWith("Array") ? `uint${wide == 2 ? "" : wide - 1}((${at}).${letters(0, wide - 1)}), uint((${at}).${letters(wide - 1, 1)})` : `uint${wide == 1 ? "" : wide}(${at})`
+  const read = `${object}.read(${place})`
+  return w.deep.has(object) ? read : thin(read, hlsl.element(type))
+}
+
+function method(mut w: Writer, node: int): string fails hlslTokens.Wrong {
+  const n = w.tree.nodes[node]
+  const type = w.tree.nodes[n.kids[0]].type
+  const head = hlsl.family(type)
+  const inner = hlsl.element(type)
+  const wide = hlsl.PLACES.get(head) ?? 0
+  const layered = head.endsWith("Array")
+  const deep = w.deep.has(homeOf(w, n.kids[0]))
+  const object = ex(w, n.kids[0])
+  if (n.text == "GetDimensions") { return sizes(w, node) }
+  if (hlsl.STORES.includes(head)) { return raw(w, node) }
+  let a: string[] = []
+  for (const kid of n.kids.slice(1)) { a.push(ex(w, kid)) }
+  if (n.text == "Load") {
+    if (head.includes("MS")) { return thin(`${object}.read(uint2((${a[0]}).xy)${layered ? `, uint((${a[0]}).z)` : ""}, uint(${a[1]}))`, inner) }
+    if (head.startsWith("RW") || head == "Buffer") { return texel(w, type, object, a[0]) }
+    const flat = layered ? wide - 1 : wide
+    const shift = a.length > 1 ? ` + ${a[1]}` : ""
+    const place = `uint${flat == 1 ? "" : flat}((${a[0]}).${letters(0, flat)}${shift})${layered ? `, uint((${a[0]}).${letters(flat, 1)})` : ""}, uint((${a[0]}).${letters(wide, 1)})`
+    return deep ? `${object}.read(${place})` : thin(`${object}.read(${place})`, inner)
+  }
+  const at = parts(a[1], wide, layered)
+  if (n.text.startsWith("CalculateLevelOfDetail")) { return `${object}.${n.text.endsWith("Unclamped") ? "calculate_unclamped_lod" : "calculate_clamped_lod"}(${a[0]}, ${a[1]})` }
+  if (n.text.startsWith("Gather")) {
+    const compared = n.text.includes("Cmp")
+    const colour = n.text.endsWith("Green") ? "y" : n.text.endsWith("Blue") ? "z" : n.text.endsWith("Alpha") ? "w" : "x"
+    const shift = a.length > (compared ? 3 : 2) ? a[compared ? 3 : 2] : "int2(0)"
+    if (compared) { return `${object}.gather_compare(${a[0]}, ${at}, ${a[2]}, ${shift})` }
+    return deep ? `${object}.gather(${a[0]}, ${at}, ${shift})` : head.startsWith("TextureCube") ? `${object}.gather(${a[0]}, ${at}, component::${colour})` : `${object}.gather(${a[0]}, ${at}, ${shift}, component::${colour})`
+  }
+  let more: string[] = []
+  let next = 2
+  if (n.text == "SampleLevel") { more.push(`level(${a[2]})`) }
+  if (n.text == "SampleBias") { more.push(`bias(${a[2]})`) }
+  if (n.text == "SampleGrad") { more.push(`${head.startsWith("TextureCube") ? "gradientcube" : head == "Texture3D" ? "gradient3d" : "gradient2d"}(${a[2]}, ${a[3]})`) }
+  if (n.text == "SampleLevel" || n.text == "SampleBias" || n.text.includes("Cmp")) { next = 3 }
+  if (n.text == "SampleGrad") { next = 4 }
+  if (n.text == "SampleCmpLevelZero") { more.push("level(0)") }
+  if (a.length > next) { more.push(a[next]) }
+  const rest = more.length == 0 ? "" : `, ${more.join(", ")}`
+  if (n.text.includes("Cmp")) { return `${object}.sample_compare(${a[0]}, ${at}, ${a[2]}${rest})` }
+  const read = `${object}.sample(${a[0]}, ${at}${rest})`
+  return deep ? read : thin(read, inner)
+}
+
+function sizes(mut w: Writer, node: int): string fails hlslTokens.Wrong {
+  const n = w.tree.nodes[node]
+  const head = hlsl.family(w.tree.nodes[n.kids[0]].type)
+  if (hlsl.STORES.includes(head)) { stop(w, node, "the length of a buffer is not known in a shader on macOS: pass it as a number") }
+  const object = ex(w, n.kids[0])
+  const flat = head.includes("1D") || head.includes("Buffer") ? 1 : head.includes("3D") ? 3 : 2
+  const layered = head.endsWith("Array")
+  const plain = flat + (layered ? 1 : 0)
+  const levels = n.kids.length - 1 > plain
+  const mip = levels ? `uint(${ex(w, n.kids[1])})` : ""
+  let asks = [`get_width(${mip})`, `get_height(${mip})`, `get_depth(${mip})`].slice(0, flat)
+  if (layered) { asks.push("get_array_size()") }
+  if (head.includes("MS")) { asks.push("get_num_samples()") } else if (levels) { asks.push("get_num_mip_levels()") }
+  let lines: string[] = []
+  const first = levels && !head.includes("MS") ? 2 : 1
+  for (let i = first; i < n.kids.length; i += 1) { lines.push(store(w, n.kids[i], `${w.tree.nodes[n.kids[i]].type}(${object}.${asks[i - first]})`)) }
+  return lines.join("; ")
+}
+
+function raw(mut w: Writer, node: int): string fails hlslTokens.Wrong {
+  const n = w.tree.nodes[node]
+  const type = w.tree.nodes[n.kids[0]].type
+  const pointer = ex(w, n.kids[0])
+  if (!hlsl.family(type).endsWith("ByteAddressBuffer")) { return stopped(w, node, `${n.text} is not read yet`) }
+  const more = `(${ex(w, n.kids[1])} >> 2)`
+  if (n.text.startsWith("Interlocked")) {
+    const place = `(device atomic_uint*)(${pointer} + ${more})`
+    return atomic(w, n.text, place, n.kids.slice(1), "uint")
+  }
+  if (n.text.startsWith("Load")) { return load(w, { pointer, block: false, at: 0, more, type: n.type, rows: false }) }
+  return put(w, { pointer, block: false, at: 0, more, type: w.tree.nodes[n.kids[2]].type, rows: false }, ex(w, n.kids[2]))
+}
+
+function homeOf(w: Writer, node: int): string {
+  const n = w.tree.nodes[node]
+  return n.tag == "local" ? `${w.home}:${n.text}` : n.tag == "global" ? n.text : ""
+}
+
+function special(mut w: Writer, node: int): bool fails hlslTokens.Wrong {
+  const n = w.tree.nodes[node]
+  if (n.tag == "swizzle") { return special(w, n.kids[0]) }
+  if (n.tag == "index") {
+    const type = w.tree.nodes[n.kids[0]].type
+    if (!type.includes("[") && hlsl.TEXTURES.includes(hlsl.family(type))) { return true }
+  }
+  return spot(w, node) != null
+}
+
+function store(mut w: Writer, node: int, value: string): string fails hlslTokens.Wrong {
+  const n = w.tree.nodes[node]
+  if (n.tag == "index") {
+    const type = w.tree.nodes[n.kids[0]].type
+    if (!type.includes("[") && hlsl.TEXTURES.includes(hlsl.family(type))) {
+      const s = shape(n.type)
+      const four = s.rows == 4 ? value : s.rows == 1 ? `${s.base}4(${value})` : `${s.base}4(${value}, ${s.rows == 3 ? "0" : "0, 0"})`
+      const head = hlsl.family(type)
+      const wide = hlsl.PLACES[head]
+      const at = ex(w, n.kids[1])
+      const place = head.endsWith("Array") ? `uint${wide == 2 ? "" : wide - 1}((${at}).${letters(0, wide - 1)}), uint((${at}).${letters(wide - 1, 1)})` : `uint${wide == 1 ? "" : wide}(${at})`
+      return `${ex(w, n.kids[0])}.write(${four}, ${place})`
+    }
+  }
+  const at = spot(w, node)
+  if (at != null) { return put(w, at, value) }
+  if (n.tag == "swizzle" && special(w, n.kids[0])) {
+    const under = spot(w, n.kids[0])
+    const first = "xyzw".indexOf(n.text.slice(0, 1))
+    if (under != null && n.text == letters(first, n.text.length)) { return put(w, { ...under, at: under.at + 4 * first, type: n.type }, value) }
+    w.spare += 1
+    const kept = `kept${w.spare}_`
+    const whole = w.tree.nodes[n.kids[0]].type
+    return `{ ${whole} ${kept} = ${ex(w, n.kids[0])}; ${kept}.${n.text} = ${value}; ${store(w, n.kids[0], kept)}; }`
+  }
+  if (n.tag == "cells" && n.text.length == 2) { return `${ex(w, n.kids[0])}[${n.text.slice(0, 1)}][${n.text.slice(1, 2)}] = ${value}` }
+  return `${ex(w, node)} = ${value}`
+}
+
+function assigned(mut w: Writer, node: int): string fails hlslTokens.Wrong {
+  const n = w.tree.nodes[node]
+  if (n.text == "=") { return store(w, n.kids[0], ex(w, n.kids[1])) }
+  const op = n.text.slice(0, n.text.length - 1)
+  const s = shape(n.type)
+  if (s.columns > 0) {
+    w.tree.nodes.push({ ...n, tag: "binary", text: op })
+    return store(w, n.kids[0], binary(w, w.tree.nodes.length - 1))
+  }
+  const right = ex(w, n.kids[1])
+  if (s.base == "float" && op == "%") { return store(w, n.kids[0], `metal::fmod(${ex(w, n.kids[0])}, ${right})`) }
+  if (op == "*" && s.base == "float" && w.wish.held) { return store(w, n.kids[0], apart(w, `${ex(w, n.kids[0])} * ${right}`)) }
+  if (special(w, n.kids[0]) || s.base == "bool") { return store(w, n.kids[0], `(${ex(w, n.kids[0])} ${op} ${right})`) }
+  return `${ex(w, n.kids[0])} ${n.text} ${right}`
+}
+
+function line(mut w: Writer, text: string, pad: string): string {
+  if (w.before.length == 0 && w.after.length == 0) { return `${pad}${text}\n` }
+  const all = [...w.before, text, ...w.after]
+  w.before = []
+  w.after = []
+  return `${pad}{\n${all.map(each => `${pad}  ${each}\n`).join("")}${pad}}\n`
+}
+
+function asked(mut w: Writer, node: int, opens: string, pad: string): [string, string] fails hlslTokens.Wrong {
+  const test = ex(w, node)
+  if (w.before.length == 0 && w.after.length == 0) { return [`${pad}${opens} (${test}) {\n`, ""] }
+  const lines = [...w.before, `const ${w.tree.nodes[node].type} asked_ = ${test};`, ...w.after]
+  w.before = []
+  w.after = []
+  return [`${pad}{\n${lines.map(each => `${pad}${each}\n`).join("")}${pad}${opens} (asked_) {\n`, `${pad}}\n`]
+}
+
+function plainly(mut w: Writer, node: int): string fails hlslTokens.Wrong {
+  const test = ex(w, node)
+  if (w.after.length > 0) { stop(w, node, "a loop's test cannot give this value back through its arguments") }
+  return test
+}
+
+function names(mut w: Writer, pad: string): string {
+  const all = w.before.map(each => `${pad}${each}\n`).join("")
+  w.before = []
+  return all
+}
+
+function say(mut w: Writer, node: int, pad: string): string fails hlslTokens.Wrong {
+  const n = w.tree.nodes[node]
+  switch (n.tag) {
+    case "declare":
+      const type = named(w, n.type, `${w.home}:${n.text}`)
+      if (n.kids.length == 0) { return `${pad}${type} ${safe(n.text)};\n` }
+      const first = ex(w, n.kids[0])
+      if (!w.cased && w.before.length == 0 && w.after.length == 0) { return `${pad}${type} ${safe(n.text)} = ${first};\n` }
+      return `${pad}${type} ${safe(n.text)};\n${line(w, `${safe(n.text)} = ${first};`, pad)}`
+    case "run":
+      const kid = w.tree.nodes[n.kids[0]]
+      if ((kid.tag == "postfix" || kid.tag == "unary") && (kid.text == "++" || kid.text == "--") && special(w, kid.kids[0])) {
+        return line(w, `${store(w, kid.kids[0], `(${ex(w, kid.kids[0])} ${kid.text.slice(0, 1)} 1)`)};`, pad)
+      }
+      const text = kid.tag == "assign" ? assigned(w, n.kids[0]) : ex(w, n.kids[0])
+      return line(w, text.startsWith("{") || text.startsWith("if ") ? text : `${text};`, pad)
+    case "many":
+      let all = ""
+      for (const each of n.kids) { all += say(w, each, pad) }
+      return all
+    case "scope":
+      const was = w.cased
+      w.cased = false
+      let inside = `${pad}{\n`
+      for (const each of n.kids) { inside += say(w, each, `${pad}  `) }
+      w.cased = was
+      return `${inside}${pad}}\n`
+    case "if":
+      const [open, close] = asked(w, n.kids[0], "if", pad)
+      const yes = say(w, n.kids[1], `${pad}  `)
+      return `${open}${yes}${pad}}${n.kids.length > 2 ? ` else {\n${say(w, n.kids[2], `${pad}  `)}${pad}}\n` : "\n"}${close}`
+    case "for":
+      const start = say(w, n.kids[0], `${pad}  `)
+      const goes = plainly(w, n.kids[1])
+      const step = w.tree.nodes[n.kids[2]].tag == "none" ? "" : w.tree.nodes[n.kids[2]].tag == "assign" ? assigned(w, n.kids[2]) : ex(w, n.kids[2])
+      if (w.after.length > 0) { stop(w, node, "a loop's step cannot give this value back through its arguments") }
+      return `${pad}{\n${start}${names(w, `${pad}  `)}${pad}  for (; ${goes}; ${step}) {\n${say(w, n.kids[3], `${pad}    `)}${pad}  }\n${pad}}\n`
+    case "while":
+      const test = plainly(w, n.kids[0])
+      const before = names(w, `${pad}  `)
+      const deep = before == "" ? pad : `${pad}  `
+      const loop = `${deep}while (${test}) {\n${say(w, n.kids[1], `${deep}  `)}${deep}}\n`
+      return before == "" ? loop : `${pad}{\n${before}${loop}${pad}}\n`
+    case "do":
+      const last = plainly(w, n.kids[1])
+      const first = names(w, `${pad}  `)
+      const inner = first == "" ? pad : `${pad}  `
+      const again = `${inner}do {\n${say(w, n.kids[0], `${inner}  `)}${inner}} while (${last});\n`
+      return first == "" ? again : `${pad}{\n${first}${again}${pad}}\n`
+    case "switch":
+      const [picks, end] = asked(w, n.kids[0], "switch", pad)
+      w.cased = true
+      const cases = w.tree.nodes[n.kids[1]].kids.map(each => say(w, each, `${pad}  `)).join("")
+      w.cased = false
+      return `${picks}${cases}${pad}}\n${end}`
+    case "case": return `${pad}case ${n.text}:\n`
+    case "default": return `${pad}default:\n`
+    case "break", "continue": return `${pad}${n.tag};\n`
+    case "discard": return `${pad}discard_fragment();\n`
+    case "return":
+      if (n.kids.length == 0) { return `${pad}return;\n` }
+      const value = ex(w, n.kids[0])
+      if (w.after.length == 0) { return line(w, `return ${value};`, pad) }
+      w.after.push("return answer_;")
+      return line(w, `${named(w, w.result, "")} answer_ = ${value};`, pad)
+    default: return line(w, `${ex(w, node)};`, pad)
+  }
+}
+
+function walk(w: Writer, node: int, mut out: int[]) {
+  out.push(node)
+  const n = w.tree.nodes[node]
+  if (n.tag == "member") { return }
+  for (const kid of n.kids) { walk(w, kid, out) }
+}
+
+function reach(w: Writer, from: int): int[] {
+  let todo = [from]
+  let known: Map<int, bool> = new Map()
+  known.set(from, true)
+  for (let i = 0; i < todo.length; i += 1) {
+    let nodes: int[] = []
+    if (w.tree.functions[todo[i]].body >= 0) { walk(w, w.tree.functions[todo[i]].body, nodes) }
+    for (const at of nodes) {
+      if (w.tree.nodes[at].tag != "call") { continue }
+      const next = parseInt(w.tree.nodes[at].text) ?? 0
+      if (known.has(next)) { continue }
+      known.set(next, true)
+      todo.push(next)
+    }
+  }
+  return todo.sorted()
+}
+
+function touch(mut w: Writer, node: int, written: bool, kept: bool) {
+  const n = w.tree.nodes[node]
+  if (n.tag == "assign") {
+    touch(w, n.kids[0], true, n.text != "=" || w.tree.nodes[n.kids[0]].tag == "swizzle")
+    touch(w, n.kids[1], false, true)
+    return
+  }
+  if (n.tag == "swizzle") {
+    touch(w, n.kids[0], written, kept)
+    return
+  }
+  if (n.tag == "index") {
+    const home = homeOf(w, n.kids[0])
+    if (written) { w.writes.set(home, true) }
+    if (kept || !written) { w.reads.set(home, true) }
+    touch(w, n.kids[1], false, true)
+    if (w.tree.nodes[n.kids[0]].tag != "global" && w.tree.nodes[n.kids[0]].tag != "local") { touch(w, n.kids[0], written, kept) }
+    return
+  }
+  if (n.tag == "method") {
+    const home = homeOf(w, n.kids[0])
+    if (n.text.includes("Cmp")) { w.deep.set(home, true) }
+    if (n.text.startsWith("Load")) { w.reads.set(home, true) }
+  }
+  if (n.tag == "call") {
+    const f = w.tree.functions[parseInt(n.text) ?? 0]
+    for (let i = 0; i < n.kids.length; i += 1) {
+      if (!hlsl.resource(f.params[i].type)) { continue }
+      const inside = `${f.name}:${f.params[i].name}`
+      const outside = homeOf(w, n.kids[i])
+      if (w.deep.has(inside)) { w.deep.set(outside, true) }
+      if (w.deep.has(outside)) { w.deep.set(inside, true) }
+      if (w.writes.has(inside)) { w.writes.set(outside, true) }
+      if (w.reads.has(inside)) { w.reads.set(outside, true) }
+    }
+  }
+  if (n.tag == "member") { return }
+  for (const kid of n.kids) { touch(w, kid, false, true) }
+}
+
+function simple(w: Writer, node: int): bool {
+  const n = w.tree.nodes[node]
+  if (n.tag == "number" || n.tag == "truth") { return true }
+  if (n.tag == "global") { return globalOf(w, n.text)?.kind == "constant" }
+  if (n.tag != "build" && n.tag != "convert" && n.tag != "list" && n.tag != "unary" && n.tag != "binary") { return false }
+  return n.kids.every(kid => simple(w, kid))
+}
+
+function meaning(text: string): string {
+  const upper = text.toUpperCase()
+  if (upper.startsWith("SV_") && !upper.startsWith("SV_TARGET")) { return upper }
+  const last = upper.charCodeAt(upper.length - 1)
+  return last >= 48 && last <= 57 ? upper : `${upper}0`
+}
+
+function flat(w: Writer, label: string, type: string, semantic: string, blend: string, path: string, mut out: Field[]) {
+  if (type.includes("[")) {
+    const base = meaning(semantic)
+    let end = base.length
+    while (end > 0 && base.charCodeAt(end - 1) >= 48 && base.charCodeAt(end - 1) <= 57) { end -= 1 }
+    for (let i = 0; i < hlsl.count(type); i += 1) { flat(w, `${label}_${i}`, hlsl.item(type), `${base.slice(0, end)}${(parseInt(base.slice(end, base.length)) ?? 0) + i}`, blend, `${path}[${i}]`, out) }
+    return
+  }
+  const home = structOf(w, type)
+  if (home == null) {
+    out.push({ label, type, mark: `${meaning(semantic)}|${blend}`, path })
+    return
+  }
+  for (const field of home.fields) { flat(w, `${label}_${field.name}`, field.type, field.semantic, field.blend != "" ? field.blend : blend, `${path}.${safe(field.name)}`, out) }
+}
+
+function blended(type: string, blend: string): string {
+  if (shape(type).base != "float" || blend.includes("nointerpolation")) { return ", flat" }
+  if (blend.includes("noperspective")) { return ", center_no_perspective" }
+  if (blend.includes("centroid")) { return ", centroid_perspective" }
+  return blend.includes("sample") ? ", sample_perspective" : ""
+}
+
+const VALUES: Map<string, string> = { INSTANCE0: "uint sv_instance [[instance_id]], uint sv_firstInstance [[base_instance]]", SV_VERTEXID: "uint sv_vertex [[vertex_id]], uint sv_firstVertex [[base_vertex]]", SV_INSTANCEID: "uint sv_instance [[instance_id]], uint sv_firstInstance [[base_instance]]", SV_ISFRONTFACE: "bool sv_front [[front_facing]]", SV_PRIMITIVEID: "uint sv_primitive [[primitive_id]]", SV_SAMPLEINDEX: "uint sv_sample [[sample_id]]", SV_COVERAGE: "uint sv_coverage [[sample_mask]]", SV_DISPATCHTHREADID: "uint3 sv_thread [[thread_position_in_grid]]", SV_GROUPID: "uint3 sv_group [[threadgroup_position_in_grid]]", SV_GROUPTHREADID: "uint3 sv_inside [[thread_position_in_threadgroup]]", SV_GROUPINDEX: "uint sv_index [[thread_index_in_threadgroup]]" }
+const GIVEN: Map<string, string> = { INSTANCE0: "sv_instance", SV_VERTEXID: "(sv_vertex - sv_firstVertex)", SV_INSTANCEID: "(sv_instance - sv_firstInstance)", SV_ISFRONTFACE: "sv_front", SV_PRIMITIVEID: "sv_primitive", SV_SAMPLEINDEX: "sv_sample", SV_COVERAGE: "sv_coverage", SV_DISPATCHTHREADID: "sv_thread", SV_GROUPID: "sv_group", SV_GROUPTHREADID: "sv_inside", SV_GROUPINDEX: "sv_index" }
+
+function wrapped(mut w: Writer, entry: hlsl.Function, holds: string[], gives: string[], shares: string[], mut inputs: graphics.Input[]): string fails hlslTokens.Wrong {
+  let takes: Field[] = []
+  let gone: Field[] = []
+  let body = ""
+  let args: string[] = []
+  for (const param of entry.params) {
+    const label = `${param.name}_p_`
+    if (param.way != "out") { flat(w, label, param.type, param.semantic, param.blend, label, takes) }
+    if (param.way != "in") { flat(w, label, param.type, param.semantic, param.blend, label, gone) }
+    body += `  ${named(w, param.type, "")} ${label};\n`
+    args.push(label)
+  }
+  if (entry.type != "void") { flat(w, "answer_", entry.type, entry.semantic, "", "answer_", gone) }
+  let stage = ""
+  let extra: string[] = []
+  let fills = ""
+  for (const field of takes) {
+    const [semantic, blend] = field.mark.split("|")
+    const value = VALUES.get(semantic)
+    if (value != null) {
+      if (!extra.includes(value)) { extra.push(value) }
+      if (semantic == "INSTANCE0") { inputs.push({ semantic, at: -1, type: field.type }) }
+      const plain = shape(field.type)
+      const held = semantic.startsWith("SV_DISPATCH") || semantic.startsWith("SV_GROUPID") || semantic.startsWith("SV_GROUPTHREAD") ? cut(GIVEN[semantic], plain.rows == 3 ? 4 : plain.rows) : GIVEN[semantic]
+      fills += `  ${field.path} = ${field.type}(${held});\n`
+      continue
+    }
+    if (w.stage == "vertex") {
+      stage += `  ${field.type} ${field.label} [[attribute(${inputs.length})]];\n`
+      inputs.push({ semantic, at: inputs.length, type: field.type })
+    } else if (semantic == "SV_POSITION") {
+      stage += `  float4 ${field.label} [[position]];\n`
+      fills += `  ${field.path} = ${cut(`float4(in_.${field.label}.xyz, 1.0f / in_.${field.label}.w)`, shape(field.type).rows)};\n`
+      continue
+    } else {
+      stage += `  ${field.type} ${field.label} [[user(${semantic})${blended(field.type, blend)}]];\n`
+    }
+    fills += `  ${field.path} = in_.${field.label};\n`
+  }
+  let out = ""
+  let sends = ""
+  for (const field of gone) {
+    const [semantic, blend] = field.mark.split("|")
+    let mark = `user(${semantic})${w.stage == "vertex" ? blended(field.type, blend) : ""}`
+    if (semantic == "SV_POSITION") { mark = "position" }
+    if (semantic.startsWith("SV_TARGET")) {
+      const target = parseInt(semantic.slice(9, semantic.length)) ?? 0
+      mark = `color(${target})`
+      w.aims = Math.max(w.aims, target + 1)
+    }
+    if (semantic == "SV_DEPTH") { mark = "depth(any)" }
+    if (semantic == "SV_DEPTHGREATEREQUAL") { mark = "depth(greater)" }
+    if (semantic == "SV_DEPTHLESSEQUAL") { mark = "depth(less)" }
+    if (semantic == "SV_RENDERTARGETARRAYINDEX") { mark = "render_target_array_index" }
+    if (semantic == "SV_COVERAGE") { mark = "sample_mask" }
+    out += `  ${field.type} ${field.label} [[${mark}]];\n`
+    sends += `  out_.${field.label} = ${field.path};\n`
+  }
+  const title = w.stage == "vertex" ? "vertex" : w.stage == "pixel" ? (entry.early ? "[[early_fragment_tests]] fragment" : "fragment") : "kernel"
+  let head = [...(stage == "" ? [] : ["In_ in_ [[stage_in]]"]), ...extra, ...holds]
+  const typed = out != "" && w.stage != "compute"
+  let text = stage == "" ? "" : `struct In_ {\n${stage}};\n`
+  if (typed) { text += `struct Out_ {\n${out}};\n` }
+  text += `${title} ${typed ? "Out_" : "void"} entry_(${head.join(", ")}) {\n${shares.join("")}${body}${fills}  Program_ program_{${gives.join(", ")}};\n`
+  const run = `program_.${safe(entry.name)}(${args.join(", ")})`
+  text += entry.type == "void" ? `  ${run};\n` : `  ${named(w, entry.type, "")} answer_ = ${run};\n`
+  if (typed) { text += `  Out_ out_;\n${sends}  return out_;\n` }
+  return `${text}}\n`
+}
+
+function write(tree: hlsl.Program, entry: string, stage: graphics.Stage, wish: Wish): Shader fails hlslTokens.Wrong {
+  let from = -1
+  for (let i = 0; i < tree.functions.length; i += 1) {
+    if (tree.functions[i].given == entry && tree.functions[i].body >= 0) { from = i }
+  }
+  if (from < 0) { fail hlslTokens.Wrong { file: "", line: 0, reason: `no function is named ${entry}` } }
+  let w: Writer = { tree, wish, stage, helpers: new Map(), deep: new Map(), writes: new Map(), reads: new Map(), before: [], after: [], spare: 0, result: "", home: "", cased: false, aims: 0 }
+  const used = reach(w, from)
+  let names: Map<string, bool> = new Map()
+  let blocks: Map<int, bool> = new Map()
+  for (let turn = 0; turn < 3; turn += 1) {
+    for (const at of used) {
+      w.home = tree.functions[at].name
+      if (tree.functions[at].body >= 0) { touch(w, tree.functions[at].body, false, true) }
+    }
+  }
+  let nodes: int[] = []
+  for (const at of used) {
+    if (tree.functions[at].body >= 0) { walk(w, tree.functions[at].body, nodes) }
+  }
+  for (let i = tree.globals.length - 1; i >= 0; i -= 1) {
+    if (tree.globals[i].kind != "resource" && tree.globals[i].first >= 0) { walk(w, tree.globals[i].first, nodes) }
+  }
+  for (const at of nodes) {
+    if (tree.nodes[at].tag == "global") { names.set(tree.nodes[at].text, true) }
+    if (tree.nodes[at].tag == "member") { blocks.set(tree.nodes[at].kids[0], true) }
+  }
+  let slots: graphics.Slot[] = []
+  let fields = ""
+  let holds: string[] = []
+  let gives: string[] = []
+  let shares: string[] = []
+  let early = ""
+  let late = ""
+  let buffers = 8
+  for (let i = 0; i < tree.blocks.length; i += 1) {
+    if (!blocks.has(i)) { continue }
+    const block = tree.blocks[i]
+    slots.push({ name: block.name, kind: "block", register: block.slot, at: block.slot, written: false })
+    fields += `  constant float4* ${block.name}_block_;\n`
+    holds.push(`constant float4* ${block.name}_block_ [[buffer(${block.slot})]]`)
+    gives.push(`${block.name}_block_`)
+  }
+  for (const g of tree.globals) {
+    if (!names.has(g.name)) { continue }
+    const type = g.type
+    const label = safe(g.name)
+    switch (g.kind) {
+      case "resource":
+        const head = hlsl.family(type)
+        const open = head.startsWith("RW") || head.startsWith("Append") || head.startsWith("Consume")
+        const kind: graphics.SlotKind = hlsl.SAMPLERS.includes(head) ? "sampler" : hlsl.STORES.includes(head) ? "buffer" : "texture"
+        const at = kind == "buffer" ? buffers : kind == "texture" && open ? 64 + g.slot : g.slot
+        if (kind == "buffer") { buffers += 1 }
+        slots.push({ name: g.name, kind, register: g.slot, at, written: open })
+        fields += `  ${named(w, type, g.name)} ${label};\n`
+        holds.push(`${named(w, type, g.name)} ${label}_ [[${kind}(${at})]]`)
+        gives.push(`${label}_`)
+      case "shared":
+        const inner = type.includes("[") ? hlsl.item(type) : type
+        fields += `  threadgroup ${named(w, inner, "")}* ${label};\n`
+        shares.push(type.includes("[") ? `  threadgroup ${named(w, inner, "")} ${label}_[${hlsl.count(type)}];\n` : `  threadgroup ${named(w, type, "")} ${label}_;\n`)
+        gives.push(type.includes("[") ? `${label}_` : `&${label}_`)
+      case "constant", "state": continue
+    }
+  }
+  let consts = ""
+  for (const g of tree.globals) {
+    if (!names.has(g.name) || g.kind != "constant" && g.kind != "state") { continue }
+    const label = safe(g.name)
+    const value = g.first >= 0 ? ex(w, g.first) : `${named(w, g.type, "")}{}`
+    if (g.kind == "constant" && g.first >= 0 && simple(w, g.first)) {
+      early += g.type.includes("[") && !hlsl.item(g.type).includes("[") ? `constant ${named(w, hlsl.item(g.type), "")} ${label}[${hlsl.count(g.type)}] = {${each(w, g.first).join(", ")}};\n` : `constant ${named(w, g.type, "")} ${label} = ${value};\n`
+    } else {
+      consts += `  ${named(w, g.type, "")} ${label} = ${value};\n`
+    }
+  }
+  for (const at of used) {
+    const f = tree.functions[at]
+    w.result = f.type
+    w.home = f.name
+    let params: string[] = []
+    for (const param of f.params) { params.push(param.way == "in" ? `${named(w, param.type, `${f.name}:${param.name}`)} ${safe(param.name)}` : `thread ${named(w, param.type, `${f.name}:${param.name}`)}& ${safe(param.name)}`) }
+    late += `  ${named(w, f.type, "")} ${safe(f.name)}(${params.join(", ")})\n${say(w, f.body, "  ")}`
+  }
+  let inputs: graphics.Input[] = []
+  const tail = wrapped(w, tree.functions[from], holds, gives, shares, inputs)
+  const low = slots.find(s => s.written && s.register < w.aims)
+  if (low != null) { stop(w, tree.functions[from].body, `${low.name} writes at u${low.register}, the place of a target: a pixel shader's writes stand behind its targets, so take register(u${w.aims})`) }
+  let kinds = ""
+  for (const s of tree.structs) {
+    kinds += `struct ${safe(s.name)} {\n${s.fields.map(f => `  ${named(w, f.type, "")} ${safe(f.name)};\n`).join("")}};\n`
+  }
+  let helpers = ""
+  for (const [_, text] of w.helpers) { helpers += text }
+  const strict = wish.exact ? "#pragma clang fp contract(off)\n" : ""
+  const text = `#include <metal_stdlib>\nusing namespace metal;\n${strict}${kinds}${early}${helpers}struct Program_ {\n${fields}${consts}${late}};\n${tail}`
+  return { stage, entry, text, slots, inputs, group: tree.functions[from].group }
+}

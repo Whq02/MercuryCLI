@@ -8,8 +8,10 @@ if exist .mercury\quick.exe if exist .mercury\quick.src\main.qk (
     set quick=.mercury\quick.exe
     set from=.mercury\quick.src
 )
-if "!quick!"=="quick.exe" if not exist quick.exe (
-    where quick.exe >nul 2>nul || (
+if "!quick!"=="quick.exe" (
+    set sources=
+    for %%f in (compiler\*.qk) do set sources=!sources! %%f
+    quick.exe --check !sources! >nul 2>nul || (
         >&2 echo the build makes the compiler
         call seed\build.cmd || goto :failed
         set quick=.mercury\seed\quick.exe
@@ -23,13 +25,13 @@ if /i "!from!"=="compiler" set rebuild=1
 if not exist "!builder!" set rebuild=1
 if not exist "!saved!\recipe" set rebuild=1
 if "!rebuild!"=="0" (
-    fc /b "!quick!" "!saved!\quick.exe" >nul 2>nul || set rebuild=1
-    fc /b "!builder!" "!saved!\builder.exe" >nul 2>nul || set rebuild=1
-    fc /b build.cmd "!saved!\recipe" >nul 2>nul || set rebuild=1
-    fc /b "compiler\*.qk" "!from!\*.qk" >nul 2>nul || set rebuild=1
+    comp /m "!quick!" "!saved!\quick.exe" >nul 2>nul || set rebuild=1
+    comp /m "!builder!" "!saved!\builder.exe" >nul 2>nul || set rebuild=1
+    comp /m build.cmd "!saved!\recipe" >nul 2>nul || set rebuild=1
+    comp /m "compiler\*.qk" "!from!\*.qk" >nul 2>nul || set rebuild=1
     for %%f in (!from!\*.qk) do if not exist "compiler\%%~nxf" set rebuild=1
-    for %%f in (!helpers!) do fc /b "%%f" "!saved!\%%f" >nul 2>nul || set rebuild=1
-    fc /b "!from!\*.qk" "!saved!\tools\*.qk" >nul 2>nul || set rebuild=1
+    for %%f in (!helpers!) do comp /m "%%f" "!saved!\%%f" >nul 2>nul || set rebuild=1
+    comp /m "!from!\*.qk" "!saved!\tools\*.qk" >nul 2>nul || set rebuild=1
     for %%f in (!saved!\tools\*.qk) do if not exist "!from!\%%~nxf" set rebuild=1
 )
 if "!rebuild!"=="1" (

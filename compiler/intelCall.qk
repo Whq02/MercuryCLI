@@ -168,7 +168,7 @@ function arrive(mut a: schema.Code, e: intelCode.Emit) {
 function saved(e: intelCode.Emit, id: int): int[] {
   let keep = registers.across(e.plan, EARLY, e.plan.spot[id] + 1, e.plan.reg[id])
   const op = e.g.op[id]
-  const lost = op == graph.LOSE ? registers.left(e.spoils, e.g.name, LOSE, 2, PASSED) : op == graph.PUSH ? registers.left(e.spoils, e.g.name, e.g.n[id] == 0 ? ADD : FLAG, 3, PASSED) : registers.lost(e.g, PASSED, e.spoils, id)
+  const lost = op == graph.LOSE ? registers.left(e.known, LOSE, 2, PASSED) : op == graph.PUSH ? registers.left(e.known, e.g.n[id] == 0 ? ADD : FLAG, 3, PASSED) : registers.lost(e.g, PASSED, e.known, id)
   if (lost != -1) {
     let fewer: int[] = []
     for (const r of keep) {

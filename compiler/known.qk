@@ -49,16 +49,16 @@ function sized(size: int): int {
   return (size == 1 ? 0 : size == 2 ? 1 : size == 4 ? 2 : 3) | graph.OUTSIDE << graph.CLASS
 }
 
-function outside(mut g: graph.Graph, to: int, ty: int, address: int, size: int, at: int): int {
+function outside(mut g: graph.Graph, to: int, ty: int, address: int, form: int, at: int): int {
   const id = graph.put(g, to, graph.LOAD, ty, address, -1, 0, at)
-  g.f[id] = sized(size)
+  g.f[id] = form
   return id
 }
 
-function outward(mut g: graph.Graph, to: int, address: int, size: int, value: int, at: int): int {
+function outward(mut g: graph.Graph, to: int, address: int, form: int, value: int, at: int): int {
   const id = graph.put(g, to, graph.STORE, graph.VOID, address, -1, 0, at)
   g.c[id] = value
-  g.f[id] = sized(size)
+  g.f[id] = form
   return number(g, to, 0, at)
 }
 
@@ -100,7 +100,7 @@ function expand(mut g: graph.Graph, to: int, name: string, args: int[], at: int)
       return graph.put(g, to, graph.ADD, graph.INT, word(g, to, args[1], layout.DATA, at), graph.put(g, to, graph.MUL, graph.INT, row, args[2], 0, at), 0, at)
     case allcores.LOOKS:
       const told = graph.put(g, to, graph.ADD, graph.INT, word(g, to, args[0], layout.TURN_TEAM, at), number(g, to, layout.TURN_HALT, at), 0, at)
-      cold(g, to, graph.NE, outside(g, to, graph.INT, told, 8, at), number(g, to, 0, at), -1, allcores.HALT, [args[0]], at)
+      cold(g, to, graph.NE, outside(g, to, graph.INT, told, sized(8), at), number(g, to, 0, at), -1, allcores.HALT, [args[0]], at)
       return number(g, to, 0, at)
     case "rt_flags.add":
       return pushed(g, to, args[0], args[1], 1, at)
@@ -148,10 +148,17 @@ function expand(mut g: graph.Graph, to: int, name: string, args: int[], at: int)
     case "rt_share.unique":
       const zero = number(g, to, 0, at)
       return cold(g, to, graph.NE, holders(g, to, args[1], at), zero, args[1], name, args, at)
+    case "rt_share.uniqueWatched":
+      const unheld = number(g, to, 0, at)
+      return cold(g, to, graph.NE, holders(g, to, args[1], at), unheld, args[1], name, args, at)
     case "rt_share.own":
       const nothing = number(g, to, 0, at)
       const held = load(g, to, args[1], -1, 0, 3 | graph.PLACE << graph.CLASS, at)
       return cold(g, to, graph.NE, holders(g, to, held, at), nothing, held, name, args, at)
+    case "rt_share.ownWatched":
+      const empty = number(g, to, 0, at)
+      const watched = load(g, to, args[1], -1, 0, 3 | graph.PLACE << graph.CLASS, at)
+      return cold(g, to, graph.NE, holders(g, to, watched, at), empty, watched, name, args, at)
     case "rt_text.same":
       if (g.op[args[1]] != graph.CONST || g.op[args[2]] != graph.CONST || g.n[args[1]] < 1 || g.n[args[1]] > 8) { return NONE }
       const size = g.n[args[1]]
@@ -182,17 +189,17 @@ function expand(mut g: graph.Graph, to: int, name: string, args: int[], at: int)
       return graph.put(g, to, graph.FCMP, graph.INT, real(g, to, args[0], at), real(g, to, args[1], at), g.n[args[2]], at)
     case "rt_native.word":
       if (g.op[args[2]] != graph.CONST) { return NONE }
-      return outside(g, to, graph.INT, args[1], g.n[args[2]], at)
+      return outside(g, to, graph.INT, args[1], sized(g.n[args[2]]) | graph.EXACT, at)
     case "rt_native.real":
       if (g.op[args[2]] != graph.CONST || g.n[args[2]] == 2) { return NONE }
-      return graph.put(g, to, graph.BITS, graph.INT, outside(g, to, graph.REALS, args[1], g.n[args[2]] == 4 ? 4 : 8, at), -1, 0, at)
+      return graph.put(g, to, graph.BITS, graph.INT, outside(g, to, graph.REALS, args[1], sized(g.n[args[2]] == 4 ? 4 : 8), at), -1, 0, at)
     case "rt_native.setWord":
       if (g.op[args[2]] != graph.CONST) { return NONE }
-      return outward(g, to, args[1], g.n[args[2]], args[3], at)
+      return outward(g, to, args[1], sized(g.n[args[2]]) | graph.EXACT, args[3], at)
     case "rt_native.setReal":
       if (g.op[args[2]] != graph.CONST || g.n[args[2]] == 2) { return NONE }
       const single = g.n[args[2]] == 4
-      return outward(g, to, args[1], single ? 4 : 8, single ? real(g, to, args[3], at) : args[3], at)
+      return outward(g, to, args[1], sized(single ? 4 : 8), single ? real(g, to, args[3], at) : args[3], at)
     case "rt_num.divide":
       return divided(g, to, graph.DIV, args[0], args[1], at)
     case "rt_num.remain":

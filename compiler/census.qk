@@ -1,0 +1,94 @@
+type Input = { program: schema.Program, index: Map<string, int>, numbers: Map<int, int>, digests: bool }
+type Count = { heads: int[], calls: int[], marks: int[], digests: int[] }
+type Census = { index: Map<string, int>, numbers: Map<int, int>, heads: int[], calls: int[], marks: int[], digests: int[], uses: int[], sites: int[], hot: bool[], steps: int }
+
+const FIXED = 1
+const FIT = 2
+const APART = 4
+const TURNS = 1
+const PLACE = 2
+const LONG = 400
+const SHARE = 32768
+
+function counted(input: Input, span: assemblyBatch.Span): Count {
+  let out: Count = { heads: [], calls: [], marks: [], digests: [] }
+  for (let i = span.first; i < span.end; i += 1) {
+    const p = input.program.functions[i]
+    const turns = inline.repeated(p)
+    let marks = p.name.startsWith(allcores.PREFIX) ? APART : 0
+    out.heads.push(out.calls.length)
+    for (let site = 0; site < p.ops.length; site += 1) {
+      const word = p.ops[site]
+      const op = word & 127
+      if (op == opcode.BINARY && word >> 32 != 0) { marks = marks | FIXED }
+      if (op != opcode.CALL && op != opcode.FUNC) { continue }
+      const name = ilist.text(p, word)
+      if (op == opcode.CALL && name == stackUse.GUARD && p.name.startsWith("rt_")) { marks = marks | FIXED }
+      const to = input.index.get(name)
+      if (to == null) { continue }
+      out.calls.push(to)
+      out.calls.push(site)
+      out.calls.push((to == i || turns.length > 0 && turns[site] > 0 ? TURNS : 0) | (op == opcode.FUNC ? PLACE : 0))
+    }
+    if ((marks & APART) == 0 && (p.ops.length <= LONG || p.name.startsWith(constants.READ)) && fit(p)) { marks = marks | FIT }
+    out.marks.push(marks)
+    if (!input.digests) { continue }
+    const digest = ready.digest(p, input.numbers)
+    out.digests.push(digest.a)
+    out.digests.push(digest.b)
+  }
+  return out
+}
+
+function fit(p: schema.Piece): bool {
+  return !(x64call.sited(p.name) || p.name.startsWith("rt_bytes.") || p.name == "rt_text.alike" || p.name == "rt_record.blank" || p.name == "rt_heap.box" || known.makes(p.name)) && graphBuild.able(p)
+}
+
+function taken(program: schema.Program, wanted: bool, digests: bool): Census {
+  const length = wanted ? program.functions.length : 0
+  let out: Census = { index: new Map(), numbers: digests ? ready.steady(program.shapes) : new Map(), heads: [], calls: [], marks: [], digests: [], uses: moduleEdges.filled(0, length), sites: moduleEdges.filled(0, length), hot: [], steps: 0 }
+  let spans: assemblyBatch.Span[] = []
+  let first = 0
+  let weight = 0
+  for (let i = 0; i < length; i += 1) {
+    out.index.set(program.functions[i].name, i)
+    out.hot.push(false)
+    weight += program.functions[i].ops.length
+    if (weight < SHARE && i + 1 < length) { continue }
+    spans.push({ first: first, end: i + 1 })
+    first = i + 1
+    weight = 0
+  }
+  const input: Input = { program: program, index: out.index, numbers: out.numbers, digests: digests }
+  let counts: Count[] = []
+  if (spans.length == 1) {
+    counts.push(counted(input, spans[0]))
+  } else {
+    for (const span of spans) { counts.push(arena counted(input, span)) }
+  }
+  for (const count of counts) {
+    const from = out.calls.length
+    for (const head of count.heads) { out.heads.push(from + head) }
+    for (const word of count.calls) { out.calls.push(word) }
+    for (const mark of count.marks) { out.marks.push(mark) }
+    for (const word of count.digests) { out.digests.push(word) }
+  }
+  out.heads.push(out.calls.length)
+  for (let i = 0; i < length; i += 1) {
+    if ((out.marks[i] & APART) != 0) { continue }
+    out.steps += program.functions[i].ops.length
+    for (let k = out.heads[i]; k < out.heads[i + 1]; k += 3) {
+      const to = out.calls[k]
+      if ((out.marks[to] & APART) != 0) { continue }
+      out.uses[to] += 1
+      if ((out.calls[k + 2] & TURNS) == 0) { continue }
+      out.hot[to] = true
+      out.sites[to] += 1
+    }
+  }
+  for (let i = 0; i < length; i += 1) {
+    if (!out.hot[i] || (out.marks[i] & APART) != 0) { continue }
+    for (let k = out.heads[i]; k < out.heads[i + 1]; k += 3) { out.sites[out.calls[k]] += 1 }
+  }
+  return out
+}

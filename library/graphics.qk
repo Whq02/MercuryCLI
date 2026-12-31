@@ -1,0 +1,1208 @@
+type Options = { window: int, width: int, height: int, adapter: int, sync: bool, checked: bool, software: bool, shaders: string }
+type Buffer = { bytes: int, stride: int, use: int }
+type Texture = { width: int, height: int, depth: int, layers: int, mips: int, format: int, cube: bool, use: int }
+type Attribute = { name: string, stream: int, at: int, format: int, step: int }
+type Pipeline = { vertex: string, pixel: string, attributes: Attribute[], shape: int, cull: int, depth: int, blend: int, bias: int, slope: float }
+type Sampler = { smooth: bool, levels: bool, sharp: int, edge: int, compare: int }
+type Stage = "vertex" | "pixel" | "compute"
+type SlotKind = "block" | "buffer" | "texture" | "sampler"
+type Slot = { name: string, kind: SlotKind, register: int, at: int, written: bool }
+type Input = { semantic: string, at: int, type: string }
+type Shader = { name: string, stage: Stage, language: "hlsl" | "metal" | "dxbc", entry: string, text: string, slots: Slot[], inputs: Input[], group: int[] }
+type Recipe = { pipeline: Pipeline | null, program: string }
+type Pack = { shaders: Shader[], members: Map<string, int> }
+
+const RGBA32F = 2
+const RGBA32_UINT = 3
+const RGB32F = 6
+const RGBA16F = 10
+const RGBA16 = 11
+const RGBA16_UINT = 12
+const RGBA16_SNORM = 13
+const RG32F = 16
+const RG32_UINT = 17
+const RGB10A2 = 24
+const R11G11B10F = 26
+const RGBA8_TYPELESS = 27
+const RGBA8 = 28
+const RGBA8_SRGB = 29
+const RGBA8_UINT = 30
+const RGBA8_SNORM = 31
+const RGBA8_SINT = 32
+const RG16F = 34
+const RG16 = 35
+const RG16_UINT = 36
+const RG16_SNORM = 37
+const R32_TYPELESS = 39
+const D32F = 40
+const R32F = 41
+const R32_UINT = 42
+const R32_SINT = 43
+const RG8 = 49
+const RG8_SNORM = 51
+const R16_TYPELESS = 53
+const R16F = 54
+const D16 = 55
+const R16 = 56
+const R16_UINT = 57
+const R8 = 61
+const R8_UINT = 62
+const BC1 = 71
+const BC1_SRGB = 72
+const BC3 = 77
+const BC3_SRGB = 78
+const BC4 = 80
+const BC5 = 83
+const BC6H = 95
+const BC7 = 98
+const BC7_SRGB = 99
+
+const VERTICES = 1
+const INDICES = 2
+const SHADER = 4
+const STORE = 8
+const INDIRECT = 16
+const FRAME = 32
+const TARGET = 64
+const DEPTH = 128
+
+const TRIANGLES = 0
+const STRIP = 1
+const BOTH_SIDES = 0
+const FRONT_HIDDEN = 1
+const BACK_HIDDEN = 2
+const NO_DEPTH = 0
+const DEPTH_TEST = 1
+const DEPTH_WRITE = 2
+const DEPTH_EQUAL = 3
+const DEPTH_BEHIND = 4
+const DEPTH_SET = 5
+const OPAQUE = 0
+const OVER = 1
+const ADD = 2
+const MULTIPLY = 3
+
+const EDGE = 0
+const REPEAT = 1
+const MIRROR = 2
+const NOTHING = 3
+const NEVER = 0
+const LESS = 1
+const EQUAL = 2
+const LESS_EQUAL = 3
+const GREATER = 4
+const NOT_EQUAL = 5
+const GREATER_EQUAL = 6
+const ALWAYS = 7
+const USUAL: Sampler[] = [
+  { smooth: false, levels: false, sharp: 1, edge: EDGE, compare: NEVER },
+  { smooth: true, levels: true, sharp: 1, edge: EDGE, compare: NEVER },
+  { smooth: true, levels: true, sharp: 1, edge: REPEAT, compare: NEVER },
+  { smooth: true, levels: true, sharp: 8, edge: REPEAT, compare: NEVER },
+  { smooth: true, levels: true, sharp: 1, edge: EDGE, compare: GREATER_EQUAL },
+  { smooth: false, levels: false, sharp: 1, edge: REPEAT, compare: NEVER },
+  { smooth: true, levels: true, sharp: 1, edge: MIRROR, compare: NEVER },
+  { smooth: true, levels: true, sharp: 1, edge: NOTHING, compare: NEVER }
+]
+
+const SCREEN = 1
+const SCREEN_PLAIN = 2
+const PICTURE: Texture = { width: 1, height: 1, depth: 0, layers: 0, mips: 1, format: RGBA8, cube: false, use: SHADER }
+const SOLID: Pipeline = { vertex: "", pixel: "", attributes: [], shape: TRIANGLES, cull: BACK_HIDDEN, depth: DEPTH_WRITE, blend: OPAQUE, bias: 0, slope: 0.0 }
+const HIDDEN: Options = { window: 0, width: 1, height: 1, adapter: -1, sync: false, checked: false, software: false, shaders: "" }
+
+const SYSTEM = files.system()
+const HANDLES = 65536
+
+const COUNT = 0
+const FREED = 8
+const USED = 16
+const DRAWS = 24
+const DRAWN = 32
+const FRAMES = 40
+const AGE = 48
+const WIDE = 56
+const HIGH = 64
+const SECTION = 72
+const VIEW = 80
+const FRAMING = 112
+const LOST = 3080
+const SERIAL = 3088
+const AIMS = 3096
+const INDEXED = 120
+const COLOURS = 128
+const FAR = 640
+const READS = 704
+const WRITES = 1216
+const STREAMS = 1472
+const TIMES = 2048
+const SUMS = 2560
+const TIMED = 3072
+const TABLE = 4096
+const TIMERS = 64
+const DRAWING = 1
+const COMPUTING = 2
+
+const KIND = 0
+const OBJECT = 8
+const PURPOSE = 16
+const BYTES = 24
+const FORMAT = 24
+const STRIDE = 32
+const WANTED = 40
+const WIDTH = 32
+const HEIGHT = 40
+const THICK = 48
+const LAYERS = 56
+const LEVELS = 64
+const CUBE = 72
+const OWN = 80
+const TAKEN = 240
+const TAKER = 248
+const AIMED = 240
+const AIMED_LEVELS = 248
+const ROW = 256
+const A_BUFFER = 1
+const A_TEXTURE = 2
+const A_PIPELINE = 3
+const A_PROGRAM = 4
+const LARGEST = 16384
+const DEEPEST = 2048
+const FAR_FORMATS = [R32_TYPELESS, D32F, R16_TYPELESS, D16]
+
+const WIDTHS: Map<int, int> = new Map([[2, 16], [3, 16], [6, 12], [10, 8], [11, 8], [12, 8], [13, 8], [16, 8], [17, 8], [49, 2], [51, 2], [53, 2], [54, 2], [55, 2], [56, 2], [57, 2], [61, 1], [62, 1], [71, 8], [72, 8], [80, 8], [77, 16], [78, 16], [83, 16], [95, 16], [98, 16], [99, 16]])
+
+let core = 0
+let live = false
+let space = 0
+let room = 0
+let shaders: Shader[] = []
+let members: Map<string, int> = new Map()
+ring(64) let said: string[] = []
+let ended = ""
+let taken = ""
+let line = 2
+let named: string[] = []
+let wished: Options = HIDDEN
+let lent: Sampler[] = USUAL
+growing with pipelines let recipes: Map<int, Recipe> = new Map()
+
+door function state(): int uses shell {
+  if (core != 0) { return core }
+  core = system.memory(TABLE + 8 * HANDLES)
+  for (const handle of [SCREEN, SCREEN_PLAIN]) { system.setWord(core + TABLE + 8 * handle, 8, system.memory(ROW)) }
+  system.setWord(core + COUNT, 8, SCREEN_PLAIN + 1)
+  return core
+}
+
+door function opened(): bool { return live }
+door function going(on: bool) { live = on }
+
+door function shut(verb: string): bool {
+  if (opened()) { return false }
+  fault(`${verb}: the graphics are not open`)
+  return true
+}
+
+door function idle(verb: string): bool uses shell {
+  if (shut(verb)) { return true }
+  if (system.word(state() + FRAMING, 8) != 0) { return false }
+  fault(`${verb}: no frame is open, begin comes first`)
+  return true
+}
+
+door function outside(verb: string, section: int): bool uses shell {
+  if (system.word(state() + SECTION, 8) == section) { return false }
+  if (!idle(verb)) { fault(`${verb}: ${section == DRAWING ? "start" : "compute"} comes first`) }
+  return true
+}
+
+door function row(handle: int): int uses shell {
+  return core == 0 || handle < 1 || handle >= HANDLES ? 0 : system.word(core + TABLE + 8 * handle, 8)
+}
+
+door function fault(words: string) {
+  if (!said.includes(words)) { said.push(words) }
+}
+
+door function messages(): string[] {
+  const all = said
+  said = []
+  return all
+}
+
+door function take(pack: Pack) {
+  shaders = pack.shaders
+  members = pack.members
+}
+
+door function open(wish: Options): string uses shell {
+  const at = state()
+  system.setWord(at + WIDE, 8, sided(wish.width))
+  system.setWord(at + HIGH, 8, sided(wish.height))
+  try {
+    if (wish.shaders != "") { take(json.parse<Pack>(wish.shaders)) }
+    const strange = foreign()
+    if (strange != "") { return undone(strange) }
+    if (SYSTEM == "macos") { graphicsMac.open(wish) }
+    else if (SYSTEM == "windows") { graphicsWin.open(wish) }
+    else { return "there is no graphics on this system yet" }
+  } catch (e: system.Missing) {
+    return undone(`this machine has no ${e.name}`)
+  } catch (e: json.BadJson) {
+    return undone("the pack of shaders cannot be read")
+  } catch (e: json.Mismatch) {
+    return undone("the pack of shaders has another form")
+  }
+  going(true)
+  asked(wish)
+  return ""
+}
+
+door function foreign(): string {
+  const other = SYSTEM == "macos" || SYSTEM == "windows" ? shaders.find(s => (s.language == "metal") != (SYSTEM == "macos")) : null
+  return other == null ? "" : `this pack of shaders is for ${other.language == "metal" ? "macOS" : "Windows"}`
+}
+
+door function asked(wish: Options) { wished = { ...wish, shaders: "" } }
+door function asking(): Options { return wished }
+
+function sided(points: int): int { return Math.max(1, Math.min(points, LARGEST)) }
+
+door function undone(why: string): string uses shell {
+  if (!opened()) { if (SYSTEM == "macos") { graphicsMac.close() } else { graphicsWin.close() } }
+  return why
+}
+
+door function shader(name: string): Shader | null {
+  return shaders.find(s => s.name == name) ?? null
+}
+
+door function offset(member: string): int {
+  const at = members.get(member)
+  if (at == null) { fault(`offset: no block of constants has ${member}`) }
+  return at ?? 0
+}
+
+door function close() uses shell {
+  if (!opened() && !broken()) { return }
+  finish()
+  const count = system.word(state() + COUNT, 8)
+  for (let handle = 1; handle < count; handle += 1) {
+    free(handle)
+    system.release(row(handle))
+  }
+  if (SYSTEM == "macos") { graphicsMac.close() } else { graphicsWin.close() }
+  going(false)
+  forget()
+  bare()
+}
+
+door function bare() {
+  recipes = new Map()
+  line = 2
+  taken = ""
+  lent = USUAL
+  ended = ""
+}
+
+door function forget() uses shell {
+  system.release(core)
+  if (space != 0) { system.release(space) }
+  core = 0
+  space = 0
+  room = 0
+}
+
+door function card(): string uses shell {
+  if (!opened()) { return "" }
+  return SYSTEM == "macos" ? graphicsMac.card() : graphicsWin.card()
+}
+
+door function cards(): string[] uses shell {
+  return SYSTEM == "macos" ? graphicsMac.cards() : SYSTEM == "windows" ? graphicsWin.cards() : []
+}
+
+door function place(): int uses shell {
+  const at = state()
+  const freed = system.word(at + FREED, 8)
+  if (freed != 0) {
+    system.setWord(at + FREED, 8, system.word(row(freed) + OBJECT, 8))
+    return freed
+  }
+  const handle = system.word(at + COUNT, 8)
+  if (handle >= HANDLES) {
+    fault(`the graphics hold ${HANDLES - 1} things at most`)
+    return 0
+  }
+  system.setWord(at + COUNT, 8, handle + 1)
+  system.setWord(at + TABLE + 8 * handle, 8, system.memory(ROW))
+  return handle
+}
+
+door function known(handle: int, kind: int, verb: string): int uses shell {
+  const at = row(handle)
+  if (at != 0 && system.word(at + KIND, 8) == kind) { return at }
+  fault(`${verb}: ${handle} is no ${kind == A_BUFFER ? "buffer" : kind == A_TEXTURE ? "texture" : kind == A_PIPELINE ? "pipeline" : "program"}`)
+  return 0
+}
+
+door function stored(at: int, b: Buffer): bool uses shell {
+  system.setWords(at, 8, [A_BUFFER, 0, b.use, b.bytes, b.stride], 0, 5)
+  try {
+    if (SYSTEM == "macos") { graphicsMac.buffer(at) } else { graphicsWin.buffer(at) }
+    return true
+  } catch (e: system.Missing) {
+    fault(`buffer: the card has no room for ${b.bytes} bytes (${e.name})`)
+    return false
+  }
+}
+
+door function buffer(b: Buffer): int uses shell {
+  if (shut("buffer")) { return 0 }
+  if (b.bytes < 1 || b.stride < 0) {
+    fault(`buffer: ${b.bytes} bytes in steps of ${b.stride} are no buffer`)
+    return 0
+  }
+  const handle = place()
+  if (handle == 0 || stored(row(handle), b)) { return handle }
+  free(handle)
+  return 0
+}
+
+function levels(t: Texture): int {
+  let most = Math.max(Math.max(t.width, t.height), t.depth)
+  let count = 1
+  while (most > 1) {
+    most >>= 1
+    count += 1
+  }
+  return count
+}
+
+function unfit(t: Texture): string {
+  if (t.width < 1 || t.height < 1 || t.width > LARGEST || t.height > LARGEST) { return `a side has 1 to ${LARGEST} points` }
+  if (t.depth < 0 || t.depth > DEEPEST || t.layers < 0 || t.layers > DEEPEST) { return `${DEEPEST} layers are the most` }
+  if (t.cube && t.width != t.height) { return "the sides of a cube are equal" }
+  if (t.mips > levels(t)) { return `it has ${levels(t)} mips, not ${t.mips}` }
+  if ((graphicsMac.FORMATTED.get(t.format) ?? 0) == 0) { return "that is no format of a texture" }
+  const far = FAR_FORMATS.includes(t.format)
+  if (!far && (t.use & DEPTH) != 0) { return "DEPTH needs a format of depth" }
+  if (far && (t.use & (TARGET | STORE)) != 0) { return "a format of depth is drawn into with DEPTH" }
+  if (t.format >= BC1 && ((t.use & (TARGET | STORE)) != 0 || t.width % 4 != 0 || t.height % 4 != 0)) { return "a packed format is only read, and its sides are multiples of 4" }
+  return ""
+}
+
+door function shaped(handle: int, t: Texture): bool uses shell {
+  const at = row(handle)
+  const why = unfit(t)
+  if (why != "") {
+    fault(`texture: ${t.width} x ${t.height} in format ${t.format}: ${why}`)
+    return false
+  }
+  system.setWords(at, 8, [A_TEXTURE, 0, t.use, t.format, t.width, t.height, t.depth, Math.max(t.layers, t.cube ? 6 : 0), Math.max(t.mips, 1), t.cube ? 1 : 0], 0, 10)
+  try {
+    if (SYSTEM == "macos") { graphicsMac.texture(at) } else { graphicsWin.texture(at) }
+    return true
+  } catch (e: system.Missing) {
+    fault(`texture: the card refused ${t.width} x ${t.height} in format ${t.format} (${e.name})`)
+    system.setWord(at, 8, 0)
+    return false
+  }
+}
+
+door function texture(t: Texture): int uses shell {
+  if (shut("texture")) { return 0 }
+  const handle = place()
+  if (handle == 0 || shaped(handle, t)) { return handle }
+  freed(handle)
+  return 0
+}
+
+door function textureOf(handle: int): Texture uses shell {
+  const at = known(handle, A_TEXTURE, "textureOf")
+  if (at == 0) { return PICTURE }
+  const of = system.takeWords(at + PURPOSE, 8, 8)
+  return { use: of[0], format: of[1], width: of[2], height: of[3], depth: of[4], layers: of[5], mips: of[6], cube: of[7] == 1 }
+}
+
+door function resize(handle: int, width: int, height: int) uses shell {
+  const at = known(handle, A_TEXTURE, "resize")
+  if (at == 0 || system.word(at + WIDTH, 8) == width && system.word(at + HEIGHT, 8) == height) { return }
+  const now = { ...textureOf(handle), width, height }
+  const why = unfit(now)
+  if (why != "") {
+    fault(`resize: texture ${handle} to ${width} x ${height}: ${why}`)
+    return
+  }
+  empty(at)
+  shaped(handle, now)
+}
+
+door function sampler(slot: int, plan: Sampler) uses shell {
+  if (shut("sampler")) { return }
+  if (plan.edge < EDGE || plan.edge > NOTHING || plan.compare < NEVER || plan.compare > ALWAYS || plan.sharp < 1 || plan.sharp > 16) {
+    fault(`sampler ${slot}: edge ${plan.edge}, compare ${plan.compare} or sharp ${plan.sharp} is not known`)
+    return
+  }
+  if (!lends(slot & 7, plan)) { sampled(slot & 7, plan) }
+}
+
+door function lends(slot: int, plan: Sampler): bool {
+  const now = lent[slot]
+  return plan.smooth == now.smooth && plan.levels == now.levels && plan.sharp == now.sharp && plan.edge == now.edge && plan.compare == now.compare
+}
+
+door function sampled(slot: int, plan: Sampler) uses shell {
+  try {
+    if (SYSTEM == "macos") { graphicsMac.sampler(slot, plan) } else { graphicsWin.sampler(slot, plan) }
+    lend(slot, plan)
+  } catch (e: system.Missing) {
+    fault(`sampler ${slot}: ${e.name}`)
+  }
+}
+
+function unknown(p: Pipeline): string {
+  if (p.shape < TRIANGLES || p.shape > STRIP) { return `shape ${p.shape} is not known` }
+  if (p.cull < BOTH_SIDES || p.cull > BACK_HIDDEN) { return `cull ${p.cull} is not known` }
+  if (p.depth < NO_DEPTH || p.depth > DEPTH_SET) { return `depth ${p.depth} is not known` }
+  if (p.blend < OPAQUE || p.blend > MULTIPLY) { return `blend ${p.blend} is not known` }
+  for (const a of p.attributes) {
+    if (a.name == "" || a.stream < 0 || a.stream > 7 || a.at < 0 || !graphicsMac.CORNERED.has(a.format)) { return `the attribute "${a.name}" in format ${a.format} at ${a.at} of stream ${a.stream} is not known` }
+  }
+  return ""
+}
+
+door function pipeline(p: Pipeline): int uses shell {
+  if (shut("pipeline")) { return 0 }
+  const odd = unknown(p)
+  if (odd == "") { return cooked({ pipeline: p, program: "" }) }
+  fault(`pipeline ${p.vertex} ${p.pixel}: ${odd}`)
+  return 0
+}
+
+door function program(name: string): int uses shell { return shut("program") ? 0 : cooked({ pipeline: null, program: name }) }
+
+door function cooked(r: Recipe): int uses shell {
+  const handle = place()
+  if (handle == 0) { return 0 }
+  const why = built(row(handle), r)
+  if (why != "") {
+    fault(why)
+    free(handle)
+    return 0
+  }
+  keep(handle, r)
+  return handle
+}
+
+door function keep(handle: int, r: Recipe) { recipes.set(handle, r) }
+door function drop(handle: int) { recipes.delete(handle) }
+door function kept(): Map<int, Recipe> { return recipes }
+
+door function built(at: int, r: Recipe): string uses shell {
+  const p = r.pipeline
+  const title = p == null ? `program ${r.program}` : `pipeline ${p.vertex} ${p.pixel}`
+  const first = shader(p == null ? r.program : p.vertex)
+  if (first == null) { return `${title}: the pack has no shader named ${p == null ? r.program : p.vertex}` }
+  const pixel = p == null || p.pixel == "" ? null : shader(p.pixel)
+  if (p != null && p.pixel != "" && pixel == null) { return `${title}: the pack has no shader named ${p.pixel}` }
+  system.setWord(at + KIND, 8, p == null ? A_PROGRAM : A_PIPELINE)
+  try {
+    const why = p == null ? (SYSTEM == "macos" ? graphicsMac.program(at, first) : graphicsWin.program(at, first)) : SYSTEM == "macos" ? graphicsMac.pipeline(at, p, first, pixel) : graphicsWin.pipeline(at, p, first, pixel)
+    return why == "" ? "" : `${title}: ${why}`
+  } catch (e: system.Missing) { return `${title}: ${e.name}` }
+}
+
+door function finished(pack: string): string uses shell {
+  try {
+    const all = json.parse<Pack>(pack)
+    let shaders: Shader[] = []
+    for (const code of all.shaders) {
+      if (code.language == "hlsl" && SYSTEM != "windows") {
+        fault(`finished: only Windows can finish the shader ${code.name}`)
+        return ""
+      }
+      shaders.push(code.language == "hlsl" ? { ...code, language: "dxbc", text: graphicsWin.finished(code) } : code)
+    }
+    return json.stringify({ ...all, shaders })
+  } catch (e: system.Missing) { fault(`finished: ${e.name}`) }
+  catch (e: json.BadJson) { fault("finished: the pack of shaders cannot be read") }
+  catch (e: json.Mismatch) { fault("finished: the pack of shaders has another form") }
+  return ""
+}
+
+door function packed(): Pack { return { shaders, members } }
+
+door function reload(pack: string): string uses shell {
+  if (shut("reload")) { return "the graphics are not open" }
+  if (system.word(state() + FRAMING, 8) != 0) { return "a frame is open: new shaders come between two frames" }
+  const was = packed()
+  try { take(json.parse<Pack>(pack)) }
+  catch (e: json.BadJson) { return "the pack of shaders cannot be read" }
+  catch (e: json.Mismatch) { return "the pack of shaders has another form" }
+  const strange = foreign()
+  if (strange != "") {
+    take(was)
+    return strange
+  }
+  let fresh: [int, int][] = []
+  let why = ""
+  for (const [handle, r] of kept()) {
+    const at = system.memory(ROW)
+    why = built(at, r)
+    fresh.push([handle, at])
+    if (why != "") { break }
+  }
+  if (why != "") { take(was) }
+  for (const [handle, at] of fresh) {
+    if (why == "") { swapped(row(handle), at) }
+    empty(at)
+    system.release(at)
+  }
+  return why
+}
+
+door function swapped(a: int, b: int) uses shell {
+  for (let i = 0; i < ROW; i += 8) {
+    const held = system.word(a + i, 8)
+    system.setWord(a + i, 8, system.word(b + i, 8))
+    system.setWord(b + i, 8, held)
+  }
+  if (SYSTEM == "macos") { graphicsMac.swapped(a, b) }
+}
+
+door function broken(): bool uses shell { return system.word(state() + LOST, 8) != 0 }
+door function lose() uses shell { system.setWord(state() + LOST, 8, 1) }
+door function gone(): string { return ended }
+door function reason(): string { return taken }
+
+door function takenAway(why: string) uses shell {
+  taken = why
+  fault(`the card was taken away: ${why}`)
+  lose()
+}
+
+door function lineUp(frames: int) { line = Math.max(1, Math.min(frames, 3)) }
+door function queued(): int { return line }
+door function waiting(): int uses shell { return !opened() ? 0 : SYSTEM == "macos" ? graphicsMac.waiting() : graphicsWin.waiting() }
+door function over(why: string) { ended = why }
+
+door function anew(): bool uses shell {
+  const at = state()
+  const tries = system.word(at + LOST, 8)
+  if (tries > 100) { return false }
+  let was: Texture[] = []
+  const count = system.word(at + COUNT, 8)
+  for (let handle = 1; handle < count; handle += 1) {
+    const one = row(handle)
+    const kind = system.word(one + KIND, 8)
+    const of = kind == A_TEXTURE ? textureOf(handle) : kind == A_BUFFER ? { ...PICTURE, width: system.word(one + BYTES, 8), height: system.word(one + STRIDE, 8), use: system.word(one + PURPOSE, 8) } : PICTURE
+    was.push(of)
+    if (kind == 0) { continue }
+    empty(one)
+    system.setWord(one + KIND, 8, handle <= SCREEN_PLAIN ? 0 : kind)
+  }
+  if (SYSTEM == "macos") { graphicsMac.close() } else { graphicsWin.close() }
+  going(false)
+  try { if (SYSTEM == "macos") { graphicsMac.open(asking()) } else { graphicsWin.open(asking()) } }
+  catch (e: system.Missing) {
+    undone("")
+    for (let handle = 1; handle < count; handle += 1) { described(handle, was[handle - 1]) }
+    system.setWord(at + LOST, 8, tries + 1)
+    if (tries == 100) { over(`the device is lost${reason() == "" ? "" : `, ${reason()},`} and does not come back: ${e.name}`) }
+    return false
+  }
+  going(true)
+  for (let slot = 0; slot < 8; slot += 1) { sampled(slot, plans()[slot]) }
+  for (let handle = SCREEN_PLAIN + 1; handle < count; handle += 1) {
+    const kind = system.word(row(handle) + KIND, 8)
+    const t = was[handle - 1]
+    if (kind == A_TEXTURE) { shaped(handle, t) }
+    if (kind == A_BUFFER) { stored(row(handle), { bytes: t.width, stride: t.height, use: t.use }) }
+  }
+  for (const [handle, r] of kept()) {
+    const why = built(row(handle), r)
+    if (why != "") { fault(why) }
+  }
+  system.setWord(at + LOST, 8, 0)
+  system.setWord(at + AGE, 8, system.word(at + AGE, 8) + 1)
+  return true
+}
+
+door function described(handle: int, t: Texture) uses shell {
+  const at = row(handle)
+  const kind = system.word(at + KIND, 8)
+  if (kind == A_TEXTURE) { system.setWords(at + PURPOSE, 8, [t.use, t.format, t.width, t.height, t.depth, t.layers, t.mips, t.cube ? 1 : 0], 0, 8) }
+  if (kind == A_BUFFER) { system.setWords(at + PURPOSE, 8, [t.use, t.width, t.height], 0, 3) }
+}
+
+door function plans(): Sampler[] { return lent }
+door function lend(slot: int, plan: Sampler) { lent = lent.map((old, i) => i == slot ? plan : old) }
+
+door function empty(at: int) uses shell {
+  if (SYSTEM == "macos") { graphicsMac.free(at) } else { graphicsWin.free(at) }
+  for (let i = 0; i < ROW; i += 8) { system.setWord(at + i, 8, 0) }
+}
+
+door function free(handle: int) uses shell {
+  const at = row(handle)
+  if (at == 0 || system.word(at + KIND, 8) == 0) { return }
+  empty(at)
+  drop(handle)
+  if (handle > SCREEN_PLAIN) { freed(handle) }
+}
+
+door function freed(handle: int) uses shell {
+  const top = state()
+  system.setWord(row(handle) + OBJECT, 8, system.word(top + FREED, 8))
+  system.setWord(top + FREED, 8, handle)
+}
+
+door function begin(width: int, height: int): bool uses shell {
+  if (broken() && !anew() || shut("begin")) { return false }
+  const at = state()
+  if (system.word(at + FRAMING, 8) != 0) {
+    fault("begin: the frame before is still open, present comes first")
+    present()
+  }
+  const wide = sided(width)
+  const high = sided(height)
+  system.setWord(at + WIDE, 8, wide)
+  system.setWord(at + HIGH, 8, high)
+  system.setWord(at + DRAWS, 8, 0)
+  system.setWord(at + DRAWN, 8, 0)
+  system.setWord(at + SECTION, 8, 0)
+  system.setWord(at + FRAMING, 8, 1)
+  system.setWord(at + FRAMES, 8, system.word(at + FRAMES, 8) + 1)
+  return SYSTEM == "macos" ? graphicsMac.begin(wide, high) : graphicsWin.begin(wide, high)
+}
+
+door function present(): bool uses shell {
+  if (idle("present")) { return false }
+  system.setWord(state() + SECTION, 8, 0)
+  system.setWord(state() + FRAMING, 8, 0)
+  return SYSTEM == "macos" ? graphicsMac.present() : graphicsWin.present()
+}
+
+door function finish() uses shell {
+  if (!opened()) { return }
+  if (SYSTEM == "macos") { graphicsMac.finish() } else { graphicsWin.finish() }
+}
+
+door function frame(): int uses shell { return system.word(state() + FRAMES, 8) }
+door function draws(): int uses shell { return system.word(state() + DRAWS, 8) }
+door function triangles(): int uses shell { return system.word(state() + DRAWN, 8) }
+door function age(): int uses shell { return system.word(state() + AGE, 8) }
+
+door function colour(slot: int, handle: int, mip: int, layer: int) uses shell {
+  const at = state() + COLOURS + 64 * (slot & 7)
+  system.setWord(at, 8, handle)
+  system.setWord(at + 8, 8, mip)
+  system.setWord(at + 16, 8, layer)
+}
+
+door function depth(handle: int, mip: int, layer: int, writes: bool) uses shell {
+  const at = state() + FAR
+  system.setWord(at, 8, handle)
+  system.setWord(at + 8, 8, mip)
+  system.setWord(at + 16, 8, layer)
+  system.setWord(at + 32, 8, writes ? 1 : 0)
+}
+
+door function seen(x: int, y: int, width: int, height: int): int uses shell {
+  const at = state() + VIEW
+  system.setWord(at, 8, x)
+  system.setWord(at + 8, 8, y)
+  system.setWord(at + 16, 8, width)
+  system.setWord(at + 24, 8, height)
+  return state()
+}
+
+door function start(width: int, height: int) uses shell {
+  const at = seen(0, 0, Math.max(width, 0), Math.max(height, 0))
+  if (!idle("start")) {
+    const aims = aiming(at)
+    if (aims) { if (SYSTEM == "macos") { graphicsMac.start(at) } else { graphicsWin.start(at) } }
+    system.setWord(at + SECTION, 8, aims ? DRAWING : 0)
+    marked(at, serial())
+  }
+  for (let i = 0; i < 8; i += 1) { system.setWord(at + COLOURS + 64 * i, 8, 0) }
+  system.setWord(at + FAR, 8, 0)
+}
+
+door function aiming(at: int): bool uses shell {
+  const far = aimed(at + FAR, true) != 0
+  let aims = 0
+  for (let i = 0; i < 8; i += 1) { if (aimed(at + COLOURS + 64 * i, false) != 0) { aims = i + 1 } }
+  system.setWord(at + AIMS, 8, aims)
+  if (!far && aims == 0) { fault("start: the section has no target, colour or depth comes first") }
+  return far || aims > 0
+}
+
+door function serial(): int uses shell {
+  const at = state() + SERIAL
+  const next = system.word(at, 8) + 1
+  system.setWord(at, 8, next)
+  return next
+}
+
+door function marked(at: int, now: int) uses shell {
+  for (let i = 0; i < 8; i += 1) { drawnInto(system.word(at + COLOURS + 64 * i, 8), system.word(at + COLOURS + 64 * i + 8, 8), now) }
+  if (system.word(at + FAR + 32, 8) == 1) { drawnInto(system.word(at + FAR, 8), system.word(at + FAR + 8, 8), now) }
+}
+
+door function drawnInto(handle: int, mip: int, now: int) uses shell {
+  levelled(row(handle), mip, now)
+  if (handle == SCREEN || handle == SCREEN_PLAIN) { levelled(row(SCREEN + SCREEN_PLAIN - handle), mip, now) }
+}
+
+door function levelled(at: int, mip: int, now: int) uses shell {
+  if (at == 0) { return }
+  const others = system.word(at + AIMED, 8) == now ? system.word(at + AIMED_LEVELS, 8) : 0
+  system.setWord(at + AIMED, 8, now)
+  system.setWord(at + AIMED_LEVELS, 8, others | 1 << (mip & 31))
+}
+
+door function holds(at: int, mip: int, layer: int, layers: int, verb: string): bool uses shell {
+  if (mip >= 0 && mip < system.word(at + LEVELS, 8) && layer >= 0 && layer < Math.max(layers, 1)) { return true }
+  fault(`${verb}: the texture has no mip ${mip} of layer ${layer}`)
+  return false
+}
+
+door function aimed(from: int, far: bool): int uses shell {
+  const handle = system.word(from, 8)
+  if (handle == 0) { return 0 }
+  const verb = far ? "depth" : "colour"
+  const at = known(handle, A_TEXTURE, verb)
+  if (at == 0) { return 0 }
+  if ((system.word(at + PURPOSE, 8) & (far ? DEPTH : TARGET)) == 0) {
+    fault(`${verb}: texture ${handle} was not made with ${far ? "DEPTH" : "TARGET"}`)
+    return 0
+  }
+  const mip = system.word(from + 8, 8)
+  return holds(at, mip, system.word(from + 16, 8), Math.max(system.word(at + LAYERS, 8), system.word(at + THICK, 8) >> (mip & 31)), verb) ? at : 0
+}
+
+door function stream(top: int, index: int): int uses shell {
+  const at = row(system.word(top + STREAMS + 8 * index, 8))
+  if (at != 0 && system.word(at + KIND, 8) == A_BUFFER) { return at }
+  fault(`vertices: stream ${index} has no buffer: the draw is left out`)
+  return 0
+}
+
+door function bound(from: int, register: int, buffer: bool, written: bool): int uses shell {
+  const at = row(system.word(from, 8))
+  const verb = written ? "write" : "read"
+  if (at == 0 || system.word(at + KIND, 8) != (buffer ? A_BUFFER : A_TEXTURE)) {
+    fault(`${verb}: slot ${register} has no ${buffer ? "buffer" : "texture"}, and a shader reads it: the draw is left out`)
+    return 0
+  }
+  if ((system.word(at + PURPOSE, 8) & (written ? STORE : SHADER)) == 0) {
+    fault(`${verb}: slot ${register} holds what was not made with ${written ? "STORE" : "SHADER"}: the draw is left out`)
+    return 0
+  }
+  if (written && register < system.word(state() + AIMS, 8)) {
+    fault(`write: slot ${register} is the place of a target in this section, so take a slot behind the targets: the draw is left out`)
+    return 0
+  }
+  const mip = system.word(from + 8, 8)
+  const level = written ? mip : mip - 1
+  if (!buffer && system.word(at + AIMED, 8) == system.word(state() + SERIAL, 8) && (level < 0 || (system.word(at + AIMED_LEVELS, 8) >> (level & 31) & 1) != 0)) {
+    fault(`${verb}: slot ${register} holds what this section draws into: the draw is left out`)
+    return 0
+  }
+  return buffer || mip == 0 || holds(at, level, 0, 1, verb) ? at : 0
+}
+
+door function viewport(x: int, y: int, width: int, height: int) uses shell {
+  if (outside("viewport", DRAWING)) { return }
+  const at = seen(x, y, Math.max(width, 0), Math.max(height, 0))
+  if (SYSTEM == "macos") { graphicsMac.viewport(at) } else { graphicsWin.viewport(at) }
+}
+
+door function clear(slot: int, red: float, green: float, blue: float, alpha: float) uses shell {
+  if (outside("clear", DRAWING)) { return }
+  if (SYSTEM == "macos") { graphicsMac.clear(slot & 7, red, green, blue, alpha) } else { graphicsWin.clear(slot & 7, red, green, blue, alpha) }
+}
+
+door function clearDepth(value: float) uses shell {
+  if (outside("clearDepth", DRAWING)) { return }
+  if (SYSTEM == "macos") { graphicsMac.clearDepth(value) } else { graphicsWin.clearDepth(value) }
+}
+
+door function compute() uses shell {
+  if (shut("compute")) { return }
+  const at = state()
+  if (SYSTEM == "macos") { graphicsMac.compute() } else { graphicsWin.compute() }
+  system.setWord(at + SECTION, 8, COMPUTING)
+  system.setWord(at + AIMS, 8, 0)
+  serial()
+}
+
+door function use(handle: int) uses shell { system.setWord(state() + USED, 8, handle) }
+
+door function read(slot: int, handle: int) uses shell {
+  system.setWord(state() + READS + 16 * (slot & 31), 8, handle)
+  system.setWord(state() + READS + 16 * (slot & 31) + 8, 8, 0)
+}
+
+door function readMip(slot: int, handle: int, mip: int) uses shell {
+  system.setWord(state() + READS + 16 * (slot & 31), 8, handle)
+  system.setWord(state() + READS + 16 * (slot & 31) + 8, 8, mip + 1)
+}
+
+door function write(slot: int, handle: int, mip: int) uses shell {
+  system.setWord(state() + WRITES + 16 * (slot & 15), 8, handle)
+  system.setWord(state() + WRITES + 16 * (slot & 15) + 8, 8, mip)
+}
+
+door function vertices(stream: int, handle: int) uses shell { system.setWord(state() + STREAMS + 8 * (stream & 7), 8, handle) }
+door function indices(handle: int) uses shell { system.setWord(state() + INDEXED, 8, handle) }
+
+door function constants(slot: int, from: int, bytes: int) uses shell {
+  if (shut("constants")) { return }
+  if (from == 0 || bytes < 1 || bytes > 65536) {
+    fault(`constants: slot ${slot} takes 1 to 65536 bytes, not ${bytes} at ${from}`)
+    return
+  }
+  if (SYSTEM == "macos") { graphicsMac.constants(slot & 7, from, bytes) } else { graphicsWin.constants(slot & 7, from, bytes) }
+}
+
+door function counted(count: int, instances: int) uses shell {
+  system.setWord(state() + DRAWS, 8, system.word(state() + DRAWS, 8) + 1)
+  system.setWord(state() + DRAWN, 8, system.word(state() + DRAWN, 8) + count / 3 * instances)
+}
+
+door function drawable(verb: string, count: int, instances: int, first: int, firstInstance: int): bool uses shell {
+  if (outside(verb, DRAWING)) { return false }
+  if (count >= 0 && instances >= 0 && first >= 0 && firstInstance >= 0) { return count > 0 && instances > 0 }
+  fault(`${verb}: ${count} corners from ${first}, ${instances} times from ${firstInstance}, cannot be drawn`)
+  return false
+}
+
+door function draw(count: int, instances: int, first: int, firstInstance: int) uses shell {
+  if (!drawable("draw", count, instances, first, firstInstance)) { return }
+  if (SYSTEM == "macos") { graphicsMac.draw(count, instances, first, firstInstance) } else { graphicsWin.draw(count, instances, first, firstInstance) }
+  counted(count, instances)
+}
+
+door function listed(verb: string, last: int): bool uses shell {
+  const list = known(system.word(state() + INDEXED, 8), A_BUFFER, verb)
+  if (list == 0) { return false }
+  const wide = system.word(list + STRIDE, 8)
+  if ((wide == 2 || wide == 4) && last * wide <= system.word(list + BYTES, 8)) { return true }
+  fault(`${verb}: ${last} indices of ${wide} bytes are not in the buffer`)
+  return false
+}
+
+door function numbered(verb: string, handle: int, at: int, bytes: int): int uses shell {
+  const from = known(handle, A_BUFFER, verb)
+  if (from == 0) { return 0 }
+  if ((system.word(from + PURPOSE, 8) & INDIRECT) != 0 && at >= 0 && at % 4 == 0 && at + bytes <= system.word(from + BYTES, 8)) { return from }
+  fault(`${verb}: buffer ${handle} was not made with INDIRECT, or holds no ${bytes} bytes at ${at}`)
+  return 0
+}
+
+door function drawIndexed(count: int, instances: int, first: int, base: int, firstInstance: int) uses shell {
+  if (!drawable("drawIndexed", count, instances, first, firstInstance) || !listed("drawIndexed", first + count)) { return }
+  if (SYSTEM == "macos") { graphicsMac.drawIndexed(count, instances, first, base, firstInstance) } else { graphicsWin.drawIndexed(count, instances, first, base, firstInstance) }
+  counted(count, instances)
+}
+
+door function drawEach(records: int, count: int) uses shell {
+  for (let i = 0; i < count; i += 1) {
+    const at = records + 20 * i
+    drawIndexed(system.word(at, 4), system.word(at + 4, 4), system.word(at + 8, 4), system.word(at + 12, 4), system.word(at + 16, 4))
+  }
+}
+
+door function drawIndirect(handle: int, at: int, indexed: bool) uses shell {
+  if (outside("drawIndirect", DRAWING) || indexed && !listed("drawIndirect", 0)) { return }
+  const from = numbered("drawIndirect", handle, at, indexed ? 20 : 16)
+  if (from == 0) { return }
+  if (SYSTEM == "macos") { graphicsMac.drawIndirect(from, at, indexed) } else { graphicsWin.drawIndirect(from, at, indexed) }
+  counted(0, 0)
+}
+
+door function dispatch(width: int, height: int, depth: int) uses shell {
+  if (outside("dispatch", COMPUTING) || width == 0 || height == 0 || depth == 0) { return }
+  if (width < 0 || height < 0 || depth < 0) {
+    fault(`dispatch: ${width} x ${height} x ${depth} points cannot be worked out`)
+    return
+  }
+  if (SYSTEM == "macos") { graphicsMac.dispatch(width, height, depth) } else { graphicsWin.dispatch(width, height, depth) }
+}
+
+door function dispatchIndirect(handle: int, at: int) uses shell {
+  if (outside("dispatchIndirect", COMPUTING)) { return }
+  const from = numbered("dispatchIndirect", handle, at, 12)
+  if (from == 0) { return }
+  if (SYSTEM == "macos") { graphicsMac.dispatchIndirect(from, at) } else { graphicsWin.dispatchIndirect(from, at) }
+}
+
+door function fillBuffer(handle: int, at: int, from: int, bytes: int) uses shell {
+  const into = known(handle, A_BUFFER, "fillBuffer")
+  if (into == 0) { return }
+  if (bytes == 0) { return }
+  if (from == 0 || at < 0 || bytes < 0 || at + bytes > system.word(into + BYTES, 8)) {
+    fault(`fillBuffer: ${bytes} bytes at ${at} do not fit into buffer ${handle}`)
+    return
+  }
+  if (SYSTEM == "macos") { graphicsMac.fillBuffer(into, at, from, bytes) } else { graphicsWin.fillBuffer(into, at, from, bytes) }
+}
+
+door function append(handle: int, from: int, count: int): int uses shell {
+  const into = known(handle, A_BUFFER, "append")
+  if (into == 0) { return -1 }
+  if ((system.word(into + PURPOSE, 8) & FRAME) == 0 || system.word(into + STRIDE, 8) < 1 || from == 0 || count < 0) {
+    fault(`append: ${count} steps do not go into buffer ${handle}, or it was not made with FRAME and a stride`)
+    return -1
+  }
+  const now = frame()
+  if (system.word(into + TAKER, 8) != now) {
+    if (system.word(into + WANTED, 8) > 0) { widen(handle, into) }
+    system.setWord(into + TAKER, 8, now)
+    system.setWord(into + TAKEN, 8, 0)
+  }
+  const at = system.word(into + TAKEN, 8)
+  const stride = system.word(into + STRIDE, 8)
+  if ((at + count) * stride > system.word(into + BYTES, 8)) {
+    system.setWord(into + WANTED, 8, system.word(into + WANTED, 8) + count)
+    return -1
+  }
+  if (system.word(into + OBJECT, 8) == 0) { return -1 }
+  if (count == 0) { return at }
+  if (SYSTEM == "macos") { graphicsMac.append(into, at == 0, at * stride, from, count * stride) } else { graphicsWin.append(into, at == 0, at * stride, from, count * stride) }
+  system.setWord(into + TAKEN, 8, at + count)
+  return at
+}
+
+door function widen(handle: int, into: int) uses shell {
+  const was = system.word(into + BYTES, 8)
+  const stride = system.word(into + STRIDE, 8)
+  const b: Buffer = { bytes: 2 * (system.word(into + TAKEN, 8) + system.word(into + WANTED, 8)) * stride, stride, use: system.word(into + PURPOSE, 8) }
+  empty(into)
+  if (stored(into, b)) { return }
+  fault(`append: buffer ${handle} cannot grow to ${b.bytes} bytes`)
+  stored(into, { ...b, bytes: was })
+}
+
+door function wiped(at: int, handle: int, mip: int, verb: string): bool uses shell {
+  if (at == 0) { return false }
+  if ((system.word(at + PURPOSE, 8) & STORE) == 0) {
+    fault(`${verb}: ${handle} was not made with STORE`)
+    return false
+  }
+  return system.word(at + KIND, 8) == A_BUFFER || holds(at, mip, 0, 1, verb)
+}
+
+door function wipe(handle: int, mip: int, value: float) uses shell {
+  const at = known(handle, A_TEXTURE, "wipe")
+  if (!wiped(at, handle, mip, "wipe")) { return }
+  if (SYSTEM == "macos") { graphicsMac.wipe(at, mip, value, 0, false) } else { graphicsWin.wipe(at, mip, value, 0, false) }
+}
+
+door function wipeInts(handle: int, mip: int, value: int) uses shell {
+  const at = thing(handle, "wipeInts")
+  if (!wiped(at, handle, mip, "wipeInts")) { return }
+  if (SYSTEM == "macos") { graphicsMac.wipe(at, mip, 0.0, value, true) } else { graphicsWin.wipe(at, mip, 0.0, value, true) }
+}
+
+door function thing(handle: int, verb: string): int uses shell {
+  const at = row(handle)
+  const kind = at == 0 ? 0 : system.word(at + KIND, 8)
+  if (kind == A_BUFFER || kind == A_TEXTURE) { return at }
+  fault(`${verb}: ${handle} is no texture and no buffer`)
+  return 0
+}
+
+door function sharpen(sharp: bool) uses shell { sampler(3, USUAL[sharp ? 3 : 2]) }
+
+door function timer(name: string): int {
+  const at = named.indexOf(name)
+  if (at >= 0) { return at }
+  if (named.length >= TIMERS) { return TIMERS - 1 }
+  named.push(name)
+  return named.length - 1
+}
+
+door function timers(): string[] { return named }
+
+door function mark(timer: int) uses shell {
+  if (shut("mark") || system.word(state() + FRAMING, 8) == 0) { return }
+  if (SYSTEM == "macos") { graphicsMac.mark(timer) } else { graphicsWin.mark(timer) }
+}
+
+door function milliseconds(timer: int): float uses shell { return system.real(state() + TIMES + 8 * (timer & TIMERS - 1), 8) }
+door function timedFrame(): int uses shell { return system.word(state() + TIMED, 8) }
+
+door function timed(frame: int) uses shell {
+  for (let i = 0; i < TIMERS; i += 1) {
+    system.setWord(state() + TIMES + 8 * i, 8, system.word(state() + SUMS + 8 * i, 8))
+    system.setWord(state() + SUMS + 8 * i, 8, 0)
+  }
+  system.setWord(state() + TIMED, 8, frame)
+}
+
+door function add(timer: int, time: float) uses shell {
+  if (timer < 0) { return }
+  const at = state() + SUMS + 8 * (timer & TIMERS - 1)
+  system.setReal(at, 8, system.real(at, 8) + time)
+}
+
+door function handles(): int uses shell {
+  let count = 0
+  for (let i = 1; i < system.word(state() + COUNT, 8); i += 1) {
+    if (system.word(system.word(state() + TABLE + 8 * i, 8) + KIND, 8) != 0) { count += 1 }
+  }
+  return count
+}
+
+door function counts(): int uses clock { return clock.ticks() }
+door function since(count: int): int uses clock { return clock.ticks() - count }
+
+door function shot(path: string) uses files, shell {
+  const at = state()
+  const width = system.word(at + WIDE, 8)
+  const height = system.word(at + HIGH, 8)
+  const into = system.memory(4 * width * height)
+  download(SCREEN, 0, 0, into)
+  const words = system.read(into, 4 * width * height)
+  system.release(into)
+  files.write(path, png.encode32({ width, height, bytes: words, stride: 4 * width, red: 0, green: 1, blue: 2 }, true)) catch { fault(`shot: ${path} cannot be written`) }
+}
+
+door function fillTexture(handle: int, mip: int, layer: int, from: int, rowBytes: int, sliceBytes: int) uses shell {
+  const into = known(handle, A_TEXTURE, "fillTexture")
+  if (into == 0 || !holds(into, mip, layer, system.word(into + LAYERS, 8), "fillTexture")) { return }
+  const format = system.word(into + FORMAT, 8)
+  const least = graphics.rowBytes(format, Math.max(system.word(into + WIDTH, 8) >> mip, 1))
+  if (from == 0 || rowBytes < least || sliceBytes != 0 && sliceBytes < rowBytes * rowsOf(format, Math.max(system.word(into + HEIGHT, 8) >> mip, 1))) {
+    fault(`fillTexture: a row of texture ${handle} has ${least} bytes, not ${rowBytes}, or a slice more than ${sliceBytes}`)
+    return
+  }
+  if (SYSTEM == "macos") { graphicsMac.fillTexture(into, mip, layer, from, rowBytes, sliceBytes) } else { graphicsWin.fillTexture(into, mip, layer, from, rowBytes, sliceBytes) }
+}
+
+const PLAINER: Map<int, int> = new Map([[RGBA8_TYPELESS, RGBA8], [RGBA8_SRGB, RGBA8], [BC1_SRGB, BC1], [BC3_SRGB, BC3], [BC7_SRGB, BC7]])
+function family(format: int): int { return PLAINER.get(format) ?? format }
+
+door function copy(to: int, from: int) uses shell {
+  const a = thing(to, "copy")
+  const b = thing(from, "copy")
+  if (a == 0 || b == 0) { return }
+  let alike = system.word(a + KIND, 8) == system.word(b + KIND, 8)
+  if (alike && system.word(a + KIND, 8) == A_TEXTURE) {
+    alike = family(system.word(a + FORMAT, 8)) == family(system.word(b + FORMAT, 8))
+    for (let i = WIDTH; i <= LEVELS; i += 8) { if (system.word(a + i, 8) != system.word(b + i, 8)) { alike = false } }
+  }
+  if (!alike) {
+    fault(`copy: ${to} and ${from} are not two buffers, or two textures of one size and format`)
+    return
+  }
+  if (system.word(a + KIND, 8) == A_BUFFER) {
+    copyBytes(a, 0, b, Math.min(system.word(a + BYTES, 8), system.word(b + BYTES, 8)))
+    return
+  }
+  if (SYSTEM == "macos") { graphicsMac.copy(a, b) } else { graphicsWin.copy(a, b) }
+}
+
+door function copyBytes(to: int, at: int, from: int, bytes: int) uses shell {
+  if (SYSTEM == "macos") { graphicsMac.copyBytes(to, at, from, bytes) } else { graphicsWin.copyPart(to, at, 0, 0, from, bytes, 1, 1) }
+}
+
+door function copyPart(to: int, x: int, y: int, z: int, from: int, width: int, height: int, depth: int) uses shell {
+  const b = thing(from, "copyPart")
+  if (b == 0) { return }
+  const buffered = system.word(b + KIND, 8) == A_BUFFER
+  const a = known(to, buffered ? A_BUFFER : A_TEXTURE, "copyPart")
+  if (a == 0) { return }
+  if (buffered) {
+    if (x < 0 || width < 1 || (x | width) % 4 != 0 || width > system.word(b + BYTES, 8) || x + width > system.word(a + BYTES, 8) || y != 0 || z != 0 || height != 1 || depth != 1) {
+      fault(`copyPart: ${width} bytes of buffer ${from} do not go to byte ${x} of buffer ${to}`)
+      return
+    }
+    copyBytes(a, x, b, width)
+    return
+  }
+  const beside = width > system.word(b + WIDTH, 8) || height > system.word(b + HEIGHT, 8) || depth > Math.max(system.word(b + THICK, 8), 1)
+  if (beside || width < 1 || height < 1 || depth < 1 || family(system.word(a + FORMAT, 8)) != family(system.word(b + FORMAT, 8))) {
+    fault(`copyPart: ${width} x ${height} x ${depth} are not in texture ${from}, or its format is not that of ${to}`)
+    return
+  }
+  if (x < 0 || y < 0 || z < 0 || x + width > system.word(a + WIDTH, 8) || y + height > system.word(a + HEIGHT, 8) || z + depth > Math.max(system.word(a + THICK, 8), 1)) {
+    fault(`copyPart: ${width} x ${height} x ${depth} at ${x}, ${y}, ${z} do not fit into texture ${to}`)
+    return
+  }
+  if (SYSTEM == "macos") { graphicsMac.copyPart(a, x, y, z, b, width, height, depth) } else { graphicsWin.copyPart(a, x, y, z, b, width, height, depth) }
+}
+
+door function mips(texture: int): int uses shell {
+  const at = known(texture, A_TEXTURE, "mips")
+  return at == 0 ? 0 : system.word(at + LEVELS, 8)
+}
+
+door function shares(): bool uses shell { return !opened() || (SYSTEM == "macos" ? graphicsMac.shares() : graphicsWin.shares()) }
+
+door function makeMips(handle: int) uses shell {
+  const at = known(handle, A_TEXTURE, "makeMips")
+  if (at == 0 || system.word(at + LEVELS, 8) < 2) { return }
+  if ((system.word(at + PURPOSE, 8) & (TARGET | SHADER)) != (TARGET | SHADER)) {
+    fault(`makeMips: texture ${handle} was not made with TARGET and SHADER`)
+    return
+  }
+  if (SYSTEM == "macos") { graphicsMac.makeMips(at) } else { graphicsWin.makeMips(at) }
+}
+
+door function download(handle: int, mip: int, layer: int, into: int) uses shell {
+  const at = thing(handle, "download")
+  if (at == 0 || into == 0 || system.word(at + KIND, 8) == A_TEXTURE && !holds(at, mip, layer, system.word(at + LAYERS, 8), "download")) { return }
+  if (SYSTEM == "macos") { graphicsMac.download(at, mip, layer, into) } else { graphicsWin.download(at, mip, layer, into) }
+}
+
+function rowBytes(format: int, width: int): int {
+  const bytes = WIDTHS.get(format) ?? 4
+  return format >= BC1 ? (width + 3) / 4 * bytes : width * bytes
+}
+
+function rowsOf(format: int, height: int): int {
+  return format >= BC1 ? (height + 3) / 4 : height
+}
+
+door function scratch(bytes: int): int uses shell {
+  if (bytes > room) {
+    if (space != 0) { system.release(space) }
+    room = Math.max(bytes, 65536)
+    space = system.memory(room)
+  }
+  return space
+}
+
+door function floats(values: float[], count: int): int uses shell {
+  const at = scratch(4 * count)
+  system.setReals(at, 4, values, 0, count)
+  return at
+}
+
+door function ints(values: int[], count: int): int uses shell {
+  const at = scratch(4 * count)
+  system.setWords(at, 4, values, 0, count)
+  return at
+}
+
+door function shorts(values: int[], count: int): int uses shell {
+  const at = scratch(2 * count)
+  system.setWords(at, 2, values, 0, count)
+  return at
+}
+
+door function bytes(text: string): int uses shell {
+  const at = scratch(text.length)
+  system.write(at, text)
+  return at
+}
+
+door function memory(bytes: int): int uses shell { return system.memory(bytes) }
+door function bytesAt(at: int, bytes: int): string uses shell { return system.read(at, bytes) }
+door function gpuMilliseconds(): float uses shell { return !opened() ? 0.0 : SYSTEM == "macos" ? graphicsMac.cardTime() : graphicsWin.cardTime() }

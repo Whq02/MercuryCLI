@@ -461,7 +461,47 @@ function stopped(h: block, what: text, pc: block, sp: block): int {
   entered(h, what, 70)
   const state = load(h + rt_job.STATE)
   if (pc != 0 && state != 0) { store(state + rt_job.SPOILT, 1) }
+  if (uncaught(h)) { return quit(h, what + layout.TEXT, load(what + layout.LENGTH), pc, sp) }
   return throwing(h, what, place(h, pc, sp))
+}
+
+function stoppedBare(h: block, what: text, pc: block, sp: block): int {
+  entered(h, what, 70)
+  const state = load(h + rt_job.STATE)
+  if (pc != 0 && state != 0) { store(state + rt_job.SPOILT, 1) }
+  return throwing(h, what, place(h, pc, sp))
+}
+
+function uncaught(h: block): bool {
+  return load(h + layout.WITHIN) == 0 && load(h + rt_arena.TEAM) <= 0 && load(h + layout.WORKER) == 0 && handler(h) == 0 && rooted(h) == 0
+}
+
+function outranged(h: block, index: number, length: number): int {
+  entered(h, literal("index out of range"), 70)
+  const line = stackBytes(128)
+  let size = worded(line, 0, literal("index out of range: index "))
+  rt_num.write(line + size, index)
+  size = worded(line, size + rt_num.width(index), literal(", length "))
+  rt_num.write(line + size, length)
+  return quit(h, line, size + rt_num.width(length), 0, 0)
+}
+
+function quit(h: block, words: block, length: int, pc: block, sp: block): int {
+  rt_screen.cooked(h)
+  rt_stream.send(2, words, length)
+  const found = stackBytes(24)
+  if (sought(h, pc, sp, found)) {
+    tell(literal(" at "))
+    rt_stream.send(2, load(found), load(found + 8))
+    const tail = stackBytes(32)
+    store8(tail, 58)
+    const end = counted(tail, 1, load(found + 16))
+    store8(tail + end, 10)
+    rt_stream.send(2, tail, end + 1)
+  } else {
+    tell(literal("\n"))
+  }
+  return rt_segment.exit(70)
 }
 
 function handler(h: block): int {
@@ -563,16 +603,43 @@ function discarded(h: block, base: block) {
   let at = load(h + rt_heap.FRAMES)
   while (at != 0 && at != base) { at = load(at) }
   if (at != base) { return }
-  at = load(h + rt_heap.FRAMES)
-  while (at != base) {
-    const table = load(at + 8)
-    const end = table + layout.TEXT + load(table + layout.LENGTH)
-    for (let p = table + layout.TEXT; p < end; p += 4) {
-      rt_share.clear(h, at + (rt_census.digits(p, 4) - 0x8000000) * 8)
+  let link = h + rt_heap.FRAMES
+  while (load(link) != base) {
+    const frame = load(link)
+    if (load(frame + 8) == frame + rt_lookup.SAVED && load(frame + rt_lookup.MARK) != 0) {
+      link = frame
+    } else {
+      emptied(h, frame)
+      store(link, load(frame))
     }
-    at = load(at)
   }
-  store(h + rt_heap.FRAMES, base)
+}
+
+function unwatched(h: block, frame: block) {
+  let link = h + rt_heap.FRAMES
+  while (load(link) != frame) { link = load(link) }
+  store(link, load(frame))
+}
+
+function emptied(h: block, frame: block) {
+  const table = load(frame + 8)
+  const end = table + layout.TEXT + load(table + layout.LENGTH)
+  for (let p = table + layout.TEXT; p < end; p += 4) {
+    rt_share.clear(h, frame + (rt_census.digits(p, 4) - 0x8000000) * 8)
+  }
+}
+
+function abandoned(h: block, start: block, bytes: int) {
+  let link = h + rt_heap.FRAMES
+  while (load(link) != 0) {
+    const at = load(link)
+    if (at < start || at >= start + bytes) {
+      link = at
+    } else {
+      emptied(h, at)
+      store(link, load(at))
+    }
+  }
 }
 
 function contained(h: block, landing: block, what: text, at: text): int {

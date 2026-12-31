@@ -1,0 +1,213 @@
+type Found = { mask: int, by: int, entry: int, lost: bool }
+type Waves = { program: schema.Program, heads: int[], calls: int[], order: int[], place: int[], soft: bool[], state: int[], after: int[], must: int[], most: int, learned: bool, little: bool, kept: int[] }
+
+const WAITING = 0
+const KNOWN = 1
+const NEVER = 2
+const OPEN = 3
+
+const ALONE = -1
+const LATER = -2
+const SHARE = 512
+const LITTLE = 2000
+
+function begin(program: schema.Program, taken: census.Census, mut input: assemblyBatch.Input): Waves {
+  const count = program.functions.length
+  let t: Waves = { program: program, heads: [0], calls: [], order: [], place: moduleEdges.filled(0, count), soft: [], state: [], after: moduleEdges.filled(-1, count), must: moduleEdges.filled(0, count), most: 1, learned: false, little: false, kept: moduleEdges.filled(-1, count) }
+  for (let i = 0; i < count; i += 1) {
+    const name = program.functions[i].name
+    t.soft.push(input.masks.has(name) || optimize.soft(name, input.bodies))
+    t.state.push(optimize.handmade(name) || input.bodies.fixed.has(name) ? NEVER : OPEN)
+    t.most += program.functions[i].ops.length
+  }
+  t.most = t.most / SHARE + 1
+  for (let i = 0; i < count; i += 1) {
+    for (let k = taken.heads[i]; k < taken.heads[i + 1]; k += 3) {
+      if ((taken.calls[k + 2] & census.PLACE) == 0) { t.calls.push(taken.calls[k]) }
+    }
+    t.heads.push(t.calls.length)
+  }
+  leavesFirst(t)
+  ringed(t)
+  opened(t, input)
+  return t
+}
+
+function leavesFirst(mut t: Waves) {
+  let begun = moduleEdges.filled(0, t.place.length)
+  let open: int[] = []
+  let sites: int[] = []
+  for (let root = 0; root < begun.length; root += 1) {
+    if (begun[root] != 0) { continue }
+    begun[root] = 1
+    open.push(root)
+    sites.push(t.heads[root])
+    while (open.length > 0) {
+      const at = open[open.length - 1]
+      let site = sites[sites.length - 1]
+      while (site < t.heads[at + 1] && begun[t.calls[site]] != 0) { site += 1 }
+      if (site < t.heads[at + 1]) {
+        const next = t.calls[site]
+        sites[sites.length - 1] = site + 1
+        begun[next] = 1
+        open.push(next)
+        sites.push(t.heads[next])
+        continue
+      }
+      t.place[at] = t.order.length
+      t.order.push(at)
+      open.pop()
+      sites.pop()
+    }
+  }
+}
+
+function ringed(mut t: Waves) {
+  let ends = moduleEdges.filled(0, t.place.length)
+  let more = true
+  while (more) {
+    more = false
+    for (const at of t.order) {
+      if (ends[at] != 0 || t.state[at] == NEVER) { continue }
+      let i = t.heads[at]
+      while (i < t.heads[at + 1] && (t.soft[t.calls[i]] || ends[t.calls[i]] != 0)) { i += 1 }
+      if (i < t.heads[at + 1]) { continue }
+      ends[at] = 1
+      more = true
+    }
+  }
+  for (const at of t.order) {
+    if (ends[at] == 0) { t.state[at] = NEVER }
+  }
+}
+
+function opened(mut t: Waves, mut input: assemblyBatch.Input) {
+  for (const at of t.order) {
+    if (t.state[at] == OPEN) { t.state[at] = WAITING }
+  }
+  for (const at of t.order) {
+    if (t.state[at] != WAITING) { continue }
+    t.state[at] = ripe(t, at, true)
+    told(t, input, at)
+  }
+}
+
+function ripe(t: Waves, at: int, first: bool): int {
+  let out = WAITING
+  for (let i = t.heads[at] - 1; i < t.heads[at + 1]; i += 1) {
+    const direct = i >= t.heads[at]
+    const to = direct ? t.calls[i] : t.must[at] != 0 ? t.after[at] : -1
+    if (to < 0 || direct && t.soft[to] || t.state[to] == KNOWN) { continue }
+    if (t.state[to] == NEVER) { return NEVER }
+    if (t.state[to] == OPEN || first && t.place[to] >= t.place[at]) { out = OPEN }
+  }
+  return out
+}
+
+function told(t: Waves, mut input: assemblyBatch.Input, at: int) {
+  const name = t.program.functions[at].name
+  if (t.state[at] == WAITING) {
+    input.later.set(name, t.place[at] + 1)
+  } else if (t.state[at] == OPEN) {
+    input.later.set(name, -1 - t.place[at])
+  } else {
+    input.later.delete(name)
+  }
+}
+
+function met(t: Waves, into: int[], at: int, to: int, group: int): int {
+  if (t.state[to] != WAITING || t.place[to] >= t.place[at]) { return group }
+  return into[to] < 0 || group != ALONE && group != into[to] ? LATER : into[to]
+}
+
+function round(mut t: Waves, mut input: assemblyBatch.Input, mut s: ready.Store): int[][] {
+  let groups: int[][] = []
+  let weights: int[] = []
+  let into = moduleEdges.filled(-1, t.order.length)
+  let sum = 0
+  for (const at of t.order) {
+    if (t.state[at] != WAITING) { continue }
+    t.state[at] = ripe(t, at, false)
+    if (t.state[at] != WAITING) {
+      told(t, input, at)
+      continue
+    }
+    let group = t.after[at] < 0 ? ALONE : met(t, into, at, t.after[at], ALONE)
+    for (let i = t.heads[at]; i < t.heads[at + 1]; i += 1) { group = met(t, into, at, t.calls[i], group) }
+    if (s.active) {
+      const turn = input.base + t.place[at] + 1
+      const found = known(t, s, at, turn)
+      if (found.mask == optimize.WAIT) { continue }
+      if (found.mask != optimize.PLAIN) {
+        t.kept[at] = found.entry
+        if (found.mask >= 0) { s.masks[at] = found.mask }
+        settle(t, input, at, found.mask, found.by)
+        continue
+      }
+    }
+    const steps = t.program.functions[at].ops.length
+    if (group == LATER || group != ALONE && weights[group] + steps > t.most) { continue }
+    into[at] = group == ALONE ? groups.length : group
+    if (group == ALONE) {
+      groups.push([])
+      weights.push(0)
+    }
+    groups[into[at]].push(at)
+    weights[into[at]] += steps
+    sum += steps
+  }
+  if (groups.length == 0 && t.learned) {
+    t.learned = false
+    input.base += t.order.length
+    opened(t, input)
+    return round(t, input, s)
+  }
+  t.little = sum <= LITTLE + t.most
+  return groups
+}
+
+function settle(mut t: Waves, mut input: assemblyBatch.Input, at: int, mask: int, need: int) {
+  t.after[at] = need == 0 ? -1 : t.order[need - 1]
+  t.must[at] = mask == optimize.OPEN ? 1 : 0
+  if (mask == optimize.WAIT || mask == optimize.BARRED) { return }
+  if (mask >= 0) {
+    input.masks.set(t.program.functions[at].name, mask)
+    t.learned = true
+  }
+  t.state[at] = mask >= 0 ? KNOWN : mask == optimize.OPEN ? OPEN : NEVER
+  told(t, input, at)
+}
+
+function known(t: Waves, mut s: ready.Store, at: int, turn: int): Found {
+  for (let side = 1; side >= 0; side -= 1) {
+    const f = side == 1 ? s.more : s.base
+    for (let e = ready.chained(f, s.own[at], -1); e >= 0; e = ready.chained(f, s.own[at], e)) {
+      if (!ready.same(s, f, e, s.facts)) { continue }
+      const flags = ready.flags(f, e)
+      let found = judged(t, s, f, e, at, turn)
+      if (found.mask == optimize.WAIT) { return found }
+      const free = !found.lost && (flags & ready.BARRED) == 0
+      if (!free && found.by > 0) { return found }
+      if (free != ((flags & ready.KNOWN) != 0) || !ready.fits(s, f, e, free ? turn : optimize.LAST)) { continue }
+      found.entry = e * 2 + side
+      if (free) { found.mask = ready.mask(f, e) | turn << 32 }
+      return found
+    }
+  }
+  return { mask: optimize.PLAIN, by: 0, entry: -1, lost: false }
+}
+
+function judged(t: Waves, mut s: ready.Store, f: ready.File, e: int, at: int, turn: int): Found {
+  let out: Found = { mask: optimize.NEVER, by: 0, entry: -1, lost: false }
+  for (const call of ready.calls(s, f, e)) {
+    const to = call >> 1
+    const must = (call & 1) != 0
+    if (must && ready.visible(s, to, turn) == ready.NONE) { out.lost = true }
+    if (to < 0 || t.state[to] != WAITING && t.state[to] != OPEN) { continue }
+    if (t.state[to] == WAITING && t.place[to] < t.place[at]) { return { mask: optimize.WAIT, by: 0, entry: -1, lost: false } }
+    if (!must && out.by != 0) { continue }
+    out.by = t.place[to] + 1
+    out.mask = must ? optimize.OPEN : optimize.LEFT
+  }
+  return out
+}

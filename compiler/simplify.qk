@@ -558,6 +558,20 @@ function alike(g: graph.Graph, x: int, y: int): bool {
   return apart.current(g, g.c[x]) == apart.current(g, g.c[y])
 }
 
+function reaches(g: graph.Graph): bool {
+  if (g.name.indexOf("=>") >= 0 || g.name.indexOf("[local") >= 0 || g.name.endsWith("#")) { return true }
+  let place = -1
+  for (let b = 0; b < g.first.length; b += 1) {
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      if (g.op[id] == graph.FUNC || g.op[id] == graph.INVOKE) { return true }
+      if (g.op[id] != graph.LOAD && g.op[id] != graph.STORE || (g.f[id] >> graph.CLASS & 255) != graph.PLACE || g.op[g.a[id]] != graph.PARAM) { continue }
+      if (place >= 0 && place != g.a[id]) { return true }
+      place = g.a[id]
+    }
+  }
+  return false
+}
+
 function touches(g: graph.Graph, by: int, id: int): bool {
   if (kept(g, id) && lends(g, by, g.n[g.a[id]])) { return true }
   if (kept(g, id)) { return kept(g, by) && g.n[g.a[by]] == g.n[g.a[id]] && !alike(g, by, id) }
@@ -569,6 +583,7 @@ function touches(g: graph.Graph, by: int, id: int): bool {
   if (op == graph.STORE) {
     const over = g.f[by] >> graph.CLASS & 255
     if (over == graph.KEPT) { return false }
+    if (over == graph.COPY || kind == graph.COPY) { return over == kind && g.n[g.a[by]] == g.n[base] }
     if (over == kind && known.inside(kind) && (g.f[by] & 15) == (g.f[id] & 15) && g.c[by] >= 0 && apart.current(g, g.c[by]) == id) { return false }
     if (g.a[by] == base && g.b[by] < 0 && (answer || g.b[id] < 0)) {
       const wide = 1 << (g.f[by] & 15)
@@ -577,7 +592,7 @@ function touches(g: graph.Graph, by: int, id: int): bool {
     }
     if (over == graph.ANY) { return true }
     if (over == graph.OUTSIDE) { return kind == graph.ANY }
-    if (kind == graph.PLACE && at == 0 && g.op[base] == graph.PARAM) { return over == graph.PLACE && g.op[g.a[by]] == graph.PARAM }
+    if (!g.reached && kind == graph.PLACE && at == 0 && g.op[base] == graph.PARAM) { return over == graph.PLACE && g.op[g.a[by]] == graph.PARAM }
     if (over >= graph.ROW) { return kind == graph.ANY || kind == graph.PLACE || kind == over }
     if (over == graph.HEAD) { return kind == graph.ANY || kind == graph.PLACE || (kind == graph.HEAD || kind == graph.WORD) && at == g.n[by] }
     if (over == graph.PLACE) { return kind != graph.HEAD && kind != graph.BYTE }
@@ -599,7 +614,7 @@ function touches(g: graph.Graph, by: int, id: int): bool {
     if (name == "rt_rows.wider" || known.reserves(name)) { return kind == graph.ANY || (kind == graph.HEAD || kind == graph.WORD) && at >= layout.CAPACITY && at <= layout.DATA }
     if (name != "rt_share.own") { return false }
     const place = g.pool[g.x[by] + 1]
-    if (kind == graph.PLACE && at == 0 && g.op[base] == graph.PARAM) { return g.op[place] == graph.PARAM }
+    if (!g.reached && kind == graph.PLACE && at == 0 && g.op[base] == graph.PARAM) { return g.op[place] == graph.PARAM }
     return kind != graph.HEAD && kind != graph.BYTE
   }
   return false
@@ -607,6 +622,10 @@ function touches(g: graph.Graph, by: int, id: int): bool {
 
 function kept(g: graph.Graph, id: int): bool {
   return g.op[id] == graph.STORE && (g.f[id] >> graph.CLASS & 255) == graph.KEPT
+}
+
+function copied(g: graph.Graph, id: int): bool {
+  return g.op[id] == graph.STORE && (g.f[id] >> graph.CLASS & 255) == graph.COPY
 }
 
 function outside(g: graph.Graph, id: int): bool {

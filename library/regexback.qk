@@ -19,6 +19,7 @@ const SAME = 17
 const CLOSE = 18
 const KEEP = 19
 const MOVED = 20
+const TURN = 21
 const REVERSE = 32
 const BYTE_BACK = 33
 const SET_BACK = 34
@@ -50,6 +51,9 @@ const LATE_BACK = 9
 
 const STEP = 5
 
+const PATIENCE = 16
+const EFFORT = 65536
+
 const NONE = 0
 const FOUND = 1
 const SPENT = 2
@@ -66,15 +70,25 @@ type Program = {
   needle: string,
   anchored: bool,
   crlf: bool,
-  words: int[]
+  words: int[],
+  short: Program[]
 }
 
-type Run = { stack: int[], caps: int[], registers: int[], work: int }
+type Run = { stack: int[], caps: int[], registers: int[], work: int, short: bool }
 
-type Build = { code: int[], texts: string[], sets: int[], registers: int, names: string[], wide: bool, linear: bool }
+type Build = { code: int[], texts: string[], sets: int[], registers: int, names: string[], wide: bool, linear: bool, short: bool, owed: bool }
 
 function compile(node: regexparse.Node, names: string[]): Program {
-  let b: Build = { code: [], texts: [], sets: [], registers: 0, names: names, wide: false, linear: regexprog.takes(node) }
+  let b: Build = { code: [], texts: [], sets: [], registers: 0, names: names, wide: false, linear: regexprog.takes(node), short: false, owed: false }
+  const whole = program(b, node, names)
+  if (b.linear || !b.owed) {
+    return whole
+  }
+  let quick: Build = { code: [], texts: [], sets: [], registers: 0, names: names, wide: false, linear: false, short: true, owed: false }
+  return { ...whole, short: [program(quick, node, names)] }
+}
+
+function program(mut b: Build, node: regexparse.Node, names: string[]): Program {
   emit(b, node, false)
   b.code.push(MATCH)
   let first = [0, 0, 0, 0]
@@ -94,7 +108,8 @@ function compile(node: regexparse.Node, names: string[]): Program {
     needle: f.prefix.length > 0 ? "" : regexprog.pick(f),
     anchored: pinned(node),
     crlf: false,
-    words: b.wide ? regexunicode.word() : []
+    words: b.wide ? regexunicode.word() : [],
+    short: []
   }
 }
 
@@ -200,7 +215,7 @@ function emit(mut b: Build, node: regexparse.Node, reverse: bool) {
     }
     case "atomic": {
       const inner = node.inner
-      if (inner.kind == "repeat" && single(inner.inner)) {
+      if (inner.kind == "repeat" && inner.greedy && single(inner.inner)) {
         repeated(b, inner.inner, inner.min, inner.max, POSSESSIVE, reverse)
       } else {
         b.code.push(ENTER, ATOMIC, 0)
@@ -368,7 +383,10 @@ function repeated(mut b: Build, inner: regexparse.Node, min: int, max: int, mode
   b.code.push(ZERO, counter)
   const head = b.code.length
   b.code.push(LOOP, counter, min, max, greedy ? 1 : 0, 0)
-  const escapes = body(b, inner, guard, reverse)
+  const owed = guard >= 0 && !regexprog.settles(inner)
+  b.owed = b.owed || owed
+  const escapes = body(b, inner, owed && !b.short ? -1 : guard, reverse)
+  if (owed && !b.short) { b.code.push(TURN) }
   b.code.push(NEXT, counter, head)
   b.code[head + 5] = b.code.length
   if (escapes >= 0) {
@@ -475,6 +493,20 @@ function search(p: Program, mut r: Run, text: string, from: int, budget: int): i
 }
 
 function seek(p: Program, mut r: Run, text: string, from: int, budget: int, fallback: bool): int {
+  if (p.short.length == 0) {
+    return sought(p, r, text, from, budget, fallback)
+  }
+  if (!r.short) {
+    const state = sought(p, r, text, from, PATIENCE * text.length + EFFORT, false)
+    if (state != SPENT) {
+      return state
+    }
+    r = { ...start(p.short[0]), short: true }
+  }
+  return sought(p.short[0], r, text, from, budget, fallback)
+}
+
+function sought(p: Program, mut r: Run, text: string, from: int, budget: int, fallback: bool): int {
   const n = text.length
   if (from < 0 || from > n || p.anchored && from > 0) {
     return NONE
@@ -520,7 +552,7 @@ function seek(p: Program, mut r: Run, text: string, from: int, budget: int, fall
 }
 
 function start(p: Program): Run {
-  return { stack: [], caps: repeat(-1, p.slots), registers: repeat(0, p.registers), work: 0 }
+  return { stack: [], caps: repeat(-1, p.slots), registers: repeat(0, p.registers), work: 0, short: false }
 }
 
 function taken(p: Program, r: Run): regex.Match {
@@ -734,6 +766,11 @@ function attempt(p: Program, mut r: Run, text: string, start: int, budget: int):
           top = push(r, top, ((pc + 6) << 4) | ALT, pos, 0)
           pc = p.code[pc + 5]
         }
+      }
+      case TURN: {
+        r.work += 1
+        if (budget > 0 && r.work > budget) { return SPENT }
+        pc += 1
       }
       case NEXT: {
         const register = p.code[pc + 1]

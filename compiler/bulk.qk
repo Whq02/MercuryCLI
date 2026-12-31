@@ -35,6 +35,7 @@ function loop(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int): bo
   const each = t.nodes[id].tag == tag.FOR_OF
   const kids = t.nodes[id].kids
   if (each && closures.shared(t, id)) { return false }
+  if (!each && foldSpans.apply(t, b, p, id)) { return true }
   let body = kids[each ? 1 : 3]
   if (t.nodes[body].tag == tag.BLOCK) {
     const statements = t.nodes[body].kids
@@ -43,7 +44,7 @@ function loop(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int): bo
   }
   const act = t.nodes[body]
   if (!each && act.tag == tag.ASSIGN && (act.text == "+=" || act.text == "-=")) {
-    return act.text == "+=" && dot(t, p, kids, act.kids) || t.target.chip == "arm64" && spanGate.add(t, b, p, kids, act.kids, act.text == "-=")
+    return act.text == "+=" && dot(t, p, kids, act.kids) || spanGate.add(t, b, p, kids, act.kids, act.text == "-=")
   }
   if (!each && act.tag == tag.ASSIGN && act.text == "=") {
     return overwriteCodes(t, b, p, kids, act.kids) || update(t, b, p, kids, act.kids)
@@ -60,7 +61,7 @@ function loop(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int): bo
     const from = t.nodes[source].ty
     if (ast.forOfSecond(t, id) >= 0 || t.forms[from] != typekey.LIST || typekey.element(t, from) != typekey.element(t, into) || !named(t, value, id)) { return false }
   } else {
-    if (typekey.element(t, into) != typekey.INT) { return false }
+    if (typekey.element(t, into) != typekey.INT || scaledWords.packed(t, receiver)) { return false }
     source = codes(t, kids, value)
     if (source < 0) { return false }
   }

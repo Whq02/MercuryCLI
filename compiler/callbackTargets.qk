@@ -1,12 +1,42 @@
-type Proof = { names: string[], places: string[], through: bool[], calls: int, ordered: bool }
+type Proof = { names: string[], places: string[], through: bool[], calls: int, ordered: bool, proved: bool }
 
-type Sites = { heads: Map<int, int>, values: int[], next: int[] }
+type Sites = { heads: Map<int, int>, values: int[], next: int[], fields: Map<string, int>, replaced: Map<int, bool> }
+
+const ABSENT = -2
 
 function collect(mut sites: Sites, key: int, value: int) {
   const prior = sites.heads.get(key)
   sites.heads.set(key, sites.values.length)
   sites.values.push(value)
   sites.next.push(prior == null ? -1 : prior)
+}
+
+function direct(t: schema.Tree, ty: int): bool { return t.forms[typekey.base(t, ty)] == typekey.FUNCTION }
+
+function holders(t: schema.Tree): Map<string, int> {
+  let fields: Map<string, int> = new Map()
+  for (let i = 0; i < t.nodes.length; i += 1) {
+    const kind = t.nodes[i].tag
+    if ((kind == tag.FIELD || kind == tag.MUT_PARAM && t.nodes[i].ref < 0) && direct(t, t.nodes[i].ty)) {
+      if (kind == tag.MUT_PARAM) { return new Map() }
+      if (!fields.has(t.nodes[i].text)) { fields.set(t.nodes[i].text, i) }
+    }
+  }
+  return fields
+}
+
+function held(t: schema.Tree, b: schema.Table, mut given: Sites, name: string, value: int) {
+  const field = given.fields.get(name)
+  if (field == null) { return }
+  const ty = typekey.base(t, t.nodes[value].ty)
+  const form = t.forms[ty]
+  if (form > 0 || form == typekey.LIST || form == typekey.MAP) { return }
+  const decl = form == typekey.NAMED ? b.symbols.get(t.types[ty]) : null
+  if (decl == null || t.nodes[decl].tag != tag.TYPE_DECL) { collect(given, field, value) }
+}
+
+function replaces(t: schema.Tree, mut given: Sites, id: int) {
+  if (id >= 0 && t.nodes[id].tag == tag.NAME && t.nodes[id].ref >= 0) { given.replaced.set(closures.origin(t, t.nodes[id].ref), true) }
 }
 
 function carries(t: schema.Tree, b: schema.Table, ty: int, mut types: Map<int, bool>): bool {
@@ -35,14 +65,33 @@ function gather(t: schema.Tree, b: schema.Table, mut types: Map<int, bool>, mut 
       const params = callers.paramsOf(t, to)
       for (let i = 0; i < params.length; i += 1) {
         if (carries(t, b, typekey.base(t, t.nodes[params[i]].ty), types)) {
-          collect(given, params[i], i + 1 < kids.length ? kids[i + 1] : -1)
+          collect(given, params[i], i + 1 < kids.length ? kids[i + 1] : t.forms[t.nodes[params[i]].ty] == typekey.OPTIONAL ? ABSENT : -1)
+          if (t.nodes[params[i]].tag == tag.MUT_PARAM && t.nodes[params[i]].ref < 0) { replaces(t, given, kids[i + 1]) }
         }
       }
     } else if (t.nodes[id].target == closures.ARROW || t.nodes[id].target == builtin.SORT && kids.length == 2) {
       collect(invoked, fn, id)
     }
   }
+  if (kind == tag.RECORD_LIT) {
+    for (const entry of kids) {
+      if (t.nodes[entry].tag == tag.ENTRY && t.nodes[entry].kids.length > 0) { held(t, b, given, t.nodes[entry].text, t.nodes[entry].kids[0]) }
+    }
+  }
+  if (kind == tag.ASSIGN) { replaces(t, given, kids[0]) }
+  if (kind == tag.ASSIGN && t.nodes[kids[0]].tag == tag.MEMBER) { held(t, b, given, t.nodes[kids[0]].text, kids[1]) }
   for (const kid of kids) { gather(t, b, types, given, invoked, fn, kid) }
+}
+
+function last(tails: int[], path: int): int {
+  let at = path
+  while (tails[at] >= 0) { at = tails[at] }
+  return at
+}
+
+function named(t: schema.Tree, form: int, name: string): bool {
+  for (const entry of t.nodes[form].kids) { if (t.nodes[entry].text == name) { return true } }
+  return false
 }
 
 function targets(t: schema.Tree, given: Sites, inputs: int[], mut sites: int[], mut proof: Proof): int {
@@ -55,6 +104,7 @@ function targets(t: schema.Tree, given: Sites, inputs: int[], mut sites: int[], 
   let seen: Map<int, bool> = new Map()
   for (let i = 0; i < queue.length; i += 1) {
     const id = queue[i]
+    if (id == ABSENT) { continue }
     if (id < 0) { return sites[i] }
     const path = paths[i]
     const order = t.nodes[sites[i]].target == builtin.SORT
@@ -64,6 +114,7 @@ function targets(t: schema.Tree, given: Sites, inputs: int[], mut sites: int[], 
     const kind = t.nodes[id].tag
     const kids = t.nodes[id].kids
     if (kind == tag.NONE_LIT) { continue }
+    let lost = false
     if (path < 0 && kind == tag.ARROW && closures.lifted(t, id)) {
       proof.through.push(order)
       proof.names.push(closures.ARROW + String(id))
@@ -74,32 +125,33 @@ function targets(t: schema.Tree, given: Sites, inputs: int[], mut sites: int[], 
       seen.set(key | fn, true)
       const before = queue.length
       closures.returns(t, t.nodes[fn].kids[3], queue)
-      if (queue.length == before) { return sites[i] }
+      lost = queue.length == before
     } else if (kind == tag.MEMBER && t.nodes[id].ref >= 0 && t.nodes[t.nodes[id].ref].tag == tag.FIELD) {
       const field = t.nodes[id].ref
       const prior = projections.get(key | field)
-      queue.push(kids[0])
-      if (prior != null) {
-        paths.push(prior)
-      } else {
-        for (let at = path; at >= 0; at = tails[at]) {
-          if (fields[at] == field) { return sites[i] }
+      if (prior == null) {
+        for (let at = path; at >= 0; at = tails[at]) { lost = lost || fields[at] == field }
+      }
+      if (!lost) {
+        queue.push(kids[0])
+        paths.push(prior == null ? fields.length : prior)
+        if (prior == null) {
+          projections.set(key | field, fields.length)
+          fields.push(field)
+          tails.push(path)
         }
-        projections.set(key | field, fields.length)
-        paths.push(fields.length)
-        fields.push(field)
-        tails.push(path)
       }
     } else if (path >= 0 && kind == tag.RECORD_LIT) {
       const entry = callers.entryOf(t, id, t.nodes[fields[path]].text)
       const spread = records.spread(t, kids)
-      if (spread > 0 || spread == 0 && records.spread(t, kids.slice(1, kids.length)) >= 0) { return sites[i] }
-      if (entry >= 0) {
+      if (spread > 0 || spread == 0 && records.spread(t, kids.slice(1, kids.length)) >= 0) {
+        lost = true
+      } else if (entry >= 0) {
         queue.push(entry)
         paths.push(tails[path])
       } else if (spread == 0) {
         queue.push(t.nodes[kids[0]].kids[0])
-      } else { return sites[i] }
+      } else { lost = named(t, id, t.nodes[fields[path]].text) }
     } else if (kind == tag.INDEX && t.forms[typekey.base(t, t.nodes[kids[0]].ty)] == typekey.LIST) {
       queue.push(kids[0])
     } else if (kind == tag.LIST_LIT) {
@@ -108,25 +160,36 @@ function targets(t: schema.Tree, given: Sites, inputs: int[], mut sites: int[], 
       queue.push(kids[kids.length - 2])
       queue.push(kids[kids.length - 1])
     } else if (kind == tag.NAME || kind == tag.MEMBER) {
-      if (t.nodes[id].ref < 0) { return sites[i] }
-      const ref = closures.origin(t, t.nodes[id].ref)
-      if (t.written.has(ref)) { return sites[i] }
-      const decl = t.nodes[ref].tag
-      if (decl == tag.CONST_DECL || decl == tag.LET_DECL || decl == tag.GLOBAL) {
-        if (t.nodes[ref].kids.length != 2) { return sites[i] }
+      const ref = t.nodes[id].ref < 0 ? -1 : closures.origin(t, t.nodes[id].ref)
+      const decl = ref < 0 || t.written.has(ref) && (given.replaced.has(ref) || !direct(t, t.nodes[ref].ty)) ? -1 : t.nodes[ref].tag
+      const first = decl == tag.PARAM ? given.heads.get(ref) : null
+      if ((decl == tag.CONST_DECL || decl == tag.LET_DECL || decl == tag.GLOBAL) && t.nodes[ref].kids.length == 2) {
         queue.push(t.nodes[ref].kids[1])
-      } else if (decl == tag.PARAM) {
+      } else if (first != null) {
         if (seen.has(key | ref)) { continue }
         seen.set(key | ref, true)
-        const first = given.heads.get(ref)
-        if (first == null) { return sites[i] }
         for (let at = first; at >= 0; at = given.next[at]) { queue.push(given.values[at]) }
-      } else { return sites[i] }
-    } else { return sites[i] }
+      } else { lost = true }
+    } else { lost = true }
+    if (lost) {
+      if (path < 0) { return sites[i] }
+      const top = t.nodes[fields[last(tails, path)]]
+      const field = direct(t, top.ty) ? given.fields.get(top.text) : null
+      if (field == null) { return sites[i] }
+      const once = field | (order ? 1 << 62 : 0)
+      if (!seen.has(once)) {
+        seen.set(once, true)
+        const first = given.heads.get(field)
+        for (let at = first == null ? -1 : first; at >= 0; at = given.next[at]) {
+          queue.push(given.values[at])
+          paths.push(-1)
+        }
+      }
+    }
     while (sites.length < queue.length) { sites.push(sites[i]) }
     while (paths.length < queue.length) { paths.push(path) }
   }
-  return proof.names.length == 0 ? sites[0] : -1
+  return proof.names.length == 0 && proof.ordered ? sites[0] : -1
 }
 
 function lifted(t: schema.Tree): bool {
@@ -136,16 +199,30 @@ function lifted(t: schema.Tree): bool {
   return false
 }
 
+function never(): Proof { return { names: [], places: [], through: [], calls: -1, ordered: false, proved: true } }
+
+function idle(t: schema.Tree, id: int, mut result: Map<string, Proof>) {
+  if (id < 0) { return }
+  if (t.nodes[id].tag == tag.ARROW && closures.lifted(t, id)) { result.set(closures.ARROW + String(id), never()) }
+  for (const kid of t.nodes[id].kids) { idle(t, kid, result) }
+}
+
 function known(t: schema.Tree, b: schema.Table, live: Map<int, bool>): Map<string, Proof> {
   let result: Map<string, Proof> = new Map()
   if (!lifted(t)) { return result }
   let types: Map<int, bool> = new Map()
-  let given: Sites = { heads: new Map(), values: [], next: [] }
-  let invoked: Sites = { heads: new Map(), values: [], next: [] }
+  let given: Sites = { heads: new Map(), values: [], next: [], fields: holders(t), replaced: new Map() }
+  let invoked: Sites = { heads: new Map(), values: [], next: [], fields: new Map(), replaced: new Map() }
   for (const root of live.keys()) {
     const kind = t.nodes[root].tag
     if (kind == tag.FN || kind == tag.GLOBAL || kind == tag.MEMORY) {
       gather(t, b, types, given, invoked, root, t.nodes[root].kids[kind == tag.FN ? 3 : 1])
+    }
+  }
+  for (const root of t.roots) {
+    if (t.nodes[root].tag == tag.FN && !live.has(root)) {
+      result.set(t.nodes[root].target, never())
+      idle(t, t.nodes[root].kids[3], result)
     }
   }
   for (const fn of invoked.heads.keys()) {
@@ -161,22 +238,21 @@ function known(t: schema.Tree, b: schema.Table, live: Map<int, bool>): Map<strin
       sites.push(site)
       inputs.push(t.nodes[site].kids[order ? 1 : 0])
     }
-    let proof: Proof = { names: [], places: [], through: [], calls: calls, ordered: calls < inputs.length }
+    let proof: Proof = { names: [], places: [], through: [], calls: calls, ordered: calls < inputs.length, proved: true }
     const failed = targets(t, given, inputs, sites, proof)
     if (failed >= 0) {
       proof.names = []
+      proof.proved = false
       proof.places = [dwarf.spelled(t, t.nodes[failed].tok)]
     }
     const kind = t.nodes[fn].tag
     if (kind == tag.FN) {
       const name = entry.isMain(t, fn) ? "main.main" : t.nodes[fn].target
-      result.set(ast.isDoor(t, fn) ? name + doorwrap.BODY : name, proof)
+      result.set(ast.isDoor(t, fn) && doorwrap.active(t) ? name + doorwrap.BODY : name, proof)
     } else if (kind == tag.ARROW) {
       result.set(closures.ARROW + String(fn), proof)
     } else if (kind == tag.GLOBAL && ast.home(t, fn) >= 0) {
       result.set(constants.READ + String(ast.home(t, fn)), proof)
-    } else {
-      return new Map()
     }
   }
   return result
@@ -186,6 +262,7 @@ function emitted(p: schema.Piece, proofs: Map<string, Proof>): Proof | null {
   let name = p.name
   if (name.endsWith("#")) { name = name.slice(0, name.length - 1) }
   if (name.endsWith(arenas.HERE)) { name = name.slice(0, name.length - arenas.HERE.length) }
+  if (p.gives >= 0 && name.endsWith(rowviews.GIVES)) { name = name.slice(0, name.length - rowviews.GIVES.length) }
   if (name.startsWith(closures.ARROW) && name.endsWith(sortkeys.ROW)) { name = name.slice(0, name.length - sortkeys.ROW.length) }
   const proof = proofs.get(name)
   if (proof == null) { return null }
@@ -193,6 +270,6 @@ function emitted(p: schema.Piece, proofs: Map<string, Proof>): Proof | null {
   for (const op of p.ops) {
     if ((op & 127) == opcode.INTR && ilist.text(p, op).startsWith(closures.INVOKE)) { calls += 1 }
   }
-  if (calls != proof.calls) { return { names: [], places: [], through: [], calls: calls, ordered: proof.ordered } }
+  if (proof.calls >= 0 && calls != proof.calls) { return { names: [], places: [], through: [], calls: calls, ordered: proof.ordered, proved: false } }
   return proof
 }

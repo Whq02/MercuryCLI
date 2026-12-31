@@ -16,7 +16,7 @@ function matching(prior: Generated | null, runtime: string, target: schema.Targe
     return null
   }
   const old = prior.target
-  if (old.name != target.name || old.system != target.system || old.chip != target.chip || old.format != target.format || old.start != target.start || old.iat != target.iat || old.slots != target.slots || old.debug != target.debug || old.limit != target.limit || old.own != target.own || old.proved != target.proved || old.alone != target.alone || old.unmerged != target.unmerged || old.born != target.born) {
+  if (old.name != target.name || old.system != target.system || old.chip != target.chip || old.format != target.format || old.start != target.start || old.stack != target.stack || old.iat != target.iat || old.slots != target.slots || old.debug != target.debug || old.limit != target.limit || old.own != target.own || old.proved != target.proved || old.alone != target.alone || old.unmerged != target.unmerged || old.born != target.born) {
     return null
   }
   return prior
@@ -51,9 +51,10 @@ function collect(mut t: schema.Tree, paths: string[], given: Map<string, string>
 
 function gather(mut t: schema.Tree, paths: string[], given: Map<string, string>, from: int, to: int, door: string, pack: int, prior: Generated | null, before: schema.Source[], mut next: Generated) uses files fails NotFound | Denied {
   const target = next.target
+  if (target.system == "efi") { efiImage.install(t) }
   const data = next.runtime
   let spaces: Map<string, string> = new Map()
-  for (const each of targets.all()) {
+  for (const each of targets.programs()) {
     for (const rest of ["", "path"]) {
       spaces.set(`rt_${each.system}${rest}`, each.system == target.system ? `rt_os${rest}` : "")
     }
@@ -90,7 +91,10 @@ function gather(mut t: schema.Tree, paths: string[], given: Map<string, string>,
   }
   let kept: Map<string, string> = new Map()
   let texts: string[] = [door]
-  for (const path of paths) {
+  let read: string[] = []
+  for (const path of paths) { read.push(arena source(path, given)) }
+  for (let i = 0; i < paths.length; i += 1) {
+    const path = paths[i]
     const name = stem(path)
     if (name == "") {
       t.error = `${path}: rename it to end in .qk or leave it out`
@@ -103,7 +107,8 @@ function gather(mut t: schema.Tree, paths: string[], given: Map<string, string>,
       return
     }
     const held = given.get(path)
-    const text = held != null ? held : files.read(path)
+    let text = held != null ? held : read[i]
+    if (held == null && text == "") { text = files.read(path) }
     texts.push(text)
     if (unit != null && text.length == unit.end - unit.at && !data.startsWith("QRT2") && text == data.slice(unit.at, unit.end)) {
       kept.set(name, text)
@@ -126,6 +131,12 @@ function gather(mut t: schema.Tree, paths: string[], given: Map<string, string>,
     const own = layout.read("0 files.image(string, int[], int): void call rt_files.words")
     t.doors.names.set(own.name, own)
     t.doors.names.set("#" + own.name, own)
+    const kept = layout.read("0 files.kept(string): string|null call rt_files.kept")
+    t.doors.names.set(kept.name, kept)
+    t.doors.names.set("#" + kept.name, kept)
+    const keep = layout.read("0 files.keep(string, int[], int): void call rt_files.keep")
+    t.doors.names.set(keep.name, keep)
+    t.doors.names.set("#" + keep.name, keep)
     const scheduler = layout.read("0 shell.scheduler(bool): int call rt_os.scheduler")
     t.doors.names.set(scheduler.name, scheduler)
     t.doors.names.set("#" + scheduler.name, scheduler)
@@ -209,6 +220,13 @@ function gather(mut t: schema.Tree, paths: string[], given: Map<string, string>,
       carry(t, t.files[i].text, held)
     }
   }
+}
+
+function source(path: string, given: Map<string, string>): string uses files {
+  if (given.has(path) || stem(path) == "") { return "" }
+  const text = files.kept(path)
+  if (text == null) { return "" }
+  return text
 }
 
 function listing(data: string, packed: Unit[], at: int): string[] {
@@ -713,7 +731,7 @@ function lines(text: string): string[] {
 }
 
 function catalogue(): string[] {
-  return ["layout", "rt_args", "rt_bytes", "rt_clock", "rt_dns", "rt_door", "rt_epoch", "rt_fail", "rt_fileops", "rt_files", "rt_flags", "rt_handles", "rt_hash", "rt_heap", "rt_inflate", "rt_pixels", "rt_job", "rt_journal", "rt_simulation", "rt_linux", "rt_linuxpath", "rt_list", "rt_lookup", "rt_macos", "rt_macospath", "rt_map", "rt_num", "rt_netfail", "rt_network", "rt_heldprocess", "rt_random", "rt_ranks", "rt_real", "rt_resolv", "rt_record", "rt_rows", "rt_safeopen", "rt_screen", "rt_search", "rt_sequence", "rt_share", "rt_stream", "rt_text", "rt_windows", "rt_windowspath", "rt_winstore", "rt_strings", "rt_utf8", "math", "json", "spelt", "rt_codec", "rt_shellfail", "shell", "rt_posixstore", "rt_processes", "rt_secrets", "faults", "rt_arena", "rt_allcores", "rt_atonce", "rt_constants", "rt_fault", "rt_own", "rt_native", "rt_segment", "rt_census", "rt_jsonread", "rt_jsonfile", "rt_jsonwrite"]
+  return ["layout", "rt_args", "rt_bytes", "rt_clock", "rt_dns", "rt_door", "rt_efi", "rt_efipath", "rt_epoch", "rt_fail", "rt_fileops", "rt_files", "rt_flags", "rt_handles", "rt_hash", "rt_heap", "rt_inflate", "rt_pixels", "rt_job", "rt_journal", "rt_simulation", "rt_linux", "rt_linuxpath", "rt_list", "rt_lookup", "rt_macos", "rt_macospath", "rt_map", "rt_num", "rt_netfail", "rt_network", "rt_heldprocess", "rt_random", "rt_ranks", "rt_real", "rt_resolv", "rt_record", "rt_rows", "rt_safeopen", "rt_screen", "rt_search", "rt_sequence", "rt_share", "rt_stream", "rt_text", "rt_windows", "rt_windowspath", "rt_winstore", "rt_strings", "rt_utf8", "math", "json", "spelt", "rt_codec", "rt_shellfail", "shell", "rt_posixstore", "rt_processes", "rt_secrets", "faults", "rt_arena", "rt_allcores", "rt_atonce", "rt_constants", "rt_fault", "rt_own", "rt_native", "rt_segment", "rt_census", "rt_jsonread", "rt_jsonfile", "rt_jsonwrite"]
 }
 
 function stem(path: string): string {

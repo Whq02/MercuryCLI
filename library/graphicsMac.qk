@@ -1,0 +1,1543 @@
+type Plan = { form: graphics.Pipeline, vertex: int, pixel: int, inputs: graphics.Input[] }
+
+const OBJC = "/usr/lib/libobjc.A.dylib"
+const METAL = "/System/Library/Frameworks/Metal.framework/Metal"
+const SYSTEM = "/usr/lib/libSystem.B.dylib"
+const RINGS = 3
+const FINISHED = 4
+const FAILED = 5
+const REVOKED = 4
+const REMOVED = 11
+const PIXEL_TEXTURES = 256
+const CORNER_BUFFERS = 512
+const PIXEL_BUFFERS = 1024
+const SHADOWS = 1536
+const SAMPLERS = 1536
+const VIEWS = 1600
+const PARTS = 2048
+const PART = 96
+const BLOCKS = 3072
+const LOOSE = 3584
+const STAGED = 4064
+const MINE = 4096
+const LARGE = 16777216
+const PLENTY = 67108864
+const LITTLE = 0x60000000
+const AGAINST_THE_CLOCK = 1
+const STREAM = 30
+const STATE = 80
+const KEY = 88
+const DEPTHS = 96
+const CULL = 104
+const SLOTS = 112
+const SLOTTED = 120
+const STREAMED = 128
+const STREAMS = 136
+const SHAPE = 200
+const BIAS = 208
+const SLOPE = 216
+const FORMS = 224
+const FORMED = 232
+const MOST_FORMS = 64
+const VIEWED = 80
+const REGIONS = 80
+const NOTED = 126
+const NOTES = 2048
+
+let device = 0
+let queue = 0
+let send = 0
+let push = 0
+let pop = 0
+let move = 0
+let mine = 0
+let intel = false
+let pool = 0
+let order = 0
+let encoder = 0
+let kind = 0
+let pending = false
+let cleared = false
+let deep = 0
+let key = 0
+let pass = 0
+let bound = 0
+let cardFrom = 0.0
+let cardSum = 0.0
+let cardEnd = 0.0
+let sBegin = 0
+let sRender = 0
+let sCompute = 0
+let sBlit = 0
+let sEnd = 0
+let sCommit = 0
+let sWait = 0
+let sStatus = 0
+let sRetain = 0
+let sRelease = 0
+let sState = 0
+let sDepth = 0
+let sCull = 0
+let sFront = 0
+let sBias = 0
+let sViews = 0
+let sCornerTexture = 0
+let sPixelTexture = 0
+let sCornerBuffer = 0
+let sPixelBuffer = 0
+let sCornerOffset = 0
+let sPixelOffset = 0
+let sDraw = 0
+let sIndexed = 0
+let sProgram = 0
+let sTexture = 0
+let sBuffer = 0
+let sTextureSet = 0
+let sLevelSet = 0
+let sSliceSet = 0
+let sPlaneSet = 0
+let sLoadSet = 0
+let sClearSet = 0
+let sClearDepth = 0
+let sPixelSamplers = 0
+let sCornerSamplers = 0
+let sSamplers = 0
+let sDispatch = 0
+let sContents = 0
+let ringBuffers = [0, 0, 0]
+let ringPlaces = [0, 0, 0]
+let ringSizes = [0, 0, 0]
+let ringOrders = [0, 0, 0]
+let ring = 0
+let ringUsed = 0
+let marks = 0
+let marking = -1
+let filled = false
+let starting = 0
+let ending = 0
+growing with pipelines let plans: Map<int, Plan> = new Map()
+cache(4096) let functions: Map<string, int> = new Map()
+
+const FORMATTED: Map<int, int> = new Map([[2, 125], [3, 123], [6, 0], [10, 115], [11, 110], [12, 113], [13, 112], [16, 105], [17, 103], [24, 90], [26, 92], [27, 70], [28, 70], [29, 71], [30, 73], [31, 72], [32, 74], [34, 65], [35, 60], [36, 63], [37, 62], [39, 252], [40, 252], [41, 55], [42, 53], [43, 54], [49, 30], [51, 32], [53, 250], [54, 25], [55, 250], [56, 20], [57, 23], [61, 10], [62, 13], [71, 130], [72, 131], [77, 134], [78, 135], [80, 140], [83, 142], [95, 151], [98, 152], [99, 153]])
+const CORNERED: Map<int, int> = new Map([[2, 31], [3, 39], [6, 30], [10, 27], [11, 21], [12, 15], [13, 24], [16, 29], [17, 37], [24, 41], [26, 54], [28, 9], [30, 3], [31, 12], [32, 6], [34, 25], [35, 19], [36, 13], [37, 22], [41, 28], [42, 36], [49, 7], [51, 10], [54, 53], [56, 51], [57, 49], [61, 47], [62, 45]])
+
+door function objc(name: string): int uses shell fails system.Missing {
+  return windowNative.symbol(OBJC, name)
+}
+
+door function named(finder: string, name: string): int uses shell fails system.Missing {
+  const text = windowNative.bytes(name)
+  const found = system.call(objc(finder), "p>p", [text])
+  system.release(text)
+  return found
+}
+
+door function sel(name: string): int uses shell fails system.Missing { return named("sel_registerName", name) }
+door function cls(name: string): int uses shell fails system.Missing { return named("objc_getClass", name) }
+
+door function get(object: int, selector: string): int uses shell fails system.Missing {
+  return system.call(objc("objc_msgSend"), "pp>p", [object, sel(selector)])
+}
+
+door function ask(object: int, selector: string, a: int): int uses shell fails system.Missing {
+  return system.call(objc("objc_msgSend"), "ppp>p", [object, sel(selector), a])
+}
+
+door function item(object: int, list: string, at: int): int uses shell fails system.Missing {
+  return ask(get(object, list), "objectAtIndexedSubscript:", at)
+}
+
+door function words(text: string): int uses shell fails system.Missing {
+  const bytes = windowNative.bytes(text)
+  const value = ask(cls("NSString"), "stringWithUTF8String:", bytes)
+  system.release(bytes)
+  return value
+}
+
+door function addresses() uses shell fails system.Missing {
+  send = objc("objc_msgSend")
+  push = objc("objc_autoreleasePoolPush")
+  pop = objc("objc_autoreleasePoolPop")
+  move = windowNative.symbol(SYSTEM, "memcpy")
+  sBegin = sel("commandBuffer")
+  sRender = sel("renderCommandEncoderWithDescriptor:")
+  sCompute = sel("computeCommandEncoder")
+  sBlit = sel("blitCommandEncoder")
+  sEnd = sel("endEncoding")
+  sCommit = sel("commit")
+  sWait = sel("waitUntilCompleted")
+  sStatus = sel("status")
+  sRetain = sel("retain")
+  sRelease = sel("release")
+  sState = sel("setRenderPipelineState:")
+  sDepth = sel("setDepthStencilState:")
+  sCull = sel("setCullMode:")
+  sFront = sel("setFrontFacingWinding:")
+  sBias = sel("setDepthBias:slopeScale:clamp:")
+  sViews = sel("setViewports:count:")
+  sCornerTexture = sel("setVertexTexture:atIndex:")
+  sPixelTexture = sel("setFragmentTexture:atIndex:")
+  sCornerBuffer = sel("setVertexBuffer:offset:atIndex:")
+  sPixelBuffer = sel("setFragmentBuffer:offset:atIndex:")
+  sCornerOffset = sel("setVertexBufferOffset:atIndex:")
+  sPixelOffset = sel("setFragmentBufferOffset:atIndex:")
+  sDraw = sel("drawPrimitives:vertexStart:vertexCount:instanceCount:baseInstance:")
+  sIndexed = sel("drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:instanceCount:baseVertex:baseInstance:")
+  sProgram = sel("setComputePipelineState:")
+  sTexture = sel("setTexture:atIndex:")
+  sBuffer = sel("setBuffer:offset:atIndex:")
+  sTextureSet = sel("setTexture:")
+  sLevelSet = sel("setLevel:")
+  sSliceSet = sel("setSlice:")
+  sPlaneSet = sel("setDepthPlane:")
+  sLoadSet = sel("setLoadAction:")
+  sClearSet = sel("setClearColor:")
+  sClearDepth = sel("setClearDepth:")
+  sPixelSamplers = sel("setFragmentSamplerStates:withRange:")
+  sCornerSamplers = sel("setVertexSamplerStates:withRange:")
+  sSamplers = sel("setSamplerStates:withRange:")
+  sDispatch = sel("dispatchThreadgroups:threadsPerThreadgroup:")
+  sContents = sel("contents")
+}
+
+door function lib(): int { return device }
+door function sender(): int { return send }
+door function own(): int { return mine }
+door function lines(): int { return queue }
+door function translated(): bool { return intel }
+
+door function machine(): string uses shell fails system.Missing {
+  const at = system.memory(1280)
+  system.call(windowNative.symbol(SYSTEM, "uname"), "p>i", [at])
+  const name = system.text(at + 1024)
+  system.release(at)
+  return name
+}
+
+door function every(): int uses shell fails system.Missing { return system.call(windowNative.symbol(METAL, "MTLCopyAllDevices"), ">p", []) }
+
+door function cards(): string[] uses shell {
+  try {
+    const token = system.call(objc("objc_autoreleasePoolPush"), ">p", [])
+    const all = every()
+    const names = range(get(all, "count")).map(i => system.text(get(get(ask(all, "objectAtIndex:", i), "name"), "UTF8String")))
+    get(all, "release")
+    system.call(objc("objc_autoreleasePoolPop"), "p>v", [token])
+    return names
+  } catch (e: system.Missing) { return [] }
+}
+
+door function picked(adapter: int): int uses shell fails system.Missing {
+  const all = adapter < 0 ? 0 : every()
+  if (all == 0 || adapter >= get(all, "count")) { return system.call(windowNative.symbol(METAL, "MTLCreateSystemDefaultDevice"), ">p", []) }
+  return get(ask(all, "objectAtIndex:", adapter), "retain")
+}
+
+door function made(adapter: int) uses shell fails system.Missing {
+  const found = picked(adapter)
+  if (found == 0) { fail system.Missing { name: "Metal device" } }
+  device = found
+  queue = get(found, "newCommandQueue")
+  mine = system.memory(MINE)
+  pass = get(cls("MTLRenderPassDescriptor"), "new")
+  intel = machine() == "x86_64"
+}
+
+door function open(wish: graphics.Options) uses shell fails system.Missing {
+  if (lib() != 0) { return }
+  const token = system.call(objc("objc_autoreleasePoolPush"), ">p", [])
+  addresses()
+  made(wish.adapter)
+  parts()
+  for (let slot = 0; slot < 8; slot += 1) { sampler(slot, graphics.USUAL[slot]) }
+  markFor(-1)
+  if (wish.window != 0) { layered(wish.window, wish.sync) }
+  system.call(objc("objc_autoreleasePoolPop"), "p>v", [token])
+}
+
+const SHOW = `#include <metal_stdlib>
+using namespace metal;
+struct Between { float4 at [[position]]; float2 uv; };
+vertex Between cover(uint id [[vertex_id]]) {
+  float2 uv = float2((id << 1) & 2, id & 2);
+  return Between{float4(uv * float2(2.0f, -2.0f) + float2(-1.0f, 1.0f), 0.0f, 1.0f), uv};
+}
+fragment float4 show(Between in [[stage_in]], texture2d<float> picture [[texture(0)]]) {
+  constexpr sampler smooth(filter::linear);
+  return float4(picture.sample(smooth, in.uv).rgb, 1.0f);
+}
+`
+
+let layer = 0
+let shower = 0
+let showing = 0
+let showPart = 0
+let sNext = 0
+let sPicture = 0
+let sSpan = 0
+let sPlain = 0
+let sShow = 0
+door function pane(): int { return layer }
+
+door function layered(window: int, sync: bool) uses shell fails system.Missing {
+  windowNative.load("/System/Library/Frameworks/QuartzCore.framework/QuartzCore")
+  const holds = ask(window, "respondsToSelector:", sel("contentView")) & 255
+  const view = holds == 0 ? window : get(window, "contentView")
+  layer = get(cls("CAMetalLayer"), "new")
+  ask(layer, "setDevice:", lib())
+  ask(layer, "setPixelFormat:", 80)
+  ask(layer, "setDisplaySyncEnabled:", sync ? 1 : 0)
+  ask(view, "setLayer:", layer)
+  ask(view, "setWantsLayer:", 1)
+  sNext = sel("nextDrawable")
+  sPicture = sel("texture")
+  sSpan = sel("setDrawableSize:")
+  sPlain = sel("drawPrimitives:vertexStart:vertexCount:")
+  sShow = sel("presentDrawable:")
+  displaying()
+}
+
+door function displaying() uses shell fails system.Missing {
+  showing = get(cls("MTLRenderPassDescriptor"), "new")
+  showPart = item(showing, "colorAttachments", 0)
+  ask(showPart, "setLoadAction:", 0)
+  ask(showPart, "setStoreAction:", 1)
+  const reason = system.memory(8)
+  const form = get(cls("MTLRenderPipelineDescriptor"), "new")
+  const library = system.call(objc("objc_msgSend"), "ppppp>p", [lib(), sel("newLibraryWithSource:options:error:"), words(SHOW), 0, reason])
+  const corner = ask(library, "newFunctionWithName:", words("cover"))
+  const point = ask(library, "newFunctionWithName:", words("show"))
+  ask(form, "setVertexFunction:", corner)
+  ask(form, "setFragmentFunction:", point)
+  ask(item(form, "colorAttachments", 0), "setPixelFormat:", 80)
+  shower = system.call(objc("objc_msgSend"), "pppp>p", [lib(), sel("newRenderPipelineStateWithDescriptor:error:"), form, reason])
+  system.release(reason)
+  for (const held of [form, corner, point, library]) { get(held, "release") }
+  if (shower == 0) { fail system.Missing { name: "pipeline for a window" } }
+}
+
+door function spread(width: int, height: int) uses shell {
+  if (pane() != 0) { system.call(send, "pp2>v", [pane(), sSpan], [0.0 + width, 0.0 + height]) }
+}
+
+door function shown(): bool uses shell {
+  const next = system.call(send, "pp>p", [pane(), sNext])
+  if (next == 0) { return false }
+  system.call(send, "ppp>v", [showPart, sTextureSet, system.call(send, "pp>p", [next, sPicture])])
+  const line = system.call(send, "ppp>p", [orders(), sRender, showing])
+  system.call(send, "ppp>v", [showPart, sTextureSet, 0])
+  system.call(send, "ppp>v", [line, sState, shower])
+  system.call(send, "pppp>v", [line, sPixelTexture, system.word(graphics.row(graphics.SCREEN_PLAIN) + graphics.OBJECT, 8), 0])
+  system.call(send, "ppppp>v", [line, sPlain, 3, 0, 3])
+  system.call(send, "pp>v", [line, sEnd])
+  system.call(send, "ppp>v", [orders(), sShow, next])
+  return true
+}
+
+door function passed(): int { return pass }
+
+door function parts() uses shell fails system.Missing {
+  const at = own()
+  for (let i = 0; i < 8; i += 1) { system.setWord(at + PARTS + PART * i, 8, item(passed(), "colorAttachments", i)) }
+  system.setWord(at + PARTS + PART * 8, 8, get(passed(), "depthAttachment"))
+  for (let i = 0; i < 9; i += 1) { ask(system.word(at + PARTS + PART * i, 8), "setStoreAction:", 1) }
+}
+
+const WRAPS = [0, 2, 3, 4]
+const TESTS = [0, 1, 2, 3, 4, 5, 6, 7]
+
+door function sampler(slot: int, s: graphics.Sampler) uses shell fails system.Missing {
+  const form = get(cls("MTLSamplerDescriptor"), "new")
+  ask(form, "setMinFilter:", s.smooth ? 1 : 0)
+  ask(form, "setMagFilter:", s.smooth ? 1 : 0)
+  ask(form, "setMipFilter:", s.levels ? 2 : 1)
+  for (const name of ["setSAddressMode:", "setTAddressMode:", "setRAddressMode:"]) { ask(form, name, WRAPS[s.edge]) }
+  if (s.sharp > 1) { ask(form, "setMaxAnisotropy:", s.sharp) }
+  ask(form, "setCompareFunction:", TESTS[s.compare])
+  const state = ask(lib(), "newSamplerStateWithDescriptor:", form)
+  get(form, "release")
+  const at = own() + SAMPLERS + 8 * slot
+  if (system.word(at, 8) != 0) { get(system.word(at, 8), "release") }
+  system.setWord(at, 8, state)
+}
+
+door function drop(object: int) uses shell {
+  if (object != 0) { system.call(send, "pp>v", [object, sRelease]) }
+}
+
+door function close() uses shell {
+  const at = own()
+  if (at == 0) {
+    ended()
+    return
+  }
+  if (orders() != 0) { sent() }
+  for (let i = 0; i < 8; i += 1) { drop(system.word(at + SAMPLERS + 8 * i, 8)) }
+  drop(passed())
+  rings()
+  drop(pane())
+  hidden()
+  bare()
+  drop(lines())
+  drop(lib())
+  system.release(at)
+  ended()
+}
+
+door function ended() {
+  device = 0
+  queue = 0
+  mine = 0
+  pass = 0
+  layer = 0
+  ringUsed = 0
+  ringBuffers = [0, 0, 0]
+  ringPlaces = [0, 0, 0]
+  ringSizes = [0, 0, 0]
+  ringOrders = [0, 0, 0]
+}
+
+door function hidden() uses shell {
+  drop(shower)
+  drop(showing)
+  shower = 0
+  showing = 0
+}
+
+door function rings() uses shell {
+  for (const held of [...ringBuffers, ...ringOrders]) { drop(held) }
+}
+
+door function card(): string uses shell {
+  const token = system.call(push, ">p", [])
+  const text = called()
+  system.call(pop, "p>v", [token])
+  return text
+}
+
+door function called(): string uses shell {
+  return system.text(get(get(lib(), "name"), "UTF8String")) catch { return "" }
+}
+
+door function store(bytes: int, options: int): int uses shell fails system.Missing {
+  const held = bytes > get(lib(), "maxBufferLength") ? 0 : system.call(sender(), "pppp>p", [lib(), sel("newBufferWithLength:options:"), Math.max(bytes, 16), options])
+  if (held == 0) { fail system.Missing { name: "memory of the card" } }
+  return held
+}
+
+door function buffer(at: int) uses shell fails system.Missing {
+  const bytes = system.word(at + graphics.BYTES, 8)
+  if ((system.word(at + graphics.PURPOSE, 8) & graphics.FRAME) == 0) {
+    system.setWord(at + graphics.OBJECT, 8, store(bytes, 32))
+    return
+  }
+  const regions = system.memory(16 * MOST_FORMS)
+  system.setWord(at + REGIONS, 8, regions)
+  system.setWord(regions, 8, store(bytes, 0))
+  system.setWord(regions + 8, 8, -1)
+  system.setWord(at + graphics.OBJECT, 8, system.word(regions, 8))
+}
+
+door function texture(at: int) uses shell fails system.Missing {
+  const of = system.takeWords(at + graphics.PURPOSE, 8, 8)
+  const [use, format, width, height, depth, layers, levels, cube] = of
+  const token = system.call(objc("objc_autoreleasePoolPush"), ">p", [])
+  const form = get(cls("MTLTextureDescriptor"), "new")
+  ask(form, "setTextureType:", depth > 0 ? 7 : cube == 1 ? (layers > 6 ? 6 : 5) : layers > 0 ? 3 : 2)
+  ask(form, "setPixelFormat:", FORMATTED[format])
+  ask(form, "setWidth:", width)
+  ask(form, "setHeight:", height)
+  if (depth > 0) { ask(form, "setDepth:", depth) }
+  if (layers > 0) { ask(form, "setArrayLength:", cube == 1 ? layers / 6 : layers) }
+  ask(form, "setMipmapLevelCount:", levels)
+  ask(form, "setStorageMode:", 2)
+  ask(form, "setUsage:", 1 | ((use & graphics.STORE) != 0 ? 2 : 0) | ((use & (graphics.TARGET | graphics.DEPTH)) != 0 ? 4 : 0) | (levels > 1 || format == graphics.RGBA8_TYPELESS ? 16 : 0))
+  const held = ask(lib(), "newTextureWithDescriptor:", form)
+  get(form, "release")
+  system.call(objc("objc_autoreleasePoolPop"), "p>v", [token])
+  if (held == 0) { fail system.Missing { name: "memory of the card" } }
+  system.setWord(at + graphics.OBJECT, 8, held)
+  system.setWord(at + VIEWED, 8, system.memory(8 * levels))
+}
+
+door function level(at: int, mip: int): int uses shell {
+  const whole = system.word(at + graphics.OBJECT, 8)
+  if (system.word(at + graphics.LEVELS, 8) == 1) { return whole }
+  const views = system.word(at + VIEWED, 8)
+  const known = system.word(views + 8 * mip, 8)
+  if (known != 0) { return known }
+  const layers = Math.max(system.word(at + graphics.LAYERS, 8), 1)
+  const kind = get(whole, "textureType") catch { return whole }
+  const view = system.call(sender(), "pppppppp>p", [whole, sel("newTextureViewWithPixelFormat:textureType:levels:slices:"), FORMATTED[system.word(at + graphics.FORMAT, 8)], kind, mip, 1, 0, layers]) catch { return whole }
+  system.setWord(views + 8 * mip, 8, view)
+  return view
+}
+
+door function swapped(a: int, b: int) {
+  const one = plans.get(a)
+  const two = plans.get(b)
+  if (two == null) { plans.delete(a) } else { plans.set(a, two) }
+  if (one == null) { plans.delete(b) } else { plans.set(b, one) }
+}
+
+door function free(at: int) uses shell {
+  const kind = system.word(at, 8)
+  const held = system.word(at + graphics.OBJECT, 8)
+  if (kind == graphics.A_TEXTURE) {
+    const views = system.word(at + VIEWED, 8)
+    for (let i = 0; views != 0 && i < system.word(at + graphics.LEVELS, 8); i += 1) { drop(system.word(views + 8 * i, 8)) }
+    system.release(views)
+    unhand(held)
+    drop(held)
+  } else if (kind == graphics.A_BUFFER && (system.word(at + graphics.PURPOSE, 8) & graphics.FRAME) != 0) {
+    const regions = system.word(at + REGIONS, 8)
+    for (let i = 0; regions != 0 && i < MOST_FORMS; i += 1) { drop(system.word(regions + 16 * i, 8)) }
+    system.release(regions)
+  } else if (kind == graphics.A_PIPELINE) {
+    const forms = system.word(at + FORMS, 8)
+    for (let i = 0; i < system.word(at + FORMED, 8); i += 1) { drop(system.word(forms + 16 * i + 8, 8)) }
+    if (forms != 0) { system.release(forms) }
+    if (system.word(at + SLOTS, 8) != 0) { system.release(system.word(at + SLOTS, 8)) }
+    drop(system.word(at + DEPTHS, 8))
+    plans.delete(at)
+  } else {
+    if (kind == graphics.A_PROGRAM && system.word(at + SLOTS, 8) != 0) { system.release(system.word(at + SLOTS, 8)) }
+    drop(held)
+  }
+}
+
+door function unhand(held: int) uses shell {
+  const at = own()
+  for (let i = 0; i < 9; i += 1) {
+    const part = at + PARTS + PART * i
+    if (system.word(part + 8, 8) == held) {
+      system.call(sender(), "ppp>v", [system.word(part, 8), clearing(), 0])
+      system.setWord(part + 8, 8, 0)
+    }
+  }
+}
+
+door function clearing(): int { return sTextureSet }
+
+door function why(reason: int): string uses shell fails system.Missing {
+  const error = system.word(reason, 8)
+  return error == 0 ? "no reason given" : system.text(get(get(error, "localizedDescription"), "UTF8String"))
+}
+
+door function bare() uses shell {
+  for (const [_, held] of functions) { drop(held) }
+  functions = new Map()
+  unwiped()
+}
+
+door function unwiped() uses shell {
+  for (const held of wipers) { drop(held) }
+  wipers = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+}
+
+door function compiled(code: graphics.Shader, reason: int): int uses shell fails system.Missing {
+  const title = `${code.entry}\n${code.text}`
+  const known = functions.get(title)
+  if (known != null) { return known }
+  const strict = get(cls("MTLCompileOptions"), "new")
+  ask(strict, "setFastMathEnabled:", code.text.includes("contract(off)") ? 0 : 1)
+  const library = system.call(objc("objc_msgSend"), "ppppp>p", [lib(), sel("newLibraryWithSource:options:error:"), words(code.text), strict, reason])
+  get(strict, "release")
+  if (library == 0) { return 0 }
+  const made = ask(library, "newFunctionWithName:", words(code.entry))
+  get(library, "release")
+  if (made != 0) { functions.set(title, made) }
+  return made
+}
+
+door function slotted(at: int, lists: graphics.Slot[][]) uses shell {
+  let all: int[] = []
+  for (let stage = 0; stage < lists.length; stage += 1) {
+    for (const slot of lists[stage]) {
+      if (slot.kind == "sampler") { continue }
+      all.push(stage, slot.kind == "block" ? 0 : slot.kind == "buffer" ? 1 : 2, slot.register, slot.at, slot.written ? 1 : 0)
+    }
+  }
+  const place = system.memory(8 * all.length + 8)
+  system.setWords(place, 8, all, 0, all.length)
+  system.setWord(at + SLOTS, 8, place)
+  system.setWord(at + SLOTTED, 8, all.length / 5)
+}
+
+const CULLS = [0, 1, 2]
+const DEPTH_TESTS = [7, 6, 6, 2, 3, 7]
+
+door function pipeline(at: int, p: graphics.Pipeline, vertex: graphics.Shader, pixel: graphics.Shader | null): string uses shell fails system.Missing {
+  const token = system.call(objc("objc_autoreleasePoolPush"), ">p", [])
+  const reason = system.memory(8)
+  const first = compiled(vertex, reason)
+  const second = pixel == null ? 0 : compiled(pixel, reason)
+  let said = first == 0 || pixel != null && second == 0 ? why(reason) : ""
+  if (said == "") {
+    const rule = get(cls("MTLDepthStencilDescriptor"), "new")
+    ask(rule, "setDepthCompareFunction:", DEPTH_TESTS[p.depth])
+    ask(rule, "setDepthWriteEnabled:", p.depth == graphics.DEPTH_WRITE || p.depth == graphics.DEPTH_SET ? 1 : 0)
+    system.setWord(at + DEPTHS, 8, ask(lib(), "newDepthStencilStateWithDescriptor:", rule))
+    get(rule, "release")
+    system.setWord(at + CULL, 8, CULLS[p.cull])
+    system.setWord(at + SHAPE, 8, p.shape == graphics.STRIP ? 4 : 3)
+    system.setReal(at + BIAS, 8, 0.0 + p.bias)
+    system.setReal(at + SLOPE, 8, p.slope)
+    system.setWord(at + FORMS, 8, system.memory(16 * MOST_FORMS))
+    slotted(at, pixel == null ? [vertex.slots] : [vertex.slots, pixel.slots])
+    let streams: int[] = []
+    for (const field of p.attributes) {
+      if (!streams.includes(field.stream)) { streams.push(field.stream) }
+    }
+    system.setWord(at + STREAMED, 8, streams.length)
+    system.setWords(at + STREAMS, 8, streams, 0, streams.length)
+    plans.set(at, { form: p, vertex: first, pixel: second, inputs: vertex.inputs })
+  }
+  system.release(reason)
+  system.call(objc("objc_autoreleasePoolPop"), "p>v", [token])
+  return said
+}
+
+door function program(at: int, code: graphics.Shader): string uses shell fails system.Missing {
+  const token = system.call(objc("objc_autoreleasePoolPush"), ">p", [])
+  const reason = system.memory(8)
+  const made = compiled(code, reason)
+  const state = made == 0 ? 0 : system.call(objc("objc_msgSend"), "pppp>p", [lib(), sel("newComputePipelineStateWithFunction:error:"), made, reason])
+  const said = state == 0 ? why(reason) : ""
+  if (state != 0) {
+    system.setWord(at + graphics.OBJECT, 8, state)
+    slotted(at, [code.slots])
+    system.setWords(at + SHAPE, 8, code.group, 0, 3)
+  }
+  system.release(reason)
+  system.call(objc("objc_autoreleasePoolPop"), "p>v", [token])
+  return said
+}
+
+function sized(format: int): int {
+  return graphics.rowBytes(format, 1)
+}
+
+function fits(inputs: graphics.Input[], name: string): int {
+  const upper = name.toUpperCase()
+  const last = upper.charCodeAt(upper.length - 1)
+  const full = last >= 48 && last <= 57 ? upper : `${upper}0`
+  return inputs.find(input => input.semantic == full)?.at ?? -1
+}
+
+door function formed(at: int, wanted: int, strides: int): string uses shell fails system.Missing {
+  const plan = plans.get(at) ?? fail system.Missing { name: "plan of this pipeline" }
+  const p = plan.form
+  const top = graphics.state()
+  const token = system.call(objc("objc_autoreleasePoolPush"), ">p", [])
+  const form = get(cls("MTLRenderPipelineDescriptor"), "new")
+  ask(form, "setVertexFunction:", plan.vertex)
+  ask(form, "setFragmentFunction:", plan.pixel)
+  if (p.attributes.length > 0) {
+    const layout = get(cls("MTLVertexDescriptor"), "vertexDescriptor")
+    for (const field of p.attributes) {
+      const index = fits(plan.inputs, field.name)
+      if (index < 0) { continue }
+      const place = item(layout, "attributes", index)
+      ask(place, "setFormat:", CORNERED[field.format])
+      ask(place, "setOffset:", field.at)
+      ask(place, "setBufferIndex:", STREAM - field.stream)
+      const line = item(layout, "layouts", STREAM - field.stream)
+      const held = graphics.row(system.word(top + graphics.STREAMS + 8 * field.stream, 8))
+      ask(line, "setStride:", held == 0 ? strides : system.word(held + graphics.STRIDE, 8))
+      ask(line, "setStepFunction:", field.step == 0 ? 1 : 2)
+      ask(line, "setStepRate:", field.step == 0 ? 1 : field.step)
+    }
+    ask(form, "setVertexDescriptor:", layout)
+  }
+  for (let i = 0; i < 8; i += 1) {
+    const colour = system.word(own() + PARTS + PART * i + 8, 8)
+    if (colour == 0) { continue }
+    const place = item(form, "colorAttachments", i)
+    ask(place, "setPixelFormat:", get(colour, "pixelFormat"))
+    if (p.blend == graphics.OPAQUE) { continue }
+    ask(place, "setBlendingEnabled:", 1)
+    ask(place, "setSourceRGBBlendFactor:", p.blend == graphics.MULTIPLY ? 6 : 1)
+    ask(place, "setDestinationRGBBlendFactor:", p.blend == graphics.OVER ? 5 : p.blend == graphics.ADD ? 1 : 0)
+    ask(place, "setSourceAlphaBlendFactor:", p.blend == graphics.MULTIPLY ? 8 : 1)
+    ask(place, "setDestinationAlphaBlendFactor:", p.blend == graphics.OVER ? 5 : p.blend == graphics.ADD ? 1 : 0)
+  }
+  const far = system.word(own() + PARTS + PART * 8 + 8, 8)
+  if (far != 0) { ask(form, "setDepthAttachmentPixelFormat:", get(far, "pixelFormat")) }
+  const reason = system.memory(8)
+  const state = system.call(objc("objc_msgSend"), "pppp>p", [lib(), sel("newRenderPipelineStateWithDescriptor:error:"), form, reason])
+  const said = state == 0 ? why(reason) : ""
+  get(form, "release")
+  system.release(reason)
+  system.call(objc("objc_autoreleasePoolPop"), "p>v", [token])
+  const forms = system.word(at + FORMS, 8)
+  const count = system.word(at + FORMED, 8)
+  if (state != 0 && count < MOST_FORMS) {
+    system.setWord(forms + 16 * count, 8, wanted)
+    system.setWord(forms + 16 * count + 8, 8, state)
+    system.setWord(at + FORMED, 8, count + 1)
+  }
+  return said
+}
+
+door function begin(width: int, height: int): bool uses shell {
+  if (orders() != 0) { sent() }
+  screens(width, height)
+  round()
+  stampFrame()
+  carry()
+  return true
+}
+
+door function screens(width: int, height: int) uses shell {
+  const at = graphics.row(graphics.SCREEN)
+  if (system.word(at, 8) != 0 && system.word(at + graphics.WIDTH, 8) == width && system.word(at + graphics.HEIGHT, 8) == height) { return }
+  graphics.empty(at)
+  graphics.shaped(graphics.SCREEN, { ...graphics.PICTURE, width, height, format: graphics.RGBA8_SRGB, use: graphics.SHADER | graphics.TARGET })
+  graphics.empty(graphics.row(graphics.SCREEN_PLAIN))
+  alias(at, graphics.row(graphics.SCREEN_PLAIN))
+  spread(width, height)
+}
+
+door function alias(from: int, to: int) uses shell {
+  const view = ask(system.word(from + graphics.OBJECT, 8), "newTextureViewWithPixelFormat:", 70) catch { return }
+  for (let i = 0; i < graphics.OWN; i += 8) { system.setWord(to + i, 8, system.word(from + i, 8)) }
+  system.setWord(to + graphics.FORMAT, 8, graphics.RGBA8)
+  system.setWord(to + graphics.OBJECT, 8, view)
+  system.setWord(to + VIEWED, 8, system.memory(8))
+}
+
+door function sent() uses shell {
+  leave()
+  kept(handed())
+}
+
+door function awake() uses shell {
+  if (orders() != 0 && spent() > PLENTY && system.word(graphics.state() + graphics.FRAMING, 8) == 0) { sent() }
+  if (orders() == 0) { round() }
+}
+
+door function aside() uses shell {
+  awake()
+  if (due()) { opened() }
+  if (doing() == 1) { split() } else { shut() }
+}
+
+door function round() uses shell {
+  turn()
+  summed(ringAt())
+}
+
+door function turn() uses shell {
+  ring = (ring + 1) % RINGS
+  const old = ringOrders[ring]
+  if (old != 0) {
+    system.call(send, "pp>v", [old, sWait])
+    judged(old, system.call(send, "pp>p", [old, sStatus]))
+    system.call(send, "pp>v", [old, sRelease])
+    ringOrders[ring] = 0
+  }
+  const near = ringOrders[(ring + RINGS - graphics.queued()) % RINGS]
+  if (near != 0) { system.call(send, "pp>v", [near, sWait]) }
+  ringUsed = 0
+  pool = system.call(push, ">p", [])
+  order = system.call(send, "pp>p", [queue, sBegin])
+  filled = false
+}
+
+door function judged(done: int, state: int) uses shell {
+  if (state != FAILED) { return }
+  try {
+    const error = get(done, "error")
+    const why = error == 0 ? "no reason given" : system.text(get(get(error, "localizedDescription"), "UTF8String"))
+    const code = error == 0 ? 0 : get(error, "code")
+    if (code == REVOKED || code == REMOVED) { graphics.takenAway(why) } else { graphics.fault(`the card gave up a frame: ${why}`) }
+  } catch (e: system.Missing) { graphics.fault(e.name) }
+}
+
+door function waiting(): int uses shell {
+  let many = 0
+  for (const one of ringOrders) { if (one != 0 && system.call(send, "pp>p", [one, sStatus]) < FINISHED) { many += 1 } }
+  return many
+}
+
+door function ringAt(): int { return ring }
+door function marked(): int { return marks }
+
+door function mark(timer: int) uses shell {
+  if (marked() == 0) {
+    measured()
+    stampFrame()
+  }
+  aside()
+  if (busy()) {
+    note(handed())
+    next()
+  }
+  markFor(timer)
+}
+
+door function markFor(timer: int) { marking = timer }
+
+door function measured() uses shell {
+  const start = words("GPUStartTime") catch { return }
+  const end = words("GPUEndTime") catch { return }
+  starting = system.call(send, "pp>p", [start, sRetain])
+  ending = system.call(send, "pp>p", [end, sRetain])
+  marks = system.memory(RINGS * NOTES)
+}
+
+door function note(done: int) uses shell {
+  if (marks == 0) {
+    system.call(send, "pp>v", [done, sRelease])
+    return
+  }
+  const at = marks + NOTES * ring
+  const count = system.word(at, 8)
+  if (count >= NOTED) {
+    system.call(send, "pp>v", [done, sRelease])
+    return
+  }
+  system.setWord(at + 16 + 16 * count, 8, done)
+  system.setWord(at + 24 + 16 * count, 8, marking)
+  system.setWord(at, 8, count + 1)
+}
+
+door function value(done: int, key: int, name: int, get: int): float uses shell {
+  const held = system.call(sender(), "ppp>p", [done, name, key])
+  system.call(sender(), "ppp>v", [held, get, own() + LOOSE])
+  return system.real(own() + LOOSE, 8)
+}
+
+door function startKey(): int { return starting }
+door function endKey(): int { return ending }
+
+door function after(start: float, end: float): float {
+  const from = Math.max(start, cardEnd)
+  cardEnd = Math.max(end, cardEnd)
+  return Math.max(end - from, 0.0)
+}
+
+door function worked(seconds: float) {
+  cardFrom = seconds
+  cardSum = 0.0
+}
+
+door function summed(slot: int) uses shell {
+  const all = marked()
+  if (all == 0) { return }
+  const at = all + NOTES * slot
+  const count = system.word(at, 8)
+  if (count == 0) { return }
+  const token = system.call(objc("objc_autoreleasePoolPush"), ">p", []) catch { return }
+  const name = sel("valueForKey:") catch { return }
+  const get = sel("getValue:") catch { return }
+  let busy = 0.0
+  for (let i = 0; i < count; i += 1) {
+    const done = system.word(at + 16 + 16 * i, 8)
+    const own = after(value(done, startKey(), name, get), value(done, endKey(), name, get))
+    graphics.add(system.word(at + 24 + 16 * i, 8), 1000.0 * own)
+    busy += own
+    drop(done)
+  }
+  worked(busy)
+  graphics.timed(system.word(at + 8, 8))
+  system.setWord(at, 8, 0)
+  system.call(objc("objc_autoreleasePoolPop"), "p>v", [token]) catch { return }
+}
+
+door function append(into: int, fresh: bool, at: int, from: int, bytes: int) uses shell {
+  if (fresh) { region(into) }
+  system.call(mover(), "ppp>p", [contents(system.word(into + graphics.OBJECT, 8)) + at, from, bytes])
+}
+
+const UINTS = [3, 12, 17, 30, 36, 42, 57, 62]
+let wipers = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+const WIPE = `#include <metal_stdlib>
+using namespace metal;
+kernel void w0(texture2d<float, access::write> t [[texture(0)]], constant float4& v [[buffer(0)]], uint3 p [[thread_position_in_grid]]) { t.write(v, p.xy); }
+kernel void w1(texture2d<uint, access::write> t [[texture(0)]], constant uint4& v [[buffer(0)]], uint3 p [[thread_position_in_grid]]) { t.write(v, p.xy); }
+kernel void w2(texture2d<int, access::write> t [[texture(0)]], constant int4& v [[buffer(0)]], uint3 p [[thread_position_in_grid]]) { t.write(v, p.xy); }
+kernel void w3(texture2d_array<float, access::write> t [[texture(0)]], constant float4& v [[buffer(0)]], uint3 p [[thread_position_in_grid]]) { t.write(v, p.xy, p.z); }
+kernel void w4(texture2d_array<uint, access::write> t [[texture(0)]], constant uint4& v [[buffer(0)]], uint3 p [[thread_position_in_grid]]) { t.write(v, p.xy, p.z); }
+kernel void w5(texture2d_array<int, access::write> t [[texture(0)]], constant int4& v [[buffer(0)]], uint3 p [[thread_position_in_grid]]) { t.write(v, p.xy, p.z); }
+kernel void w6(texture3d<float, access::write> t [[texture(0)]], constant float4& v [[buffer(0)]], uint3 p [[thread_position_in_grid]]) { t.write(v, p); }
+kernel void w7(texture3d<uint, access::write> t [[texture(0)]], constant uint4& v [[buffer(0)]], uint3 p [[thread_position_in_grid]]) { t.write(v, p); }
+kernel void w8(texture3d<int, access::write> t [[texture(0)]], constant int4& v [[buffer(0)]], uint3 p [[thread_position_in_grid]]) { t.write(v, p); }
+kernel void w9(device uint* t [[buffer(1)]], constant uint4& v [[buffer(0)]], uint3 p [[thread_position_in_grid]]) { t[p.x] = v.x; }
+`
+
+door function wiper(which: int): int uses shell {
+  if (wipers[which] != 0) { return wipers[which] }
+  const reason = system.memory(8)
+  let state = 0
+  try {
+    const made = compiled({ name: `wipe ${which}`, stage: "compute", language: "metal", entry: `w${which}`, text: WIPE, slots: [], inputs: [], group: [] }, reason)
+    state = system.call(objc("objc_msgSend"), "pppp>p", [lib(), sel("newComputePipelineStateWithFunction:error:"), made, reason])
+  } catch (e: system.Missing) { graphics.fault(`wipe: ${e.name}`) }
+  system.release(reason)
+  wipers[which] = state
+  return state
+}
+
+door function wipe(at: int, mip: int, value: float, whole: int, ints: bool) uses shell {
+  const buffered = system.word(at, 8) == graphics.A_BUFFER
+  const format = system.word(at + graphics.FORMAT, 8)
+  const base = format == graphics.RGBA8_SINT || format == graphics.R32_SINT ? 2 : UINTS.includes(format) ? 1 : 0
+  const depth = buffered ? 0 : system.word(at + graphics.THICK, 8)
+  const layers = buffered ? 0 : system.word(at + graphics.LAYERS, 8)
+  const state = wiper(buffered ? 9 : (depth > 0 ? 6 : layers > 0 ? 3 : 0) + base)
+  if (state == 0) { return }
+  const room = own() + LOOSE + 64
+  for (let i = 0; i < 4; i += 1) {
+    if (buffered || base > 0) { system.setWord(room + 4 * i, 4, whole) } else { system.setReal(room + 4 * i, 4, ints ? 0.0 + whole : value) }
+  }
+  computing()
+  bytesSet(room)
+  if (buffered) { wholeBuffer(system.word(at + graphics.OBJECT, 8)) } else { setTexture(2, 0, mip == 0 && system.word(at + graphics.LEVELS, 8) == 1 ? system.word(at + graphics.OBJECT, 8) : level(at, mip)) }
+  system.setWord(own(), 8, 0)
+  stated(state)
+  const place = own() + LOOSE
+  system.setWord(place, 8, buffered ? (system.word(at + graphics.BYTES, 8) / 4 + 63) / 64 : (Math.max(system.word(at + graphics.WIDTH, 8) >> mip, 1) + 7) / 8)
+  system.setWord(place + 8, 8, buffered ? 1 : (Math.max(system.word(at + graphics.HEIGHT, 8) >> mip, 1) + 7) / 8)
+  system.setWord(place + 16, 8, depth > 0 ? Math.max(depth >> mip, 1) : Math.max(layers, 1))
+  system.setWord(place + 24, 8, buffered ? 64 : 8)
+  system.setWord(place + 32, 8, buffered ? 1 : 8)
+  system.setWord(place + 40, 8, 1)
+  dispatched(place)
+}
+
+door function bytesSet(from: int) uses shell {
+  system.call(sender(), "ppppp>v", [coder(), sel("setBytes:length:atIndex:"), from, 16, 0]) catch { return }
+  system.setWord(own() + CORNER_BUFFERS, 8, 0)
+}
+
+door function wholeBuffer(held: int) uses shell {
+  setBuffer(2, 1, held, 0, false)
+  system.setWord(own() + CORNER_BUFFERS + 16, 8, 0)
+}
+
+door function stated(state: int) uses shell {
+  system.call(send, "ppp>v", [encoder, sProgram, state])
+  bound = 0
+}
+
+door function room(bytes: int): int uses shell {
+  const from = (ringUsed + 255) / 256 * 256
+  if (from + bytes <= ringSizes[ring]) {
+    ringUsed = from + bytes
+    return from
+  }
+  const blocks = own() + BLOCKS
+  let live = 0
+  for (let slot = 0; slot < 8; slot += 1) { live += (system.word(blocks + 32 * slot + 16, 8) + 255) / 256 * 256 }
+  const size = Math.max(2 * ringSizes[ring], Math.max(2 * (live + bytes), 4194304))
+  const more = store(size, 0) catch { return -1 }
+  const place = contents(more)
+  let at = 0
+  for (let slot = 0; slot < 8; slot += 1) {
+    const row = blocks + 32 * slot
+    const held = system.word(row + 16, 8)
+    if (held == 0) { continue }
+    system.call(move, "ppp>p", [place + at, system.word(row + 24, 8), held])
+    system.setWord(row, 8, more)
+    system.setWord(row + 8, 8, at)
+    system.setWord(row + 24, 8, place + at)
+    at += (held + 255) / 256 * 256
+  }
+  drop(ringBuffers[ring])
+  ringBuffers[ring] = more
+  ringPlaces[ring] = place
+  ringSizes[ring] = size
+  ringUsed = at + bytes
+  return at
+}
+
+door function spent(): int { return ringUsed }
+
+door function staged(from: int, bytes: int): bool uses shell {
+  awake()
+  const at = own() + STAGED
+  let alone = 0
+  if (bytes > LARGE) { alone = store(bytes, 0) catch { return false } }
+  const place = alone != 0 ? 0 : room(bytes)
+  if (place < 0) { return false }
+  system.setWord(at, 8, alone != 0 ? alone : ringed())
+  system.setWord(at + 8, 8, place)
+  system.setWord(at + 16, 8, alone)
+  system.call(mover(), "ppp>p", [(alone != 0 ? contents(alone) : ringPlace()) + place, from, bytes])
+  blitting()
+  return true
+}
+
+door function ringed(): int { return ringBuffers[ring] }
+door function ringPlace(): int { return ringPlaces[ring] }
+door function mover(): int { return move }
+
+door function carry() uses shell {
+  const at = own() + BLOCKS
+  for (let slot = 0; slot < 8; slot += 1) {
+    const bytes = system.word(at + 32 * slot + 16, 8)
+    if (bytes > 0) { constants(slot, system.word(at + 32 * slot + 24, 8), bytes) }
+  }
+}
+
+door function constants(slot: int, from: int, bytes: int) uses shell {
+  const place = room(bytes)
+  if (place < 0) { return }
+  const into = ringPlace() + place
+  system.call(mover(), "ppp>p", [into, from, bytes])
+  const at = own() + BLOCKS + 32 * slot
+  system.setWord(at, 8, ringed())
+  system.setWord(at + 8, 8, place)
+  system.setWord(at + 16, 8, bytes)
+  system.setWord(at + 24, 8, into)
+}
+
+door function due(): bool { return pending && cleared }
+door function doing(): int { return kind }
+door function again() { pending = true }
+
+door function leave() uses shell {
+  if (due()) { opened() }
+  shut()
+}
+
+door function shut() uses shell {
+  if (encoder != 0) { system.call(send, "pp>v", [encoder, sEnd]) }
+  encoder = 0
+  kind = 0
+}
+
+door function start(top: int) uses shell {
+  leave()
+  viewed(top)
+  const at = own()
+  let sum = 7
+  for (let i = 0; i < 9; i += 1) {
+    const from = top + (i == 8 ? graphics.FAR : graphics.COLOURS + 64 * i)
+    const into = at + PARTS + PART * i
+    const row = graphics.aimed(from, i == 8)
+    const held = row == 0 ? 0 : system.word(row + graphics.OBJECT, 8)
+    if (held != system.word(into + 8, 8)) { system.call(sender(), "ppp>v", [system.word(into, 8), clearing(), held]) }
+    system.setWord(into + 8, 8, held)
+    sum = sum * 1000003 + (row == 0 ? 0 : system.word(row + graphics.FORMAT, 8))
+    if (held != 0) { placed(into, system.word(from + 8, 8), system.word(from + 16, 8), system.word(row + graphics.THICK, 8) > 0) }
+  }
+  opening(sum)
+}
+
+door function placed(into: int, mip: int, layer: int, solid: bool) uses shell {
+  const send = sender()
+  if (system.word(into + 16, 8) != mip) { system.call(send, "ppp>v", [system.word(into, 8), sLevelSet, mip]) }
+  if (system.word(into + 24, 8) != layer) { system.call(send, "ppp>v", [system.word(into, 8), solid ? sPlaneSet : sSliceSet, layer]) }
+  system.setWord(into + 16, 8, mip)
+  system.setWord(into + 24, 8, layer)
+  loaded(into, 1)
+}
+
+door function loaded(into: int, action: int) uses shell {
+  if (system.word(into + 32, 8) == action) { return }
+  system.call(sender(), "ppp>v", [system.word(into, 8), loading(), action])
+  system.setWord(into + 32, 8, action)
+}
+
+door function loading(): int { return sLoadSet }
+
+door function opening(sum: int) {
+  key = sum
+  pending = true
+  cleared = false
+}
+
+door function split() uses shell {
+  if (coder() == 0) { return }
+  shut()
+  again()
+  for (let i = 0; i < 9; i += 1) { loaded(own() + PARTS + PART * i, 1) }
+}
+
+door function clear(slot: int, red: float, green: float, blue: float, alpha: float) uses shell {
+  split()
+  const into = own() + PARTS + PART * slot
+  if (system.word(into + 8, 8) == 0) { return }
+  loaded(into, 2)
+  if (system.real(into + 40, 8) != red || system.real(into + 48, 8) != green || system.real(into + 56, 8) != blue || system.real(into + 64, 8) != alpha) {
+    system.call(sender(), "pp4>v", [system.word(into, 8), clearer()], [red, green, blue, alpha])
+    system.setReal(into + 40, 8, red)
+    system.setReal(into + 48, 8, green)
+    system.setReal(into + 56, 8, blue)
+    system.setReal(into + 64, 8, alpha)
+  }
+  clears()
+}
+
+door function clearer(): int { return sClearSet }
+door function clears() { cleared = true }
+
+door function clearDepth(value: float) uses shell {
+  split()
+  const into = own() + PARTS + PART * 8
+  if (system.word(into + 8, 8) == 0) { return }
+  loaded(into, 2)
+  system.call(sender(), "ppd>v", [system.word(into, 8), deeper()], [value])
+  clears()
+}
+
+door function deeper(): int { return sClearDepth }
+
+door function opened() uses shell {
+  encoder = system.call(send, "ppp>p", [order, sRender, pass])
+  filled = true
+  kind = 1
+  pending = false
+  cleared = false
+  bound = 0
+  for (let i = 0; i < SHADOWS; i += 8) { system.setWord(mine + i, 8, 0) }
+  system.call(send, "ppppp>v", [encoder, sPixelSamplers, mine + SAMPLERS, 0, 8])
+  system.call(send, "ppppp>v", [encoder, sCornerSamplers, mine + SAMPLERS, 0, 8])
+  system.call(send, "pppp>v", [encoder, sViews, mine + VIEWS, 1])
+  system.call(send, "ppp>v", [encoder, sFront, AGAINST_THE_CLOCK])
+}
+
+door function viewed(top: int): bool uses shell {
+  const at = mine + VIEWS
+  const from = top + graphics.VIEW
+  for (let i = 0; i < 4; i += 1) { system.setReal(at + 8 * i, 8, 0.0 + system.word(from + 8 * i, 8)) }
+  system.setReal(at + 32, 8, 0.0)
+  system.setReal(at + 40, 8, 1.0)
+  return encoder != 0 && kind == 1
+}
+
+door function viewport(top: int) uses shell {
+  if (viewed(top)) { system.call(sender(), "pppp>v", [coder(), viewer(), own() + VIEWS, 1]) }
+}
+
+door function coder(): int { return encoder }
+door function viewer(): int { return sViews }
+
+door function compute() uses shell { leave() }
+
+door function computing() uses shell {
+  if (doing() == 2) { return }
+  aside()
+  computes()
+}
+
+door function computes() uses shell {
+  encoder = system.call(send, "pp>p", [order, sCompute])
+  filled = true
+  kind = 2
+  bound = 0
+  for (let i = 0; i < SHADOWS; i += 8) { system.setWord(mine + i, 8, 0) }
+  system.call(send, "ppppp>v", [encoder, sSamplers, mine + SAMPLERS, 0, 8])
+}
+
+door function blitting() uses shell {
+  if (doing() == 3) { return }
+  aside()
+  blits()
+}
+
+door function blits() uses shell {
+  encoder = system.call(send, "pp>p", [order, sBlit])
+  filled = true
+  kind = 3
+}
+
+door function setTexture(stage: int, index: int, held: int) uses shell {
+  if (stage == 2) { system.call(send, "pppp>v", [encoder, sTexture, held, index]) }
+  else { system.call(send, "pppp>v", [encoder, stage == 0 ? sCornerTexture : sPixelTexture, held, index]) }
+}
+
+door function setBuffer(stage: int, index: int, held: int, offset: int, moved: bool) uses shell {
+  if (stage == 2) { system.call(send, "ppppp>v", [encoder, sBuffer, held, offset, index]) }
+  else if (moved) { system.call(send, "pppp>v", [encoder, stage == 0 ? sCornerOffset : sPixelOffset, offset, index]) }
+  else { system.call(send, "ppppp>v", [encoder, stage == 0 ? sCornerBuffer : sPixelBuffer, held, offset, index]) }
+}
+
+door function buffered(stage: int, index: int, held: int, offset: int) uses shell {
+  const at = own() + (stage == 1 ? PIXEL_BUFFERS : CORNER_BUFFERS) + 16 * index
+  const was = system.word(at, 8)
+  if (was == held && system.word(at + 8, 8) == offset) { return }
+  setBuffer(stage, index, held, offset, was == held)
+  system.setWord(at, 8, held)
+  system.setWord(at + 8, 8, offset)
+}
+
+door function reach(row: int, stage: int, top: int): bool uses shell {
+  const slots = system.word(row + SLOTS, 8)
+  const count = system.word(row + SLOTTED, 8)
+  for (let i = 0; i < count; i += 1) {
+    const slot = slots + 40 * i
+    const side = stage == 2 ? 2 : system.word(slot, 8)
+    const sort = system.word(slot + 8, 8)
+    const register = system.word(slot + 16, 8)
+    const index = system.word(slot + 24, 8)
+    if (sort == 0) {
+      const block = own() + BLOCKS + 32 * register
+      buffered(side, index, system.word(block, 8), system.word(block + 8, 8))
+      continue
+    }
+    const written = system.word(slot + 32, 8) == 1
+    const from = top + (written ? graphics.WRITES : graphics.READS) + 16 * register
+    const held = graphics.bound(from, register, sort == 1, written)
+    if (held == 0) { return false }
+    if (sort == 1) {
+      buffered(side, index, system.word(held + graphics.OBJECT, 8), 0)
+      continue
+    }
+    const mip = system.word(from + 8, 8)
+    const picture = written ? (mip == 0 ? system.word(held + graphics.OBJECT, 8) : level(held, mip)) : mip == 0 ? system.word(held + graphics.OBJECT, 8) : level(held, mip - 1)
+    const at = own() + (side == 1 ? PIXEL_TEXTURES : 0) + 8 * (index & 31) + (index >= 64 ? 128 : 0)
+    if (system.word(at, 8) == picture) { continue }
+    setTexture(side, index, picture)
+    system.setWord(at, 8, picture)
+  }
+  return true
+}
+
+door function shaped(row: int, top: int): bool uses shell {
+  let sum = key
+  let strides = 0
+  const streams = system.word(row + STREAMED, 8)
+  for (let i = 0; i < streams; i += 1) {
+    const stream = system.word(row + STREAMS + 8 * i, 8)
+    const held = graphics.stream(top, stream)
+    if (held == 0) { return false }
+    strides = system.word(held + graphics.STRIDE, 8)
+    sum = sum * 1000003 + strides
+  }
+  if (bound == row && system.word(row + KEY, 8) == sum) { return true }
+  if (system.word(row + KEY, 8) != sum || system.word(row + STATE, 8) == 0) {
+    const forms = system.word(row + FORMS, 8)
+    let state = 0
+    for (let turn = 0; turn < 2 && state == 0; turn += 1) {
+      for (let i = 0; i < system.word(row + FORMED, 8); i += 1) {
+        if (system.word(forms + 16 * i, 8) == sum) { state = system.word(forms + 16 * i + 8, 8) }
+      }
+      if (state == 0 && turn == 0) {
+        const said = formed(row, sum, strides) catch (e: system.Missing) { e.name }
+        if (said != "") { graphics.fault(`pipeline: ${said}`) }
+      }
+    }
+    if (state == 0) { return false }
+    system.setWord(row + KEY, 8, sum)
+    system.setWord(row + STATE, 8, state)
+  }
+  system.call(send, "ppp>v", [encoder, sState, system.word(row + STATE, 8)])
+  system.call(send, "ppp>v", [encoder, sDepth, system.word(row + DEPTHS, 8)])
+  system.call(send, "ppp>v", [encoder, sCull, system.word(row + CULL, 8)])
+  system.call(send, "ppfff>v", [encoder, sBias], [system.real(row + BIAS, 8), system.real(row + SLOPE, 8), 0.0])
+  bound = row
+  return true
+}
+
+door function waits(): bool { return pending }
+
+door function drawing(top: int): int uses shell {
+  if (waits()) {
+    shut()
+    opened()
+  }
+  const row = graphics.known(system.word(top + graphics.USED, 8), graphics.A_PIPELINE, "draw")
+  if (row == 0 || coder() == 0 || !shaped(row, top) || !reach(row, 0, top)) { return 0 }
+  const streams = system.word(row + STREAMED, 8)
+  for (let i = 0; i < streams; i += 1) {
+    const stream = system.word(row + STREAMS + 8 * i, 8)
+    buffered(0, STREAM - stream, system.word(graphics.row(system.word(top + graphics.STREAMS + 8 * stream, 8)) + graphics.OBJECT, 8), 0)
+  }
+  return row
+}
+
+door function draw(count: int, instances: int, first: int, firstInstance: int) uses shell {
+  const row = drawing(graphics.state())
+  if (row != 0) { drawn(system.word(row + SHAPE, 8), count, instances, first, firstInstance) }
+}
+
+door function drawn(shape: int, count: int, instances: int, first: int, firstInstance: int) uses shell {
+  system.call(send, "ppppppp>v", [encoder, sDraw, shape, first, count, instances, firstInstance])
+}
+
+door function drawIndexed(count: int, instances: int, first: int, base: int, firstInstance: int) uses shell {
+  const top = graphics.state()
+  const row = drawing(top)
+  const list = graphics.known(system.word(top + graphics.INDEXED, 8), graphics.A_BUFFER, "drawIndexed")
+  if (row == 0 || list == 0) { return }
+  const wide = system.word(list + graphics.STRIDE, 8)
+  listed(system.word(row + SHAPE, 8), count, wide == 2 ? 0 : 1, system.word(list + graphics.OBJECT, 8), first * wide, instances, base, firstInstance)
+}
+
+door function listed(shape: int, count: int, sort: int, list: int, at: int, instances: int, base: int, firstInstance: int) uses shell {
+  system.call(send, "pppppppppp>v", [encoder, sIndexed, shape, count, sort, list, at, instances, base, firstInstance])
+}
+
+door function drawIndirect(from: int, at: int, indexed: bool) uses shell {
+  const top = graphics.state()
+  const row = drawing(top)
+  if (row == 0) { return }
+  const numbers = system.word(from + graphics.OBJECT, 8)
+  const shape = system.word(row + SHAPE, 8)
+  if (!indexed) {
+    system.call(sender(), "ppppp>v", [coder(), sel("drawPrimitives:indirectBuffer:indirectBufferOffset:"), shape, numbers, at]) catch { return }
+    return
+  }
+  const list = graphics.known(system.word(top + graphics.INDEXED, 8), graphics.A_BUFFER, "drawIndirect")
+  if (list == 0) { return }
+  system.call(sender(), "pppppppp>v", [coder(), sel("drawIndexedPrimitives:indexType:indexBuffer:indexBufferOffset:indirectBuffer:indirectBufferOffset:"), shape, system.word(list + graphics.STRIDE, 8) == 2 ? 0 : 1, system.word(list + graphics.OBJECT, 8), 0, numbers, at]) catch { return }
+}
+
+door function programmed(top: int): int uses shell {
+  computing()
+  const row = graphics.known(system.word(top + graphics.USED, 8), graphics.A_PROGRAM, "dispatch")
+  if (row == 0 || !reach(row, 2, top)) { return 0 }
+  running(row)
+  return row
+}
+
+door function running(row: int) uses shell {
+  if (bound == row) { return }
+  system.call(send, "ppp>v", [encoder, sProgram, system.word(row + graphics.OBJECT, 8)])
+  bound = row
+}
+
+door function dispatch(width: int, height: int, depth: int) uses shell {
+  const row = programmed(graphics.state())
+  if (row == 0) { return }
+  const at = own() + LOOSE
+  const x = system.word(row + SHAPE, 8)
+  const y = system.word(row + SHAPE + 8, 8)
+  const z = system.word(row + SHAPE + 16, 8)
+  system.setWord(at, 8, (width + x - 1) / x)
+  system.setWord(at + 8, 8, (height + y - 1) / y)
+  system.setWord(at + 16, 8, (depth + z - 1) / z)
+  system.setWord(at + 24, 8, x)
+  system.setWord(at + 32, 8, y)
+  system.setWord(at + 40, 8, z)
+  dispatched(at)
+}
+
+door function dispatched(at: int) uses shell {
+  if (intel) { system.call(send, "pp44>v", [encoder, sDispatch], [system.real(at, 8), system.real(at + 8, 8), system.real(at + 16, 8), system.real(at + 24, 8), system.real(at + 32, 8), system.real(at + 40, 8), 0.0, 0.0]) }
+  else { system.call(send, "pppp>v", [encoder, sDispatch, at, at + 24]) }
+}
+
+door function dispatchIndirect(from: int, at: int) uses shell {
+  const row = programmed(graphics.state())
+  if (row == 0) { return }
+  const group = row + SHAPE
+  const name = sel("dispatchThreadgroupsWithIndirectBuffer:indirectBufferOffset:threadsPerThreadgroup:") catch { return }
+  if (translated()) { system.call(sender(), "pppp4>v", [coder(), name, system.word(from + graphics.OBJECT, 8), at], [system.real(group, 8), system.real(group + 8, 8), system.real(group + 16, 8), 0.0]) }
+  else { system.call(sender(), "ppppp>v", [coder(), name, system.word(from + graphics.OBJECT, 8), at, group]) }
+}
+
+door function region(at: int) uses shell {
+  const regions = system.word(at + REGIONS, 8)
+  const now = graphics.frame()
+  for (let i = 0; i < MOST_FORMS; i += 1) {
+    const each = regions + 16 * i
+    if (system.word(each, 8) == 0) {
+      const more = store(system.word(at + graphics.BYTES, 8), 0) catch { return }
+      system.setWord(each, 8, more)
+    } else if (system.word(each + 8, 8) != -1 && system.word(each + 8, 8) > now - RINGS) { continue }
+    system.setWord(each + 8, 8, now)
+    system.setWord(at + graphics.OBJECT, 8, system.word(each, 8))
+    return
+  }
+}
+
+door function contents(held: int): int uses shell { return system.call(send, "pp>p", [held, sContents]) }
+
+door function fillBuffer(into: int, at: int, from: int, bytes: int) uses shell {
+  if ((system.word(into + graphics.PURPOSE, 8) & graphics.FRAME) != 0) {
+    region(into)
+    system.call(mover(), "ppp>p", [contents(system.word(into + graphics.OBJECT, 8)) + at, from, bytes])
+    return
+  }
+  if (!staged(from, bytes)) {
+    graphics.fault(`fillBuffer: the card has no room for ${bytes} bytes`)
+    return
+  }
+  const given = own() + STAGED
+  system.call(sender(), "ppppppp>v", [coder(), sel("copyFromBuffer:sourceOffset:toBuffer:destinationOffset:size:"), system.word(given, 8), system.word(given + 8, 8), system.word(into + graphics.OBJECT, 8), at, bytes]) catch { return }
+  drop(system.word(given + 16, 8))
+}
+
+door function fillTexture(into: int, mip: int, layer: int, from: int, rowBytes: int, sliceBytes: int) uses shell {
+  const width = Math.max(system.word(into + graphics.WIDTH, 8) >> mip, 1)
+  const height = Math.max(system.word(into + graphics.HEIGHT, 8) >> mip, 1)
+  const depth = Math.max(system.word(into + graphics.THICK, 8) >> mip, 1)
+  const rows = graphics.rowsOf(system.word(into + graphics.FORMAT, 8), height)
+  const slice = sliceBytes == 0 ? rowBytes * rows : sliceBytes
+  if (!staged(from, slice * depth)) {
+    graphics.fault(`fillTexture: the card has no room for ${slice * depth} bytes`)
+    return
+  }
+  const given = system.word(own() + STAGED, 8)
+  const place = system.word(own() + STAGED + 8, 8)
+  const at = own() + LOOSE
+  system.setWord(at, 8, width)
+  system.setWord(at + 8, 8, height)
+  system.setWord(at + 16, 8, depth)
+  system.setWord(at + 24, 8, system.word(into + graphics.OBJECT, 8))
+  system.setWord(at + 32, 8, layer)
+  system.setWord(at + 40, 8, mip)
+  system.setWord(at + 48, 8, 0)
+  system.setWord(at + 56, 8, 0)
+  system.setWord(at + 64, 8, 0)
+  const name = sel("copyFromBuffer:sourceOffset:sourceBytesPerRow:sourceBytesPerImage:sourceSize:toTexture:destinationSlice:destinationLevel:destinationOrigin:") catch { return }
+  if (translated()) { system.call(sender(), "pppppp44p>v", [coder(), name, given, place, rowBytes, slice, 0], [system.real(at, 8), system.real(at + 8, 8), system.real(at + 16, 8), system.real(at + 24, 8), system.real(at + 32, 8), system.real(at + 40, 8), 0.0, 0.0]) }
+  else { system.call(sender(), "ppppppppppp>v", [coder(), name, given, place, rowBytes, slice, at, system.word(at + 24, 8), layer, mip, at + 48]) }
+  drop(system.word(own() + STAGED + 16, 8))
+}
+
+door function copy(to: int, from: int) uses shell {
+  blitting()
+  system.call(sender(), "pppp>v", [coder(), sel("copyFromTexture:toTexture:"), system.word(from + graphics.OBJECT, 8), system.word(to + graphics.OBJECT, 8)]) catch { return }
+}
+
+door function copyBytes(to: int, at: int, from: int, bytes: int) uses shell {
+  blitting()
+  system.call(sender(), "ppppppp>v", [coder(), sel("copyFromBuffer:sourceOffset:toBuffer:destinationOffset:size:"), system.word(from + graphics.OBJECT, 8), 0, system.word(to + graphics.OBJECT, 8), at, bytes]) catch { return }
+}
+
+door function copyPart(to: int, x: int, y: int, z: int, from: int, width: int, height: int, depth: int) uses shell {
+  blitting()
+  const a = system.word(from + graphics.OBJECT, 8)
+  const b = system.word(to + graphics.OBJECT, 8)
+  const words = own() + LOOSE
+  for (let i = 0; i < 96; i += 8) { system.setWord(words + i, 8, 0) }
+  system.setWord(words + 24, 8, width)
+  system.setWord(words + 32, 8, height)
+  system.setWord(words + 40, 8, depth)
+  system.setWord(words + 64, 8, x)
+  system.setWord(words + 72, 8, y)
+  system.setWord(words + 80, 8, z)
+  try {
+    const name = sel("copyFromTexture:sourceSlice:sourceLevel:sourceOrigin:sourceSize:toTexture:destinationSlice:destinationLevel:destinationOrigin:")
+    if (translated()) { system.call(sender(), "pppppp444>v", [coder(), name, a, 0, 0, b], [system.real(words, 8), system.real(words + 8, 8), system.real(words + 16, 8), system.real(words + 24, 8), system.real(words + 32, 8), system.real(words + 40, 8), system.real(words + 48, 8), system.real(words + 56, 8), system.real(words + 64, 8), system.real(words + 72, 8), system.real(words + 80, 8), system.real(words + 88, 8)]) }
+    else { system.call(sender(), "ppppppppppp>v", [coder(), name, a, 0, 0, words, words + 24, b, 0, 0, words + 64]) }
+  } catch (e: system.Missing) { graphics.fault(`copyPart: ${e.name}`) }
+}
+
+door function shares(): bool uses shell { return get(lib(), "hasUnifiedMemory") != 0 || get(lib(), "recommendedMaxWorkingSetSize") < LITTLE catch { return true } }
+
+door function makeMips(at: int) uses shell {
+  blitting()
+  system.call(sender(), "ppp>v", [coder(), sel("generateMipmapsForTexture:"), system.word(at + graphics.OBJECT, 8)]) catch { return }
+}
+
+door function stampFrame() uses shell {
+  const all = marked()
+  if (all != 0) { system.setWord(all + NOTES * ringAt() + 8, 8, graphics.frame()) }
+}
+
+door function handed(): int uses shell {
+  const done = system.call(send, "pp>p", [order, sRetain])
+  system.call(send, "pp>v", [order, sCommit])
+  return done
+}
+
+door function next() uses shell {
+  order = system.call(send, "pp>p", [queue, sBegin])
+  filled = false
+}
+
+door function busy(): bool { return filled }
+
+door function waited(done: int) uses shell {
+  if (marked() != 0 && system.word(graphics.state() + graphics.FRAMING, 8) != 0) { note(retained(done)) }
+  through(done)
+}
+
+door function through(done: int) uses shell {
+  system.call(send, "pp>v", [done, sWait])
+  cardSum += system.reals(send, "pp>d", [done, toCard()], [])[0] - system.reals(send, "pp>d", [done, fromCard()], [])[0]
+  system.call(send, "pp>v", [done, sRelease])
+}
+
+door function toCard(): int uses shell { return sel("GPUEndTime") catch { return 0 } }
+door function fromCard(): int uses shell { return sel("GPUStartTime") catch { return 0 } }
+
+door function download(at: int, mip: int, layer: int, into: int) uses shell {
+  const alone = orders() == 0
+  aside()
+  const buffered = system.word(at, 8) == graphics.A_BUFFER
+  const format = system.word(at + graphics.FORMAT, 8)
+  const width = Math.max(system.word(at + graphics.WIDTH, 8) >> mip, 1)
+  const height = Math.max(system.word(at + graphics.HEIGHT, 8) >> mip, 1)
+  const depth = Math.max(system.word(at + graphics.THICK, 8) >> mip, 1)
+  const row = buffered ? 0 : graphics.rowBytes(format, width)
+  const slice = row * graphics.rowsOf(format, height)
+  const size = buffered ? system.word(at + graphics.BYTES, 8) : slice * depth
+  const shared = store(size, 0) catch { return }
+  blits()
+  const held = system.word(at + graphics.OBJECT, 8)
+  try {
+    if (buffered) {
+      system.call(sender(), "ppppppp>v", [coder(), sel("copyFromBuffer:sourceOffset:toBuffer:destinationOffset:size:"), held, 0, shared, 0, size])
+    } else {
+      const words = own() + LOOSE
+      system.setWords(words, 8, [0, 0, 0, width, height, depth, 0, row, slice], 0, 9)
+      const name = sel("copyFromTexture:sourceSlice:sourceLevel:sourceOrigin:sourceSize:toBuffer:destinationOffset:destinationBytesPerRow:destinationBytesPerImage:")
+      if (translated()) { system.call(sender(), "pppppp44p>v", [coder(), name, held, layer, mip, shared, slice], [system.real(words, 8), system.real(words + 8, 8), system.real(words + 16, 8), system.real(words + 24, 8), system.real(words + 32, 8), system.real(words + 40, 8), system.real(words + 48, 8), system.real(words + 56, 8)]) }
+      else { system.call(sender(), "ppppppppppp>v", [coder(), name, held, layer, mip, words, words + 24, shared, 0, row, slice]) }
+    }
+  } catch (e: system.Missing) { graphics.fault(`download: ${e.name}`) }
+  shut()
+  waited(handed())
+  system.call(mover(), "ppp>p", [into, contents(shared), size])
+  drop(shared)
+  next()
+  if (alone) { sent() }
+}
+
+door function orders(): int { return order }
+
+door function present(): bool uses shell {
+  leave()
+  const seen = pane() == 0 || shown()
+  const done = handed()
+  if (marked() != 0) { note(retained(done)) }
+  kept(done)
+  return seen
+}
+
+door function retained(done: int): int uses shell { return system.call(send, "pp>p", [done, sRetain]) }
+
+door function kept(done: int) uses shell {
+  ringOrders[ring] = done
+  system.call(pop, "p>v", [pool])
+  order = 0
+}
+
+door function finish() uses shell {
+  if (orders() != 0) {
+    aside()
+    waited(handed())
+    next()
+    return
+  }
+  settle()
+}
+
+door function settle() uses shell {
+  for (let i = 1; i <= RINGS; i += 1) {
+    const slot = (ringAt() + i) % RINGS
+    if (!done(slot)) { continue }
+    if (marked() == 0) { alone(slot) } else { summed(slot) }
+  }
+}
+
+door function done(slot: int): bool uses shell {
+  const order = ringOrders[slot]
+  if (order != 0) { system.call(send, "pp>v", [order, sWait]) }
+  return order != 0
+}
+
+door function alone(slot: int) uses shell {
+  const order = ringOrders[slot]
+  worked(system.reals(sender(), "pp>d", [order, toCard()], [])[0] - system.reals(sender(), "pp>d", [order, fromCard()], [])[0])
+}
+
+door function cardTime(): float { return 1000.0 * (cardFrom + cardSum) }

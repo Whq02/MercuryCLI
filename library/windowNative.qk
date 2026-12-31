@@ -1,5 +1,7 @@
+type Found = { path: string, address: int }
+
 growing with loadedModules let modules: Map<string, int> = new Map()
-cache(256) let functions: Map<string, int> = new Map()
+cache(256) let functions: Map<string, Found> = new Map()
 
 door function load(path: string): int uses shell fails system.Missing {
   const known = modules.get(path)
@@ -12,13 +14,12 @@ door function load(path: string): int uses shell fails system.Missing {
 }
 
 door function symbol(path: string, name: string): int uses shell fails system.Missing {
-  const key = `${path}\n${name}`
-  const known = functions.get(key)
-  if (known != null) {
-    return known
+  const known = functions.get(name)
+  if (known != null && known.path == path) {
+    return known.address
   }
   const address = system.find(load(path), name)
-  functions.set(key, address)
+  functions.set(name, { path, address })
   return address
 }
 

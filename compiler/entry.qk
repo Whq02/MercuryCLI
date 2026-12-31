@@ -36,6 +36,9 @@ function finish(mut t: schema.Tree, mut b: schema.Table, build: bool) {
     diag.reject(t, b, b.mains[1], `rename main: ${bindings.moduleOf(t, found)}.qk declares main too`)
   }
   const params = t.nodes[t.nodes[found].kids[0]].kids
+  if (t.target.system == "efi" && params.length > 0) {
+    diag.reject(t, b, params[0], "give main no parameters: EFI starts the program without command line arguments")
+  }
   for (const param of params) {
     const ty = t.nodes[param].ty
     if (t.forms[ty] == typekey.MAP && typekey.key(t, ty) == typekey.STRING && typekey.value(t, ty) == typekey.STRING) {
@@ -61,8 +64,9 @@ function give(t: schema.Tree, b: schema.Table, mut p: schema.Piece, value: int) 
     emitexpr.value(t, b, p, value)
     return
   }
+  const word = doortable.find(t.doors, "screen.print").word
   ilist.heap(p)
-  ilist.number(p, doortable.find(t.doors, "screen.print").word)
+  ilist.number(p, word)
   emitexpr.value(t, b, p, value)
   emitexpr.text(t, p, result)
   ilist.number(p, 0)

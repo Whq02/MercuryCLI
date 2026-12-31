@@ -56,7 +56,11 @@ function call(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
         const known = canon(t, b, actual[i], t.nodes[t.nodes[formal[i]].kids[0]].text, wished)
         want = typekey.qualify(t, b, actual[i], module, known)
       }
-      const found = expressions.infer(t, b, s, actual[i], want)
+      let found = expressions.infer(t, b, s, actual[i], want)
+      if (found == typekey.INT && expressions.math(t, fn) == "sign" && expressions.divides(t, actual[i])) {
+        expressions.fit(t, b, actual[i], found, typekey.FLOAT)
+        found = typekey.FLOAT
+      }
       if (b.error != "" || want == 0 && !unify(t, b, actual[i], ty, t.types[found], f)) {
         return -1
       }
@@ -78,7 +82,7 @@ function call(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
     const wanted = name != lone ? wished.given.get(name) : t.types[inferred == null && lone == result ? expected : plain]
     const found = wanted != null && (inferred == null || takes(t, b, wanted, inferred)) ? wanted : inferred
     if (found == null) {
-      diag.reject(t, b, callee, `pass ${key} a typed value for ${name}, not a bare literal`)
+      diag.reject(t, b, callee, module == "spelt" ? untyped(t, id, key) : `pass ${key} a typed value for ${name}, not a bare literal`)
       return -1
     }
     args.push(found)
@@ -97,6 +101,31 @@ function call(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
   typekey.settle(t, b)
   const made = b.symbols.get(name)
   return made == null ? -1 : made
+}
+
+function untyped(t: schema.Tree, id: int, key: string): string {
+  if (key == "spelt.gathered") {
+    return "give new Set() a type, as in const s: Set<string> = new Set()"
+  }
+  if (key != "spelt.mapped") {
+    return "give these values a type, as in const xs: (int | null)[] = [null]: nothing here says what they hold"
+  }
+  const call = t.nodes[id].kids
+  const tok = t.nodes[call[0]].tok
+  const file = syntax.unit(t, tok)
+  const at = (tok >> 3) - t.starts[file]
+  const pairs = t.nodes[call[1]].kids
+  if (t.nodes[call[1]].tag == tag.LIST_LIT && pairs.length == 0) {
+    return "give new Map() a type, as in const m: Map<string, int> = new Map()"
+  }
+  let value = "int"
+  for (const pair of pairs) {
+    if (t.nodes[pair].tag == tag.LIST_LIT && t.nodes[pair].kids.length == 2 && t.nodes[t.nodes[pair].kids[1]].tag == tag.NONE_LIT) {
+      value = "int | null"
+    }
+  }
+  const made = t.files[file].text.slice(at, at + 3) == "new" ? "new Map(pairs)" : "Object.fromEntries(pairs)"
+  return `give ${made} a type, as in const m: Map<string, ${value}> = ${made}`
 }
 
 function resolved(ty: string, f: Frame): bool {
@@ -192,6 +221,14 @@ function arrow(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     return false
   }
   const own = t.nodes[t.nodes[id].kids[0]].kids
+  const stated = t.nodes[id].kids.length > 2 ? t.nodes[id].kids[2] : -1
+  if (stated >= 0 && !resolved(flat(t, sig.result), f)) {
+    const text = t.nodes[stated].text
+    const given = text == syntax.VOID ? typekey.VOID : typekey.qualify(t, b, stated, s.module, text)
+    if (given == 0 || !unify(t, b, stated, flat(t, sig.result), t.types[given], f)) {
+      return false
+    }
+  }
   let params: int[] = []
   for (let i = 0; i < sig.params.length; i += 1) {
     const written = i < own.length ? t.nodes[own[i]].kids[0] : -1
@@ -515,6 +552,7 @@ function instance(mut t: schema.Tree, mut b: schema.Table, site: int, generic: i
   const root = copy(t, t.nodes[generic].kids[0])
   ast.rename(t, root, text)
   t.nodes[root].ref = generic
+  b.asked.set(root, [site, from, generic])
   bindings.declare(t, b, key, root)
   t.roots.push(root)
   let given: Map<string, string> = new Map()

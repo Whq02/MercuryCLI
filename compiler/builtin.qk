@@ -84,6 +84,7 @@ const TYPEOF = "#typeof"
 const OBJECT_KEYS = "#Object.keys"
 const VALUES = "#values"
 const ENTRIES = "#entries"
+const PAIRED = "#paired"
 const AT = "#at"
 const REVERSE = "#reverse"
 const RANGE = "#range"
@@ -112,8 +113,10 @@ const INVOKE = "#invoke"
 const HEAP = "#heap"
 const FORMS = "#forms"
 
+const FILL = "#system.fill"
+
 function changes(target: string): bool {
-  return target == PUSH || target == POP || target == SET || target == DELETE || target == SORT || target == REVERSE
+  return target == FILL || target == PUSH || target == POP || target == SET || target == DELETE || target == SORT || target == REVERSE
 }
 
 function changing(name: string): bool {

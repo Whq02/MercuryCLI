@@ -1,4 +1,10 @@
 function walk(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  const mark = p.passing.length
+  step(t, b, p, id, mark)
+  if (ilist.open(p)) { holds.passed(p, mark) } else { holds.stay(p, mark) }
+}
+
+function step(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, mark: int) {
   if (t.lines.length > 0 && t.nodes[id].tag != tag.BLOCK) {
     dwarf.mark(t, p, t.nodes[id].tok)
   }
@@ -28,7 +34,12 @@ function walk(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
         emitwrite.vacate(t, b, p, t.nodes[id].kids[1], ast.home(t, id))
         return
       }
-      emitexpr.value(t, b, p, t.nodes[id].kids[1])
+      if (t.wordInputs.get(id) == scaledWords.BYTE) {
+        ilist.heap(p)
+        copies.apply(p, "+", layout.EMPTY_BYTES)
+      } else {
+        emitexpr.value(t, b, p, t.nodes[id].kids[1])
+      }
       if (closures.shared(t, id)) {
         closures.cell(t, p, id)
       } else if (emitbuiltin.borrowed(t, p, id) || lends.looks(t, b, p, id)) {
@@ -46,6 +57,7 @@ function walk(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       } else if (p.back >= 0) {
         emitexpr.value(t, b, p, t.nodes[id].kids[0])
         holds.keep(t, p, t.nodes[id].kids[0])
+        holds.passed(p, mark)
       } else if (p.gives >= 0) {
         rowviews.give(t, b, p, t.nodes[id].kids[0])
       } else {

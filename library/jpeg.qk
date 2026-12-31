@@ -2,7 +2,7 @@ type Image = { width: int, height: int, rgba: string }
 
 type BadImage = { reason: string }
 
-type Decoder = { data: string, at: int, bits: int, count: int, run: int, bad: string, width: int, height: int, progressive: bool, parts: int, ids: int[], across: int[], down: int[], tables: int[], starts: int[], widest: int, tallest: int, wide: int, tall: int, quant: int[], fast: int[], quick: int[], least: int[], last: int[], first: int[], values: int[], restart: int, before: int[], coefficients: int[], adobe: int, jfif: bool, rows: string[] }
+type Decoder = { data: string, at: int, bits: int, count: int, padding: int, run: int, bad: string, width: int, height: int, progressive: bool, parts: int, ids: int[], across: int[], down: int[], tables: int[], starts: int[], widest: int, tallest: int, wide: int, tall: int, quant: int[], fast: int[], quick: int[], least: int[], last: int[], first: int[], values: int[], restart: int, before: int[], coefficients: int[], adobe: int, jfif: bool, rows: string[] }
 
 type Block = { part: int, direct: int, rest: int, quant: int, to: int, step: int, stride: int }
 
@@ -23,11 +23,12 @@ function decode(data: string): Image fails BadImage {
   if (data.length < 4 || data.charCodeAt(0) != 255 || data.charCodeAt(1) != 216) {
     fail BadImage { reason: "not a JPEG" }
   }
-  let d: Decoder = { data, at: 2, bits: 0, count: 0, run: 0, bad: "", width: 0, height: 0, progressive: false, parts: 0, ids: [], across: [], down: [], tables: [], starts: [], widest: 1, tallest: 1, wide: 0, tall: 0, quant: repeat(0, 8 * 64 + 16), fast: repeat(0, 4096), quick: repeat(0, 4096), least: repeat(0, 136), last: repeat(-1, 136), first: repeat(0, 136), values: repeat(0, 2048), restart: 0, before: repeat(0, 4), coefficients: [], adobe: -1, jfif: false, rows: [] }
+  let d: Decoder = { data, at: 2, bits: 0, count: 0, padding: 0, run: 0, bad: "", width: 0, height: 0, progressive: false, parts: 0, ids: [], across: [], down: [], tables: [], starts: [], widest: 1, tallest: 1, wide: 0, tall: 0, quant: repeat(0, 8 * 64 + 16), fast: repeat(0, 4096), quick: repeat(0, 4096), least: repeat(0, 136), last: repeat(-1, 136), first: repeat(0, 136), values: repeat(0, 2048), restart: 0, before: repeat(0, 4), coefficients: [], adobe: -1, jfif: false, rows: [] }
   let ended = false
   while (!ended && d.bad == "") {
     const marker = next(d)
     if (marker < 0 || marker == 0xd9) {
+      if (marker < 0 && d.progressive) { d.bad = "it ends before its picture does" }
       ended = true
     } else if (marker == 0xc0 || marker == 0xc1 || marker == 0xc2) {
       frame(d, marker == 0xc2)
@@ -42,7 +43,8 @@ function decode(data: string): Image fails BadImage {
     } else if (marker >= 0xc3 && marker <= 0xcf && marker != 0xc8) {
       d.bad = "a kind of JPEG this reader does not know"
     } else if (marker < 0xd0 || marker > 0xd7) {
-      d.at += segment(d)
+      const size = segment(d)
+      d.at += size
     }
   }
   if (d.bad != "") {
@@ -122,11 +124,18 @@ function frame(mut d: Decoder, progressive: bool) {
   d.wide = (d.width + 8 * d.widest - 1) / (8 * d.widest)
   d.tall = (d.height + 8 * d.tallest - 1) / (8 * d.tallest)
   let total = 0
+  let blocks = 0
   for (let i = 0; i < parts; i += 1) {
     d.starts.push(total)
     total += d.wide * d.across[i] * d.tall * d.down[i] * 64
+    const columns = (d.width * d.across[i] + 8 * d.widest - 1) / (8 * d.widest)
+    const rows = (d.height * d.down[i] + 8 * d.tallest - 1) / (8 * d.tallest)
+    blocks += columns * rows
   }
-  d.coefficients = repeat(0, progressive ? total : 0)
+  if (blocks > 8 * (d.data.length - d.at)) {
+    d.bad = "it ends before its picture does"
+    return
+  }
   d.progressive = progressive
   d.parts = parts
 }
@@ -314,6 +323,7 @@ function scan(mut d: Decoder) {
         unit(d, c, bx, by, direct[0], rest[0], from, to, high, low)
         done += 1
       }
+      if (missing(d)) { return }
     }
     return
   }
@@ -332,12 +342,20 @@ function scan(mut d: Decoder) {
       }
       done += 1
     }
+    if (missing(d)) { return }
   }
+}
+
+function missing(mut d: Decoder): bool {
+  if (d.padding <= d.count) { return false }
+  d.bad = "it ends before its picture does"
+  return true
 }
 
 function resume(mut d: Decoder) {
   d.bits = 0
   d.count = 0
+  d.padding = 0
   d.run = 0
   for (let i = 0; i < 4; i += 1) {
     d.before[i] = 0
@@ -345,6 +363,7 @@ function resume(mut d: Decoder) {
 }
 
 function restarted(mut d: Decoder) {
+  if (missing(d)) { return }
   resume(d)
   let at = d.at
   while (at + 1 < d.data.length) {
@@ -478,7 +497,10 @@ function fill(mut d: Decoder) {
         d.at += 2
       } else {
         value = 0
+        d.padding += 8
       }
+    } else {
+      d.padding += 8
     }
     d.bits = d.bits << 8 | value
     d.count += 8
@@ -573,6 +595,7 @@ function draw(mut d: Decoder, blocks: Block[], stored: bool) {
       kept(d, blocks, window, work, turned, my)
     } else {
       left = units(d, blocks, window, work, turned, left)
+      if (d.bad != "" || missing(d)) { return }
     }
     const end = my + 1 == d.tall ? d.height : (my + 1) * d.tallest * 8 - 1
     for (let y = my == 0 ? 0 : my * d.tallest * 8 - 1; y < end; y += 1) {
@@ -640,7 +663,9 @@ function units(mut d: Decoder, blocks: Block[], mut window: int[], mut work: int
     if (d.restart > 0) {
       if (left == 0) {
         d.at = at
+        d.count = count
         restarted(d)
+        if (d.bad != "") { return left }
         at = d.at
         bits = 0
         count = 0
@@ -660,6 +685,7 @@ function units(mut d: Decoder, blocks: Block[], mut window: int[], mut work: int
             at += 2
           } else {
             value = 0
+            d.padding += 8
           }
           bits = bits << 8 | value
           count += 8
@@ -939,6 +965,13 @@ function encode(width: int, height: int, rgba: string, quality: int): string {
       for (let i = 0; i < 64; i += 1) {
         blue[i] = (whole ? blue[i] : (blue[i] + 1 + (i & 1)) >> 2) - 128
         red[i] = (whole ? red[i] : (red[i] + 1 + (i & 1)) >> 2) - 128
+      }
+      if (!whole && my + 16 > height) {
+        const filled = ((height - my + 1) >> 1) * 8
+        for (let i = filled; i < 64; i += 1) {
+          blue[i] = blue[i - 8]
+          red[i] = red[i - 8]
+        }
       }
       before[1] = write(w, blue, quant, 64, codes, sizes, 512, before[1])
       before[2] = write(w, red, quant, 64, codes, sizes, 512, before[2])

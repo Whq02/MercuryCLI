@@ -885,7 +885,7 @@ function writePlan(t: schema.Tree, b: schema.Table, ty: string): string {
   if (kinds != "") { return "v" + kinds }
   const element = syntax.element(list)
   const arm = recordArm(t, b, syntax.base(element))
-  if (arm < 0) { return "" }
+  if (arm < 0 || maybeNull(t, b, syntax.base(element))) { return "" }
   const fields = t.nodes[arm].kids
   let plan = ""
   let count = 0
@@ -917,6 +917,9 @@ function writePlan(t: schema.Tree, b: schema.Table, ty: string): string {
 function render(t: schema.Tree, b: schema.Table, mut m: Make, ty: string, name: string): bool {
   const shape = syntax.form(ty)
   let lines = ["function " + name + "(x: " + spot(m, ty) + ", mut out: string) {"]
+  if (maybeNull(t, b, ty)) {
+    lines.push("if (x == null) {\nout += \"null\"\nreturn\n}")
+  }
   if (shape == syntax.OPTIONAL) {
     lines.push("if (x == null) {\nout += \"null\"\nreturn\n}")
     lines.push(renderValue(t, b, m, syntax.base(ty), "x"))
@@ -936,16 +939,13 @@ function render(t: schema.Tree, b: schema.Table, mut m: Make, ty: string, name: 
   } else if (ty == syntax.FLOAT) {
     lines.push("out += x - x == 0 ? String(x) : \"null\"")
   } else if (wholes(t, b, ty).length > 0) {
-    const arms = wholes(t, b, ty)
-    let seen: string[] = []
-    for (let i = 0; i < arms.length; i += 1) {
-      const test = told(b, arms[i])
-      if (seen.indexOf(test) >= 0) {
-        return false
-      }
-      seen.push(test)
-      const emit = renderValue(t, b, m, arms[i], "x")
-      lines.push(i == arms.length - 1 ? emit : "if (" + test + ") {\n" + emit + "\nreturn\n}")
+    const known = t.typeIds.get(ty)
+    const choices = tagged.union(t, b, known == null ? typekey.NONE : known)
+    if (choices.arms.length == 0) {
+      return false
+    }
+    for (const arm of choices.arms) {
+      lines.push("if (x." + choices.field + " == " + literal(arm.label) + ") {\n" + renderValue(t, b, m, t.types[arm.ty], "x") + "\nreturn\n}")
     }
   } else {
     const arms = cases(t, b, ty)
@@ -1029,16 +1029,15 @@ function out(t: schema.Tree, b: schema.Table, mut m: Make, ty: string, name: str
   } else if (ty == syntax.FLOAT) {
     inner = "return x - x == 0 ? { kind: \"decimal\", literal: String(x) } : null"
   } else if (wholes(t, b, ty).length > 0) {
-    const arms = wholes(t, b, ty)
-    let seen: string[] = []
-    for (let i = 0; i < arms.length; i += 1) {
-      const test = told(b, arms[i])
-      if (seen.indexOf(test) >= 0) {
-        return false
-      }
-      seen.push(test)
-      inner = inner + (i == arms.length - 1 ? "return " + take(t, b, m, arms[i], "x") : "if (" + test + ") {\nreturn " + take(t, b, m, arms[i], "x") + "\n}\n")
+    const known = t.typeIds.get(ty)
+    const choices = tagged.union(t, b, known == null ? typekey.NONE : known)
+    if (choices.arms.length == 0) {
+      return false
     }
+    for (const arm of choices.arms) {
+      inner = inner + "if (x." + choices.field + " == " + literal(arm.label) + ") {\nreturn " + take(t, b, m, t.types[arm.ty], "x") + "\n}\n"
+    }
+    inner = inner + "return null"
   } else {
     const arms = cases(t, b, ty)
     if (arms.length == 0) {
@@ -1061,8 +1060,14 @@ function out(t: schema.Tree, b: schema.Table, mut m: Make, ty: string, name: str
       inner = inner + (arm == arms[arms.length - 1] ? sets.join("\n") : "if (x." + field + " == " + literal(tagged.label(t, arm, field)) + ") {\n" + sets.join("\n") + "\n}\n")
     }
   }
-  m.lines.push("function " + name + "(x: " + spot(m, ty) + "): Value {\n" + inner + "\n}")
+  const absent = maybeNull(t, b, ty) ? "if (x == null) {\nreturn null\n}\n" : ""
+  m.lines.push("function " + name + "(x: " + spot(m, ty) + "): Value {\n" + absent + inner + "\n}")
   return true
+}
+
+function maybeNull(t: schema.Tree, b: schema.Table, ty: string): bool {
+  const decl = bindings.found(b, ty)
+  return decl >= 0 && t.nodes[decl].tag == tag.TYPE_DECL && ast.typeDeclNullable(t, decl)
 }
 
 function blamed(t: schema.Tree, b: schema.Table, ty: string, path: string, depth: int): string {
@@ -1084,6 +1089,12 @@ function blamed(t: schema.Tree, b: schema.Table, ty: string, path: string, depth
     const made = bindings.found(b, ty)
     const pair = made >= 0 && t.nodes[made].tag == tag.TYPE_DECL && ast.typeDeclArms(t, made).length == 1 && t.nodes[ast.typeDeclArms(t, made)[0]].kids.length == 2 && t.nodes[t.nodes[ast.typeDeclArms(t, made)[0]].kids[0]].text == "0"
     return `${path == "" ? "this value" : path.slice(1, path.length)}, ${pair ? "a pair" : shape == syntax.FUNCTION ? "a function" : shape == syntax.MAP ? "a map whose keys are not strings" : "which is no record"}`
+  }
+  for (const each of wholes(t, b, ty)) {
+    const why = blamed(t, b, each, path, depth + 1)
+    if (why != "") {
+      return why
+    }
   }
   for (const arm of arms) {
     for (const each of t.nodes[arm].kids) {

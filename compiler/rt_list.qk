@@ -216,10 +216,31 @@ function scaledStart(dst: list, d: int, src: list, s: int, count: int): slot {
   if (d < 0 || d > size || count > size - d || s < 0 || s > length || count > length - s) { return 0 }
   const a = load(dst + layout.DATA)
   const b = load(src + layout.DATA)
-  if (a <= 0 || b <= 0 || size > (0x7fffffffffffffff - a) >> 3 || length > (0x7fffffffffffffff - b) >> 3) { return 0 }
+  const shift = load32(src + layout.SHAPE) == layout.BYTES_SHAPE ? 0 : 3
+  if (a <= 0 || b <= 0 || size > (0x7fffffffffffffff - a) >> 3 || length > (0x7fffffffffffffff - b) >> shift) { return 0 }
   const out = a + d * 8
-  const from = b + s * 8
-  if ((out < from ? from - out : out - from) < count * 8) { return 0 }
+  const from = b + (s << shift)
+  if (out < from ? from - out < count * 8 : out - from < (count << shift)) { return 0 }
+  return out
+}
+
+function scaledRuns(dst: list, d: int, src: block, s: int, weights: block, w: int, step: int, width: int, count: int): slot {
+  if (count < 2 || count > 0xffffffff / (255 * 255) || width < 8 || step < 0) { return 0 }
+  if (load32(dst + layout.SHARED) != 0 || rt_arena.borrowed(heap(), dst)) { return 0 }
+  const size = load(dst + layout.LENGTH)
+  const length = load(src + layout.LENGTH)
+  const scales = load(weights + layout.LENGTH)
+  if (d < 0 || d > size || width > size - d || w < 0 || w > scales || count > scales - w) { return 0 }
+  if (s < 0 || s > length || width > length - s || step > (length - s - width) / (count - 1)) { return 0 }
+  const a = load(dst + layout.DATA)
+  const b = load32(src + layout.SHAPE) == layout.BYTES_SHAPE ? load(src + layout.DATA) : src + layout.TEXT
+  const c = load32(weights + layout.SHAPE) == layout.BYTES_SHAPE ? load(weights + layout.DATA) : weights + layout.TEXT
+  if (a <= 0 || b <= 0 || c <= 0 || size > (0x7fffffffffffffff - a) >> 3 || length > 0x7fffffffffffffff - b || scales > 0x7fffffffffffffff - c) { return 0 }
+  const out = a + d * 8
+  const from = b + s
+  const gain = c + w
+  if (out < from ? from - out < width * 8 : out - from < (count - 1) * step + width) { return 0 }
+  if (out < gain ? gain - out < width * 8 : out - gain < count) { return 0 }
   return out
 }
 
@@ -227,6 +248,26 @@ function withdraw(map: map, key: int, value: block, h: block): int {
   const entry = alone(map, key, value, h)
   if (entry != 0) store(load(map + layout.VALUES) + entry * 8 - 8, 0)
   return 0
+}
+
+function unplaced(items: list, index: int, value: block, h: block): int {
+  if (only(items, value, h) && index >= 0 && index < load(items + layout.LENGTH)) { taken(load(items + layout.DATA) + index * 8, value) }
+  return 0
+}
+
+function emptied(owner: record, offset: int, value: block, h: block): int {
+  if (only(owner, value, h)) { taken(owner + layout.FIELDS + offset * 8, value) }
+  return 0
+}
+
+function only(holder: block, value: block, h: block): bool {
+  return value != 0 && load32(value + layout.SHARED) == 1 && load32(holder + layout.SHARED) == 0 && (load(h + rt_arena.TEAM) <= 0 || !rt_arena.borrowed(h, holder) && !rt_arena.borrowed(h, value))
+}
+
+function taken(at: block, value: block) {
+  if (load(at) != value) return
+  store32(value + layout.SHARED, 0)
+  store(at, 0)
 }
 
 function alone(map: map, key: int, value: block, h: block): int {

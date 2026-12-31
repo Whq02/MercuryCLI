@@ -51,7 +51,8 @@ function untyped(t: schema.Tree, type: int, value: int): bool {
     case tag.TERNARY:
       return untyped(t, -1, kids[1]) || untyped(t, -1, kids[2])
     case tag.CALL:
-      return t.nodes[kids[kids.length - 1]].tag == tag.ARROW && untyped(t, -1, kids[kids.length - 1])
+      const last = kids[kids.length - 1]
+      return last >= 0 && t.nodes[last].tag == tag.ARROW && untyped(t, -1, last)
     case tag.ARROW:
       return kids.length < 3 && untyped(t, -1, kids[1])
     case tag.BLOCK:

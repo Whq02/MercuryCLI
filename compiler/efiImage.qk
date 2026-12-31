@@ -1,0 +1,263 @@
+const NT = 64
+const OPTIONAL = 240
+const EFI_APPLICATION = 10
+const STACK = 0x40000
+const LEAST_STACK = 0x20000
+const ROOT_BYTES = 4 * pe.PAGE
+const OFFERED = ["rt_arena", "rt_atonce", "rt_bytes", "rt_census.digits", "rt_constants", "rt_epoch", "rt_fail", "rt_fault", "rt_flags", "rt_hash", "rt_heap", "rt_inflate", "rt_job.faultRecord", "rt_jsonread", "rt_jsonwrite", "rt_list", "rt_lookup", "rt_map", "rt_native", "rt_num", "rt_os", "rt_ospath", "rt_own", "rt_pixels", "rt_ranks", "rt_real", "rt_record", "rt_rows", "rt_search", "rt_segment.tick", "rt_sequence", "rt_share", "rt_stream", "rt_strings", "rt_text", "rt_utf8"]
+const LENT = [
+  "rt_allcores.halt rt_native.zero",
+  "rt_door.call rt_os.console",
+  "rt_door.here rt_os.console",
+  "rt_epoch.strayed rt_os.outside",
+  "rt_fault.dropped rt_os.dropped",
+  "rt_fault.elsewhere rt_os.outside",
+  "rt_fault.exhaust rt_fail.deplete",
+  "rt_fault.handler rt_native.zero",
+  "rt_fault.rooted rt_native.zero",
+  "rt_fault.skipped rt_os.skipped",
+  "rt_job.leaving rt_native.zero",
+  "rt_job.lowered rt_os.lowered",
+  "rt_job.opened rt_native.zero",
+  "rt_lookup.jobbed rt_native.unjobbed",
+  "rt_screen.bare rt_native.zero",
+  "rt_screen.cooked rt_native.zero",
+  "rt_screen.taken rt_native.zero",
+  "rt_segment.exit rt_os.leave",
+  "rt_segment.gone rt_os.made",
+  "rt_segment.made rt_os.made",
+  "rt_segment.spanClosed rt_os.spanClosed",
+  "rt_segment.spanOpened rt_os.spanOpened"
+]
+const CONSOLE = ["screen.print", "screen.error", "screen.write", "screen.writeError"]
+const TEAMED = ["system.expandQ8", "system.gemm", "system.gemm64", "system.gemmQ8", "system.gemvBatch", "system.gemvQ5"]
+const MISSING = -2
+const HELD = -1
+
+function section(mut out: int[], index: int, name: string, size: int, rva: int, raw: int, offset: int, flags: int) {
+  const head = NT + 24 + OPTIONAL + 40 * index
+  pe.text(out, head, name)
+  pe.put(out, head + 8, 4, size)
+  pe.put(out, head + 12, 4, rva)
+  pe.put(out, head + 16, 4, raw)
+  pe.put(out, head + 20, 4, offset)
+  pe.put(out, head + 36, 4, flags)
+}
+
+function write(mut a: schema.Code, target: schema.Target): schema.Image {
+  const size = a.size - pe.FILE
+  const raw = bytebuf.align(size, pe.FILE)
+  const state = pe.PAGE + bytebuf.align(size, pe.PAGE)
+  const reloc = state + ROOT_BYTES
+  callbackAbi.bind(a, target, state - pe.PAGE + pe.FILE)
+  while (a.size < pe.FILE + raw) { bytebuf.byte(a, 0) }
+  pe.quad(a, pe.PAGE)
+  pe.quad(a, 12)
+  pe.quad(a, 0)
+  while (a.size % pe.FILE != 0) { bytebuf.byte(a, 0) }
+  let out: int[] = []
+  pe.text(out, 0, "MZ")
+  pe.put(out, 60, 4, NT)
+  pe.text(out, NT, "PE")
+  pe.put(out, NT + 4, 2, 0x8664)
+  pe.put(out, NT + 6, 2, 3)
+  pe.put(out, NT + 20, 2, OPTIONAL)
+  pe.put(out, NT + 22, 2, 0x22)
+  const opt = NT + 24
+  pe.put(out, opt, 2, 0x20b)
+  pe.put(out, opt + 4, 4, raw)
+  pe.put(out, opt + 8, 4, pe.FILE)
+  pe.put(out, opt + 12, 4, ROOT_BYTES)
+  pe.put(out, opt + 16, 4, target.start)
+  pe.put(out, opt + 20, 4, pe.PAGE)
+  pe.put(out, opt + 32, 4, pe.PAGE)
+  pe.put(out, opt + 36, 4, pe.FILE)
+  pe.put(out, opt + 56, 4, reloc + pe.PAGE)
+  pe.put(out, opt + 60, 4, pe.FILE)
+  pe.put(out, opt + 68, 2, EFI_APPLICATION)
+  pe.put(out, opt + 70, 2, 0x140)
+  pe.put(out, opt + 108, 4, 16)
+  pe.put(out, opt + 112 + 5 * 8, 4, reloc)
+  pe.put(out, opt + 116 + 5 * 8, 4, 12)
+  section(out, 0, ".text", size, pe.PAGE, raw, pe.FILE, 0x60000020)
+  section(out, 1, ".bss", ROOT_BYTES, state, 0, 0, 0xc0000080)
+  section(out, 2, ".reloc", 12, reloc, pe.FILE, pe.FILE + raw, 0x42000040)
+  const error = bytebuf.front(a, out, pe.FILE)
+  return { words: a.words, size: a.size, error: error }
+}
+
+function zeroRoot(mut a: schema.Code) {
+  x64.pair(a, 0x189, x64.RCX, 8)
+  x64.constant(a, x64.RAX, 0)
+  x64.pair(a, 0x189, x64.HEAP, 7)
+  x64.constant(a, x64.RCX, ROOT_BYTES / 8)
+  x64.out(a, 0x1ab48f3fc)
+  x64.pair(a, 0x189, 8, x64.RCX)
+}
+
+function enter(mut a: schema.Code, target: schema.Target) {
+  x64.rel(a, 0x13d8d4c, assembly.named(a, callbackAbi.ROOT))
+  zeroRoot(a)
+  x64.move(a, 0x189, x64.RCX, x64.HEAP, layout.FIRMWARE)
+  x64.move(a, 0x189, x64.RDX, x64.HEAP, layout.FIRMWARE + 8)
+  size(a, target)
+  x64call.direct(a, "rt_os.stack")
+  x64.out(a, 0x1c48948)
+  x64call.direct(a, "rt_heap.begin")
+  x64.out(a, 0x1c78949)
+  x64.move(a, 0x189, x64.RSP, x64.HEAP, layout.FLOOR)
+  x64.out(a, 0x15741)
+  size(a, target)
+  x64call.direct(a, "rt_os.begin")
+  x64call.direct(a, "main.main")
+  x64.out(a, 0x150)
+  x64call.direct(a, "rt_segment.exit")
+  x64.out(a, 0x10b0f)
+}
+
+function size(mut a: schema.Code, target: schema.Target) {
+  x64.constant(a, x64.RAX, target.stack)
+  x64.out(a, 0x150)
+}
+
+function barred(t: schema.Tree, unit: int, id: int): bool {
+  if (!constants.callable(t, id)) { return false }
+  const fn = t.nodes[id].tag == tag.GENERIC ? t.nodes[id].kids[0] : id
+  return t.files[unit].name == "shell" || needs.uses(t, fn).indexOf("files") >= 0
+}
+
+function offered(t: schema.Tree, unit: int, id: int): bool {
+  const module = t.files[unit].name
+  if (!module.startsWith("rt_")) { return !barred(t, unit, id) }
+  return !constants.callable(t, id) || OFFERED.indexOf(module) >= 0 || OFFERED.indexOf(syntax.named(module, t.nodes[id].text)) >= 0
+}
+
+function named(t: schema.Tree, known: Map<string, int>, roots: int[], module: string, from: int, to: int): int[] {
+  let found: int[] = []
+  for (let id = from; id < to; id += 1) {
+    const kind = t.nodes[id].tag
+    const on = kind == tag.MEMBER || kind == tag.CALL ? t.nodes[id].kids[0] : id
+    if (t.nodes[on].tag != tag.NAME) { continue }
+    if (kind == tag.MEMBER) {
+      if (!t.nodes[on].text.startsWith("rt_")) { continue }
+      const at = known.get(syntax.named(t.nodes[on].text, t.nodes[id].text))
+      found.push(at == null ? MISSING : at)
+    } else {
+      const at = known.get(syntax.named(module, t.nodes[on].text))
+      if (at != null && at >= 0 && (kind == tag.CALL || t.nodes[roots[at]].tag == tag.GLOBAL)) { found.push(at) }
+    }
+  }
+  return found
+}
+
+function standing(t: schema.Tree, roots: int[], ends: int[], marks: int[]): bool[] {
+  let known: Map<string, int> = new Map()
+  let owners: int[] = []
+  for (let unit = 0; unit < ends.length; unit += 1) {
+    while (owners.length < ends[unit]) {
+      known.set(syntax.named(t.files[unit].name, t.nodes[roots[owners.length]].text), owners.length)
+      owners.push(unit)
+    }
+  }
+  for (const line of LENT) { known.set(line.slice(0, line.indexOf(" ")), HELD) }
+  let kept: bool[] = []
+  let needed: int[][] = []
+  for (let k = 0; k < roots.length; k += 1) {
+    const module = t.files[owners[k]].name
+    const type = t.nodes[roots[k]].tag == tag.TYPE_DECL
+    const uses = type ? [] : named(t, known, roots, module, k == 0 ? 0 : marks[k - 1], marks[k])
+    needed.push(uses)
+    kept.push(type || known.get(syntax.named(module, t.nodes[roots[k]].text)) == k && offered(t, owners[k], roots[k]) && uses.indexOf(MISSING) < 0)
+  }
+  let moving = true
+  while (moving) {
+    moving = false
+    for (let k = 0; k < roots.length; k += 1) {
+      for (const at of needed[k]) {
+        if (kept[k] && at >= 0 && !kept[at]) {
+          kept[k] = false
+          moving = true
+        }
+      }
+    }
+  }
+  return kept
+}
+
+function lend(mut b: schema.Table): string {
+  for (const line of LENT) {
+    const words = line.split(" ")
+    const by = bindings.found(b, words[1])
+    if (by < 0) { return `compiler/efiImage.qk: ${words[1]} cannot stand in for ${words[0]}: it calls something that EFI has not` }
+    b.symbols.set(words[0], by)
+  }
+  return ""
+}
+
+function listed(mut t: schema.Tree, module: string, mut names: string[]) {
+  for (const line of LENT) {
+    const words = line.split(" ")
+    if (!line.startsWith(module + ".")) { continue }
+    const home = words[1].slice(0, words[1].indexOf("."))
+    if (home != module) { shelf.list(t, home) }
+    const at = t.index.offsets.get(words[1])
+    if (at == null) { continue }
+    t.index.offsets.set(words[0], at)
+    names.push(words[0])
+  }
+}
+
+function install(mut t: schema.Tree) {
+  for (const line of [
+    "0 system.framebuffer(int, int): int call rt_os.framebuffer",
+    "0 system.frameStride(): int call rt_os.frameStride",
+    "0 clock.sleep(int): void call rt_os.sleep",
+    "0 efi.image(): int call rt_os.image",
+    "0 efi.table(): int call rt_os.table",
+    "0 memory.used(): int call rt_os.used",
+    "0 memory.peak(): int call rt_os.peak"
+  ]) {
+    const row = layout.read(line)
+    t.doors.names.set(row.name, row)
+    t.doors.names.set("#" + row.name, row)
+  }
+}
+
+function lacks(row: layout.Door): bool {
+  return row.operation != 0 && CONSOLE.indexOf(row.name) < 0 || TEAMED.indexOf(row.name) >= 0
+}
+
+function missed(mut p: schema.Piece, name: string) {
+  ilist.call(p, "#" + name, 0)
+  ilist.drop(p)
+}
+
+function library(t: schema.Tree, mut p: schema.Piece, id: int) {
+  const home = t.files[syntax.unit(t, t.nodes[t.nodes[id].ref].tok)]
+  if (home.supplied || !t.files[syntax.unit(t, t.nodes[id].tok)].supplied) { return }
+  const name = t.nodes[t.nodes[id].kids[0]].text
+  if (home.name == "shell") { missed(p, `shell.${name}`) }
+  if (home.name == "spelt" && methods.SPELT.indexOf(name) >= 0) { missed(p, `files.${name}`) }
+}
+
+function unavailable(t: schema.Tree, b: schema.Table, linked: schema.Piece[], name: string): string {
+  let at = b.mains.length == 0 ? t.target.name : diag.where(t, t.nodes[b.mains[0]].tok)
+  for (const p of linked) {
+    for (let i = 0; i < p.ops.length; i += 1) {
+      const op = p.ops[i]
+      if (((op & 127) == opcode.CALL || (op & 127) == opcode.FUNC) && ilist.text(p, op) == name) {
+        const place = stackUse.place(p, i)
+        if (place != p.name) { at = place }
+        break
+      }
+    }
+  }
+  let door = name.startsWith("#") ? name.slice(1, name.length) : ""
+  for (const key of t.doors.names.keys()) {
+    if (t.doors.names[key].call == name) { door = t.doors.names[key].name }
+  }
+  if (door == "spawn" || door == "await") { return `${at}:1: use a direct call instead of ${door}: EFI has no job scheduler` }
+  if (TEAMED.indexOf(door) >= 0) { return `${at}:1: use a loop instead of ${door}: EFI runs a program on one core` }
+  if (door.startsWith("screen.")) { return `${at}:1: EFI has no ${door}: use screen.print or screen.write for console output` }
+  return `${at}:1: EFI has no ${door == "" ? name : door}: call the firmware with system.call and efi.table()`
+}

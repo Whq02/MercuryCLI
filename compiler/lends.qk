@@ -21,7 +21,9 @@ function looks(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int): b
     return false
   }
   const kind = t.nodes[root].tag
-  if (kind != tag.GLOBAL && kind != tag.MEMORY && kind != tag.MUT_PARAM) {
+  if (kind == tag.GLOBAL) {
+    if (t.nodes[value].ref == root) { holds.taken(p) }
+  } else if (kind != tag.MEMORY && kind != tag.MUT_PARAM) {
     p.lends.push(ast.home(t, id))
     p.lends.push(ast.home(t, root))
   }
@@ -51,19 +53,8 @@ function outlives(t: schema.Tree, b: schema.Table, items: int[], from: int, root
   return true
 }
 
-function restored(t: schema.Tree, id: int): int {
-  const node = t.nodes[id]
-  if (node.tag == tag.CALL_STMT) {
-    const call = node.kids[0]
-    const put = t.nodes[call].tag == tag.CALL && t.nodes[call].target == builtin.SET && accumulate.restores(t, emitbuiltin.receiver(t, call), t.nodes[call].kids[2])
-    return put ? t.nodes[t.nodes[call].kids[2]].ref : -1
-  }
-  const put = node.tag == tag.ASSIGN && node.text == "=" && emitwrite.keyed(t, node.kids[0]) && accumulate.restores(t, t.nodes[node.kids[0]].kids[0], node.kids[1])
-  return put ? t.nodes[node.kids[1]].ref : -1
-}
-
 function withdrawn(t: schema.Tree, b: schema.Table, items: int[], from: int, at: int, self: int): bool {
-  const name = restored(t, items[at])
+  const name = accumulate.returned(t, b, items[at], at).name
   if (name < 0) { return false }
   let first = from
   while (first < at && !changes(t, b, items[first], name, name)) { first += 1 }

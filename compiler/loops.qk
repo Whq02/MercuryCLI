@@ -187,7 +187,7 @@ function firstWrite(mut g: graph.Graph, h: int, p: int, by: int[]): bool {
   for (const id of by) {
     const op = g.op[id]
     if (op == graph.PUSH || op == graph.STORE && known.inside(g.f[id] >> graph.CLASS) || simplify.outside(g, id) || known.resizes(g, id) || known.widens(g, id)) { continue }
-    if (simplify.kept(g, id)) {
+    if (simplify.kept(g, id) || simplify.copied(g, id)) {
       kept.push(id)
       continue
     }

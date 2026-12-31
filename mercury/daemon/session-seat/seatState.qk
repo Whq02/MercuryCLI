@@ -93,7 +93,12 @@ door function rowApplied(short: string, row: json.Value, now: int): seatRows.Aft
   if (!seats.has(short)) {
     seats.set(short, freshSeat(short, 0))
   }
-  return seatRows.applied(seats[short], row, now)
+  let seat = seats[short]
+  try {
+    return seatRows.applied(seat, row, now)
+  } finally {
+    seats.set(short, seat)
+  }
 }
 
 door function seatRespawned(short: string, sessionId: string | null, now: int) uses files, shell, clock, random, screen {

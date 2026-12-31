@@ -1,0 +1,150 @@
+const ADD = "rt_vector.addWords"
+const SUBTRACT = "rt_vector.subtractWords"
+const ADD_BYTES = "rt_vector.addOctets"
+const SUBTRACT_BYTES = "rt_vector.subtractOctets"
+const BYTE = 1
+const WORD = 4
+const READ = 8
+
+function name(bytes: bool, subtract: bool): string {
+  return bytes ? subtract ? SUBTRACT_BYTES : ADD_BYTES : subtract ? SUBTRACT : ADD
+}
+
+function kernel(name: string): bool {
+  return name == ADD || name == SUBTRACT || name == ADD_BYTES || name == SUBTRACT_BYTES
+}
+
+function literal(t: schema.Tree, id: int): int {
+  const n = t.nodes[id]
+  if (n.tag != tag.INTEGER || n.ty != typekey.INT || (n.m & 15) != 0) { return -1 }
+  const value = emitexpr.integer(n.text)
+  return value < 0 || value > 0xffffffff ? -1 : value <= 255 ? BYTE : WORD
+}
+
+function width(t: schema.Tree, id: int): int {
+  const n = t.nodes[id]
+  if (n.ty != typekey.INT || (n.m & 15) != 0) { return -1 }
+  if (n.tag == tag.CALL && n.target == builtin.CODE) { return BYTE }
+  if (n.tag == tag.BINARY && n.text == "&") {
+    const left = literal(t, n.kids[0])
+    return left < 0 ? literal(t, n.kids[1]) : left
+  }
+  return literal(t, id)
+}
+
+function use(t: schema.Tree, id: int, at: int, above: int): int {
+  if (at < 0 || above < 0 || !bulk.plain(t, id)) { return -1 }
+  const n = t.nodes[at]
+  const parent = t.nodes[above]
+  if (n.tag == tag.INDEX && n.kids[0] == id && n.ref < 0 && n.target == "" && (n.m & 15) == 0 && parent.tag == tag.BINARY && parent.text == "*" && parent.ty == typekey.INT) { return READ }
+  if (n.tag != tag.MEMBER || n.kids[0] != id || parent.tag != tag.CALL || parent.kids[0] != at) { return -1 }
+  const item = bulk.argument(parent, builtin.PUSH)
+  return item < 0 ? -1 : width(t, item)
+}
+
+function usesOf(t: schema.Tree, mut inputs: Map<int, int>, id: int, at: int, above: int) {
+  if (id < 0) { return }
+  const n = t.nodes[id]
+  if (n.tag == tag.NAME && n.ref >= 0) {
+    const seen = inputs.get(n.ref)
+    if (seen != null) {
+      const kind = use(t, id, at, above)
+      if (kind < 0) { inputs.delete(n.ref) } else { inputs.set(n.ref, seen | kind) }
+    }
+    return
+  }
+  for (const kid of n.kids) { usesOf(t, inputs, kid, id, at) }
+}
+
+function choose(mut t: schema.Tree) {
+  if (t.reviewing || t.target.debug) { return }
+  let inputs: Map<int, int> = new Map()
+  for (let i = 0; i < t.nodes.length; i += 1) {
+    const n = t.nodes[i]
+    if (n.tag != tag.LET_DECL || n.ty != t.lists[typekey.INT] || n.kids.length != 2 || n.kids[1] < 0 || closures.shared(t, i) || t.caught.has(i)) { continue }
+    const initial = t.nodes[n.kids[1]]
+    if (initial.tag == tag.LIST_LIT && initial.ty == n.ty && initial.kids.length == 0 && (initial.m & 15) == 0) { inputs.set(i, 0) }
+  }
+  if (inputs.size == 0) { return }
+  for (const root of t.roots) { usesOf(t, inputs, root, -1, -1) }
+  for (const id of inputs.keys()) {
+    const used = inputs.get(id)
+    if (used == null || (used & READ) == 0 || used == READ) { continue }
+    t.wordInputs.set(id, (used & WORD) != 0 ? WORD : BYTE)
+  }
+}
+
+function packed(t: schema.Tree, id: int): bool {
+  return t.nodes[id].tag == tag.NAME && t.wordInputs.get(t.nodes[id].ref) == BYTE
+}
+
+function arm(mut a: schema.Code, name: string) {
+  const bytes = name == ADD_BYTES || name == SUBTRACT_BYTES
+  const subtract = name == SUBTRACT || name == SUBTRACT_BYTES
+  const top = assembly.fresh(a, 1)
+  const action = subtract ? 0x2ea0a000 : 0x2ea08000
+  armLanes.two(a, 0x4e040c00, 0, 2)
+  assembly.place(a, top)
+  if (bytes) {
+    arm64.word(a, 0xfd400025)
+    armLanes.two(a, 0x2f08a400, 5, 5)
+  }
+  for (let i = 0; i < spanGate.WIDTH; i += 4) {
+    const offset = i << 14
+    if (bytes) {
+      armLanes.two(a, i == 0 ? 0x2f10a400 : 0x6f10a400, 1, 5)
+    } else {
+      arm64.word(a, 0xad400000 | offset | 2 << 10 | 1 << 5 | 1)
+      armLanes.three(a, 0x4e801800, 1, 1, 2)
+    }
+    arm64.word(a, 0xad400000 | offset | 4 << 10 | 3)
+    armLanes.three(a, action, 3, 1, 0)
+    armLanes.three(a, action | 0x40000000, 4, 1, 0)
+    arm64.word(a, 0xad000000 | offset | 4 << 10 | 3)
+  }
+  armCode.added(a, 0, 0, spanGate.WIDTH * 8)
+  armCode.added(a, 1, 1, bytes ? spanGate.WIDTH : spanGate.WIDTH * 8)
+  armCode.added(a, 3, 3, -1)
+  arm64.fixup(a, assembly.BRANCH19, top, 0xb5000003)
+  for (const step of [0xd2800000, 0xd2800001, 0xd65f03c0]) { arm64.word(a, step) }
+}
+
+function intel(mut a: schema.Code, name: string) {
+  const bytes = name == ADD_BYTES || name == SUBTRACT_BYTES
+  const subtract = name == SUBTRACT || name == SUBTRACT_BYTES
+  const top = assembly.fresh(a, 1)
+  x64.move(a, 0x18b, x64.RAX, x64.RSP, 32)
+  x64.move(a, 0x18b, x64.RDX, x64.RSP, 24)
+  x64.out(a, 0x16e0f66)
+  x64.memory(a, 0, x64.RSP, 16)
+  lanes.single(a, false, lanes.SHUFFLE, 0, 0)
+  a.stage.push(0)
+  x64.move(a, 0x18b, x64.RCX, x64.RSP, 8)
+  if (bytes) { lanes.single(a, false, lanes.EXCLUSIVE, 5, 5) }
+  assembly.place(a, top)
+  if (bytes) {
+    lanes.memory(a, false, 0x217e, 3, x64.RDX, -1, 0, 0)
+    lanes.single(a, false, 0x1160, 3, 5)
+    lanes.copy(a, false, 4, 3)
+    lanes.single(a, false, 0x1161, 3, 5)
+    lanes.single(a, false, 0x1169, 4, 5)
+  }
+  for (let i = 0; i < spanGate.WIDTH; i += 2) {
+    if (bytes) {
+      lanes.single(a, false, lanes.SHUFFLE, 1, i < 4 ? 3 : 4)
+      a.stage.push(i % 4 == 0 ? 0x50 : 0xfa)
+    } else {
+      lanes.memory(a, false, lanes.MOVE, 1, x64.RDX, -1, 0, i * 8)
+    }
+    lanes.memory(a, false, lanes.MOVE, 2, x64.RAX, -1, 0, i * 8)
+    lanes.single(a, false, 0x11f4, 1, 0)
+    lanes.single(a, false, subtract ? lanes.MINUS : lanes.PLUS, 2, 1)
+    lanes.memory(a, false, lanes.KEEP, 2, x64.RAX, -1, 0, i * 8)
+  }
+  x64.move(a, 0x18d, x64.RAX, x64.RAX, spanGate.WIDTH * 8)
+  x64.move(a, 0x18d, x64.RDX, x64.RDX, bytes ? spanGate.WIDTH : spanGate.WIDTH * 8)
+  x64.out(a, 0x1c9ff48)
+  x64.rel(a, 0x1850f, top)
+  x64.out(a, 0x1d231c031)
+  x64.out(a, 0x10020c2)
+}

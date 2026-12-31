@@ -147,6 +147,7 @@ function convert(mut t: schema.Tree, id: int, how: int) {
 }
 
 function concurrent(mut t: schema.Tree, tok: int) {
+  if (t.target.system == "efi") { return }
   t.spawning = true
   if (t.reviewing && t.starts.length > 0) { t.jobUnits.set(syntax.unit(t, tok), true) }
 }

@@ -335,6 +335,8 @@ function reader(t: schema.Tree, b: schema.Table, decl: int, count: int): schema.
   let p = lower.piece(READ + String(at), 0, 0)
   let runs = [decl]
   p.early = comparisons.quiet(t, b, new Map(), runs, true)
+  const initial = t.nodes[decl].kids[1]
+  p.literalTable = p.early == true && t.nodes[initial].tag == tag.LIST_LIT && !computed(t, initial)
   let raised: int[] = []
   failing(t, b, t.nodes[decl].kids[1], raised)
   if (raised.length > 0) {

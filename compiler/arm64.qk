@@ -16,7 +16,7 @@ const HELD = 9
 
 type Stack = { name: string, items: int[], held: int, wide: int[], modes: int[], homes: int[], pinned: int, fixed: int, top: int, kept: int, made: int, above: int, frame: int, depth: int, spilled: bool, base: int, deep: int, clears: bool, exit: int, returned: int, live: bool, sites: int[], marks: int[], spots: int[], view: int, vk: int, gone: int[], to: int[] }
 
-function emit(mut a: schema.Code, program: schema.Program, target: schema.Target) {
+function emit(mut a: schema.Code, program: schema.Program, target: schema.Target, mut object: relink.ObjectFile) {
   parallel.register(a, program)
   const start = a.size
   dwarf.step(a, dwarf.UNDEFINED, 30, 0)
@@ -24,7 +24,7 @@ function emit(mut a: schema.Code, program: schema.Program, target: schema.Target
   dwarf.routine(a, "start", start, 0, 0, [], [])
   let codes: int[] = []
   let specs: string[] = []
-  assemblyBatch.emit(a, program, target, specs, codes)
+  assemblyBatch.emit(a, program, target, specs, codes, object)
   arm64fast.stubs(a, codes)
   if (target.slots > 0) { bind(a, target) }
   places.attach(a)

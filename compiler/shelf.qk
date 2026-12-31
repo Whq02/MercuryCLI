@@ -181,6 +181,8 @@ function section(mut bytes: int[], mut words: Map<string, int>, target: schema.T
   inputs.collect(t, [], new Map(), target, raw, 0, raw.length, "", raw.length)
   let b = bindings.empty()
   let headers: string[] = []
+  let roots: int[] = []
+  let marks: int[] = []
   let ends: int[] = []
   for (let unit = 0; unit < t.files.length && t.error == ""; unit += 1) {
     lexer.begin(t, unit)
@@ -190,19 +192,33 @@ function section(mut bytes: int[], mut words: Map<string, int>, target: schema.T
       const root = declparse.declaration(t)
       syntax.end(t)
       if (t.error == "") {
-        bindings.root(t, b, root, unit)
+        roots.push(root)
+        marks.push(t.nodes.length)
         if (t.nodes[root].tag == tag.TYPE_DECL) {
           parts.push(t.files[unit].text.slice(from, (((t.tokens[t.cursor] >> 24) >> 3) - t.starts[unit])))
         }
       }
     }
     headers.push(parts.join("\n"))
-    ends.push(t.roots.length)
+    ends.push(roots.length)
     t.cursor += 1
     lexer.finish(t)
   }
   if (t.error != "") {
     return t.error
+  }
+  const kept = target.system == "efi" ? efiImage.standing(t, roots, ends, marks) : []
+  let next = 0
+  for (let unit = 0; unit < ends.length; unit += 1) {
+    while (next < ends[unit]) {
+      if (kept.length == 0 || kept[next]) { bindings.root(t, b, roots[next], unit) }
+      next += 1
+    }
+    ends[unit] = t.roots.length
+  }
+  const lost = target.system == "efi" ? efiImage.lend(b) : ""
+  if (lost != "") {
+    return lost
   }
   bindings.finish(t, b)
   entry.finish(t, b, false)
@@ -252,7 +268,7 @@ function section(mut bytes: int[], mut words: Map<string, int>, target: schema.T
   let start = 0
   for (let unit = 0; unit < t.files.length; unit += 1) {
     const name = t.files[unit].name
-    const system = specific.has(name)
+    const system = target.system == "efi" || specific.has(name)
     if (first || system) {
       stringOut(bytes, system ? target.system : name.startsWith("rt_") ? "" : "*")
       stringOut(bytes, name)
@@ -274,8 +290,8 @@ function section(mut bytes: int[], mut words: Map<string, int>, target: schema.T
             return "unresolved runtime shape in " + p.name
           }
           bytebuf.put32(bytes, mark, bytes.length - mark - 4)
-          for (const other of targets.all()) {
-            if (other.name != target.name && (!system || other.system == target.system)) {
+          for (const other of targets.programs()) {
+            if (other.name != target.name && ((!system && other.system != "efi") || other.system == target.system)) {
               t.target = other
               let again = [lower.lowered(t, b, root, "")]
               let rival: int[] = []
@@ -313,7 +329,7 @@ function create(mut t: schema.Tree, raw: string): string uses files, clock fails
   let words: Map<string, int> = new Map()
   let bodyBytes: int[] = []
   let seen: Map<string, bool> = new Map()
-  for (const target of targets.all()) {
+  for (const target of targets.programs()) {
     if (!seen.has(target.system) && (!t.target.alone || target.system == t.target.system)) {
       const issue = section(bodyBytes, words, target, raw, seen.size == 0)
       if (issue != "") {
@@ -337,7 +353,7 @@ function read(mut r: Reader, mut t: schema.Tree) {
     if (module == "") {
       return
     }
-    const chosen = system == "" || system == "*" || system == t.target.system
+    const chosen = system == t.target.system || t.target.system != "efi" && (system == "" || system == "*")
     if (chosen) {
       t.index.faces.set(module, stringIn(r))
       t.index.modules.set(module, r.at)
@@ -348,7 +364,7 @@ function read(mut r: Reader, mut t: schema.Tree) {
       const from = r.at
       pass(r, 1)
       const count = get(r)
-      if (chosen && count > 0) {
+      if (count > 0 && (chosen || t.target.system == "efi")) {
         let named: Reader = { data: r.data, at: from }
         t.index.throws.set(stringIn(named), strings(r, count))
       } else {
@@ -377,6 +393,7 @@ function list(mut t: schema.Tree, module: string) {
     names.push(name)
     r.at += size
   }
+  if (t.target.system == "efi") { efiImage.listed(t, module, names) }
   t.index.names.set(module, names)
 }
 

@@ -62,6 +62,9 @@ function reserve(size: number): int {
 
 const OVERHANG = false
 const PIECES = true
+const FIRST = 0x100000
+const CARVING = 22
+const SLAB = 0x4000000
 
 function reserveMapped(size: number): int {
   return reserve(size)
@@ -589,9 +592,6 @@ function said(h: block, number: number, _pc: block): block {
   return words + 4
 }
 
-function sentry(_owner: block) {
-}
-
 function cease(status: number): int {
   return quit(status)
 }
@@ -612,6 +612,10 @@ function leave(status: number): int {
 
 function write(fd: handle, ptr: block, size: number): int {
   return retrying(WRITE, fd, ptr, size, 0)
+}
+
+function writeLine(fd: handle, ptr: block, size: number): int {
+  return rt_stream.splitLine(fd, ptr, size)
 }
 
 function writeTo(fd: handle, ptr: block, size: number, _painting: bool): int {

@@ -1,4 +1,4 @@
-type Machine = { pieces: Map<string, schema.Piece>, marks: Map<string, int[]>, shapes: Map<int, schema.Shape>, homes: Map<int, int>, kinds: Map<int, int>, cells: int[], texts: Map<int, string>, placed: Map<string, int>, codes: string[], done: Map<string, int>, steps: int, broken: bool }
+type Machine = { pieces: Map<string, schema.Piece>, marks: Map<string, int[]>, shapes: Map<int, schema.Shape>, homes: Map<int, int>, kinds: Map<int, int>, cells: int[], texts: Map<int, string>, placed: Map<string, int>, codes: string[], done: Map<string, int>, literalTables: Map<int, bool>, steps: int, broken: bool }
 
 type Answer = { kind: int, n: int, text: string }
 
@@ -16,7 +16,7 @@ const ITEMS = 4
 const CALLED = 5
 
 function empty(): Machine {
-  return { pieces: new Map(), marks: new Map(), shapes: new Map(), homes: new Map(), kinds: new Map(), cells: [], texts: new Map(), placed: new Map(), codes: [], done: new Map(), steps: 0, broken: false }
+  return { pieces: new Map(), marks: new Map(), shapes: new Map(), homes: new Map(), kinds: new Map(), cells: [], texts: new Map(), placed: new Map(), codes: [], done: new Map(), literalTables: new Map(), steps: 0, broken: false }
 }
 
 function machine(program: schema.Program): Machine {
@@ -49,7 +49,8 @@ function machine(program: schema.Program): Machine {
 function work(mut m: Machine, name: string): int {
   m.steps = STEPS
   m.broken = false
-  value(m, name, 0)
+  const made = value(m, name, 0)
+  if (!m.broken && made != 0 && m.pieces[name].literalTable == true) { m.literalTables.set(made, true) }
   return STEPS - m.steps
 }
 
@@ -429,7 +430,39 @@ function plain(m: Machine, list: int): string | null {
   return bytes(m, look(m, list + layout.DATA), look(m, list + layout.LENGTH) * wide)
 }
 
-function scalarColumn(mut g: graph.Graph, m: Machine, lists: Map<int, int>, id: int): bool {
+function texts(mut g: graph.Graph, m: Machine, list: int, data: int, width: int, index: int, id: int): bool {
+  if (!m.literalTables.has(list)) { return false }
+  const count = look(m, list + layout.LENGTH)
+  if (count <= 0) { return false }
+  let offsets: Map<int, int> = new Map()
+  let slots: int[] = []
+  let bytes: int[] = []
+  for (let i = 0; i < count; i += 1) {
+    const value = look(m, data + i * width)
+    const prior = offsets.get(value)
+    if (prior != null) {
+      bytebuf.u64(slots, prior)
+    } else {
+      const word = m.texts.get(value)
+      if (word == null) { return false }
+      const offset = layout.TEXT + count * 8 + bytes.length
+      offsets.set(value, offset)
+      bytebuf.u64(slots, offset)
+      bytebuf.u64(bytes, layout.STATIC << 32)
+      bytebuf.u64(bytes, word.length)
+      bytebuf.text(bytes, word)
+      bytebuf.pad(bytes, bytebuf.align(bytes.length + 1, 8))
+    }
+  }
+  for (const byte of bytes) { slots.push(byte) }
+  const base = put(g, id, graph.DATA, graph.INT, -1, -1, graph.name(g, shelf.bytesText(slots)))
+  const offset = put(g, id, graph.LOAD, graph.INT, base, index, layout.TEXT)
+  g.f[offset] = 3 | 3 << graph.SCALE | graph.ITEM << graph.CLASS
+  graph.replace(g, id, put(g, id, graph.ADD, graph.INT, base, offset, 0))
+  return true
+}
+
+function fetched(mut g: graph.Graph, m: Machine, lists: Map<int, int>, id: int): bool {
   const row = g.a[id]
   if (g.b[id] >= 0 || g.f[id] >> graph.CLASS != graph.ROW + (g.n[id] >> 3) || g.op[row] != graph.ADD || g.op[g.a[row]] != graph.LOAD) { return false }
   const list = lists.get(g.a[row])
@@ -441,10 +474,11 @@ function scalarColumn(mut g: graph.Graph, m: Machine, lists: Map<int, int>, id: 
   if (key == null || look(m, form) != layout.ROWS_TAG) { return false }
   const shape = m.shapes.get(key)
   const field = g.n[id] >> 3
-  if (shape == null || field < 0 || field >= shape.heap.length || shape.heap[field] || shape.heap.indexOf(true) < 0) { return false }
+  if (shape == null || field < 0 || field >= shape.heap.length || shape.heap.indexOf(true) < 0) { return false }
   const width = shape.heap.length * 8
   if (simplify.folded(g.op[step], 1, g.n[g.b[step]]) != width || (g.n[id] & 7) != 0) { return false }
   const data = look(m, list + layout.DATA) + g.n[id]
+  if (shape.heap[field]) { return texts(g, m, list, data, width, g.a[step], id) }
   let out: int[] = []
   for (let i = 0; i < look(m, list + layout.LENGTH); i += 1) { bytebuf.u64(out, look(m, data + i * width)) }
   g.a[id] = put(g, id, graph.DATA, graph.INT, -1, -1, graph.name(g, shelf.bytesText(out)))
@@ -650,7 +684,10 @@ function use(mut g: graph.Graph, m: Machine): bool {
         } else if (op == graph.LOAD && (g.f[id] & 3) == 3 && list != null && (g.b[id] < 0 || g.op[g.b[id]] == graph.CONST)) {
           const by = g.b[id] < 0 ? 0 : g.n[g.b[id]] << (g.f[id] >> graph.SCALE & 3)
           if (settle(g, seen, id, item(m, list, ahead[g.a[id]] + g.n[id] + by))) { changed = true }
-        } else if (op == graph.LOAD && (g.f[id] & 15) == 3 && scalarColumn(g, m, lists, id)) {
+        } else if (op == graph.LOAD && list != null && g.b[id] >= 0 && g.n[id] == 0 && ahead[g.a[id]] == 0 && g.f[id] == (3 | 3 << graph.SCALE | graph.ITEM << graph.CLASS)) {
+          const form = BASE + HEADER * 8 + (look(m, list + layout.SHAPE) & 0xffffffff)
+          if (look(m, form) == layout.REFS_TAG && texts(g, m, list, look(m, list + layout.DATA), 8, g.b[id], id)) { changed = true }
+        } else if (op == graph.LOAD && (g.f[id] & 15) == 3 && fetched(g, m, lists, id)) {
           changed = true
         }
       }

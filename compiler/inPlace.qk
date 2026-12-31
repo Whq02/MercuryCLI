@@ -48,6 +48,11 @@ function reads(t: schema.Tree, id: int, whole: int, name: string): bool {
   return false
 }
 
+function around(t: schema.Tree, id: int, target: int): bool {
+  const kind = t.nodes[target].tag
+  return (kind == tag.MEMBER || kind == tag.INDEX) && reads(t, id, t.nodes[target].kids[0], "")
+}
+
 function calm(t: schema.Tree, id: int): bool {
   const node = t.nodes[id]
   if (accumulate.safe(t, id, -1)) { return true }
@@ -116,6 +121,7 @@ function derived(t: schema.Tree, id: int, whole: int, name: string): int {
 function turn(t: schema.Tree, b: schema.Table, mut p: schema.Piece, target: int, source: int): bool {
   const made = t.turns.get(source)
   if (made == null || (t.nodes[source].m & 15) != 0 || !chain(t, target) || !alike(t, t.nodes[source].kids[made & 63], target, false) || !owned(t, b, p, target) || emitcall.writes(t, b, source, emitcall.root(t, b, target))) { return false }
+  if (t.nodes[target].tag != tag.NAME && !accumulate.keeps(t, b, target, source)) { loans.renewing(t, b, p, target) }
   emitcall.value(t, b, p, made >> 6, "")
   ilist.drop(p)
   return true
@@ -162,7 +168,7 @@ function parts(t: schema.Tree, b: schema.Table, p: schema.Piece, target: int, so
     }
     const at = emitexpr.settled(t, [arm], ast.key(t, node.kids[i]))
     if (at < 0) { return [] }
-    let place = free ? derived(t, item, target, entry.text) : -1
+    let place = free && flat.inner(t, t.nodes[arm].kids[at]) < 0 ? derived(t, item, target, entry.text) : -1
     let late = true
     let seen = false
     for (let k = i + 1; k < node.kids.length && place >= 0; k += 1) {
@@ -184,6 +190,7 @@ function change(t: schema.Tree, b: schema.Table, mut p: schema.Piece, target: in
 function into(t: schema.Tree, b: schema.Table, mut p: schema.Piece, target: int, source: int, set: int): bool {
   const all = parts(t, b, p, target, source)
   if (all.length == 0) { return false }
+  if (t.nodes[target].tag != tag.NAME && !accumulate.keeps(t, b, target, source)) { loans.renewing(t, b, p, target) }
   const arm = t.nodes[source].ref >= 0 ? t.nodes[source].ref : single(t, b, spread(t, source))
   const taken = emitwrite.moves(t, b, target) || emitwrite.ordered(t, b, target, source) ? emitwrite.first(t, b, p, target) : -1
   let slots: int[] = []

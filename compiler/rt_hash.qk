@@ -218,7 +218,7 @@ function vacant(ptr: int, bucket: int, buckets: int, bytes: int, tag: int, facto
     return slot > 2147483647 ? 0 : ((slot | 2147483648) << 32) | (tag & 4294967295)
   }
   if (claim == APPEND) {
-    const used = load(ptr + layout.LENGTH) + load(ptr + layout.HOLES)
+    const used = load(ptr + layout.LENGTH) + load32(ptr + layout.HOLES)
     if (used == load(ptr + layout.CAPACITY)) return 0
     claim = used + 1
   }
@@ -237,7 +237,7 @@ function reseed(ptr: map) {
   store(slot, (factor & 0x3fffffffffffffff) | 0x8000000000000001)
   rt_heap.clear(table(ptr), load(ptr + layout.CAPACITY) * 16 + 8)
   const keys = load(ptr + layout.DATA)
-  const used = load(ptr + layout.LENGTH) + load(ptr + layout.HOLES)
+  const used = load(ptr + layout.LENGTH) + load32(ptr + layout.HOLES)
   for (let i = 0; i < used; i += 1) {
     const key = load(keys + i * 8)
     if (key != 0 || i == zero) find(ptr, key, i + 1)

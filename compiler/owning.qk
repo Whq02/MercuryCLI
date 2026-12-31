@@ -55,7 +55,7 @@ function block(mut g: graph.Graph, b: int): bool {
 function run(mut g: graph.Graph): int {
   if (g.name.startsWith("rt_")) { return -1 }
   cleanup(g)
-  if (g.names.indexOf("rt_share.own") < 0) { return -1 }
+  if (g.names.indexOf("rt_share.own") < 0 && g.names.indexOf("rt_share.ownWatched") < 0) { return -1 }
   const kept = parameter(g)
   for (let pass = 0; pass < 2; pass += 1) {
     let changed = pass == 0 && propagate(g, kept)
@@ -130,7 +130,7 @@ function merge(mut links: int[], x: int, y: int) {
 }
 
 function unique(g: graph.Graph, id: int): bool {
-  return g.op[id] == graph.COLD && g.names[g.n[id]] == "rt_share.unique"
+  return g.op[id] == graph.COLD && (g.names[g.n[id]] == "rt_share.unique" || g.names[g.n[id]] == "rt_share.uniqueWatched")
 }
 
 function origins(g: graph.Graph): int[] {
@@ -200,7 +200,7 @@ function isolated(mut g: graph.Graph): bool[] {
 }
 
 function own(g: graph.Graph, id: int): bool {
-  return g.op[id] == graph.COLD && g.names[g.n[id]] == "rt_share.own"
+  return g.op[id] == graph.COLD && (g.names[g.n[id]] == "rt_share.own" || g.names[g.n[id]] == "rt_share.ownWatched")
 }
 
 function item(g: graph.Graph, x: int): bool {

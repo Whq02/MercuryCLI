@@ -13,10 +13,12 @@ const RUNS = 72
 const TABLE = 80
 const BACK = 16
 const MOVED = 1
+const UNCOUNTED = 4
 
 function region(h: block, total: number): int {
   const r = load(h + layout.ARENA)
   if (r == 0) return rt_heap.region(h, total)
+  if (load(h + layout.COUNTED) == 0 && load(h + TEAM) > 0 && (total + HEAD > rt_heap.REGION || filled(r))) store(h + layout.COUNTED, 1)
   if (total + HEAD > rt_heap.REGION) return alone(h, r + LARGE, total)
   const chunk = take(h, total)
   const newest = load(r + NEWEST)
@@ -29,6 +31,12 @@ function region(h: block, total: number): int {
   store(h + layout.LIMIT, chunk + load(chunk + rt_heap.REGION_SIZE))
   store(at, total | load(h + layout.ROOM))
   return at + 8
+}
+
+function filled(r: block): bool {
+  let chunk = load(r + NEWEST)
+  for (let more = 1; more < UNCOUNTED && chunk != 0; more += 1) { chunk = load(chunk + LINK) }
+  return chunk != 0
 }
 
 function extent(total: number): number {
@@ -184,6 +192,7 @@ function take(h: block, need: number): int {
     if (load(h + layout.CENSUS) > rt_segment.OFF) rt_segment.spanOpened(h, chunk, load(chunk + rt_heap.REGION_SIZE), 1)
     return chunk
   }
+  rt_heap.remapped(h)
   const size = rt_heap.fit(h, need + HEAD, rt_heap.REGION)
   const fresh = rt_heap.fresh(h, size)
   store(fresh + rt_heap.REGION_SIZE, size)
@@ -319,10 +328,10 @@ function scan(h: block, s: list, origin: block, q: int): int {
     }
   } else if (kind == layout.MAP_INTS_TAG || kind == layout.MAP_REFS_TAG) {
     if (load(q + layout.STRING_KEYS) != 0) {
-      slots(h, s, origin, load(q + layout.DATA), load(q + layout.LENGTH) + load(q + layout.HOLES))
+      slots(h, s, origin, load(q + layout.DATA), load(q + layout.LENGTH) + load32(q + layout.HOLES))
     }
     if (kind == layout.MAP_REFS_TAG) {
-      slots(h, s, origin, load(q + layout.VALUES), load(q + layout.LENGTH) + load(q + layout.HOLES))
+      slots(h, s, origin, load(q + layout.VALUES), load(q + layout.LENGTH) + load32(q + layout.HOLES))
     }
   }
   return 0
@@ -604,6 +613,7 @@ function calls(h: block, crew: block, data: block) {
       const at = (load(data + FROM) + k) * 8
       store(data + DONE, k)
       if (reads == 0) {
+        store(h + layout.COUNTED, 0)
         open(h)
       }
       store(data + 24, load(load(crew + ITEMS) + at))
@@ -1094,7 +1104,7 @@ function descend(h: block, frozen: list, v: block, shape: block): int {
       for (let at = load(v + layout.DATA) + load(ref) - layout.FIELDS; at < end; at += size) { pin(h, frozen, load(at)) }
     }
   } else if ((kind == layout.MAP_INTS_TAG || kind == layout.MAP_REFS_TAG) && load(v + layout.DATA) != 0) {
-    const count = load(v + layout.LENGTH) + load(v + layout.HOLES)
+    const count = load(v + layout.LENGTH) + load32(v + layout.HOLES)
     if (load(v + layout.STRING_KEYS) != 0) {
       children(h, frozen, load(v + layout.DATA), count)
     }
@@ -1189,7 +1199,7 @@ const SMALL = 0x400000
 const DOUBT = 1
 
 function roamed(f: block): bool {
-  return load(f + rt_job.PC) == 0 && load(f + rt_job.STACK) != f + rt_job.LOCALS + rt_job.frameSize(f)
+  return load32(f + rt_job.PC) == 0 && load(f + rt_job.STACK) != f + rt_job.LOCALS + rt_job.frameSize(f)
 }
 
 function offer(h: block, f: block, work: block, entry: block, asked: number): int {

@@ -136,7 +136,7 @@ function checked(t: schema.Tree, b: schema.Table, given: Map<int, int[]>, mut ru
     }
     const body = node.tag == tag.CALL ? unit : sortkeys.body(t, unit)
     if (body < 0 || !local(t, b, given, unit, body, runs, queued, scope)) {
-      if (scope >= OBSERVE) { return false }
+      if (scope != COMPARE) { return false }
       still = false
     }
   }
@@ -219,14 +219,14 @@ function local(t: schema.Tree, b: schema.Table, given: Map<int, int[]>, unit: in
       still = false
     }
   }
-  if (closed && !still) { return false }
+  if (scope != COMPARE && !still) { return false }
   for (const kid of node.kids) {
     if (kid < 0) { continue }
     if (closed && t.nodes[kid].tag == tag.ARROW) {
       if (node.tag != tag.CALL || node.ref >= 0 || READS.indexOf(node.target) < 0 && node.target != builtin.SORT) { return false }
       later(runs, queued, kid)
     } else if (!local(t, b, given, unit, kid, runs, queued, scope)) {
-      if (closed) { return false }
+      if (scope != COMPARE) { return false }
       still = false
     }
   }

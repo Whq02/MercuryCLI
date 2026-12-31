@@ -49,6 +49,9 @@ function seatTurns(name: string, first: crew.SeatTurn, turn: int): int uses file
     }
     const next = crew.nextOrEnd(name)
     if (next == null) {
+      if (crew.keptWork(name)) {
+        workEnded(name)
+      }
       boardSeam.dispatchWakes()
       crew.shelve(name)
       return status
@@ -158,6 +161,7 @@ function forked(name: string, text: string): int uses files, shell, screen, netw
 }
 
 function workEnded(name: string): ownerLifecycle.SeatEnd uses files, shell, network, clock, random, screen {
+  crew.keptWork(name)
   const ended = ownerLifecycle.seatTurnEnded(name)
   const stopped = ended.stopped.concat(ended.own)
   const told = (stopped.length == 0 ? [] : [prompts.workStopped(stopped.join(", "))]).concat(ended.unheard.length == 0 ? [] : [prompts.workUnheard(ended.unheard.join("; "))])
@@ -233,7 +237,11 @@ function oneTurn(name: string, input: crew.SeatTurn, opening: dialog.Part[]): in
     crew.spoken(session.crew, request.history)
     status = answered(name, guards, first.on.target, request, session)
   }
-  const ended = workEnded(name)
+  const goesOn = status == 130 && crew.leadCut(name) == prompts.CREWMATE_CUT_BY_LEAD_POST && crew.queuedFor(name)
+  if (goesOn) {
+    crew.keepWork(name)
+  }
+  const ended: ownerLifecycle.SeatEnd = goesOn ? { stopped: [], own: [], unheard: [] } : workEnded(name)
   contextSelection.forgetCandidateIndex(resolveOwner.processOwnerForLane(name))
   crew.spoken(session.crew, request.history)
   const after = crew.seatFacts(name)

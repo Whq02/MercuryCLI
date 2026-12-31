@@ -100,6 +100,7 @@ function finish(mut t: schema.Tree) {
 }
 
 function body(mut t: schema.Tree, file: int, at: int) {
+  t.mended = []
   t.tokens = t.kept[file]
   t.ready = t.tokens.length
   t.resume = -1

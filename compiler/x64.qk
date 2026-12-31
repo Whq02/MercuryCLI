@@ -22,10 +22,24 @@ type Cell = { kind: int, n: int, k: int }
 
 type Stack = { cells: Cell[], used: int, clears: bool, live: bool, depths: int[], stubs: string[], slows: int[], sites: int[], jumps: int[], targets: int[], marks: int[], hops: int[], lands: int[], joins: int[], pins: int, homes: int[], entry: int[], view: int, shifted: int, through: bool, to: int[], gone: int[] }
 
-function emit(mut a: schema.Code, program: schema.Program, target: schema.Target) {
+function emit(mut a: schema.Code, program: schema.Program, target: schema.Target, mut object: relink.ObjectFile) {
   parallel.register(a, program)
   const start = a.size + a.stage.length
   dwarf.step(a, dwarf.UNDEFINED, 16, 0)
+  if (target.system == "efi") { efiImage.enter(a, target) } else { hosted(a, program, target) }
+  dwarf.routine(a, "start", start, 0, 0, [], [])
+  let specs: string[] = []
+  let stubs: int[] = []
+  assemblyBatch.emit(a, program, target, specs, stubs, object)
+  x64call.shared(a, specs)
+  intelCall.drops(a, stubs)
+  intelCall.entries(a, program)
+  if (target.slots > 0) { bind(a, target) }
+  places.attach(a)
+  assembly.link(a, target)
+}
+
+function hosted(mut a: schema.Code, program: schema.Program, target: schema.Target) {
   if (target.system == "macos") { out(a, 0x1575652ff89) }
   out(a, 0x1f0e48348e58948)
   if (target.slots > 0) { lazy(a, target) }
@@ -70,16 +84,6 @@ function emit(mut a: schema.Code, program: schema.Program, target: schema.Target
   x64call.direct(a, "main.main")
   out(a, 0x150)
   x64call.direct(a, "rt_segment.exit")
-  dwarf.routine(a, "start", start, 0, 0, [], [])
-  let specs: string[] = []
-  let stubs: int[] = []
-  assemblyBatch.emit(a, program, target, specs, stubs)
-  x64call.shared(a, specs)
-  intelCall.drops(a, stubs)
-  intelCall.entries(a, program)
-  if (target.slots > 0) { bind(a, target) }
-  places.attach(a)
-  assembly.link(a, target)
 }
 
 function lazy(mut a: schema.Code, target: schema.Target) {
@@ -454,7 +458,7 @@ function body(mut a: schema.Code, f: schema.Piece, target: schema.Target): Stack
     out(a, 0x1c3d231)
     return s
   }
-  if (f.name == "rt_native.sysv" && f.argc == 0 && target.system != "windows") {
+  if (f.name == "rt_native.sysv" && f.argc == 0 && target.format != "pe") {
     constant(a, RAX, 1)
     out(a, 0x1c3d231)
     return s
@@ -475,7 +479,7 @@ function body(mut a: schema.Code, f: schema.Piece, target: schema.Target): Stack
     }
     return s
   }
-  if (f.name == "rt_native.enter" && f.argc == 2 && target.system != "windows") {
+  if (f.name == "rt_native.enter" && f.argc == 2 && target.format != "pe") {
     x64call.sysv(a)
     return s
   }
@@ -490,7 +494,7 @@ function body(mut a: schema.Code, f: schema.Piece, target: schema.Target): Stack
     for (const each of [0xf2, 0x0f, 0x11, 0x83, 0xa8, 0x00, 0x00, 0x00, 0x48, 0x8d, 0x65, 0xe8, 0x5f, 0x5e, 0x5b, 0x5d, 0x31, 0xd2, 0xc2, 0x10, 0x00]) { a.stage.push(each) }
     return s
   }
-  if (f.name == "rt_native.positional" && f.argc == 0 && target.system == "windows") {
+  if (f.name == "rt_native.positional" && f.argc == 0 && target.format == "pe") {
     for (const each of [0xb8, 0x01, 0x00, 0x00, 0x00, 0x31, 0xd2, 0xc3]) { a.stage.push(each) }
   }
   if (!f.name.startsWith("rt_") && f.name != parallel.START && !landing.armed(f)) {

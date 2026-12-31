@@ -1,45 +1,27 @@
+type Node = { op: int, a: int, b: int, c: int, n: int, canon: int, from: int, size: int, top: int, low: int, high: int, zero: int, home: int, tree: int, best: int, pick: int, node: int, chain: int }
+type Use = { held: int, paid: int, used: int, aimed: int, bent: int, asked: int, rate: int, side: int, turn: int }
 type Web = {
-  op: int[],
-  a: int[],
-  b: int[],
-  c: int[],
-  n: int[],
-  canon: int[],
-  from: int[],
-  size: int[],
+  nodes: Node[],
+  uses: Use[],
   pool: int[],
-  top: int[],
-  low: int[],
-  high: int[],
-  zero: int[],
-  home: int[],
-  tree: int[],
-  best: int[],
-  pick: int[],
-  held: int[],
-  paid: int[],
-  used: int[],
-  aimed: int[],
-  bent: int[],
-  asked: int[],
-  rate: int[],
-  side: int[],
-  turn: int[],
-  node: int[],
   heads: int[],
-  chain: int[],
   freq: int[],
   bound: int[],
   cell: int[],
   rest: int[],
   work: int[],
   found: int[],
-  total: int
+  total: int,
+  room: int,
+  over: bool
 }
 
 type Fact = { low: int, high: int, zero: int }
 
 const DEPTH = 4
+const ROOM = 65536
+const MOST = 400000
+const MEMBERS = 128
 const TOP = 0x7fffffffffffffff
 const BOTTOM = -0x7fffffffffffffff - 1
 const FIRE = 0
@@ -50,12 +32,10 @@ const AGAIN = 4
 const TRUTH = 5
 const VARIABLE = 6
 
-function blank(g: graph.Graph): Web {
+function blank(mut g: graph.Graph): Web {
   let size = 64
   while (size < g.op.length * 2) { size = size * 2 }
-  let heads: int[] = []
-  for (let i = 0; i < size; i += 1) { heads.push(-1) }
-  return { op: [], a: [], b: [], c: [], n: [], canon: [], from: [], size: [], pool: [], top: [], low: [], high: [], zero: [], home: [], tree: [], best: [], pick: [], held: [], paid: [], used: [], aimed: [], bent: [], asked: [], rate: [], side: [], turn: [], node: [], heads: heads, chain: [], freq: [], bound: [], cell: [], rest: [], work: [], found: [], total: 0 }
+  return { nodes: [], uses: [], pool: [], heads: graph.blanks(g, size), freq: [], bound: [], cell: [], rest: [], work: [], found: [], total: 0, room: g.name.startsWith("rt_") ? TOP : least(MOST, most(ROOM, g.op.length * MEMBERS)), over: false }
 }
 
 function price(w: Web, op: int, b: int, n: int): int {
@@ -65,10 +45,10 @@ function price(w: Web, op: int, b: int, n: int): int {
     case graph.CONST:
       return select.wide(n) ? 0 : 1
     case graph.MUL:
-      return w.low[b] == w.high[b] && (w.low[b] == 3 || w.low[b] == 5 || w.low[b] == 9) ? 1 : 3
+      return w.nodes[b].low == w.nodes[b].high && (w.nodes[b].low == 3 || w.nodes[b].low == 5 || w.nodes[b].low == 9) ? 1 : 3
     case graph.DIV:
     case graph.REM:
-      return w.low[b] == w.high[b] ? 6 : 20
+      return w.nodes[b].low == w.nodes[b].high ? 6 : 20
     case graph.HIGH:
     case graph.SHIGH:
       return 3
@@ -182,7 +162,7 @@ function deduced(op: int, x: Fact, y: Fact): Fact {
 }
 
 function fact(w: Web, v: int): Fact {
-  return { low: w.low[v], high: w.high[v], zero: w.zero[v] }
+  return { low: w.nodes[v].low, high: w.nodes[v].high, zero: w.nodes[v].zero }
 }
 
 function hash(op: int, a: int, b: int, c: int, n: int): int {
@@ -194,43 +174,17 @@ function hash(op: int, a: int, b: int, c: int, n: int): int {
 }
 
 function core(w: Web, v: int): int {
-  return v < 0 ? -1 : w.canon[v]
+  return v < 0 ? -1 : w.nodes[v].canon
 }
 
 function known(w: Web, v: int): bool {
-  return w.low[v] == w.high[v]
+  return w.nodes[v].low == w.nodes[v].high
 }
 
 function added(mut w: Web, op: int, a: int, b: int, c: int, n: int, f: Fact): int {
-  const id = w.op.length
-  w.op.push(op)
-  w.a.push(a)
-  w.b.push(b)
-  w.c.push(c)
-  w.n.push(n)
-  w.canon.push(id)
-  w.from.push(w.pool.length)
-  w.size.push(1)
+  const id = w.nodes.length
+  w.nodes.push({ op: op, a: a, b: b, c: c, n: n, canon: id, from: w.pool.length, size: 1, top: id, low: f.low, high: f.high, zero: f.zero, home: 0, tree: 0, best: id, pick: -1, node: -1, chain: -1 })
   w.pool.push(id)
-  w.top.push(id)
-  w.low.push(f.low)
-  w.high.push(f.high)
-  w.zero.push(f.zero)
-  w.tree.push(0)
-  w.best.push(id)
-  w.home.push(0)
-  w.pick.push(-1)
-  w.held.push(0)
-  w.paid.push(0)
-  w.used.push(0)
-  w.aimed.push(0)
-  w.bent.push(0)
-  w.asked.push(0)
-  w.rate.push(0)
-  w.side.push(0)
-  w.turn.push(0)
-  w.node.push(-1)
-  w.chain.push(-1)
   return id
 }
 
@@ -238,12 +192,12 @@ function constant(mut w: Web, n: int): int {
   const key = hash(graph.CONST, 0, 0, 0, n) & (w.heads.length - 1)
   let at = w.heads[key]
   while (at >= 0) {
-    if (w.op[at] == graph.CONST && w.n[at] == n) { return at }
-    at = w.chain[at]
+    if (w.nodes[at].op == graph.CONST && w.nodes[at].n == n) { return at }
+    at = w.nodes[at].chain
   }
   const id = added(w, graph.CONST, -1, -1, -1, n, { low: n, high: n, zero: n ^ -1 })
-  w.tree[id] = price(w, graph.CONST, -1, n)
-  w.chain[id] = w.heads[key]
+  w.nodes[id].tree = price(w, graph.CONST, -1, n)
+  w.nodes[id].chain = w.heads[key]
   w.heads[key] = id
   return id
 }
@@ -263,7 +217,7 @@ function made(mut w: Web, g: graph.Graph, kind: int, first: int, second: int, th
     b = first
     if (op == graph.FCMP) { n = n == 4 ? 1 : 3 } else { op = simplify.turned(op) }
   }
-  if (turns(op, n) && w.canon[a] > w.canon[b]) {
+  if (turns(op, n) && w.nodes[a].canon > w.nodes[b].canon) {
     const kept = a
     a = b
     b = kept
@@ -284,26 +238,26 @@ function made(mut w: Web, g: graph.Graph, kind: int, first: int, second: int, th
   const key = hash(op, core(w, a), core(w, b), core(w, third), n) & (w.heads.length - 1)
   let at = w.heads[key]
   while (at >= 0) {
-    if (w.op[at] == op && w.n[at] == n && w.canon[w.a[at]] == w.canon[a] && core(w, w.b[at]) == core(w, b) && core(w, w.c[at]) == core(w, third)) { return w.top[at] }
-    at = w.chain[at]
+    if (w.nodes[at].op == op && w.nodes[at].n == n && w.nodes[w.nodes[at].a].canon == w.nodes[a].canon && core(w, w.nodes[at].b) == core(w, b) && core(w, w.nodes[at].c) == core(w, third)) { return w.nodes[at].top }
+    at = w.nodes[at].chain
   }
   const id = added(w, op, a, b, third, n, f)
-  w.chain[id] = w.heads[key]
+  w.nodes[id].chain = w.heads[key]
   w.heads[key] = id
-  let tree = price(w, op, b, n) + w.tree[a]
-  let home = w.home[a]
+  let tree = price(w, op, b, n) + w.nodes[a].tree
+  let home = w.nodes[a].home
   if (b >= 0) {
-    tree += w.tree[b]
-    if (g.into[w.home[b]] > g.into[home]) { home = w.home[b] }
+    tree += w.nodes[b].tree
+    if (g.into[w.nodes[b].home] > g.into[home]) { home = w.nodes[b].home }
   }
   if (third >= 0) {
-    tree += w.tree[third]
-    if (g.into[w.home[third]] > g.into[home]) { home = w.home[third] }
+    tree += w.nodes[third].tree
+    if (g.into[w.nodes[third].home] > g.into[home]) { home = w.nodes[third].home }
   }
-  w.tree[id] = tree
-  w.home[id] = home
-  if (depth < DEPTH) { rewritten(w, g, id, depth) }
-  return w.top[id]
+  w.nodes[id].tree = tree
+  w.nodes[id].home = home
+  if (depth < DEPTH && !w.over) { rewritten(w, g, id, depth) }
+  return w.nodes[id].top
 }
 
 function cell(mut w: Web, v: int, rest: int): int {
@@ -314,21 +268,21 @@ function cell(mut w: Web, v: int, rest: int): int {
 
 function pending(mut w: Web, e: int, turned: bool, rest: int): int {
   let at = rest
-  if (w.c[e] >= 0) { at = cell(w, w.c[e], at) }
-  if (w.b[e] >= 0) { at = cell(w, turned ? w.a[e] : w.b[e], at) }
-  return cell(w, turned ? w.b[e] : w.a[e], at)
+  if (w.nodes[e].c >= 0) { at = cell(w, w.nodes[e].c, at) }
+  if (w.nodes[e].b >= 0) { at = cell(w, turned ? w.nodes[e].a : w.nodes[e].b, at) }
+  return cell(w, turned ? w.nodes[e].b : w.nodes[e].a, at)
 }
 
 function rewritten(mut w: Web, g: graph.Graph, e: int, depth: int) {
   const start = w.found.length
   const cells = w.cell.length
-  const op = w.op[e]
+  const op = w.nodes[e].op
   const edges = rewrites.WEB[0]
   for (let i = 0; i < edges; i += 1) {
-    if (rewrites.WEB[1 + i * 3] != op || rewrites.WEB[2 + i * 3] != w.n[e]) { continue }
+    if (rewrites.WEB[1 + i * 3] != op || rewrites.WEB[2 + i * 3] != w.nodes[e].n) { continue }
     const to = rewrites.WEB[3 + i * 3]
     follow(w, to, pending(w, e, false, -1))
-    if (turns(op, w.n[e]) && w.a[e] != w.b[e]) { follow(w, to, pending(w, e, true, -1)) }
+    if (turns(op, w.nodes[e].n) && w.nodes[e].a != w.nodes[e].b) { follow(w, to, pending(w, e, true, -1)) }
   }
   while (w.cell.length > cells) {
     w.cell.pop()
@@ -377,18 +331,18 @@ function follow(mut w: Web, node: int, cell: int) {
       case FIXED:
         if (known(w, v)) { bind(w, v, to, rest) }
       case LITERAL:
-        if (known(w, v) && w.low[v] == arg) { follow(w, to, rest) }
+        if (known(w, v) && w.nodes[v].low == arg) { follow(w, to, rest) }
       case AGAIN:
-        if (w.canon[w.bound[arg]] == w.canon[v]) { follow(w, to, rest) }
+        if (w.nodes[w.bound[arg]].canon == w.nodes[v].canon) { follow(w, to, rest) }
       case TRUTH:
-        if (w.low[v] >= 0 && w.high[v] <= 1) { bind(w, v, to, rest) }
+        if (w.nodes[v].low >= 0 && w.nodes[v].high <= 1) { bind(w, v, to, rest) }
       default:
-        const end = w.from[v] + w.size[v]
-        for (let j = w.from[v]; j < end; j += 1) {
+        const end = w.nodes[v].from + w.nodes[v].size
+        for (let j = w.nodes[v].from; j < end; j += 1) {
           const e = w.pool[j]
-          if (w.op[e] != kind || w.n[e] != arg) { continue }
+          if (w.nodes[e].op != kind || w.nodes[e].n != arg) { continue }
           follow(w, to, pending(w, e, false, rest))
-          if (turns(kind, arg) && w.a[e] != w.b[e]) { follow(w, to, pending(w, e, true, rest)) }
+          if (turns(kind, arg) && w.nodes[e].a != w.nodes[e].b) { follow(w, to, pending(w, e, true, rest)) }
         }
     }
   }
@@ -453,33 +407,37 @@ function popped(mut stack: int[]): int {
 }
 
 function joined(mut w: Web, e: int, by: int) {
-  const old = w.top[e]
+  const old = w.nodes[e].top
   if (old == by) { return }
   let fresh: int[] = []
-  const end = w.from[by] + w.size[by]
-  for (let i = w.from[by]; i < end; i += 1) {
+  const end = w.nodes[by].from + w.nodes[by].size
+  for (let i = w.nodes[by].from; i < end; i += 1) {
     const each = w.pool[i]
     let seen = false
-    for (let j = w.from[old]; j < w.from[old] + w.size[old]; j += 1) {
+    for (let j = w.nodes[old].from; j < w.nodes[old].from + w.nodes[old].size; j += 1) {
       if (w.pool[j] == each) { seen = true }
     }
     if (!seen) { fresh.push(each) }
   }
   if (fresh.length == 0) { return }
-  const low = most(w.low[old], w.low[by])
-  const high = least(w.high[old], w.high[by])
-  const id = added(w, graph.NOP, -1, -1, -1, 0, { low: low, high: high, zero: w.zero[old] | w.zero[by] })
+  if (w.pool.length + w.nodes[old].size + fresh.length > w.room) {
+    w.over = true
+    return
+  }
+  const low = most(w.nodes[old].low, w.nodes[by].low)
+  const high = least(w.nodes[old].high, w.nodes[by].high)
+  const id = added(w, graph.NOP, -1, -1, -1, 0, { low: low, high: high, zero: w.nodes[old].zero | w.nodes[by].zero })
   w.pool.pop()
-  for (let j = w.from[old]; j < w.from[old] + w.size[old]; j += 1) { w.pool.push(w.pool[j]) }
+  for (let j = w.nodes[old].from; j < w.nodes[old].from + w.nodes[old].size; j += 1) { w.pool.push(w.pool[j]) }
   for (const each of fresh) { w.pool.push(each) }
-  w.size[id] = w.size[old] + fresh.length
-  w.canon[id] = least(w.canon[old], w.canon[by])
-  w.canon[e] = w.canon[id]
-  const better = w.tree[by] < w.tree[old]
-  w.tree[id] = better ? w.tree[by] : w.tree[old]
-  w.best[id] = better ? w.best[by] : w.best[old]
-  w.home[id] = w.home[old]
-  w.top[e] = id
+  w.nodes[id].size = w.nodes[old].size + fresh.length
+  w.nodes[id].canon = least(w.nodes[old].canon, w.nodes[by].canon)
+  w.nodes[e].canon = w.nodes[id].canon
+  const better = w.nodes[by].tree < w.nodes[old].tree
+  w.nodes[id].tree = better ? w.nodes[by].tree : w.nodes[old].tree
+  w.nodes[id].best = better ? w.nodes[by].best : w.nodes[old].best
+  w.nodes[id].home = w.nodes[old].home
+  w.nodes[e].top = id
 }
 
 function pure(g: graph.Graph, id: int): bool {
@@ -489,13 +447,13 @@ function pure(g: graph.Graph, id: int): bool {
 
 function leaf(mut w: Web, g: graph.Graph, id: int, low: int, high: int): int {
   const v = added(w, graph.NOP, -1, -1, -1, id, fitted(low, high, 0))
-  w.home[v] = g.home[id]
-  w.node[v] = id
+  w.nodes[v].home = g.home[id]
+  w.nodes[v].node = id
   return v
 }
 
 function chosen(w: Web, v: int): int {
-  return w.pick[v] >= 0 ? w.pick[v] : w.best[v]
+  return w.nodes[v].pick >= 0 ? w.nodes[v].pick : w.nodes[v].best
 }
 
 const VALUE = 0
@@ -504,11 +462,11 @@ const BEND = 2
 const ADDRESS = 3
 
 function shift(w: Web, e: int): bool {
-  return w.op[e] == graph.SHL && known(w, w.b[e]) && w.low[w.b[e]] >= 0 && w.low[w.b[e]] <= 3
+  return w.nodes[e].op == graph.SHL && known(w, w.nodes[e].b) && w.nodes[w.nodes[e].b].low >= 0 && w.nodes[w.nodes[e].b].low <= 3
 }
 
 function scaled(w: Web, e: int): int {
-  return shift(w, chosen(w, w.b[e])) ? 2 : shift(w, chosen(w, w.a[e])) ? 1 : 0
+  return shift(w, chosen(w, w.nodes[e].b)) ? 2 : shift(w, chosen(w, w.nodes[e].a)) ? 1 : 0
 }
 
 function lastWork(mut w: Web): int {
@@ -524,27 +482,27 @@ function recordUse(mut w: Web, value: int, kind: int, rate: int) {
 }
 
 function sum(mut w: Web, e: int, side: int, freq: int) {
-  recordUse(w, w.b[e], side == 2 ? BEND : VALUE, freq)
-  recordUse(w, w.a[e], side == 1 ? BEND : VALUE, freq)
+  recordUse(w, w.nodes[e].b, side == 2 ? BEND : VALUE, freq)
+  recordUse(w, w.nodes[e].a, side == 1 ? BEND : VALUE, freq)
 }
 
 function countedUse(mut w: Web, v: int, use: int, by: int, freq: int): bool {
   const wanted = by == 1 ? 1 : 0
   if (use == TEST) {
     w.total += by * freq
-    w.asked[v] += by
-    return w.asked[v] == wanted
+    w.uses[v].asked += by
+    return w.uses[v].asked == wanted
   }
   if (use == BEND) {
-    w.bent[v] += by
-    return w.bent[v] == wanted
+    w.uses[v].bent += by
+    return w.uses[v].bent == wanted
   }
   if (use == ADDRESS) {
-    w.aimed[v] += by
-    return w.aimed[v] == wanted
+    w.uses[v].aimed += by
+    return w.uses[v].aimed == wanted
   }
-  w.used[v] += by
-  return w.used[v] == wanted
+  w.uses[v].used += by
+  return w.uses[v].used == wanted
 }
 
 function account(mut w: Web, value: int, kind: int, rate: int, by: int, replacing: bool) {
@@ -558,61 +516,61 @@ function account(mut w: Web, value: int, kind: int, rate: int, by: int, replacin
       change = false
     } else {
       if (!countedUse(w, v, use, by, freq)) { continue }
-      if (by > 0) { w.rate[v] = freq }
+      if (by > 0) { w.uses[v].rate = freq }
     }
     const e = chosen(w, v)
-    const op = w.op[e]
+    const op = w.nodes[e].op
     if (use == TEST && (simplify.comparing(op) || op == graph.FCMP)) {
-      recordUse(w, w.b[e], VALUE, freq)
-      recordUse(w, w.a[e], VALUE, freq)
+      recordUse(w, w.nodes[e].b, VALUE, freq)
+      recordUse(w, w.nodes[e].a, VALUE, freq)
     } else if (use == ADDRESS && op == graph.ADD) {
-      if (known(w, w.b[e])) {
-        recordUse(w, w.a[e], ADDRESS, freq)
+      if (known(w, w.nodes[e].b)) {
+        recordUse(w, w.nodes[e].a, ADDRESS, freq)
       } else {
-        if (by > 0) { w.turn[v] = scaled(w, e) }
-        sum(w, e, w.turn[v], freq)
+        if (by > 0) { w.uses[v].turn = scaled(w, e) }
+        sum(w, e, w.uses[v].turn, freq)
       }
     } else if (use != VALUE) {
-      recordUse(w, use == BEND && shift(w, e) ? w.a[e] : v, VALUE, freq)
+      recordUse(w, use == BEND && shift(w, e) ? w.nodes[e].a : v, VALUE, freq)
     } else {
-      w.held[e] += by
-      if (w.held[e] != (by > 0 ? 1 : 0) || op == graph.NOP) { continue }
-      if (by > 0) { w.paid[e] = least(freq, w.freq[w.home[e]]) }
-      const paid = w.paid[e]
-      w.total += by * price(w, op, w.b[e], w.n[e]) * paid
+      w.uses[e].held += by
+      if (w.uses[e].held != (by > 0 ? 1 : 0) || op == graph.NOP) { continue }
+      if (by > 0) { w.uses[e].paid = least(freq, w.freq[w.nodes[e].home]) }
+      const paid = w.uses[e].paid
+      w.total += by * price(w, op, w.nodes[e].b, w.nodes[e].n) * paid
       if (op == graph.CONST) { continue }
       if (op == graph.ADD) {
-        if (by > 0) { w.side[e] = scaled(w, e) }
-        sum(w, e, w.side[e], paid)
+        if (by > 0) { w.uses[e].side = scaled(w, e) }
+        sum(w, e, w.uses[e].side, paid)
       } else {
-        if (w.c[e] >= 0) { recordUse(w, w.c[e], VALUE, paid) }
-        if (w.b[e] >= 0) { recordUse(w, w.b[e], VALUE, paid) }
-        recordUse(w, w.a[e], op == graph.PICK ? TEST : VALUE, paid)
+        if (w.nodes[e].c >= 0) { recordUse(w, w.nodes[e].c, VALUE, paid) }
+        if (w.nodes[e].b >= 0) { recordUse(w, w.nodes[e].b, VALUE, paid) }
+        recordUse(w, w.nodes[e].a, op == graph.PICK ? TEST : VALUE, paid)
       }
     }
   }
 }
 
 function change(mut w: Web, v: int, e: int) {
-  const freq = w.rate[v]
-  if (w.aimed[v] > 0) { account(w, v, ADDRESS, freq, -1, true) }
-  if (w.bent[v] > 0) { account(w, v, BEND, freq, -1, true) }
-  if (w.asked[v] > 0) { account(w, v, TEST, freq, -1, true) }
-  if (w.used[v] > 0) { account(w, v, VALUE, freq, -1, true) }
-  w.pick[v] = e
-  if (w.used[v] > 0) { account(w, v, VALUE, freq, 1, true) }
-  if (w.asked[v] > 0) { account(w, v, TEST, freq, 1, true) }
-  if (w.bent[v] > 0) { account(w, v, BEND, freq, 1, true) }
-  if (w.aimed[v] > 0) { account(w, v, ADDRESS, freq, 1, true) }
+  const freq = w.uses[v].rate
+  if (w.uses[v].aimed > 0) { account(w, v, ADDRESS, freq, -1, true) }
+  if (w.uses[v].bent > 0) { account(w, v, BEND, freq, -1, true) }
+  if (w.uses[v].asked > 0) { account(w, v, TEST, freq, -1, true) }
+  if (w.uses[v].used > 0) { account(w, v, VALUE, freq, -1, true) }
+  w.nodes[v].pick = e
+  if (w.uses[v].used > 0) { account(w, v, VALUE, freq, 1, true) }
+  if (w.uses[v].asked > 0) { account(w, v, TEST, freq, 1, true) }
+  if (w.uses[v].bent > 0) { account(w, v, BEND, freq, 1, true) }
+  if (w.uses[v].aimed > 0) { account(w, v, ADDRESS, freq, 1, true) }
 }
 
 function better(mut w: Web, v: int): bool {
-  if (w.size[v] < 2 || w.used[v] + w.aimed[v] + w.bent[v] + w.asked[v] == 0) { return false }
+  if (w.nodes[v].size < 2 || w.uses[v].used + w.uses[v].aimed + w.uses[v].bent + w.uses[v].asked == 0) { return false }
   const old = chosen(w, v)
   let best = old
   let lowest = w.total
-  const end = w.from[v] + w.size[v]
-  for (let i = w.from[v]; i < end; i += 1) {
+  const end = w.nodes[v].from + w.nodes[v].size
+  for (let i = w.nodes[v].from; i < end; i += 1) {
     const e = w.pool[i]
     if (e == old) { continue }
     change(w, v, e)
@@ -639,10 +597,10 @@ function counted(mut w: Web, g: graph.Graph, of: int[], id: int, freq: int) {
 }
 
 function built(mut w: Web, mut g: graph.Graph, e: int, spot: int) {
-  let op = w.op[e]
-  let a = w.node[chosen(w, w.a[e])]
-  let b = w.b[e] < 0 ? -1 : w.node[chosen(w, w.b[e])]
-  const c = w.c[e] < 0 ? -1 : w.node[chosen(w, w.c[e])]
+  let op = w.nodes[e].op
+  let a = w.nodes[chosen(w, w.nodes[e].a)].node
+  let b = w.nodes[e].b < 0 ? -1 : w.nodes[chosen(w, w.nodes[e].b)].node
+  const c = w.nodes[e].c < 0 ? -1 : w.nodes[chosen(w, w.nodes[e].c)].node
   if (simplify.fixed(g, a) && b >= 0 && !simplify.fixed(g, b) && (simplify.comparing(op) || rewrites.TURNS[op] == 1 && op != graph.FCMP)) {
     const kept = a
     a = b
@@ -650,10 +608,10 @@ function built(mut w: Web, mut g: graph.Graph, e: int, spot: int) {
     op = simplify.turned(op)
   }
   const reals = op >= graph.FADD && op <= graph.FNEG || op == graph.FLOAT || op == graph.REAL || op == graph.PICK && g.ty[b] == graph.REALS
-  const id = graph.node(g, op, reals ? graph.REALS : graph.INT, a, b, w.n[e], g.at[spot])
+  const id = graph.node(g, op, reals ? graph.REALS : graph.INT, a, b, w.nodes[e].n, g.at[spot])
   g.c[id] = c
   graph.before(g, spot, id)
-  w.node[e] = id
+  w.nodes[e].node = id
 }
 
 function emit(mut w: Web, mut g: graph.Graph, root: int, spot: int): int {
@@ -664,18 +622,18 @@ function emit(mut w: Web, mut g: graph.Graph, root: int, spot: int): int {
       built(w, g, -1 - e, spot)
       continue
     }
-    const old = w.node[e]
-    if (old >= 0 && (w.op[e] == graph.NOP || graph.above(g, g.home[old], g.home[spot]))) { continue }
-    if (w.op[e] == graph.CONST) {
-      w.node[e] = simplify.constant(g, spot, w.n[e])
+    const old = w.nodes[e].node
+    if (old >= 0 && (w.nodes[e].op == graph.NOP || graph.above(g, g.home[old], g.home[spot]))) { continue }
+    if (w.nodes[e].op == graph.CONST) {
+      w.nodes[e].node = simplify.constant(g, spot, w.nodes[e].n)
       continue
     }
     w.work.push(-1 - e)
-    if (w.c[e] >= 0) { w.work.push(chosen(w, w.c[e])) }
-    if (w.b[e] >= 0) { w.work.push(chosen(w, w.b[e])) }
-    w.work.push(chosen(w, w.a[e]))
+    if (w.nodes[e].c >= 0) { w.work.push(chosen(w, w.nodes[e].c)) }
+    if (w.nodes[e].b >= 0) { w.work.push(chosen(w, w.nodes[e].b)) }
+    w.work.push(chosen(w, w.nodes[e].a))
   }
-  return w.node[root]
+  return w.nodes[root].node
 }
 
 function run(mut g: graph.Graph) {
@@ -701,15 +659,17 @@ function run(mut g: graph.Graph) {
         of[id] = constant(w, g.n[id])
         continue
       }
-      const next = w.op.length
+      const next = w.nodes.length
       const v = made(w, g, g.op[id], of[g.a[id]], g.b[id] < 0 ? -1 : of[g.b[id]], g.c[id] < 0 ? -1 : of[g.c[id]], g.n[id], 0)
       of[id] = v
-      own[id] = w.pool[w.from[v]]
-      w.pick[v] = own[id]
-      if (w.size[v] > 1 || v < next) { any = true }
+      own[id] = w.pool[w.nodes[v].from]
+      w.nodes[v].pick = own[id]
+      if (w.over) { return }
+      if (w.nodes[v].size > 1 || v < next) { any = true }
     }
   }
   if (!any) { return }
+  for (let i = 0; i < w.nodes.length; i += 1) { w.uses.push({ held: 0, paid: 0, used: 0, aimed: 0, bent: 0, asked: 0, rate: 0, side: 0, turn: 0 }) }
   for (const b of g.order) {
     for (let id = g.first[b]; id >= 0; id = g.next[id]) {
       if (!pure(g, id)) { counted(w, g, of, id, w.freq[b]) }
@@ -726,8 +686,8 @@ function run(mut g: graph.Graph) {
       const next = g.next[id]
       if (pure(g, id) && g.op[id] != graph.CONST) {
         const e = chosen(w, of[id])
-        if (e == own[id] && w.op[e] != graph.CONST) {
-          w.node[e] = id
+        if (e == own[id] && w.nodes[e].op != graph.CONST) {
+          w.nodes[e].node = id
         } else {
           graph.replace(g, id, emit(w, g, e, id))
         }

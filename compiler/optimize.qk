@@ -5,16 +5,23 @@ function checked(mut g: graph.Graph, after: string): bool {
   return false
 }
 
-function passes(mut g: graph.Graph, bodies: inline.Table, verify: bool, arm: bool) {
+function ordinary(mut g: graph.Graph) {
+  for (let id = 0; id < g.op.length; id += 1) {
+    if ((g.op[id] == graph.LOAD || g.op[id] == graph.STORE) && (g.f[id] & graph.EXACT) != 0) { g.f[id] -= graph.EXACT }
+  }
+}
+
+function passes(mut g: graph.Graph, bodies: inline.Table, verify: bool, arm: bool, firmware: bool) {
   tailLoop.run(g)
   if (verify && !checked(g, "tailLoop")) { return }
   inline.run(g, bodies)
+  if (!firmware) { ordinary(g) }
   select.rounding(g)
   if (verify && !checked(g, "inline")) { return }
   simplify.run(g)
   if (g.framed && slots.promote(g)) { simplify.run(g) }
   slots.spent(g)
-  if (alone.run(g)) {
+  if (!g.reached && alone.run(g)) {
     if (verify && !checked(g, "alone")) { return }
     simplify.run(g)
     if (ranges.run(g)) {
@@ -26,7 +33,7 @@ function passes(mut g: graph.Graph, bodies: inline.Table, verify: bool, arm: boo
     simplify.run(g)
     graph.shape(g)
   }
-  if (sole.run(g, true)) { simplify.run(g) }
+  if (!g.reached && sole.run(g, true)) { simplify.run(g) }
   if (verify && !checked(g, "simplify")) { return }
   arenas.released(g)
   saturate.run(g)
@@ -44,17 +51,17 @@ function passes(mut g: graph.Graph, bodies: inline.Table, verify: bool, arm: boo
   loops.run(g)
   graph.shape(g)
   if (verify && !checked(g, "loops")) { return }
-  if (sole.run(g, false)) {
+  if (!g.reached && sole.run(g, false)) {
     simplify.run(g)
     graph.shape(g)
     owning.transfers(g)
   }
-  if (resident.run(g)) {
+  if (!g.reached && resident.run(g)) {
     if (verify && !checked(g, "resident")) { return }
     simplify.run(g)
     graph.shape(g)
   }
-  let more = lengths.run(g)
+  let more = !g.reached && lengths.run(g)
   if (verify && more && !checked(g, "lengths")) { return }
   if (thread.run(g)) { more = true }
   if (verify && more && !checked(g, "thread")) { return }
@@ -90,6 +97,14 @@ function passes(mut g: graph.Graph, bodies: inline.Table, verify: bool, arm: boo
   watching.later(g)
 }
 
+const NEVER = -1
+const LEFT = -2
+const OPEN = -3
+const BARRED = -4
+const WAIT = -5
+const PLAIN = -6
+const LAST = 1 << 31
+
 const KERNELS = ["rt_heap.clear", "rt_bytes.copy", "rt_text.compare", "rt_bytes.compare", "rt_bytes.find", "rt_text.alike", "rt_bytes.fields"]
 const HANDMADE = ["rt_real.packed", "rt_bytes.stopAt", "rt_bytes.firstOf", "rt_bytes.letters", "rt_bytes.invalidFrom", "rt_os.matrixRelay"]
 
@@ -97,121 +112,115 @@ function handmade(name: string): bool {
   return name == jobs.STEP || KERNELS.indexOf(name) >= 0 || HANDMADE.indexOf(name) >= 0
 }
 
-function intel(mut a: schema.Code, mut buffers: graph.Buffers, p: schema.Piece, target: schema.Target, bodies: inline.Table, spoils: Map<string, int>, mut codes: int[]): bool {
+function intel(mut a: schema.Code, mut buffers: graph.Buffers, p: schema.Piece, target: schema.Target, bodies: inline.Table, masks: Map<string, int>, mut codes: int[]): bool {
   if (!graphBuild.able(p)) { return false }
   let g = graphBuild.prepared(p, buffers)
   if (g.error != "") { return false }
-  passes(g, bodies, false, false)
-  const fast = intelCall.passes(p.name, p.argc)
-  const known: Map<string, int> = bodies.fixed.has(p.name) ? new Map() : spoils
-  intelCode.run(a, g, registers.allot(g, intelCode.bank(), fast, known), p, target, fast, known, codes)
+  passes(g, bodies, false, false, target.system == "efi")
+  if (g.error != "") { a.error = g.error }
+  const fixed = bodies.fixed.has(p.name)
+  const own = fixed ? null : masks.get(p.name)
+  const known: registers.Known = { masks: masks, near: new Map(), before: fixed ? 0 : own == null ? LAST : own >> 32 }
+  if (a.notes != null) { ready.noted(a, g, known) }
+  written(a, g, p, target, known, own == null ? NEVER : own & registers.LOW, true, codes)
   buffers = g.buffers
   return true
 }
 
-function promise(mut out: Map<string, int>, mut buffers: graph.Buffers, p: schema.Piece, bodies: inline.Table, clears: bool) {
-  let g = graphBuild.prepared(p, buffers)
-  if (g.error == "") {
-    passes(g, bodies, false, false)
-    const mask = intelCode.spoiled(g, out, clears)
-    if (mask != -1) { out.set(p.name, mask | registers.allot(g, intelCode.bank(), intelCall.passes(p.name, p.argc), out).used | out.size + 1 << 32) }
-  }
-  buffers = g.buffers
+function soft(name: string, bodies: inline.Table): bool {
+  return bodies.small.has(name) || intelCode.slow(name)
 }
 
-function barred(p: schema.Piece, known: Map<string, bool>, out: Map<string, int>, bodies: inline.Table): bool {
+function barred(p: schema.Piece, later: Map<string, int>, near: Map<string, int>, bodies: inline.Table): bool {
   for (const word of p.ops) {
     if ((word & 127) != opcode.CALL) { continue }
     const name = ilist.text(p, word)
-    if (known.has(name) && !out.has(name) && !bodies.small.has(name) && !intelCode.slow(name)) { return true }
+    const mate = near.get(name)
+    if (later.has(name) && (mate == null || mate < 0) && !soft(name, bodies)) { return true }
   }
   return false
 }
 
-function leavesFirst(program: schema.Program): int[] {
-  let index: Map<string, int> = new Map()
-  let begun: bool[] = []
-  for (let i = 0; i < program.functions.length; i += 1) {
-    index.set(program.functions[i].name, i)
-    begun.push(false)
-  }
-  let order: int[] = []
-  let open: int[] = []
-  let sites: int[] = []
-  for (let root = 0; root < program.functions.length; root += 1) {
-    if (begun[root]) { continue }
-    begun[root] = true
-    open.push(root)
-    sites.push(0)
-    while (open.length > 0) {
-      const p = program.functions[open[open.length - 1]]
-      let site = sites[sites.length - 1]
-      let next = -1
-      while (site < p.ops.length && next < 0) {
-        const word = p.ops[site]
-        site += 1
-        if ((word & 127) != opcode.CALL) { continue }
-        const to = index.get(ilist.text(p, word))
-        if (to == null || begun[to]) { continue }
-        next = to
-      }
-      sites[sites.length - 1] = site
-      if (next >= 0) {
-        begun[next] = true
-        open.push(next)
-        sites.push(0)
-        continue
-      }
-      order.push(open[open.length - 1])
-      open.pop()
-      sites.pop()
+function pledged(mut a: schema.Code, mut buffers: graph.Buffers, p: schema.Piece, target: schema.Target, bodies: inline.Table, known: registers.Known, later: Map<string, int>, place: int, keeps: bool, mut codes: int[]): intelCode.Need {
+  if (!graphBuild.able(p)) { return { mask: PLAIN, by: 0 } }
+  let g = graphBuild.prepared(p, buffers)
+  if (g.error != "") { return { mask: PLAIN, by: 0 } }
+  passes(g, bodies, false, false, target.system == "efi")
+  if (g.error != "") { a.error = g.error }
+  if (a.notes != null) { ready.noted(a, g, known) }
+  let out = intelCode.awaited(g, later, known.near, place)
+  if (out.mask != WAIT) {
+    const mask = intelCode.spoiled(g, known, a.checked.has("") || a.checked.has(p.name))
+    if (mask >= 0) {
+      out = { mask: written(a, g, p, target, known, mask, keeps, codes), by: 0 }
+    } else if (out.mask == NEVER && keeps) {
+      let all = known
+      all.before = LAST
+      written(a, g, p, target, all, NEVER, true, codes)
     }
   }
-  return order
+  buffers = g.buffers
+  return out
 }
 
-function spoils(program: schema.Program, bodies: inline.Table, checked: Map<string, bool>): Map<string, int> {
-  let out: Map<string, int> = new Map()
-  for (const name of KERNELS) { out.set(name, bytesIntel.CHANGED) }
-  let buffers: graph.Buffers = { zeros: [], missing: [] }
-  let known: Map<string, bool> = new Map()
-  for (const p of program.functions) { known.set(p.name, true) }
-  const order = leavesFirst(program)
-  let tried: int[] = []
-  for (const i of order) { tried.push(-1 - i) }
-  let before = -1
-  while (out.size > before) {
-    before = out.size
-    for (let k = 0; k < order.length; k += 1) {
-      const p = program.functions[order[k]]
-      if (tried[k] == out.size || out.has(p.name) || handmade(p.name) || bodies.fixed.has(p.name) || !graphBuild.able(p) || barred(p, known, out, bodies)) { continue }
-      tried[k] = out.size
-      promise(out, buffers, p, bodies, checked.has("") || checked.has(p.name))
-    }
-  }
-  return out
+function written(mut a: schema.Code, mut g: graph.Graph, p: schema.Piece, target: schema.Target, known: registers.Known, mask: int, keeps: bool, mut codes: int[]): int {
+  const fast = intelCall.passes(p.name, p.argc)
+  const plan = registers.allot(g, intelCode.bank(), fast, known)
+  const own = mask < 0 ? mask : mask | plan.used
+  if (keeps) { intelCode.run(a, g, plan, p, target, fast, known, own, codes) }
+  return own
 }
 
 function arm(mut a: schema.Code, mut buffers: graph.Buffers, p: schema.Piece, target: schema.Target, bodies: inline.Table, mut codes: int[]): bool {
   if (!graphBuild.able(p) || armCode.apart(p)) { return false }
   let g = graphBuild.prepared(p, buffers)
   if (g.error != "") { return false }
-  passes(g, bodies, false, true)
-  const plan = registers.allot(g, armCode.bank(), g.argc <= 8, new Map())
+  passes(g, bodies, false, true, target.system == "efi")
+  if (g.error != "") { a.error = g.error }
+  if (a.notes != null) { ready.noted(a, g, null) }
+  const plan = registers.allot(g, armCode.bank(), g.argc <= 8, { masks: new Map(), near: new Map(), before: 0 })
   if (armCode.vast(a, g, plan)) {
     buffers = g.buffers
     return false
   }
+  armSelect.differences(g, plan)
   armCode.run(a, g, plan, p, target, codes)
   buffers = g.buffers
   return true
 }
 
-function shown(p: schema.Piece, bodies: inline.Table, arm: bool): string {
+function verdicts(p: schema.Piece, bodies: inline.Table, arm: bool, firmware: bool): string[] {
+  let found: string[] = []
+  if (graphBuild.barrier(p) != "") { return found }
+  let g = graphBuild.made(p)
+  if (g.error != "") { return found }
+  passes(g, bodies, false, arm, firmware)
+  let places: string[] = []
+  let ranks: int[] = []
+  for (let i = 0; i < g.told.length; i += 3) {
+    const at = g.told[i]
+    if (g.rows[at] == 0) { continue }
+    const place = `${g.paths[at]}:${g.rows[at]}`
+    const why = g.told[i + 1]
+    const rank = (g.told[i + 2] == 0 ? 2 : 0) + (why == lanes.WIDE ? 1 : 0)
+    const known = places.indexOf(place)
+    if (known < 0) {
+      places.push(place)
+      ranks.push(rank)
+      found.push(`${place}: ${lanes.said(why)}`)
+    } else if (rank > ranks[known]) {
+      ranks[known] = rank
+      found[known] = `${place}: ${lanes.said(why)}`
+    }
+  }
+  return found
+}
+
+function shown(p: schema.Piece, bodies: inline.Table, arm: bool, firmware: bool): string {
   const why = graphBuild.barrier(p)
   if (why != "") { return `== ${p.name}: not taken: ${why}` }
   let g = graphBuild.made(p)
-  if (g.error == "") { passes(g, bodies, true, arm) }
+  if (g.error == "") { passes(g, bodies, true, arm, firmware) }
   if (g.error != "") { return `== ${p.name}: ${g.error}` }
   return graphText.show(g)
 }

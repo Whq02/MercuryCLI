@@ -5,21 +5,35 @@ function main(args: string[]): int uses files, screen, clock fails NotFound | De
   let name = files.target()
   let flags = ""
   let counts = "0"
-  while (first + 1 < args.length && (args[first] == "--copies" || args[first] == "--carry" || args[first] == "--times" || args[first] == "--debug" || args[first] == "--own" || args[first] == "--proved" || args[first] == "--checked-recursion" || args[first] == "--one-system" || args[first] == "--from-seed" || args[first] == "--unmerged" || args[first] == "--fresh" || args[first] == "--counts-from" || args[first] == "--target")) {
+  let room = ""
+  let cache = ""
+  let plain = true
+  let heapless: string[] = []
+  while (first + 1 < args.length && (args[first] == "--copies" || args[first] == "--carry" || args[first] == "--times" || args[first] == "--debug" || args[first] == "--own" || args[first] == "--proved" || args[first] == "--checked-recursion" || args[first] == "--stack" && !source(args[first + 1]) || args[first] == "--one-system" || args[first] == "--from-seed" || args[first] == "--unmerged" || args[first] == "--fresh" || args[first] == "--no-cache" || args[first] == "--cache" && !source(args[first + 1]) || args[first] == "--counts-from" || args[first] == "--no-heap" || args[first] == "--target")) {
     flags = flags + args[first]
+    plain = plain && (args[first] == "--no-heap" || args[first] == "--cache" || args[first] == "--target" || args[first] == "--times" || args[first] == "--checked-recursion" || args[first] == "--stack" || args[first] == "--one-system")
     if (args[first] == "--counts-from") {
       first += 1
       counts = args[first]
+    } else if (args[first] == "--stack") {
+      first += 1
+      room = args[first]
+    } else if (args[first] == "--cache") {
+      first += 1
+      cache = args[first]
     } else if (args[first] == "--target") {
       first += 1
       name = args[first]
+    } else if (args[first] == "--no-heap") {
+      first += 1
+      heapless.push(args[first])
     }
     first += 1
   }
   const oneSystem = flags.indexOf("--one-system") >= 0
   const fromSeed = flags.indexOf("--from-seed") >= 0
   if (args.length < first + 2 || fromSeed && !oneSystem) {
-    screen.error("usage: quick [--target NAME] [--copies] [--carry] [--times] [--debug] [--own] [--proved] [--checked-recursion] [--one-system [--from-seed]] [--unmerged] [--counts-from N] [--fresh] OUTPUT|--check|--seat|--stack|--map|--graph|--effects|--diagnostics PROGRAM.qk ...")
+    screen.error("usage: quick [--target NAME] [--copies] [--carry] [--times] [--debug] [--own] [--proved] [--checked-recursion] [--one-system [--from-seed]] [--unmerged] [--counts-from N] [--stack BYTES] [--fresh] [--no-cache|--cache FOLDER] [--no-heap NAME] OUTPUT|--check|--seat|--stack|--map|--graph|--wide|--effects|--diagnostics PROGRAM.qk ...")
     return 1
   }
   const runtime = flags.indexOf("--fresh") >= 0 ? "" : files.catalog()
@@ -36,21 +50,33 @@ function main(args: string[]): int uses files, screen, clock fails NotFound | De
     screen.error(`--counts-from ${counts}: this is not a whole number`)
     return 1
   }
-  const chosen = targets.choose(name)
+  const chosen = targets.program(name)
   if (chosen == null) {
     screen.error(`--target ${name}: unknown target`)
     return 1
   }
-  const base = flags.indexOf("--debug") >= 0 ? targets.debugging(chosen) : chosen
+  if (chosen.system == "efi" && (flags.indexOf("--debug") >= 0 || flags.indexOf("--copies") >= 0)) {
+    screen.error("build EFI without --debug and --copies: the firmware has no hosted debugging or copy report")
+    return 1
+  }
+  const deep = parseInt(room)
+  if (flags.indexOf("--stack") >= 0 && (chosen.system != "efi" || deep == null || deep < efiImage.LEAST_STACK || deep > layout.STACK_BYTES)) {
+    screen.error(`--stack ${room}: give ${efiImage.LEAST_STACK} to ${layout.STACK_BYTES} bytes, with --target efi-x86-64; the other systems set the stack themselves`)
+    return 1
+  }
+  const grown = deep == null ? chosen : targets.stacked(chosen, deep)
+  const base = flags.indexOf("--debug") >= 0 ? targets.debugging(grown) : grown
   const owned = flags.indexOf("--own") >= 0 ? targets.owning(base) : base
   const proved = flags.indexOf("--proved") >= 0 ? targets.proving(owned) : owned
   const apart = flags.indexOf("--unmerged") >= 0 ? targets.unmerged(proved) : proved
   const counted = targets.counting(apart, born)
-  const target = oneSystem ? targets.alone(counted) : counted
-  const sources = slashed(args.slice(first + 1, args.length))
+  const shown = output == "--wide" ? targets.reporting(counted) : counted
+  const target = oneSystem ? targets.alone(shown) : shown
+  if (heapless.length > 0) { target.watching = true }
+  const sources = plainNames(args.slice(first + 1, args.length))
   const counting = flags.indexOf("--copies") >= 0
   const carrying = flags.indexOf("--carry") >= 0
-  const built = output == "--seat" ? build.seats(sources, target, runtime) : build.program(sources, new Map(), target, runtime, true, carrying, check, counting, meter)
+  const built = output == "--seat" ? build.seats(sources, target, runtime) : build.program(sources, new Map(), target, runtime, true, carrying, check && heapless.length == 0, counting, meter)
   meter = built.meter
   const error = built.error
   if (diagnostics) {
@@ -80,15 +106,35 @@ function main(args: string[]): int uses files, screen, clock fails NotFound | De
     times.report(meter)
     return 0
   }
+  let shipped = built.program
+  if (heapless.length > 0 && !diagnostics) {
+    shipped = watch.applied(shipped, heapless)
+    let proved: string[] = []
+    const refused = noheap.check(shipped, target, heapless, proved)
+    if (refused.length > 0) {
+      screen.error(refused.join("\n"))
+      times.report(meter)
+      return 1
+    }
+    for (const line of proved) { screen.print(line) }
+  }
   if (check) {
     times.report(meter)
     return 0
   }
-  let program = counting ? copies.link(built.program) : built.program
+  let program = counting ? copies.link(shipped) : shipped
   if (fromSeed) { program.fromSeed = true }
   if (flags.indexOf("--checked-recursion") >= 0) { program.checkedRecursion = true }
   let object = relink.empty(false, 0)
-  const listing = output == "--stack" || output == "--map" || output == "--graph" ? output : ""
+  let wanted = false
+  for (const piece of program.functions) {
+    if (piece.name.startsWith("rt_") && !piece.cold && graphBuild.able(piece)) {
+      wanted = true
+      break
+    }
+  }
+  if (plain && output.slice(0, 2) != "--") { object.store = ready.open(target.name, wanted, cache) }
+  const listing = output == "--stack" || output == "--map" || output == "--graph" || output == "--wide" ? output : ""
   const image = targets.generate(program, target, object, listing)
   times.mark(meter, "emit")
   if (image.error != "") {
@@ -99,6 +145,11 @@ function main(args: string[]): int uses files, screen, clock fails NotFound | De
   if (listing == "") {
     files.image(output, image.words, image.size)
     times.mark(meter, "write")
+  }
+  if (object.store.added.length > 0) {
+    ready.keep(object.store)
+    if (cache != "" && ready.lost(object.store)) { screen.error(`--cache ${cache}: no file can be made there, so nothing of this build is kept`) }
+    times.mark(meter, "keep")
   }
   times.report(meter)
   return 0
@@ -163,13 +214,16 @@ function machineQuote(text: string): string {
   return out + text.slice(run, text.length) + "\""
 }
 
-function slashed(given: string[]): string[] uses files {
-  if (!files.target().startsWith("windows")) {
-    return given
-  }
+function plainNames(given: string[]): string[] uses files {
+  const strokes = files.target().startsWith("windows")
   let paths: string[] = []
-  for (const path of given) {
-    paths.push(path.startsWith("\\\\?\\") ? path : path.split("\\").join("/"))
+  for (const name of given) {
+    let path = !strokes || name.startsWith("\\\\?\\") ? name : name.split("\\").join("/")
+    while (path.startsWith("./")) {
+      path = path.slice(2, path.length)
+      while (path.startsWith("/")) { path = path.slice(1, path.length) }
+    }
+    paths.push(path)
   }
   return paths
 }

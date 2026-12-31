@@ -557,7 +557,7 @@ function named(t: schema.Tree, id: int, depth: int): bool {
     return true
   }
   const ref = t.nodes[id].tag == tag.NAME ? t.nodes[id].ref : -1
-  if (ref >= 0 && t.nodes[ref].tag == tag.CONST_DECL && depth < HANDED && named(t, t.nodes[ref].kids[1], depth + 1)) {
+  if (ref >= 0 && t.nodes[ref].tag == tag.CONST_DECL && t.nodes[ref].kids[1] >= 0 && depth < HANDED && named(t, t.nodes[ref].kids[1], depth + 1)) {
     return true
   }
   for (const kid of t.nodes[id].kids) {

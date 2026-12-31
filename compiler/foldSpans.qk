@@ -1,0 +1,265 @@
+const ADD = "rt_vector.addSpans"
+const SUBTRACT = "rt_vector.subtractSpans"
+const UNIT = -3
+
+function kernel(name: string): bool {
+  return name == ADD || name == SUBTRACT
+}
+
+function pitch(t: schema.Tree, id: int, turn: int): int {
+  if (spanGate.variable(t, id, turn, false) == spanGate.FIXED) { return spanGate.FIXED }
+  if (bulk.named(t, id, turn)) { return UNIT }
+  const n = t.nodes[id]
+  if (n.tag != tag.BINARY || n.ty != typekey.INT || (n.m & 15) != 0) { return spanGate.UNSAFE }
+  if (n.text == "*") {
+    for (let k = 0; k < 2; k += 1) {
+      if (bulk.named(t, n.kids[k], turn) && spanGate.variable(t, n.kids[1 - k], turn, false) == spanGate.FIXED) { return n.kids[1 - k] }
+    }
+  }
+  if (n.text != "+" && n.text != "-") { return spanGate.UNSAFE }
+  const left = pitch(t, n.kids[0], turn)
+  const right = pitch(t, n.kids[1], turn)
+  if (right == spanGate.FIXED) { return left }
+  return left == spanGate.FIXED && n.text == "+" ? right : spanGate.UNSAFE
+}
+
+function bytes(t: schema.Tree, id: int): int {
+  const n = t.nodes[id]
+  if (n.ty != typekey.INT || (n.m & 15) != 0) { return -1 }
+  if (n.tag == tag.INDEX && n.target == "" && n.ref < 0 && scaledWords.packed(t, n.kids[0])) { return n.kids[0] }
+  if (bulk.argument(n, builtin.CODE) < 0) { return -1 }
+  const source = emitbuiltin.receiver(t, id)
+  if (!bulk.plain(t, source) || t.nodes[source].ty != typekey.STRING) { return -1 }
+  const ref = t.nodes[source].ref
+  if (ref < 0 || t.nodes[ref].ty != typekey.STRING || closures.shared(t, ref)) { return -1 }
+  const kind = t.nodes[ref].tag
+  return kind == tag.LET_DECL || kind == tag.CONST_DECL || kind == tag.PARAM ? source : -1
+}
+
+function address(t: schema.Tree, mut p: schema.Piece, name: int, start: int) {
+  emitwrite.current(t, p, name)
+  if (t.nodes[name].ty == typekey.STRING) { copies.apply(p, "+", layout.TEXT) } else { ilist.fetch(p, layout.DATA) }
+  ilist.load(p, start)
+  ilist.binary(p, "+")
+}
+
+function apply(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int): bool {
+  if (t.reviewing || t.target.debug) { return false }
+  const outer = t.nodes[id].kids
+  let body = outer[3]
+  let gain = -1
+  if (t.nodes[body].tag == tag.BLOCK) {
+    const statements = t.nodes[body].kids
+    if (statements.length != 1 && statements.length != 2) { return false }
+    if (statements.length == 2) { gain = statements[0] }
+    body = statements[statements.length - 1]
+  }
+  if (t.nodes[body].tag != tag.FOR_STMT) { return false }
+  const inner = t.nodes[body].kids
+  let statement = inner[3]
+  if (t.nodes[statement].tag == tag.BLOCK) {
+    if (t.nodes[statement].kids.length != 1) { return false }
+    statement = t.nodes[statement].kids[0]
+  }
+  const act = t.nodes[statement]
+  if (act.tag != tag.ASSIGN || act.text != "+=" && act.text != "-=") { return false }
+  const product = t.nodes[act.kids[1]]
+  if (product.tag != tag.BINARY || product.text != "*" || product.ty != typekey.INT || (product.m & 15) != 0) { return false }
+  const k = outer[0]
+  const j = inner[0]
+  const count = bulk.limit(t, outer, "0")
+  const width = bulk.limit(t, inner, "0")
+  if (count < 0 || width < 0 || t.nodes[k].ty != typekey.INT || t.nodes[j].ty != typekey.INT) { return false }
+  if (spanGate.variable(t, count, k, false) != spanGate.FIXED || spanGate.variable(t, width, j, false) != spanGate.FIXED || spanGate.variable(t, width, k, false) != spanGate.FIXED) { return false }
+  const dest = spanGate.offset(t, act.kids[0], j, true)
+  const target = t.nodes[act.kids[0]].kids
+  if (dest < 0 || spanGate.variable(t, target[1], k, false) != spanGate.FIXED) { return false }
+  let scalar = product.kids[0]
+  let terms = product.kids[1]
+  if (bytes(t, terms) < 0 || spanGate.variable(t, t.nodes[terms].kids[1], j, false) < 0) {
+    terms = product.kids[0]
+    scalar = product.kids[1]
+  }
+  if (gain >= 0) {
+    const binding = t.nodes[gain]
+    if (binding.tag != tag.CONST_DECL && binding.tag != tag.LET_DECL || binding.ty != typekey.INT || binding.kids.length != 2 || binding.kids[1] < 0 || closures.shared(t, gain)) { return false }
+    if (!bulk.named(t, scalar, gain) || turns.uses(t, body, gain) != 1) { return false }
+    scalar = binding.kids[1]
+  }
+  const values = bytes(t, terms)
+  const weights = bytes(t, scalar)
+  if (values < 0 || weights < 0) { return false }
+  const index = t.nodes[terms].kids[1]
+  const at = t.nodes[scalar].kids[1]
+  const source = spanGate.variable(t, index, j, false)
+  const by = pitch(t, index, k)
+  if (source < 0 || by == spanGate.UNSAFE || spanGate.variable(t, at, k, false) < 0 || spanGate.variable(t, at, j, false) != spanGate.FIXED) { return false }
+  const slow = ilist.label(p)
+  const done = ilist.label(p)
+  const out = ilist.temp(p)
+  const from = ilist.temp(p)
+  const scale = ilist.temp(p)
+  const step = ilist.temp(p)
+  const size = ilist.temp(p)
+  const times = ilist.temp(p)
+  emitstmt.walk(t, b, p, k)
+  emitwrite.current(t, p, target[0])
+  spanGate.residual(t, b, p, target[1], dest)
+  emitwrite.current(t, p, values)
+  spanGate.residual(t, b, p, index, source)
+  copies.keep(p, from)
+  emitwrite.current(t, p, weights)
+  emitexpr.value(t, b, p, at)
+  copies.keep(p, scale)
+  if (by >= 0) { emitexpr.value(t, b, p, by) } else { ilist.number(p, by == UNIT ? 1 : 0) }
+  copies.keep(p, step)
+  emitexpr.value(t, b, p, width)
+  copies.keep(p, size)
+  emitexpr.value(t, b, p, count)
+  copies.keep(p, times)
+  ilist.call(p, "rt_list.scaledRuns", 9)
+  copies.keep(p, out)
+  ilist.zero(p, slow)
+  ilist.load(p, out)
+  address(t, p, values, from)
+  address(t, p, weights, scale)
+  ilist.load(p, step)
+  ilist.load(p, size)
+  ilist.load(p, times)
+  ilist.call(p, act.text == "+=" ? ADD : SUBTRACT, 6)
+  ilist.drop(p)
+  ilist.jump(p, done)
+  ilist.here(p, slow)
+  emitloop.repeat(t, b, p, outer[1], outer[3], outer[2], -1, id)
+  ilist.here(p, done)
+  return true
+}
+
+function armTile(mut a: schema.Code, size: int, subtract: bool) {
+  const top = assembly.fresh(a, 3)
+  armProduct.below(a, 4, size, top + 2)
+  assembly.place(a, top)
+  armProduct.copy(a, 6, 1)
+  armProduct.copy(a, 7, 2)
+  armProduct.copy(a, 8, 5)
+  if (size == 1) { armCode.constant(a, 11, 0) }
+  for (let i = 0; i < size / 4; i += 1) { arm64.word(a, 0x6f00e400 | 16 + i) }
+  assembly.place(a, top + 1)
+  arm64.word(a, 0x384014e9)
+  if (size == 1) {
+    arm64.word(a, 0x394000ca)
+    arm64.word(a, 0x9b0a2d2b)
+  } else {
+    armLanes.two(a, 0x4e020c00, 0, 9)
+    for (let i = 0; i < size; i += 16) {
+      const sum = 16 + i / 4
+      arm64.word(a, (size == 4 ? 0xbd400000 : 0x3dc00000) | i << 6 | 6 << 5 | 1)
+      armLanes.two(a, 0x2f08a400, 2, 1)
+      armLanes.three(a, 0x2e608000, sum, 2, 0)
+      if (size > 4) {
+        armLanes.three(a, 0x6e608000, sum + 1, 2, 0)
+        armLanes.two(a, 0x6f08a400, 2, 1)
+        armLanes.three(a, 0x2e608000, sum + 2, 2, 0)
+        armLanes.three(a, 0x6e608000, sum + 3, 2, 0)
+      }
+    }
+  }
+  armProduct.advance(a, 6, 6, 3, 0)
+  armCode.added(a, 8, 8, -1)
+  arm64.fixup(a, assembly.BRANCH19, top + 1, 0xb5000008)
+  if (size == 1) {
+    arm64.word(a, 0xf940000a)
+    armLanes.three(a, subtract ? 0xcb000000 : 0x8b000000, 10, 10, 11)
+    arm64.word(a, 0xf900000a)
+  } else {
+    const op = subtract ? 0x2ea03000 : 0x2ea01000
+    for (let i = 0; i < size / 4; i += 1) {
+      arm64.word(a, 0xad400801 | i << 16)
+      armLanes.three(a, op, 1, 1, 16 + i)
+      armLanes.three(a, op | 0x40000000, 2, 2, 16 + i)
+      arm64.word(a, 0xad000801 | i << 16)
+    }
+  }
+  armCode.added(a, 0, 0, size * 8)
+  armCode.added(a, 1, 1, size)
+  armCode.added(a, 4, 4, 0 - size)
+  armLanes.limited(a, 4, size)
+  armLanes.branch(a, 10, top)
+  assembly.place(a, top + 2)
+}
+
+function arm(mut a: schema.Code, subtract: bool) {
+  for (const size of [64, 16, 4, 1]) { armTile(a, size, subtract) }
+  for (const step of [0xd2800000, 0xd2800001, 0xd65f03c0]) { arm64.word(a, step) }
+}
+
+function intelTile(mut a: schema.Code, size: int, subtract: bool) {
+  const top = assembly.fresh(a, 3)
+  x64.out(a, 0x1fa8349)
+  a.stage.push(size)
+  x64.rel(a, 0x18c0f, top + 2)
+  assembly.place(a, top)
+  x64.pair(a, 0x189, 9, x64.RDX)
+  x64.move(a, 0x18b, x64.RCX, x64.RSP, 32)
+  lanes.single(a, false, lanes.EXCLUSIVE, 4, 4)
+  if (size > 1) { lanes.single(a, false, lanes.EXCLUSIVE, 5, 5) }
+  assembly.place(a, top + 1)
+  x64.slim(a, 0x1b60f, x64.RAX, x64.RCX, 0)
+  lanes.single(a, false, 0x116e, 1, x64.RAX)
+  if (size == 1) {
+    x64.slim(a, 0x1b60f, x64.RAX, x64.RDX, 0)
+    lanes.single(a, false, 0x116e, 2, x64.RAX)
+  } else {
+    lanes.single(a, false, lanes.SHUFFLE, 1, 1)
+    a.stage.push(0)
+    lanes.memory(a, false, 0x217e, 2, x64.RDX, -1, 0, 0)
+    lanes.single(a, false, 0x1160, 2, 0)
+    lanes.copy(a, false, 3, 2)
+    lanes.single(a, false, 0x1161, 2, 0)
+    lanes.single(a, false, 0x1169, 3, 0)
+    lanes.single(a, false, 0x11f5, 3, 1)
+    lanes.single(a, false, 0x11fe, 5, 3)
+  }
+  lanes.single(a, false, 0x11f5, 2, 1)
+  lanes.single(a, false, 0x11fe, 4, 2)
+  x64.move(a, 0x103, x64.RDX, x64.RSP, 24)
+  x64.out(a, 0x1c1ff48)
+  x64.pair(a, 0x139, 11, x64.RCX)
+  x64.rel(a, 0x1850f, top + 1)
+  if (size == 1) {
+    lanes.single(a, false, 0x117e, 4, x64.RAX)
+    x64.move(a, subtract ? 0x129 : 0x101, x64.RAX, 8, 0)
+  } else {
+    for (let i = 0; i < size; i += 4) {
+      const sum = 4 + i / 4
+      lanes.copy(a, false, 1, sum)
+      lanes.single(a, false, 0x1162, 1, 0)
+      lanes.single(a, false, 0x116a, sum, 0)
+      for (let j = 0; j < 4; j += 2) {
+        lanes.memory(a, false, lanes.MOVE, 2, 8, -1, 0, (i + j) * 8)
+        lanes.single(a, false, subtract ? lanes.MINUS : lanes.PLUS, 2, j == 0 ? 1 : sum)
+        lanes.memory(a, false, lanes.KEEP, 2, 8, -1, 0, (i + j) * 8)
+      }
+    }
+  }
+  x64.move(a, 0x18d, 8, 8, size * 8)
+  x64.move(a, 0x18d, 9, 9, size)
+  x64.move(a, 0x18d, 10, 10, 0 - size)
+  x64.out(a, 0x1fa8349)
+  a.stage.push(size)
+  x64.rel(a, 0x18d0f, top)
+  assembly.place(a, top + 2)
+}
+
+function intel(mut a: schema.Code, subtract: bool) {
+  x64.move(a, 0x18b, 8, x64.RSP, 48)
+  x64.move(a, 0x18b, 9, x64.RSP, 40)
+  x64.move(a, 0x18b, 11, x64.RSP, 32)
+  x64.move(a, 0x103, 11, x64.RSP, 8)
+  x64.move(a, 0x18b, 10, x64.RSP, 16)
+  lanes.single(a, false, lanes.EXCLUSIVE, 0, 0)
+  intelTile(a, 8, subtract)
+  intelTile(a, 1, subtract)
+  x64.out(a, 0x1d231c031)
+  x64.out(a, 0x10030c2)
+}

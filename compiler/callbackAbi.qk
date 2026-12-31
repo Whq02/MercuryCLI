@@ -3,11 +3,11 @@ const SYNC = "@callback:rt_job.serve"
 const WATCH_EVENTS = "@callback:rt_os.watchEvents"
 const WATCH_TAKE = "@callback:rt_os.watchTake"
 const INPUT_HEARD = "@callback:rt_os.inputHeard"
-const CONTAINED = "@callback:rt_job.contained"
+const SENTRY_POSTED = "@callback:rt_os.sentryPosted"
 const CLOSE_HEARD = "@callback:rt_os.closeHeard"
 
 function watchEntry(name: string): bool {
-  return name == WATCH_EVENTS || name == WATCH_TAKE || name == INPUT_HEARD || name == CONTAINED || name == CLOSE_HEARD
+  return name == WATCH_EVENTS || name == WATCH_TAKE || name == INPUT_HEARD || name == SENTRY_POSTED || name == CLOSE_HEARD
 }
 
 function trampoline(name: string, argc: int): schema.Piece {
@@ -165,7 +165,7 @@ function armEntry(mut a: schema.Code, target: schema.Target, p: schema.Piece) {
   if (p.name == SYNC || watchEntry(p.name)) {
     arm64.word(a, 0xa9be7bfd)
     arm64.word(a, 0xf9000bfc)
-    if (p.name == SYNC || p.name == CONTAINED) { arm64.word(a, 0xf940281c) }
+    if (p.name == SYNC || p.name == SENTRY_POSTED) { arm64.word(a, 0xf940281c) }
     arm64.call(a, destination(p))
     arm64.word(a, 0xf9400bfc)
     arm64.word(a, 0xa8c27bfd)
@@ -236,23 +236,28 @@ function xEntry(mut a: schema.Code, target: schema.Target, p: schema.Piece) {
     if (p.name == EPOCH) {
       for (const code of [0xf0, 0x49, 0xff, 0x43, 0x10, 0x31, 0xc0, 0xc3]) { a.stage.push(code) }
     } else {
-      if (target.system != "windows") { x64.out(a, 0x1f989) }
+      if (target.format != "pe") { x64.out(a, 0x1f989) }
       for (const code of [0x83, 0xf9, 0x01, 0x77, 0x11, 0x89, 0xc8, 0x49, 0x89, 0x43, 0x20, 0xf0, 0x49, 0xff, 0x43, 0x18, 0xb8, 0x01, 0x00, 0x00, 0x00, 0xc3, 0x31, 0xc0, 0xc3]) { a.stage.push(code) }
     }
     return
   }
   const rows = rowed(a, p)
-  const windows = target.system == "windows"
-  const params = windows ? [1, 2, 8, 9] : [7, 6, 2, 1, 8, 9]
+  const params = target.format == "pe" ? [1, 2, 8, 9] : [7, 6, 2, 1, 8, 9]
   const saved = [3, 5, 6, 7, 12, 13, 14, 15]
   for (const reg of saved) { x64.out(a, reg >= 8 ? 0x15041 + ((reg - 8) << 8) : 0x150 + reg) }
+  const inner = target.system == "efi" && p.name != MAIL
+  if (inner) {
+    x64.rel(a, 0x11d8d4c, assembly.named(a, ROOT))
+    x64.out(a, 0x13b8b4d)
+    x64.move(a, 0x1ff, 6, x64.HEAP, layout.NATIVE)
+  }
   const words = p.name == MAIL ? 6 : p.argc
   for (let k = 0; k < words; k += 1) {
     if (k < params.length) {
       const reg = params[k]
       x64.out(a, reg >= 8 ? 0x15041 + ((reg - 8) << 8) : 0x150 + reg)
     } else {
-      x64.move(a, 0x18b, 0, 4, 8 * (1 + saved.length + k * 2))
+      x64.move(a, 0x18b, 0, 4, 8 * ((inner ? 2 : 1) + saved.length + k * 2))
       x64.out(a, 0x150)
     }
   }
@@ -262,14 +267,24 @@ function xEntry(mut a: schema.Code, target: schema.Target, p: schema.Piece) {
     x64.out(a, 0x15341)
     x64call.direct(a, PUT)
   } else if (p.name == SYNC || watchEntry(p.name)) {
-    if (p.name == SYNC || p.name == CONTAINED) { x64.move(a, 0x18b, 15, params[0], 80) }
+    if (p.name == SYNC || p.name == SENTRY_POSTED) { x64.move(a, 0x18b, 15, params[0], 80) }
     x64call.direct(a, destination(p))
   } else {
     const other = assembly.fresh(a, 2)
-    xThread(a, target)
-    x64.out(a, 0x108433949)
-    x64.rel(a, 0x1850f, other)
-    x64.out(a, 0x13b8b4d)
+    if (inner) {
+      x64.move(a, 0x18b, x64.RAX, x64.HEAP, layout.NATIVE)
+      x64.out(a, 0x1c08548)
+      x64.rel(a, 0x1840f, other)
+      x64.out(a, 0x101a8)
+      x64.rel(a, 0x1850f, other)
+      x64.out(a, 0x10124448d48)
+      x64.move(a, 0x189, x64.RAX, x64.HEAP, layout.NATIVE)
+    } else {
+      xThread(a, target)
+      x64.out(a, 0x108433949)
+      x64.rel(a, 0x1850f, other)
+      x64.out(a, 0x13b8b4d)
+    }
     x64call.direct(a, destination(p))
     x64.rel(a, 0x1e9, other + 1)
     assembly.place(a, other)
@@ -279,6 +294,7 @@ function xEntry(mut a: schema.Code, target: schema.Target, p: schema.Piece) {
     x64.stack(a, p.argc * 8)
     x64.out(a, 0x1c031)
     assembly.place(a, other + 1)
+    if (inner) { x64.move(a, 0x18f, 0, x64.HEAP, layout.NATIVE) }
   }
   for (let k = saved.length - 1; k >= 0; k -= 1) {
     const reg = saved[k]

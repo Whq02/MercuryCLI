@@ -1,0 +1,17 @@
+function single(x: float): float {
+  const bits = float.bits(x)
+  return float.of(bits + 0xfffffff + (bits >> 29 & 1) & ~0x1fffffff)
+}
+
+function bits(x: float): int {
+  const all = float.bits(x)
+  const size = (all & 0x7fffffffffffffff) >> 29
+  if (size == 0) { return 0 }
+  return size - 0x1c0000000 - (all < 0 ? 0x80000000 : 0)
+}
+
+function of(bits: int): float {
+  const size = bits & 0x7fffffff
+  const all = size == 0 ? 0 : size + 0x1c0000000 << 29
+  return float.of(bits < 0 ? all | 1 << 63 : all)
+}

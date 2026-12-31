@@ -1,7 +1,12 @@
 const BODY = "$body"
 const HOLD = "rt_job.hold"
 
+function active(t: schema.Tree): bool {
+  return t.target.system != "efi"
+}
+
 function lower(t: schema.Tree, b: schema.Table, mut functions: schema.Piece[]) {
+  if (!active(t)) { return }
   let doors: Map<string, int> = new Map()
   for (const root of t.roots) {
     if (t.nodes[root].tag == tag.FN && ast.isDoor(t, root)) {

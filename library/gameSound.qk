@@ -1,0 +1,369 @@
+type Options = { voices: int, rooms: int, quiet: bool }
+
+const USUAL: Options = { voices: 64, rooms: 2, quiet: false }
+const SYSTEM = files.system()
+const RATE = 48000
+
+const COUNT = 0
+const ROOMS = 8
+const CLIPS = 16
+const QUIET = 24
+const HELD = 32
+const LOUDNESS = 40
+const LOUDER = 48
+const FREED = 56
+const PLACES = 64
+const LEAVING = 320
+const ROOM = 64
+const MOST_ROOMS = 4
+const VOICES = 512
+const VOICE = 256
+const MOST_VOICES = 255
+const CLIP = 64
+const MOST_CLIPS = 4096
+
+const KIND = 0
+const MARK = 8
+const PLAYS = 16
+const AFTER = 24
+const AGAIN = 32
+const LEFT = 40
+const RIGHT = 48
+const PITCH = 56
+const DULL = 64
+const ECHO = 72
+const CHANGED = 104
+const DONE = 112
+const FROM = 120
+const OWN = 128
+const HOLDS = 248
+
+const HEARD = 1
+const TURNED = 2
+const DULLED = 4
+const ROOMED = 8
+const HUSHED = 16
+
+const FREE = 0
+const BEGINS = 1
+const SOUNDS = 2
+const ENDS = 3
+
+const OBJECT = 0
+const LENGTH = 8
+const SPEED = 16
+const LENT = 24
+const LINK = 32
+const LOOPED = 40
+const ROUND = 48
+const SHORTEST = 16384
+
+const SECONDS = 0
+const BRIGHT = 8
+const AMOUNT = 16
+const MOVED = 24
+const ROOM_OWN = 32
+
+let core = 0
+let clips = 0
+ring(64) let said: string[] = []
+
+door function state(): int { return core }
+door function begun(at: int, table: int) {
+  core = at
+  clips = table
+}
+
+door function fault(words: string) { if (!said.includes(words)) { said.push(words) } }
+door function messages(): string[] {
+  const all = said
+  said = []
+  return all
+}
+
+door function word(at: int): int uses shell { return core == 0 ? 0 : system.word(core + at, 8) }
+door function voiceAt(index: int): int { return core + VOICES + VOICE * index }
+door function roomAt(index: int): int { return core + PLACES + ROOM * index }
+door function clipAt(clip: int): int { return clips + CLIP * clip }
+
+function within(x: float, low: float, high: float): float { return x >= low ? Math.min(x, high) : low }
+
+door function open(wish: Options): string uses shell {
+  if (state() != 0) { return "a program has one sound" }
+  if (SYSTEM != "macos" && SYSTEM != "windows") { return `no sound on ${SYSTEM} yet` }
+  if (wish.quiet && SYSTEM != "macos") { return "a sound without a loudspeaker, for heard, is on macos alone" }
+  const voices = Math.max(1, Math.min(wish.voices, MOST_VOICES))
+  begun(system.memory(VOICES + VOICE * voices), system.memory(CLIP * MOST_CLIPS))
+  const at = state()
+  system.setWord(at + COUNT, 8, voices)
+  system.setWord(at + ROOMS, 8, Math.max(0, Math.min(wish.rooms, MOST_ROOMS)))
+  system.setWord(at + CLIPS, 8, 1)
+  system.setWord(at + QUIET, 8, wish.quiet ? 1 : 0)
+  system.setReal(at + LOUDNESS, 8, 1.0)
+  try {
+    if (SYSTEM == "macos") { gameSoundMac.open() } else { gameSoundWin.open() }
+  } catch (e: system.Missing) {
+    close()
+    return e.name
+  }
+  for (let i = 0; i < word(ROOMS); i += 1) { room(i, 1.0, 0.5, 1.0) }
+  return ""
+}
+
+door function close() uses shell {
+  if (state() == 0) { return }
+  if (SYSTEM == "macos") { gameSoundMac.close() } else { gameSoundWin.close() }
+  for (let i = 1; i < word(CLIPS); i += 1) { if (system.word(clipAt(i) + LENGTH, 8) != 0) { returned(clipAt(i)) } }
+  for (let clip = word(LEAVING); clip != 0; clip = system.word(clipAt(clip) + LINK, 8)) { returned(clipAt(clip)) }
+  system.release(clipAt(0))
+  system.release(state())
+  begun(0, 0)
+}
+
+door function returned(at: int) uses shell {
+  if (system.word(at + LENT, 8) == 0) { system.release(system.word(at + OBJECT, 8)) }
+  if (system.word(at + LOOPED, 8) != 0) { system.release(system.word(at + LOOPED, 8)) }
+}
+
+door function clip(from: int, count: int, rate: int): int uses shell { return taken(from, count, rate, false) }
+door function lend(from: int, count: int, rate: int): int uses shell { return taken(from, count, rate, true) }
+
+door function taken(from: int, count: int, rate: int, lent: bool): int uses shell {
+  if (state() == 0 || from == 0 || count < 1 || rate < 8000 || rate > 192000) {
+    fault(`${lent ? "lend" : "clip"}: ${count} samples at ${rate} a second from ${from} are no sound`)
+    return 0
+  }
+  const freed = word(FREED)
+  const next = freed != 0 ? freed : word(CLIPS)
+  if (next >= MOST_CLIPS) {
+    fault(`${lent ? "lend" : "clip"}: ${MOST_CLIPS - 1} sounds are held at most`)
+    return 0
+  }
+  const at = clipAt(next)
+  const after = system.word(at + OBJECT, 8)
+  system.setWord(at + OBJECT, 8, lent ? from : copied(from, count, 1))
+  system.setWord(at + LENT, 8, lent ? 1 : 0)
+  system.setWord(at + LOOPED, 8, 0)
+  system.setWord(state() + (freed != 0 ? FREED : CLIPS), 8, freed != 0 ? after : next + 1)
+  system.setWord(at + LENGTH, 8, count)
+  system.setWord(at + SPEED, 8, rate)
+  return next
+}
+
+door function copied(from: int, count: int, rounds: int): int uses shell {
+  const held = system.memory(2 * count * rounds)
+  for (let i = 0; i < count; i += 1) { system.setWord(held + 2 * i, 2, system.word(from + 2 * i, 2)) }
+  for (let i = count; i < count * rounds; i += 1) { system.setWord(held + 2 * i, 2, system.word(held + 2 * (i - count), 2)) }
+  return held
+}
+
+function number(file: string, at: int, bytes: int): int {
+  let n = 0
+  for (let i = bytes - 1; i >= 0; i -= 1) { n = n << 8 | file.charCodeAt(at + i) }
+  return n
+}
+
+door function wav(file: string, channel: int): int uses shell {
+  let at = file.startsWith("RIFF") && file.slice(8, 12) == "WAVE" ? 12 : file.length
+  let form = 0
+  while (at + 8 <= file.length) {
+    const bytes = number(file, at + 4, 4)
+    if (file.slice(at, at + 4) == "fmt " && bytes >= 16 && at + 24 <= file.length) { form = at + 8 }
+    if (file.slice(at, at + 4) == "data" && form != 0) { return cut(file, form, at + 8, Math.min(bytes, file.length - at - 8), channel) }
+    at += 8 + bytes + bytes % 2
+  }
+  fault("wav: these bytes are no WAV file")
+  return 0
+}
+
+door function cut(file: string, form: int, from: int, bytes: int, channel: int): int uses shell {
+  const first = number(file, form, 2)
+  const kind = first == 0xfffe && form + 26 <= from ? number(file, form + 24, 2) : first
+  const channels = number(file, form + 2, 2)
+  const wide = number(file, form + 14, 2) / 8
+  const count = bytes / Math.max(1, channels * wide)
+  if (kind != 1 || wide < 2 || channel < 0 || channel >= channels || count == 0) {
+    fault(`wav: channel ${channel} of ${channels}, kind ${kind}, ${8 * wide} bits: whole numbers of 16, 24 or 32 bits can be played`)
+    return 0
+  }
+  const held = system.memory(2 * count)
+  for (let i = 0; i < count; i += 1) { system.setWord(held + 2 * i, 2, number(file, from + (channels * i + channel + 1) * wide - 2, 2)) }
+  const made = clip(held, count, number(file, form + 4, 4))
+  system.release(held)
+  return made
+}
+
+door function samples(values: float[], rate: int): int uses shell {
+  const held = system.memory(2 * Math.max(values.length, 1))
+  for (let i = 0; i < values.length; i += 1) { system.setWord(held + 2 * i, 2, Math.round(32767.0 * within(values[i], -1.0, 1.0))) }
+  const made = clip(held, values.length, rate)
+  system.release(held)
+  return made
+}
+
+door function known(clip: int): bool uses shell { return clip > 0 && clip < word(CLIPS) && system.word(clipAt(clip) + LENGTH, 8) != 0 }
+
+door function free(clip: int) uses shell {
+  if (!known(clip)) { return }
+  for (let i = 0; i < word(COUNT); i += 1) { if (system.word(voiceAt(i) + KIND, 8) != FREE && system.word(voiceAt(i) + PLAYS, 8) == clip) { silenced(voiceAt(i)) } }
+  system.setWord(clipAt(clip) + LENGTH, 8, 0)
+  system.setWord(clipAt(clip) + LINK, 8, word(LEAVING))
+  system.setWord(state() + LEAVING, 8, clip)
+  swept()
+}
+
+door function settled(): bool uses shell { return word(LEAVING) == 0 }
+
+door function swept() uses shell {
+  for (let i = 0; i < word(COUNT); i += 1) {
+    const at = voiceAt(i)
+    const kind = system.word(at + KIND, 8)
+    if (system.word(at + HOLDS, 8) != 0 && (kind == FREE || kind == BEGINS) && (SYSTEM == "macos" ? gameSoundMac.quit(at) : gameSoundWin.quit(at))) { system.setWord(at + HOLDS, 8, 0) }
+  }
+  let before = 0
+  let clip = word(LEAVING)
+  while (clip != 0) {
+    const at = clipAt(clip)
+    const next = system.word(at + LINK, 8)
+    if (held(clip)) { before = clip } else {
+      system.setWord(before == 0 ? state() + LEAVING : clipAt(before) + LINK, 8, next)
+      returned(at)
+      system.setWord(at + OBJECT, 8, word(FREED))
+      system.setWord(state() + FREED, 8, clip)
+    }
+    clip = next
+  }
+}
+
+door function rounded(at: int) uses shell {
+  const count = system.word(at + LENGTH, 8)
+  if (SYSTEM != "macos" || count >= SHORTEST || system.word(at + LOOPED, 8) != 0) { return }
+  const rounds = (SHORTEST + count - 1) / count
+  system.setWord(at + LOOPED, 8, copied(system.word(at + OBJECT, 8), count, rounds))
+  system.setWord(at + ROUND, 8, rounds * count)
+}
+
+door function held(clip: int): bool uses shell {
+  for (let i = 0; i < word(COUNT); i += 1) { if (system.word(voiceAt(i) + HOLDS, 8) == clip) { return true } }
+  return false
+}
+
+door function silenced(at: int) uses shell {
+  if (SYSTEM == "macos") { gameSoundMac.silence(at) } else { gameSoundWin.silence(at) }
+  system.setWord(at + KIND, 8, FREE)
+}
+
+door function play(clip: int, after: float, again: bool): int uses shell {
+  if (!known(clip)) {
+    if (state() != 0) { fault(`play: ${clip} is no sound`) }
+    return 0
+  }
+  if (again) { rounded(clipAt(clip)) }
+  for (let k = 0; k < 2 * word(COUNT); k += 1) {
+    const i = k % word(COUNT)
+    const at = voiceAt(i)
+    if (system.word(at + KIND, 8) != FREE || k == i && system.word(at + HOLDS, 8) != 0) { continue }
+    const mark = system.word(at + MARK, 8) + 1
+    system.setWord(at + KIND, 8, BEGINS)
+    system.setWord(at + MARK, 8, mark)
+    system.setWord(at + PLAYS, 8, clip)
+    system.setReal(at + AFTER, 8, within(after, 0.0, 60.0))
+    system.setWord(at + AGAIN, 8, again ? 1 : 0)
+    system.setReal(at + LEFT, 8, 1.0)
+    system.setReal(at + RIGHT, 8, 1.0)
+    system.setReal(at + PITCH, 8, 1.0)
+    system.setReal(at + DULL, 8, 0.0)
+    for (let k = 0; k < MOST_ROOMS; k += 1) { system.setReal(at + ECHO + 8 * k, 8, 0.0) }
+    system.setWord(at + CHANGED, 8, HEARD | TURNED | DULLED | ROOMED)
+    system.setReal(at + DONE, 8, 0.0)
+    system.setWord(at + FROM, 8, 0)
+    return mark << 8 | i + 1
+  }
+  return 0
+}
+
+door function voice(handle: int): int uses shell {
+  const index = (handle & 255) - 1
+  if (state() == 0 || handle < 256 || index < 0 || index >= word(COUNT)) { return 0 }
+  const at = voiceAt(index)
+  const kind = system.word(at + KIND, 8)
+  return system.word(at + MARK, 8) == handle >> 8 && (kind == BEGINS || kind == SOUNDS) ? at : 0
+}
+
+door function set(handle: int, place: int, value: float, what: int) uses shell {
+  const at = voice(handle)
+  if (at == 0 || system.real(at + place, 8) == value) { return }
+  system.setReal(at + place, 8, value)
+  system.setWord(at + CHANGED, 8, system.word(at + CHANGED, 8) | what)
+}
+
+door function loud(voice: int, left: float, right: float) uses shell {
+  set(voice, LEFT, within(left, 0.0, 16.0), HEARD)
+  set(voice, RIGHT, within(right, 0.0, 16.0), HEARD)
+}
+
+door function from(voice: int, sample: int) uses shell {
+  const at = gameSound.voice(voice)
+  if (at == 0 || system.word(at + KIND, 8) != BEGINS) { return }
+  system.setWord(at + FROM, 8, Math.max(0, Math.min(sample, system.word(clipAt(system.word(at + PLAYS, 8)) + LENGTH, 8) - 1)))
+}
+
+door function pitch(voice: int, times: float) uses shell { set(voice, PITCH, within(times, 0.25, 4.0), TURNED) }
+door function dull(voice: int, hertz: float) uses shell { set(voice, DULL, within(hertz, 0.0, 20000.0), DULLED) }
+door function echo(voice: int, room: int, amount: float) uses shell { if (room >= 0 && room < word(ROOMS)) { set(voice, ECHO + 8 * room, within(amount, 0.0, 16.0), ROOMED) } }
+
+door function room(index: int, seconds: float, bright: float, amount: float) uses shell {
+  if (index < 0 || index >= word(ROOMS)) { return }
+  const at = roomAt(index)
+  system.setReal(at + SECONDS, 8, within(seconds, 0.05, 20.0))
+  system.setReal(at + BRIGHT, 8, within(bright, 0.05, 1.0))
+  system.setReal(at + AMOUNT, 8, within(amount, 0.0, 16.0))
+  system.setWord(at + MOVED, 8, 1)
+}
+
+door function all(loudness: float) uses shell {
+  if (state() == 0) { return }
+  system.setReal(state() + LOUDNESS, 8, within(loudness, 0.0, 16.0))
+  system.setWord(state() + LOUDER, 8, 1)
+}
+
+door function stop(voice: int) uses shell {
+  const at = gameSound.voice(voice)
+  if (at != 0) { system.setWord(at + KIND, 8, system.word(at + KIND, 8) == BEGINS ? FREE : ENDS) }
+}
+
+door function playing(voice: int): bool uses shell { return gameSound.voice(voice) != 0 }
+
+door function place(voice: int): float uses shell {
+  const at = gameSound.voice(voice)
+  return at == 0 ? 0.0 : Math.max(0.0, system.real(at + DONE, 8) - system.real(at + AFTER, 8)) + (0.0 + system.word(at + FROM, 8)) / system.word(clipAt(system.word(at + PLAYS, 8)) + SPEED, 8)
+}
+
+door function pause(on: bool) uses shell {
+  if (state() == 0 || (word(HELD) != 0) == on) { return }
+  system.setWord(state() + HELD, 8, on ? 1 : 0)
+  if (SYSTEM == "macos") { gameSoundMac.pause(on) } else { gameSoundWin.pause(on) }
+}
+
+door function step() uses shell {
+  if (state() == 0) { return }
+  swept()
+  if (SYSTEM == "macos") { gameSoundMac.step() } else { gameSoundWin.step() }
+}
+
+door function gone(at: int, seconds: float) uses shell {
+  const done = system.real(at + DONE, 8) + seconds * (system.real(at + DONE, 8) < system.real(at + AFTER, 8) ? 1.0 : system.real(at + PITCH, 8))
+  system.setReal(at + DONE, 8, done)
+  const one = clipAt(system.word(at + PLAYS, 8))
+  if (system.word(at + AGAIN, 8) == 0 && done > system.real(at + AFTER, 8) + (0.0 + system.word(one + LENGTH, 8) - system.word(at + FROM, 8)) / system.word(one + SPEED, 8) + 0.05) { silenced(at) }
+}
+
+door function out(): bool uses shell {
+  if (state() == 0) { return false }
+  return SYSTEM == "macos" ? gameSoundMac.out() : gameSoundWin.out()
+}
+
+door function heard(into: int, count: int): int uses shell {
+  if (word(QUIET) == 0 || into == 0 || count < 1) { return 0 }
+  return gameSoundMac.heard(into, count)
+}

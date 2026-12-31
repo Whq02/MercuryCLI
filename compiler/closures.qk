@@ -42,16 +42,24 @@ function wrote(mut t: schema.Tree, mut b: schema.Table, decl: int, site: int) {
   const from = origin(t, decl)
   t.writes += 1
   t.written.set(from, t.writes)
-  if (t.caught.has(from)) {
-    share(t, b, from, site)
-  }
+  const through = t.caught.get(from)
+  if (through == null) { return }
+  shareCaught(t, b, from, through, site)
 }
 
 function caught(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, decl: int, site: int) {
   const from = origin(t, decl)
-  t.caught.set(from, true)
+  const through = from != decl || t.caught.has(from) && t.caught[from]
+  t.caught.set(from, through)
   if (t.nodes[from].tag == tag.MUT_PARAM || t.written.has(from) && !(from == decl && settled(t, s, decl))) {
-    share(t, b, from, site)
+    shareCaught(t, b, from, through, site)
+  }
+}
+
+function shareCaught(mut t: schema.Tree, mut b: schema.Table, from: int, through: bool, site: int) {
+  share(t, b, from, site)
+  if (through) {
+    t.shared.set(t.nodes[from].tok, true)
   }
 }
 
@@ -85,6 +93,19 @@ function rewrap(t: schema.Tree, mut p: schema.Piece, decl: int) {
   if (decl >= 0 && t.nodes[decl].tag == tag.FOR_OF && shared(t, decl)) {
     wrap(t, p, decl)
   }
+}
+
+function hands(t: schema.Tree, b: schema.Table, s: schema.Scope, call: int): bool {
+  const kids = t.nodes[call].kids
+  for (let i = 1; i < kids.length; i += 1) {
+    let at = kids[i]
+    while (t.nodes[at].tag == tag.MEMBER || t.nodes[at].tag == tag.INDEX) { at = t.nodes[at].kids[0] }
+    if (t.nodes[at].tag != tag.NAME) { continue }
+    const decl = scopes.local(t, s, ast.key(t, at))
+    let seen: Map<int, bool> = new Map()
+    if (decl >= 0 && memory.holds(t, b, t.nodes[decl].ty, typekey.FUNCTION, seen)) { return true }
+  }
+  return false
 }
 
 function forget(t: schema.Tree, mut s: schema.Scope) {
@@ -536,9 +557,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
         if (t.nodes[decl].tag == tag.MUT_PARAM) {
           emitwrite.through(t, p, decl)
         }
-        if (t.target.own && t.isolated.has(id) && t.forms[typekey.base(t, t.nodes[decl].ty)] == typekey.FUNCTION) {
-          ilist.call(p, holds.GAIN, 1)
-        } else if (t.snapshotShares.has(decl)) {
+        if (t.snapshotShares.has(decl)) {
           owns.separate(t, p, decl)
           holds.taken(p)
         } else {
@@ -547,10 +566,8 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       } else if (counted(t, decl)) {
         copies.apply(p, "-", layout.FIELDS)
         ilist.call(p, holds.GAIN, 1)
-        if (!t.target.own || !t.isolated.has(id)) {
-          holds.made(p)
-          holds.taken(p)
-        }
+        holds.made(p)
+        holds.taken(p)
       }
     }
     ilist.put(p)
@@ -703,13 +720,13 @@ function lift(t: schema.Tree, b: schema.Table, mut functions: schema.Piece[], mu
         keys.push(field ? keys.length : typekey.heap(t.nodes[decl].ty) ? layout.CELL_KEY : layout.WORD_KEY)
         heap.push(field ? typekey.heap(t.nodes[decl].ty) : counted(t, decl))
       }
-      shapes.push({ id: id, keys: keys, heap: heap })
+      shapes.push({ id: id, keys: keys, heap: heap, mark: ready.spelled(t.files[syntax.unit(t, t.nodes[id].tok)].path) })
       functions.push(entry(t, b, id, held))
     }
   }
   sortkeys.entries(t, b, functions)
-  shapes.push({ id: layout.CELL_KEY, keys: [layout.CELL_KEY], heap: [true] })
-  shapes.push({ id: layout.WORD_KEY, keys: [layout.WORD_KEY], heap: [false] })
+  shapes.push({ id: layout.CELL_KEY, keys: [layout.CELL_KEY], heap: [true], mark: 0 })
+  shapes.push({ id: layout.WORD_KEY, keys: [layout.WORD_KEY], heap: [false], mark: 0 })
 }
 
 function opened(t: schema.Tree, id: int, held: int[], name: string): schema.Piece {

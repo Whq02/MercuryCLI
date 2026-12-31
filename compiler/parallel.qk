@@ -114,7 +114,7 @@ function map(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int): boo
   if (found.reading) {
     ilist.jump(p, done)
     ilist.here(p, turns)
-    emitloop.each(t, b, p, id)
+    emitloop.each(t, b, p, id, emitloop.APART)
   }
   ilist.here(p, done)
   return true
@@ -181,7 +181,7 @@ function shapes(t: schema.Tree, mut out: schema.Shape[]) {
       keys.push(keys.length)
       heap.push(typekey.heap(t.nodes[arg].ty))
     }
-    out.push({ id: t.nodes[id].kids[0], keys: keys, heap: heap })
+    out.push({ id: t.nodes[id].kids[0], keys: keys, heap: heap, mark: 0 })
   }
 }
 

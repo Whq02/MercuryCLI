@@ -87,7 +87,7 @@ function begin(program: schema.Program, front: int, debug: bool): schema.Code {
   }
   let words: int[] = []
   bytebuf.pad(words, (front + 3) >> 2)
-  return { frameBytes: new Map(), rare: { words: [], patches: [], rows: [], size: RARE, from: -1 }, trace: relink.trace(false, 0), words: words, size: front, stage: [], data: data, texts: [], extent: data.length, labels: labels, names: new Map(), pool: new Map(), shapes: shapes, pooled: pooled, patches: [], checked: checked, counts: counts, local: 0, depth: 0, saved: 0, frame: 0, far: false, debug: debug, rows: [], steps: [], sources: [], places: new Map(), routines: [], homes: [], views: program.views, error: error }
+  return { frameBytes: new Map(), rare: { words: [], patches: [], rows: [], size: RARE, from: -1 }, trace: relink.trace(false, 0), notes: null, words: words, size: front, stage: [], data: data, texts: [], extent: data.length, labels: labels, names: new Map(), pool: new Map(), shapes: shapes, pooled: pooled, patches: [], checked: checked, counts: counts, local: 0, depth: 0, saved: 0, frame: 0, far: false, debug: debug, rows: [], steps: [], sources: [], places: new Map(), routines: [], homes: [], views: program.views, error: error }
 }
 
 function enter(mut a: schema.Code, name: string, count: int) {
@@ -129,25 +129,25 @@ function shape(mut a: schema.Code, n: int): int {
 }
 
 function literal(mut a: schema.Code, text: string): int {
-  const found = a.pool.get(text)
-  if (found != null) {
-    return found
-  }
-  if (text.length <= 1) {
-    const empty = poolText(a, "")
-    for (let i = 0; i < 256; i += 1) {
-      poolText(a, String.fromCharCode(i))
+  const byte = text.length == 1
+  const key = byte ? "" : text
+  const found = a.pool.get(key)
+  const id = found == null ? poolText(a, key) : found
+  if (found == null) {
+    a.pool.set(key, id)
+    if (key == "") {
+      for (let i = 0; i < 256; i += 1) {
+        poolText(a, String.fromCharCode(i))
+      }
     }
-    return text.length == 0 ? empty : empty + 1 + text.charCodeAt(0)
   }
-  return poolText(a, text)
+  return byte ? id + 1 + text.charCodeAt(0) : id
 }
 
 function poolText(mut a: schema.Code, text: string): int {
   const id = a.labels.length
   a.labels.push(a.extent)
   a.pooled.push(id)
-  a.pool.set(text, id)
   a.texts.push(text)
   a.extent += layout.TEXT + bytebuf.align(text.length + 1, 8)
   return id
@@ -195,6 +195,50 @@ function gather(mut a: schema.Code) {
   for (const word of a.rare.words) { a.words.push(word) }
   a.size += a.rare.size - RARE
   a.rare = { words: [], patches: [], rows: [], size: RARE, from: -1 }
+}
+
+function settle(mut a: schema.Code) {
+  const count = a.labels.length
+  let used = moduleEdges.filled(0, count)
+  for (const id of a.pooled) { used[id] = -1 }
+  let left: int[] = []
+  for (const p of a.patches) {
+    const id = p >> 3 & 0x1fffffff
+    if ((p & 7) != PAGE && used[id] == 0 && a.labels[id] >= 0) {
+      resolvePatch(a, p, 0)
+      continue
+    }
+    left.push(p)
+    if (used[id] < 0) { used[id] = -2 } else { used[id] = 1 }
+  }
+  for (const name of a.names.keys()) { used[a.names[name]] = 1 }
+  let texts: string[] = []
+  let pooled: int[] = []
+  for (let i = 0; i < a.texts.length; i += 1) {
+    const id = a.pooled[i]
+    if (a.texts[i].length == 1 && used[id] == -1) { continue }
+    used[id] = 1
+    texts.push(a.texts[i])
+    pooled.push(id)
+  }
+  let labels = [a.labels[IMPORTS]]
+  for (let id = 1; id < count; id += 1) {
+    if (used[id] <= 0) { continue }
+    used[id] = labels.length
+    labels.push(a.labels[id])
+  }
+  used[IMPORTS] = IMPORTS
+  for (let i = 0; i < pooled.length; i += 1) { pooled[i] = used[pooled[i]] }
+  for (const shape of a.shapes.keys()) { a.shapes[shape] = used[a.shapes[shape]] }
+  for (const name of a.names.keys()) { a.names[name] = used[a.names[name]] }
+  for (let i = 0; i < left.length; i += 1) {
+    const p = left[i]
+    left[i] = p & 7 | used[p >> 3 & 0x1fffffff] << 3 | p >> 32 << 32
+  }
+  a.texts = texts
+  a.pooled = pooled
+  a.labels = labels
+  a.patches = left
 }
 
 function chunk(text: string, from: int, end: int): int {

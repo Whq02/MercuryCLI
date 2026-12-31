@@ -12,6 +12,14 @@ function say(first: number, second: number, third: number, size: number): int {
 
 function bounds(index: number, length: number): int {
   const h = heap()
+  if (load(h + layout.FAULTING) == 0 && rt_fault.uncaught(h)) { return rt_fault.outranged(h, index, length) }
+  const first = rt_text.joined(h, literal("index out of range: index "), rt_num.text(h, index))
+  const what = rt_text.joined(h, rt_text.joined(h, first, literal(", length ")), rt_num.text(h, length))
+  return rt_fault.raise(h, what)
+}
+
+function boundsBare(index: number, length: number): int {
+  const h = heap()
   const first = rt_text.joined(h, literal("index out of range: index "), rt_num.text(h, index))
   const what = rt_text.joined(h, rt_text.joined(h, first, literal(", length ")), rt_num.text(h, length))
   return rt_fault.raise(h, what)

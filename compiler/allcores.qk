@@ -121,7 +121,7 @@ function follows(t: schema.Tree, mut calls: int[], mut seen: Map<int, bool>, num
 }
 
 function prepare(mut t: schema.Tree) {
-  t.turning = !t.target.debug && !t.spawning && t.arenas.length == 0 && !t.sharing && t.memories.size == 0 && !weighs(t)
+  t.turning = t.target.system != "efi" && !t.target.debug && !t.spawning && t.arenas.length == 0 && !t.sharing && t.memories.size == 0 && !weighs(t)
   if (!t.turning) { return }
   let state: Map<int, bool> = new Map()
   let out: Map<int, bool> = new Map()
@@ -880,7 +880,7 @@ function filled(t: schema.Tree, mut p: schema.Piece, plan: Plan, sums: bool, bas
 
 function turn(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, plan: Plan, index: int) {
   if (plan.bound < 0) {
-    emitloop.element(t, b, p, id, index, t.nodes[t.nodes[id].kids[0]].ty)
+    emitloop.element(t, b, p, id, id, index, t.nodes[t.nodes[id].kids[0]].ty)
     return
   }
   ilist.load(p, index)
@@ -1064,16 +1064,6 @@ function rest(t: schema.Tree, b: schema.Table, fn: int, name: string, id: int): 
   ilist.load(p, more)
   ilist.finish(p)
   return p
-}
-
-function without(program: schema.Program): schema.Program {
-  let functions: schema.Piece[] = []
-  for (const p of program.functions) {
-    if (!p.name.startsWith(PREFIX)) { functions.push(p) }
-  }
-  let out = program
-  out.functions = functions
-  return out
 }
 
 function heads(p: schema.Piece): Map<int, bool> {

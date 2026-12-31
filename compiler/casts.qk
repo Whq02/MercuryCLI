@@ -141,12 +141,16 @@ function item(mut t: schema.Tree, tok: int, at: string): int {
 
 function emit(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const value = t.nodes[id].kids[0]
-  const said = t.nodes[id].target
   emitexpr.value(t, b, p, value)
   emitop.settle(t, p, id, value)
+  check(t, p, id)
+  if (t.nodes[id].target != "" && typekey.scalar(t.nodes[id].ty)) { emitexpr.raw(p, layout.FIELDS) }
+}
+
+function check(t: schema.Tree, mut p: schema.Piece, id: int) {
+  const said = t.nodes[id].target
   if (said != "") {
     ilist.data(p, said.slice(CHECKED.length, said.length))
     ilist.call(p, "rt_fail.shape", 2)
-    if (typekey.scalar(t.nodes[id].ty)) { emitexpr.raw(p, layout.FIELDS) }
   }
 }

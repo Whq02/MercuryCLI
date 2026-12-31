@@ -303,10 +303,16 @@ function straight(h: block, linux: number, path: block, cut: number, make: bool)
   if (cut == 0 || load8(path) != 47) {
     return MISSING
   }
-  const name = rt_heap.scratch(h, cut + 1)
-  store(name, 47)
+  return moveFolder(h, linux, path, cut, make)
+}
+
+function moveFolder(h: block, linux: number, path: block, cut: number, make: bool): int {
+  if (load8(path) == 0) { return MISSING }
+  const absolute = load8(path) == 47
+  const name = rt_heap.scratch(h, cut < 8 ? 8 : cut + 1)
+  store(name, absolute ? 47 : 46)
   let fd = rooted(h, linux, name)
-  let start = 1
+  let start = absolute ? 1 : 0
   while (fd >= 0 && start < cut) {
     let end = start
     while (load8(path + end) != 47) {
@@ -314,7 +320,13 @@ function straight(h: block, linux: number, path: block, cut: number, make: bool)
     }
     rt_bytes.copy(name, path + start, end - start)
     store8(name + end - start, 0)
-    const next = end == start || load8(name) == 46 && (end - start == 1 || end - start == 2 && load8(name + 1) == 46) ? REFUSED : onward(h, linux, fd, name, make)
+    const dot = end == start || end - start == 1 && load8(name) == 46
+    if (!absolute && dot) {
+      start = end + 1
+      continue
+    }
+    const up = end - start == 2 && load8(name) == 46 && load8(name + 1) == 46
+    const next = absolute && (dot || up) ? REFUSED : onward(h, linux, fd, name, make)
     rt_os.close(fd)
     fd = next
     start = end + 1
@@ -552,11 +564,11 @@ function poured(linux: number, fd: handle, text: text): int {
 function move(h: block, linux: number, from: text, to: text): int {
   const cut = base(from)
   const end = base(to)
-  const source = straight(h, linux, from + layout.TEXT, cut, false)
+  const source = moveFolder(h, linux, from + layout.TEXT, cut, false)
   if (source < 0) {
     return source
   }
-  const target = straight(h, linux, to + layout.TEXT, end, true)
+  const target = moveFolder(h, linux, to + layout.TEXT, end, true)
   if (target < 0) {
     return shut(source, target)
   }

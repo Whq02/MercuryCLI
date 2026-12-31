@@ -4,6 +4,8 @@ The program can use the memory of a value again when nothing holds the value. A 
 
 When nothing holds a value of 20 KiB to 128 KiB, the program keeps its pages for the next request. It returns these pages to the system after a maximum of 1 second. When an `arena` call returns, the program keeps a maximum of 64 MB of the memory of that call for the next `arena` call. It returns the rest of that memory to the system. It also returns the memory that no `arena` call used for 0.5 seconds to 1 second.
 
+A loop can run its `arena` calls on more than one core. Such a call uses the memory of its values again only after it took 1 MB of memory. A shorter call is faster because it does not record who holds a value.
+
 When `jobs.cancel` or a fault stops a job, the program releases the values it tracked for the calls it leaves, including the call that stopped. A value still held by the caller or another job stays available. A `catch` can still leave some temporary values in memory when a call stops in the middle of an expression. A loop that catches the same fault on every turn can therefore keep using more memory.
 
 ## Memory limit
@@ -45,6 +47,12 @@ out of memory: 73 MB in use is past its 10 MB limit; set QUICKSILVER_MEMORY=80MB
 ```
 
 A negative memory limit stops the program with code `70` and the message `memory limit below 0`.
+
+## Firmware pages
+
+On `efi-x86-64`, `memory.used()` counts bytes in pages held from the firmware now. `memory.peak()` gives the largest such count since startup. Both use `memory`. They include the whole reserved stack, the heap (65,536 bytes at startup) and blocks from `system.memory`, each with its header and page rounding. They exclude the loaded image and the firmware framebuffer. Releasing a block lowers the current count, not the peak.
+
+With the default stack and no other allocations the count starts at 327,680 bytes. That is reserved space, not the depth of the calls. Use `--stack BYTES` at build time to change the stack. The hosted memory limits and environment settings do not apply to this target.
 
 ## Machine memory
 

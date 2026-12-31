@@ -11,7 +11,7 @@ function asked(g: graph.Graph, id: int): bool {
 }
 
 function owned(g: graph.Graph, id: int): bool {
-  return apart.answer(g, id) && g.op[apart.current(g, g.pool[g.x[id] + 1])] == graph.PARAM
+  return g.op[id] == graph.COLD && g.names[g.n[id]] == "rt_share.own" && g.op[apart.current(g, g.pool[g.x[id] + 1])] == graph.PARAM
 }
 
 function data(g: graph.Graph, x: int): bool {
@@ -315,7 +315,7 @@ function ask(mut g: graph.Graph, spot: int, kept: int, name: string, subject: in
 
 function held(mut g: graph.Graph, spot: int, from: int, value: int) {
   let store = g.next[from]
-  while (store >= 0 && (!simplify.kept(g, store) || apart.current(g, g.c[store]) != from)) { store = g.next[store] }
+  while (store >= 0 && (!simplify.kept(g, store) && !simplify.copied(g, store) || apart.current(g, g.c[store]) != from)) { store = g.next[store] }
   const place = store < 0 ? -1 : apart.current(g, g.a[store])
   if (place < 0 || g.op[place] != graph.SLOT) { return }
   const copy = graph.node(g, graph.SLOT, graph.INT, -1, -1, g.n[place], g.at[spot])

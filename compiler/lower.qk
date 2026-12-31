@@ -58,7 +58,9 @@ function program(mut t: schema.Tree, mut b: schema.Table, mut timing: times.Mete
   owns.frames(t, b)
   rowviews.choose(t, b)
   rowviews.narrow(t)
+  scaledWords.choose(t)
   landing.survey(t)
+  leading.choose(t)
   times.mark(timing, "frames")
   let roots: int[] = []
   for (const root of t.roots) {
@@ -117,11 +119,13 @@ function close(mut t: schema.Tree, mut b: schema.Table, mut functions: schema.Pi
     if (t.nodes[arm].ty != 0) {
       let keys: int[] = []
       let heap: bool[] = []
+      let mark = 0
       for (const field of t.nodes[arm].kids) {
         const key = b.fields.get(t.nodes[field].text)
         if (key == null) {
           continue
         }
+        mark = ready.mix(mark, ready.spelled(t.nodes[field].text))
         const inner = flat.inner(t, field)
         keys.push(key)
         heap.push(typekey.heap(t.nodes[field].ty) && inner < 0)
@@ -130,7 +134,7 @@ function close(mut t: schema.Tree, mut b: schema.Table, mut functions: schema.Pi
           heap.push(false)
         }
       }
-      shapes.push({ id: arm, keys: keys, heap: heap })
+      shapes.push({ id: arm, keys: keys, heap: heap, mark: mark })
     }
   }
   arenas.entries(t, generated)
@@ -209,7 +213,7 @@ function wrapMain(t: schema.Tree, mut functions: schema.Piece[], start: int) {
 }
 
 function piece(name: string, argc: int, slots: int): schema.Piece {
-  return { name: name, library: false, argc: argc, slots: slots, ops: [], texts: [""], wide: [], shows: [], labels: 0, breakTo: -1, continueTo: -1, aims: new Map(), held: -1, handler: -1, exits: [], given: [], lifts: [], lends: [], locals: [], caught: [], blind: 0, jobBytes: 0, jobCalls: [], holding: [], temporary: [], anchors: new Map(), regions: new Map(), givers: [], gives: -1, pair: [], back: -1, open: 0, fn: -1, turns: [], sites: [], tapes: [], marks: new Map(), ending: [] }
+  return { name: name, library: false, cold: false, argc: argc, slots: slots, mades: 0, ops: [], texts: [""], wide: [], shows: [], labels: 0, breakTo: -1, continueTo: -1, aims: new Map(), held: -1, handler: -1, exits: [], given: [], lifts: [], lends: [], locals: [], caught: [], blind: 0, jobBytes: 0, jobCalls: [], holding: [], temporary: [], anchors: new Map(), regions: new Map(), givers: [], gives: -1, passing: [], pair: [], back: -1, open: 0, fn: -1, turns: [], sites: [], tapes: [], marks: new Map(), ending: [], notes: [] }
 }
 
 function lowered(t: schema.Tree, b: schema.Table, fn: int, form: string): schema.Piece {
@@ -260,6 +264,13 @@ function lowered(t: schema.Tree, b: schema.Table, fn: int, form: string): schema
       if (t.nodes[param].tag == tag.PARAM && t.nodes[param].target == closures.CELL) {
         closures.wrap(t, p, param)
       }
+    }
+  }
+  for (const param of params) {
+    if (t.nodes[param].tag == tag.PARAM && t.nodes[param].target != closures.CELL && t.replaced.has(param) && typekey.heap(t.nodes[param].ty)) {
+      ilist.load(p, ast.home(t, param))
+      holds.lent(t, p, t.nodes[param].ty)
+      holds.store(p, ast.home(t, param))
     }
   }
   emitstmt.walk(t, b, p, t.nodes[fn].kids[3])

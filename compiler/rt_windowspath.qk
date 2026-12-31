@@ -44,9 +44,11 @@ const HOLDING = 0x120083
 const LEAVING = 0x110081
 const CARRYING = 0x110080
 const CLOSING = 0x140080
+const CLAIMING = 0x1c0080
 const HOLD_TRIES = 8
 const LAND_TRIES = 7
 const FILE = 8
+const LINKED = 10
 const MISSING = -2
 const REFUSED = -13
 const EXPOSED_RECORD = -4097
@@ -123,11 +125,12 @@ function opened(h: block, path: text, reading: bool, flags: int): int {
 }
 
 function closed(h: block, block: block, dir: handle, name: block, length: number, fd: handle, owner: block): bool {
-  const own = rt_winstore.ownedBy(h, fd, owner) ? openAt(block, dir, name, length, CLOSING, 0x60, 1) : REFUSED
+  const owned = rt_winstore.ownedBy(h, fd, owner)
+  const own = owned || rt_winstore.claimable(h, fd, owner) ? openAt(block, dir, name, length, owned ? CLOSING : CLAIMING, 0x60, 1) : REFUSED
   if (own < 0) {
     return false
   }
-  const done = matches(block, own, false) && (syscall(WRITE_ACL, own, 4, rt_winstore.descriptor(h, owner, 0), 0, 0, 0) & 0xffffffff) < 0x80000000
+  const done = matches(block, own, false) && (syscall(WRITE_ACL, own, owned ? 4 : 5, rt_winstore.descriptor(h, owner, 0), 0, 0, 0) & 0xffffffff) < 0x80000000
   rt_os.close(own)
   return done && rt_winstore.private(h, fd) == fd
 }
@@ -281,7 +284,7 @@ function straight(h: block, block: block, path: text, cut: number, make: bool): 
 function reached(h: block, block: block, folder: block, raw: block, end: number): int {
   rt_bytes.copy(folder, raw, end)
   store8(folder + end, 0)
-  return rooted(h, block, folder)
+  return rooted(h, block, folder, FOLDER)
 }
 
 function matching(where: text, folder: block, end: number): bool {
@@ -468,15 +471,25 @@ function settled(status: number): int {
   return seen < 0x80000000 ? 0 : seen == 0xc0000003 || seen == 0xc000000d || seen == 0xc0000010 || seen == 0xc00000bb ? UNKNOWN : word(seen)
 }
 
+function moveFolder(h: block, block: block, path: text, cut: number, make: bool): int {
+  if (rt_secrets.absolute(path, 92)) { return straight(h, block, path, cut, make) }
+  const wide = rt_os.folderName(h, path + layout.TEXT)
+  if (wide == 0) { return MISSING }
+  const bytes = rt_os.narrow(h, wide)
+  const full = rt_heap.noted(h, rt_text.from(h, bytes, rt_bytes.strlen(bytes)))
+  rt_heap.free(h, bytes)
+  return straight(h, block, full, base(full), make)
+}
+
 function move(h: block, from: text, to: text): int {
   const block = rt_heap.scratch(h, BLOCK)
   const cut = base(from)
   const end = base(to)
-  const source = straight(h, block, from, cut, false)
+  const source = moveFolder(h, block, from, cut, false)
   if (source < 0) {
     return source
   }
-  const folder = straight(h, block, to, end, true)
+  const folder = moveFolder(h, block, to, end, true)
   if (folder < 0) {
     return shut(source, folder)
   }
@@ -524,27 +537,52 @@ function listIn(h: block, root: text, relative: text): int {
   if (!outside(h, block, fd)) {
     return shut(fd, REFUSED)
   }
-  const page = rt_heap.scratch(h, PAGE + 16)
   const items = rt_list.make(h, 1, 8)
-  let size = 0
+  const size = stackBytes(8)
+  store(size, 0)
+  const error = enumerated(h, fd, items, size, 0x80, 0)
+  rt_os.close(fd)
+  return error == 18 ? rt_fileops.pack(h, items, load(size)) : REFUSED
+}
+
+function enumerated(h: block, fd: handle, items: list, size: slot, strict: number, prefixes: list): int {
+  const page = rt_heap.scratch(h, PAGE + 16)
   let kind = 15
-  let error = 0
-  while (error == 0) {
-    if ((syscall(QUERY, fd, kind, page, PAGE, 0, 0) & 0xffffffff) == 0) {
-      error = syscall(GET_LAST_ERROR, 0, 0, 0, 0, 0, 0) & 0xffffffff
-    } else {
-      let at = page
-      let step = 1
-      while (step != 0) {
-        size += item(h, items, at)
-        step = load(at) & 0xffffffff
-        at += step
-      }
+  while ((syscall(QUERY, fd, kind, page, PAGE, 0, 0) & 0xffffffff) != 0) {
+    let at = page
+    let step = 1
+    while (step != 0) {
+      store(size, load(size) + item(h, items, at, strict, prefixes))
+      step = load(at) & 0xffffffff
+      at += step
     }
     kind = 14
   }
-  rt_os.close(fd)
-  return error == 18 ? rt_fileops.pack(h, items, size) : REFUSED
+  return syscall(GET_LAST_ERROR, 0, 0, 0, 0, 0, 0) & 0xffffffff
+}
+
+function children(h: block, path: text, sorted: bool, prefixes: list): int {
+  const block = rt_heap.scratch(h, BLOCK)
+  const fd = ownName(path) ? rooted(h, block, path + layout.TEXT, LISTING) : REFUSED
+  if (fd >= 0) {
+    const folder = stackBytes(8)
+    store(folder, index(block))
+    if (stored(h, serial(block), folder, 1, false)) {
+      return shut(fd, REFUSED)
+    }
+    const items = rt_list.make(h, 1, 8)
+    const size = stackBytes(8)
+    store(size, 0)
+    const error = enumerated(h, fd, items, size, 0, prefixes)
+    rt_os.close(fd)
+    if (error == 18 || error == 2 || load(items + layout.LENGTH) != 0) {
+      const packed = error != 18 && error != 2 ? rt_os.linux(error) : sorted ? rt_fileops.pack(h, items, load(size)) : rt_fileops.laid(h, items, load(size))
+      rt_share.lose(h, items)
+      return packed
+    }
+    rt_share.lose(h, items)
+  }
+  return abroad(h, path, true) ? rt_fileops.found(h, path + layout.TEXT, rt_heap.scratch(h, rt_fileops.STATE), sorted, prefixes) : REFUSED
 }
 
 function mkdirIn(h: block, root: text, relative: text): int {
@@ -660,7 +698,7 @@ function guard(h: block): int {
 }
 
 function admit(h: block, block: block, kept: block, root: text): int {
-  const fd = rooted(h, block, root + layout.TEXT)
+  const fd = rooted(h, block, root + layout.TEXT, FOLDER)
   if (fd < 0) {
     return fd
   }
@@ -677,7 +715,7 @@ function admit(h: block, block: block, kept: block, root: text): int {
 
 function shelter(h: block, block: block, kept: block) {
   const dir = vault(h)
-  const store = dir <= 0 ? MISSING : rooted(h, block, dir + layout.TEXT)
+  const store = dir <= 0 ? MISSING : rooted(h, block, dir + layout.TEXT, FOLDER)
   if (dir > 0) {
     rt_share.lose(h, dir)
   }
@@ -704,7 +742,7 @@ function outside(h: block, block: block, fd: handle): bool {
     return false
   }
   const dir = vault(h)
-  const store = dir <= 0 ? MISSING : rooted(h, block, dir + layout.TEXT)
+  const store = dir <= 0 ? MISSING : rooted(h, block, dir + layout.TEXT, FOLDER)
   if (dir > 0) {
     rt_share.lose(h, dir)
   }
@@ -772,7 +810,7 @@ function parent(h: block, block: block, path: text, cut: number): int {
   const folder = rt_heap.scratch(h, cut + 2)
   store8(folder, 46)
   rt_bytes.copy(folder, path + layout.TEXT, cut)
-  return rooted(h, block, folder)
+  return rooted(h, block, folder, FOLDER)
 }
 
 function again(block: block, dir: handle, access: number): int {
@@ -781,10 +819,10 @@ function again(block: block, dir: handle, access: number): int {
   return status >= 0x80000000 ? word(status) : load(block)
 }
 
-function rooted(h: block, block: block, raw: block): int {
+function rooted(h: block, block: block, raw: block, access: number): int {
   const wide = rt_os.pathName(h, raw)
   if (wide == 0) return MISSING
-  const fd = syscall(CREATE_FILE, wide, FOLDER, 7, 0, 3, 0x2000000, 0)
+  const fd = syscall(CREATE_FILE, wide, access, 7, 0, 3, 0x2000000, 0)
   if (fd == -1) {
     return missing()
   }
@@ -997,19 +1035,23 @@ function tail(relative: text): int {
   return at
 }
 
-function item(h: block, items: list, at: block): int {
+function item(h: block, items: list, at: block, strict: number, prefixes: list): int {
   const units = (load(at + 60) & 0xffffffff) >> 1
   const head = load(at + 68)
   if (units == 1 && (head & 0xffff) == 46 || units == 2 && (head & 0xffffffff) == 0x2e002e) {
     return 0
   }
-  const size = syscall(WIDE_CHAR_TO_MULTI_BYTE, 65001, 0x80, at + 68, units, 0, 0, 0, 0) & 0xffffffff
+  const size = syscall(WIDE_CHAR_TO_MULTI_BYTE, 65001, strict, at + 68, units, 0, 0, 0, 0) & 0xffffffff
   if (size == 0) {
     return 0
   }
   const entry = rt_text.make(h, size + 1)
   store8(entry + layout.TEXT, mark(load(at + 56) & 0xffffffff, load(at + 64) & 0xffffffff))
-  syscall(WIDE_CHAR_TO_MULTI_BYTE, 65001, 0x80, at + 68, units, entry + layout.TEXT + 1, size, 0, 0)
+  syscall(WIDE_CHAR_TO_MULTI_BYTE, 65001, strict, at + 68, units, entry + layout.TEXT + 1, size, 0, 0)
+  if (prefixes != 0 && !rt_fileops.selected(prefixes, entry + layout.TEXT + 1, size)) {
+    rt_share.lose(h, entry)
+    return 0
+  }
   rt_list.push(h, items, entry)
   return size + 2
 }
@@ -1122,7 +1164,7 @@ function remembered(h: block, out: block, n: number, dir: text): int {
     return n
   }
   const block = rt_heap.alloc(h, BLOCK)
-  const fd = rooted(h, block, dir + layout.TEXT)
+  const fd = rooted(h, block, dir + layout.TEXT, FOLDER)
   if (fd < 0) {
     return rt_heap.freed(h, block, n)
   }
@@ -1206,21 +1248,33 @@ function measured(h: block, fd: handle, size: slot): bool {
   }
   const volume = serial(block)
   const links = rt_heap.scratch(h, LINKS)
-  const status = syscall(ASK, fd, block + STATUS, links, LINKS, 46, 0) & 0xffffffff
-  if (status >= 0x80000000) {
-    return !stored(h, volume, -1)
+  return !stored(h, volume, links, holders(block, fd, links), false)
+}
+
+function holders(block: block, fd: handle, links: block): int {
+  const count = parents(block, fd, links)
+  if (count >= 0) {
+    return count
+  }
+  store(links, -1)
+  return 1
+}
+
+function parents(block: block, fd: handle, links: block): int {
+  if ((syscall(ASK, fd, block + STATUS, links, LINKS, 46, 0) & 0xffffffff) >= 0x80000000) {
+    return -1
   }
   let entry = links + 8
   let left = load(links + 4) & 0xffffffff
+  let count = 0
   while (left > 0) {
-    if (stored(h, volume, load(entry + 8))) {
-      return false
-    }
+    store(links + count * 8, load(entry + 8))
+    count += 1
     const next = load(entry) & 0xffffffff
     left = next == 0 ? 0 : left - 1
     entry += next
   }
-  return true
+  return count
 }
 
 function cloneFolder(h: block, from: text, to: text): int {
@@ -1274,27 +1328,111 @@ function abroad(h: block, path: text, whole: bool): bool {
     return dir == MISSING || dir == NOT_FOLDER
   }
   rt_os.close(dir)
-  return !stored(h, serial(block), index(block))
+  const folder = stackBytes(8)
+  store(folder, index(block))
+  return !stored(h, serial(block), folder, 1, false)
 }
 
-function stored(h: block, volume: number, file: number): bool {
+function stat(h: block, path: text, follow: bool): int {
+  const wide = rt_os.pathName(h, path + layout.TEXT)
+  const fd = wide == 0 ? MISSING : rt_os.moved(syscall(CREATE_FILE, wide, 0, 7, 0, 3, 0x2200000, 0))
+  const links = rt_heap.scratch(h, 2 * LINKS)
+  if (fd < 0) {
+    if (!abroad(h, path, false)) {
+      return REFUSED
+    }
+    return fd != REFUSED && fd != BUSY ? fd : follow ? followed(h, path, 0, links, 0) : rt_os.lstat(h, path + layout.TEXT)
+  }
+  const seen = rt_os.stated(h, fd)
+  const kind = seen < 0 ? 0 : load8(seen + layout.TEXT)
+  const volume = seen < 0 ? 0 : load(seen + layout.TEXT + 49)
+  const count = kind == FILE || kind != 0 && ownName(path) ? parents(rt_heap.scratch(h, BLOCK), fd, links) : 0
+  rt_os.close(fd)
+  if (follow && kind == LINKED) {
+    rt_share.lose(h, seen)
+    return followed(h, path, volume, links, count)
+  }
+  return cleared(h, path, volume, links, count) ? seen : withheld(h, seen)
+}
+
+function followed(h: block, path: text, volume: number, links: block, count: int): int {
+  const wide = rt_os.pathName(h, path + layout.TEXT)
+  const fd = wide == 0 ? MISSING : rt_os.standing(h, wide, 0, 0x2000000)
+  const seen = fd < 0 ? fd : rt_os.stated(h, fd)
+  const there = seen < 0 ? volume : load(seen + layout.TEXT + 49)
+  const target = links + LINKS
+  const more = seen < 0 ? 0 : holders(rt_heap.scratch(h, BLOCK), fd, target)
+  if (fd >= 0) {
+    rt_os.close(fd)
+  }
+  if (count > 0 && there == volume) {
+    rt_bytes.copy(links + count * 8, target, more * 8)
+    if (!stored(h, volume, links, count + more, true)) {
+      return seen
+    }
+  }
+  const safe = (more == 0 || !stored(h, there, target, more, true)) && cleared(h, path, volume, links, count)
+  return safe ? seen : withheld(h, seen)
+}
+
+function cleared(h: block, path: text, volume: number, links: block, count: int): bool {
+  if (count > 0) {
+    if (!stored(h, volume, links, count, true)) {
+      return true
+    }
+    if (stored(h, volume, links, count, false)) {
+      return false
+    }
+  }
+  return abroad(h, path, false)
+}
+
+function withheld(h: block, seen: int): int {
+  if (seen > 0) {
+    rt_share.lose(h, seen)
+  }
+  return REFUSED
+}
+
+function ownName(path: text): bool {
+  const size = load(path + layout.LENGTH)
+  const cut = base(path)
+  for (let i = cut; i < size; i += 1) {
+    if (load8(path + layout.TEXT + i) == 58) {
+      return false
+    }
+  }
+  return size > cut && load8(path + layout.TEXT + size - 1) != 46 && load8(path + layout.TEXT + size - 1) != 32
+}
+
+function among(files: block, count: number, file: int): bool {
+  for (let i = 0; i < count; i += 1) {
+    const wanted = load(files + i * 8)
+    if (wanted < 0 || wanted == file) {
+      return true
+    }
+  }
+  return false
+}
+
+function stored(h: block, volume: number, files: block, count: number, unseen: bool): bool {
   const kept = guard(h)
   const marks = load(kept + MARKS)
   for (let i = 0; i < load(marks + layout.LENGTH); i += 2) {
     const at = load(marks + layout.DATA) + i * 8
-    if (load(at) == volume && (file < 0 || load(at + 8) == file)) {
+    if (load(at) == volume && among(files, count, load(at + 8))) {
       return true
     }
   }
-  if (load(kept + VAULT) != 0 && load(kept + VAULT_SERIAL) == volume && (file < 0 || load(kept + VAULT_INDEX) == file)) {
+  if (load(kept + VAULT) != 0 && load(kept + VAULT_SERIAL) == volume && among(files, count, load(kept + VAULT_INDEX))) {
     return true
   }
   const home = house(h, kept)
-  if (named(h, kept + HOME, home, volume, file)) {
+  if (named(h, kept + HOME, home, volume, files, count, unseen)) {
     return true
   }
   const given = load(h + rt_secrets.STORE)
-  return !(given > 0 && home > 0 && spelt(given, home)) && named(h, kept + GIVEN, given, volume, file)
+  return !(given > 0 && home > 0 && spelt(given, home)) && named(h, kept + GIVEN, given, volume, files, count, unseen)
 }
 
 function house(h: block, kept: block): int {
@@ -1308,9 +1446,9 @@ function house(h: block, kept: block): int {
   return load(kept + HOME_NAME)
 }
 
-function named(h: block, slot: block, dir: text, volume: number, file: number): bool {
+function named(h: block, slot: block, dir: text, volume: number, files: block, count: number, unseen: bool): bool {
   if (load(slot) != 0) {
-    return load(slot + 8) == volume && (file < 0 || load(slot + 16) == file)
+    return load(slot + 8) == volume && among(files, count, load(slot + 16))
   }
   if (dir <= 0) {
     return false
@@ -1322,14 +1460,14 @@ function named(h: block, slot: block, dir: text, volume: number, file: number): 
     store(slot + 8, serial(block))
     store(slot + 16, index(block))
   }
-  const fd = held >= 0 || held == MISSING ? held : rooted(h, block, dir + layout.TEXT)
+  const fd = held >= 0 || held == MISSING ? held : rooted(h, block, dir + layout.TEXT, FOLDER)
   if (fd < 0) {
-    return false
+    return unseen && fd == REFUSED
   }
   if (held < 0) {
     rt_os.close(fd)
   }
-  return serial(block) == volume && (file < 0 || index(block) == file)
+  return serial(block) == volume && among(files, count, index(block))
 }
 
 function frozen(h: block, block: block, raw: block): int {

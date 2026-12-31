@@ -3,18 +3,19 @@ const PAGE = 4096
 const NT = 16
 const BASE = 0x140000000
 const FRAGMENT = 0x80000
+const MAIN_STACK = layout.STACK_BYTES + 0x100000
 
 type Plan = { bytes: int[], iat: int, slots: int, lazy: int, table: int, runs: int, start: int, error: string }
 
 function place(p: Plan, target: schema.Target): schema.Target {
-  return { name: target.name, system: target.system, chip: target.chip, format: target.format, start: p.start, iat: p.iat, slots: p.lazy, debug: target.debug, limit: target.limit, own: target.own, proved: target.proved, alone: target.alone, unmerged: target.unmerged, born: target.born }
+  return { name: target.name, system: target.system, chip: target.chip, format: target.format, start: p.start, stack: target.stack, iat: p.iat, slots: p.lazy, debug: target.debug, limit: target.limit, own: target.own, proved: target.proved, alone: target.alone, unmerged: target.unmerged, born: target.born, report: target.report, watching: target.watching }
 }
 
 function rva(at: int): int {
   return at < FILE ? at : at - FILE + PAGE
 }
 
-function write(p: Plan, mut a: schema.Code, target: schema.Target, direct: bool): schema.Image {
+function write(p: Plan, mut a: schema.Code, target: schema.Target, direct: bool, native: int): schema.Image {
   if (p.error != "") {
     return { words: [], size: 0, error: p.error }
   }
@@ -58,7 +59,8 @@ function write(p: Plan, mut a: schema.Code, target: schema.Target, direct: bool)
     bytebuf.put32(names, 0, names.length)
     for (const value of names) { bytebuf.byte(a, value) }
   }
-  const fields = [4, 2, target.chip == "arm64" ? 0xaa64 : 0x8664, 6, 2, 1 + sections.length + (callbacks ? 1 : 0), 12, 4, symbols, 20, 2, 216, 22, 2, 0x22, 24, 2, 0x20b, 28, 4, raw, 40, 4, target.start, 44, 4, direct ? PAGE : NT, 48, 8, BASE, 56, 4, PAGE, 60, 4, FILE, 64, 2, 6, 72, 2, 6, 80, 4, image, 84, 4, FILE, 92, 2, 3, 94, 2, 0x8160, 96, 8, layout.STACK_BYTES, 104, 8, layout.STACK_BYTES, 112, 8, 0x100000, 120, 8, PAGE, 132, 4, 13, 144, 4, p.table, 148, 4, 20 * p.runs + 20, 160, 4, unwind[0], 164, 4, unwind[1], 232, 4, p.iat, 236, 4, 8 * p.slots, 248, 4, size, 252, 4, PAGE, 256, 4, raw, 260, 4, FILE, 276, 4, 0x60000020]
+  const committed = bytebuf.align(native + layout.FAULT_STACK, PAGE)
+  const fields = [4, 2, target.chip == "arm64" ? 0xaa64 : 0x8664, 6, 2, 1 + sections.length + (callbacks ? 1 : 0), 12, 4, symbols, 20, 2, 216, 22, 2, 0x22, 24, 2, 0x20b, 28, 4, raw, 40, 4, target.start, 44, 4, direct ? PAGE : NT, 48, 8, BASE, 56, 4, PAGE, 60, 4, FILE, 64, 2, 6, 72, 2, 6, 80, 4, image, 84, 4, FILE, 92, 2, 3, 94, 2, 0x8160, 96, 8, MAIN_STACK, 104, 8, committed, 112, 8, 0x100000, 120, 8, PAGE, 132, 4, 13, 144, 4, p.table, 148, 4, 20 * p.runs + 20, 160, 4, unwind[0], 164, 4, unwind[1], 232, 4, p.iat, 236, 4, 8 * p.slots, 248, 4, size, 252, 4, PAGE, 256, 4, raw, 260, 4, FILE, 276, 4, 0x60000020]
   text(out, 0, "MZ")
   put(out, 60, 4, nt)
   text(out, nt, "PE")

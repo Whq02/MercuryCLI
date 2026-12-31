@@ -174,6 +174,7 @@ function lower(mut t: schema.Tree, mut b: schema.Table, mut functions: schema.Pi
     }
   }
   let frames: Frame[] = []
+  let rejoins = false
   let saved: Map<string, int[]> = new Map()
   let given: Map<string, int[]> = new Map()
   for (let i = 0; i < functions.length; i += 1) {
@@ -182,7 +183,7 @@ function lower(mut t: schema.Tree, mut b: schema.Table, mut functions: schema.Pi
       const before = depths(piece)
       const ready = t.target.debug ? piece : jobholds.lighter(piece, before)
       const levels = ready.ops.length == piece.ops.length ? before : depths(ready)
-      const waits = pauses(t, ready, codes, spots[i], waiting)
+      const waits = pauses(t, ready, codes, spots[i], waiting, levels, rejoins)
       const frame = outside(ready, piece, waits, levels, t.target.debug)
       let held: int[] = []
       let dropped: int[] = []
@@ -206,13 +207,15 @@ function lower(mut t: schema.Tree, mut b: schema.Table, mut functions: schema.Pi
   let next = 0
   for (let i = 0; i < functions.length; i += 1) {
     if (codes.has(functions[i].name)) {
-      functions[i] = step(t, functions[i], codes, sizes, gives, heaps, frames[next], free)
+      functions[i] = step(t, functions[i], codes, sizes, gives, heaps, frames[next], free, rejoins)
       next += 1
     } else {
       functions[i] = holds.bare(functions[i])
     }
   }
-  functions.push(holds.bare(driver(t, b, codes, at(sizes, "main.main"), places, held, crossed)))
+  if (codes.has("main.main")) {
+    functions.push(holds.bare(driver(t, b, codes, at(sizes, "main.main"), places, held, crossed)))
+  }
   functions.push(stepper(codes))
   functions.push(callbackAbi.syncEntry())
   for (let i = 0; i < shapes.length; i += 1) {
@@ -832,11 +835,12 @@ function survey(p: schema.Piece, mut known: Map<int, int>, keep: bool): int[] {
   return before
 }
 
-function pauses(t: schema.Tree, p: schema.Piece, codes: Map<string, int>, shapes: string[], waiting: Map<string, int[]>): bool[] {
+function pauses(t: schema.Tree, p: schema.Piece, codes: Map<string, int>, shapes: string[], waiting: Map<string, int[]>, levels: int[], mut rejoins: bool): bool[] {
   let asks = 0
   let found: bool[] = []
   for (const word of p.ops) {
     const code = word & 127
+    if (code == opcode.AWAIT && returns(p, levels, found.length)) { rejoins = true }
     const text = ilist.text(p, word)
     const value = code == opcode.INTR && text == closures.INVOKE
     if (value) {
@@ -1048,7 +1052,7 @@ function slots(places: Map<int, int>, set: int[]): int[] {
 
 function cell(mut q: schema.Piece, index: int) {
   ilist.load(q, 0)
-  ilist.number(q, 32 + 8 * index)
+  ilist.number(q, layout.JOB_FRAME + 8 * index)
   ilist.binary(q, "+")
 }
 
@@ -1176,7 +1180,7 @@ function route(mut q: schema.Piece, stops: int[], low: int, high: int) {
   route(q, stops, middle, high)
 }
 
-function step(t: schema.Tree, p: schema.Piece, codes: Map<string, int>, sizes: Map<string, int>, gives: Map<string, int>, heaps: Map<string, int>, frame: Frame, free: Map<string, int>): schema.Piece {
+function step(t: schema.Tree, p: schema.Piece, codes: Map<string, int>, sizes: Map<string, int>, gives: Map<string, int>, heaps: Map<string, int>, frame: Frame, free: Map<string, int>, rejoins: bool): schema.Piece {
   const words = at(sizes, p.name)
   let q = lower.piece(p.name + "#", 1, 2)
   q.library = p.library
@@ -1207,7 +1211,8 @@ function step(t: schema.Tree, p: schema.Piece, codes: Map<string, int>, sizes: M
   if (p.holding.length > 0 || p.temporary.length > 0) {
     cell(q, -3)
     ilist.number(q, -1)
-    ilist.put(q)
+    ilist.intr(q, "store32", 2)
+    ilist.drop(q)
   }
   for (let i = 0; i < p.ops.length; i += 1) {
     const word = p.ops[i]
@@ -1302,8 +1307,10 @@ function step(t: schema.Tree, p: schema.Piece, codes: Map<string, int>, sizes: M
         ilist.number(q, at(heaps, text))
         if (code == opcode.NAMED) {
           ilist.data(q, line == 0 ? "" : path + ":" + String(line))
+        } else {
+          ilist.number(q, rejoins ? 1 : 0)
         }
-        pause(q, stops, to, code == opcode.NAMED ? 9 : 8, 0)
+        pause(q, stops, to, 9, 0)
         unpark(q, words, depth - n + (code == opcode.SPAWN ? 1 : -1))
       }
     } else if (code == opcode.CALL && (text == landing.OPENED || text == landing.CATCHES)) {
@@ -1340,11 +1347,15 @@ function step(t: schema.Tree, p: schema.Piece, codes: Map<string, int>, sizes: M
     } else if (code == opcode.ADDR) {
       const region = p.regions.get(n)
       const at = place(frame, landing.opens(p, i) ? landing.first(t, n) : region != null ? region : n)
-      if (region != null) { q.regions.set(32 + 8 * at, at) }
+      if (region != null) { q.regions.set(layout.JOB_FRAME + 8 * at, at) }
       cell(q, at)
     } else if (code == opcode.RETURN) {
       quit(q, (roams ? "rt_arena" : "rt_job") + (at(gives, p.name) == 1 ? ".handed" : ".complete"))
     } else if (code == opcode.RAISE) {
+      for (let k = 1; k < depth; k += 1) {
+        ilist.swap(q)
+        ilist.drop(q)
+      }
       ilist.jump(q, exit)
     } else {
       ilist.copy(q, p, word)
@@ -1377,7 +1388,7 @@ function step(t: schema.Tree, p: schema.Piece, codes: Map<string, int>, sizes: M
   }
   ilist.here(q, pick)
   cell(q, -3)
-  ilist.read(q)
+  ilist.intr(q, "load32", 1)
   ilist.save(q, 1)
   route(q, stops, 0, stops.length - 1)
   return q

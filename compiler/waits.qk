@@ -190,6 +190,7 @@ function scheduler(t: schema.Tree, mut look: Look, functions: int[]) {
       moving = joining(t, look, fn) || moving
     }
   }
+  if (t.target.system == "efi") { return }
   for (const name of OUTSIDE) {
     let there = false
     for (const fn of functions) {

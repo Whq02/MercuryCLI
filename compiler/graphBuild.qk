@@ -1,7 +1,10 @@
-type Plan = { from: int[], to: int[], falls: int[], spot: int[], fails: int, taken: bool[], held: bool[] }
+type Plan = { from: int[], to: int[], falls: int[], spot: int[], fails: int, taken: bool[], held: bool[], copied: bool[] }
 
-type State = { cur: int[], undo: int[], ends: int[][], slotPhis: int[][], stackPhis: int[][], opened: bool[], zero: int, flagged: int, at: int, raw: bool }
+type State = { cur: int[], undo: int[], ends: int[][], slotPhis: int[][], stackPhis: int[][], framed: int[][], opened: bool[], zero: int, flagged: int, at: int, raw: bool }
 
+const WIDE = 32
+const MANY = 1024
+const FRAMED = -2
 const OUT = "rt_fault.arm"
 const HANDMADE = ["rt_num.widen", "rt_num.whole", "rt_arena.claim", "rt_arena.rest", "rt_arena.place", "rt_segment.tick", "rt_heap.clear", "rt_bytes.copy", parallel.START]
 
@@ -17,12 +20,13 @@ function able(p: schema.Piece): bool {
 
 function barrier(p: schema.Piece): string {
   if (closed(p.name)) { return "a part of the runtime that is written by hand" }
+  if (p.cold) { return "nothing of the program calls it" }
   for (let i = 0; i < p.ops.length; i += 1) {
     const code = p.ops[i] & 127
     if (code == opcode.CALL) {
       const text = ilist.text(p, p.ops[i])
       if (text == OUT) { return "it catches a Fault" }
-      if (text.startsWith("rt_vector.")) { return `it calls ${text}` }
+      if (text.startsWith("rt_vector.") && !scaledWords.kernel(text) && !foldSpans.kernel(text)) { return `it calls ${text}` }
     } else if (code == opcode.INTR) {
       const text = ilist.text(p, p.ops[i])
       if (text == "syscall" || text == "carry" || text == "borrow" || text == "adds" || text == "adc" || text == "adcs" || text == "subs" || text == "sbc" || text == "sbcs" || text == "carried" || text == "borrowed") { return `it uses ${text}` }
@@ -47,10 +51,11 @@ function barrier(p: schema.Piece): string {
 }
 
 function plan(mut g: graph.Graph, p: schema.Piece): Plan {
-  let out: Plan = { from: [0], to: [-1], falls: [-1], spot: graph.blanks(g, p.labels), fails: -1, taken: [], held: [] }
+  let out: Plan = { from: [0], to: [-1], falls: [-1], spot: graph.blanks(g, p.labels), fails: -1, taken: [], held: [], copied: [] }
   for (let k = 0; k < p.slots; k += 1) {
     out.taken.push(false)
     out.held.push(false)
+    out.copied.push(false)
   }
   for (const slot of holds.watched(p)) { out.held[slot] = true }
   let now = 0
@@ -215,12 +220,13 @@ function frontier(g: graph.Graph): int[][] {
   return edges
 }
 
-function place(mut g: graph.Graph, p: schema.Piece, plan: Plan, mut s: State) {
+function place(mut g: graph.Graph, p: schema.Piece, mut plan: Plan, mut s: State) {
   const count = g.first.length
   let joins = false
   for (let b = 0; b < count; b += 1) {
     s.slotPhis.push([])
     s.stackPhis.push([])
+    s.framed.push([])
     s.opened.push(false)
     s.ends.push([])
     if (g.preds[b].length > 1) { joins = true }
@@ -254,6 +260,8 @@ function place(mut g: graph.Graph, p: schema.Piece, plan: Plan, mut s: State) {
   let live = graph.blanks(g, count)
   let defined = graph.blanks(g, count)
   let placed = graph.blanks(g, count)
+  let wide: int[] = []
+  let sums = graph.zeros(g, count)
   for (let k = 0; k < p.slots; k += 1) {
     if (defHead[k] < 0 || useHead[k] < 0) { continue }
     let work: int[] = []
@@ -261,6 +269,7 @@ function place(mut g: graph.Graph, p: schema.Piece, plan: Plan, mut s: State) {
       defined[where[at]] = k
       work.push(where[at])
     }
+    const few = s.raw ? count + 1 : work.length * 8 > WIDE ? work.length * 8 : WIDE
     let reach: int[] = []
     for (let at = useHead[k]; at >= 0; at = link[at]) { reach.push(where[at]) }
     while (reach.length > 0) {
@@ -278,9 +287,26 @@ function place(mut g: graph.Graph, p: schema.Piece, plan: Plan, mut s: State) {
       for (const to of edges[b]) {
         if (placed[to] == k || live[to] != k) { continue }
         placed[to] = k
-        s.slotPhis[to].push(phi(g, g.preds[to].length, k))
+        if (g.preds[to].length < few) {
+          s.slotPhis[to].push(phi(g, g.preds[to].length, k))
+        } else {
+          wide.push(to)
+          wide.push(k)
+          sums[to] += g.preds[to].length
+        }
         work.push(to)
       }
+    }
+  }
+  for (let i = 0; i < wide.length; i += 2) {
+    const to = wide[i]
+    const slot = wide[i + 1]
+    if (sums[to] < MANY) {
+      s.slotPhis[to].push(phi(g, g.preds[to].length, slot))
+    } else {
+      s.framed[to].push(slot)
+      plan.copied[slot] = true
+      g.framed = true
     }
   }
 }
@@ -316,7 +342,14 @@ function give(mut g: graph.Graph, mut s: State, b: int, to: int, stack: int[]) {
   const way = g.preds[to].indexOf(b)
   for (let i = 0; i < stack.length; i += 1) { g.pool[g.x[s.stackPhis[to][i]] + way] = stack[i] }
   for (const id of s.slotPhis[to]) {
-    const value = s.cur[g.n[id]]
+    let value = s.cur[g.n[id]]
+    if (value == FRAMED) {
+      const place = graph.node(g, graph.SLOT, graph.INT, -1, -1, g.n[id], s.at)
+      graph.before(g, g.last[b], place)
+      value = graph.node(g, graph.LOAD, graph.INT, place, -1, 0, s.at)
+      g.f[value] = 3 | graph.COPY << graph.CLASS
+      graph.before(g, g.last[b], value)
+    }
     g.pool[g.x[id] + way] = value < 0 ? s.zero : value
   }
 }
@@ -329,13 +362,13 @@ function prepared(p: schema.Piece, buffers: graph.Buffers): graph.Graph {
   let g = graph.empty(p.name, p.argc, p.slots)
   g.buffers = buffers
   graph.reserve(g, p.ops.length)
-  const lay = plan(g, p)
+  let lay = plan(g, p)
   connect(g, p, lay)
   if (g.error != "") { return g }
   if (g.first.length != g.rank.length) { graph.walk(g) }
   const preorder = graph.dominate(g)
   graph.loops(g)
-  let s: State = { cur: graph.blanks(g, p.slots), undo: [], ends: [], slotPhis: [], stackPhis: [], opened: [], zero: -1, flagged: -1, at: 0, raw: p.name.startsWith("rt_") }
+  let s: State = { cur: graph.blanks(g, p.slots), undo: [], ends: [], slotPhis: [], stackPhis: [], framed: [], opened: [], zero: -1, flagged: -1, at: 0, raw: p.name.startsWith("rt_") }
   g.paths.push("")
   g.rows.push(0)
   place(g, p, lay, s)
@@ -346,6 +379,9 @@ function prepared(p: schema.Piece, buffers: graph.Buffers): graph.Graph {
   }
   for (let k = 0; k < p.argc; k += 1) {
     if (!lay.taken[k]) { s.cur[k] = graph.put(g, 0, graph.PARAM, graph.INT, -1, -1, k, 0) }
+  }
+  for (let k = 0; k < p.argc; k += 1) {
+    if (lay.copied[k]) { stored(g, 0, graph.put(g, 0, graph.SLOT, graph.INT, -1, -1, k, 0), 0, s.cur[k], 3 | graph.COPY << graph.CLASS, 0) }
   }
   let undone: int[] = []
   let prior = 0
@@ -366,6 +402,7 @@ function prepared(p: schema.Piece, buffers: graph.Buffers): graph.Graph {
     if (g.error != "") { break }
     prior = b
   }
+  g.reached = simplify.reaches(g)
   return g
 }
 
@@ -385,6 +422,7 @@ function fill(mut g: graph.Graph, p: schema.Piece, plan: Plan, mut s: State, b: 
     graph.append(g, b, id)
     change(s, g.n[id], id)
   }
+  for (const slot of s.framed[b]) { change(s, slot, FRAMED) }
   if (g.preds[b].length > 1) {
     for (const id of s.stackPhis[b]) {
       graph.append(g, b, id)
@@ -437,6 +475,8 @@ function fill(mut g: graph.Graph, p: schema.Piece, plan: Plan, mut s: State, b: 
       case opcode.LOAD:
         if (plan.taken[n]) {
           stack.push(known.load(g, b, graph.put(g, b, graph.SLOT, graph.INT, -1, -1, n, at), -1, 0, 3, at))
+        } else if (s.cur[n] == FRAMED) {
+          stack.push(known.load(g, b, graph.put(g, b, graph.SLOT, graph.INT, -1, -1, n, at), -1, 0, 3 | graph.COPY << graph.CLASS, at))
         } else {
           stack.push(s.cur[n] < 0 ? s.zero : s.cur[n])
         }
@@ -446,7 +486,7 @@ function fill(mut g: graph.Graph, p: schema.Piece, plan: Plan, mut s: State, b: 
           stored(g, b, graph.put(g, b, graph.SLOT, graph.INT, -1, -1, n, at), 0, kept, 3, at)
         } else {
           change(s, n, kept)
-          if (plan.held[n]) { stored(g, b, graph.put(g, b, graph.SLOT, graph.INT, -1, -1, n, at), 0, kept, 3 | graph.KEPT << graph.CLASS, at) }
+          if (plan.held[n] || plan.copied[n]) { stored(g, b, graph.put(g, b, graph.SLOT, graph.INT, -1, -1, n, at), 0, kept, 3 | (plan.copied[n] ? graph.COPY : graph.KEPT) << graph.CLASS, at) }
         }
       case opcode.READ:
         const from = popped(g, stack)

@@ -1,0 +1,1121 @@
+const HARDWARE = 1
+const SOFTWARE = 5
+const VIEW = 80
+const WRITTEN = 88
+const VIEWS = 88
+const SHEETS = 96
+const LAYOUT = 80
+const PIXEL = 88
+const BLEND = 96
+const DEPTHS = 104
+const RASTER = 112
+const SHAPE = 120
+const SLOTS = 128
+const SLOTTED = 136
+const STREAMED = 144
+const GROUP = 152
+const READS = 0
+const WRITES = 1536
+const HELD = 1664
+const BLOCKS = 1856
+const KEPT = 1920
+const STATES = 2944
+const STREAMS = 3008
+const COUNTED = 15
+const TARGETS = 3072
+const LOOSE = 3200
+const OUTPUT = 3904
+const OUTPUT_ROWS = 3968
+const LINE = 3840
+const IN_LINE = 3
+const MINE = 4096
+const SIZES = 8
+const FRAMES = 4
+const STAMPS = 64
+const NOTES = 2048
+
+let device = 0
+let context = 0
+let mine = 0
+let timer = 0
+let whole = 0.0
+let marking = -1
+let written = 0
+let marks = 0
+let turn = 0
+let numbered = 0
+
+const VIEWED: Map<int, int> = new Map([[27, 28], [39, 41], [40, 41], [53, 56], [55, 56]])
+const LOOSENED: Map<int, int> = new Map([[40, 39], [55, 53]])
+const DEEP: Map<int, int> = new Map([[39, 40], [40, 40], [53, 55], [55, 55]])
+const TESTS = [8, 7, 7, 3, 4, 8]
+
+door function at(object: int, slot: int): int uses shell {
+  return system.word(system.word(object, 8) + slot * 8, 8)
+}
+
+door function drop(object: int) uses shell {
+  if (object != 0) { system.call(at(object, 2), "p>u", [object]) }
+}
+
+door function made(result: int, out: int, name: string): int uses shell fails system.Missing {
+  if (result < 0) { fail system.Missing { name: `${name} (${result & 0xffffffff})` } }
+  return system.word(out, 8)
+}
+
+door function create(adapter: int, sort: int, flags: int, out: int): int uses shell fails system.Missing {
+  return system.call(windowNative.symbol("d3d11.dll", "D3D11CreateDevice"), "pppppppppp>i", [adapter, sort, 0, flags, out + 32, 1, 7, out, out + 16, out + 8])
+}
+
+door function query(owner: int, sort: int): int uses shell fails system.Missing {
+  const out = system.memory(16)
+  system.setWord(out, 4, sort)
+  const asked = made(system.call(at(owner, 24), "ppp>i", [owner, out, out + 8]), out + 8, "query")
+  system.release(out)
+  return asked
+}
+
+door function holder(): int { return device }
+door function road(): int { return context }
+door function own(): int { return mine }
+
+door function began(wish: graphics.Options) uses shell fails system.Missing {
+  const out = system.memory(64)
+  system.setWord(out + 32, 4, 0xb000)
+  const flags = wish.checked ? 3 : 1
+  const adapter = wish.adapter < 0 || wish.software ? 0 : adapterAt(wish.adapter)
+  let result = wish.software ? -1 : create(adapter, adapter == 0 ? HARDWARE : 0, flags, out)
+  if (result < 0) { result = create(0, SOFTWARE, flags, out) }
+  drop(adapter)
+  device = made(result, out, "Direct3D 11 device")
+  context = system.word(out + 8, 8)
+  mine = system.memory(MINE)
+  for (let i = 0; i < IN_LINE; i += 1) { system.setWord(mine + LINE + 16 * i, 8, query(device, 0)) }
+  system.release(out)
+}
+
+door function open(wish: graphics.Options) uses shell fails system.Missing {
+  if (holder() != 0) { return }
+  began(wish)
+  measured()
+  described()
+  for (let slot = 0; slot < 8; slot += 1) { sampler(slot, graphics.USUAL[slot]) }
+  if (wish.window != 0) { chained(wish.window, wish.width, wish.height, wish.sync) }
+}
+
+const TEARS = 0x800
+let chain = 0
+let waits = 1
+let tears = 0
+door function chainAt(): int { return chain }
+
+door function chained(window: int, width: int, height: int, sync: bool) uses shell fails system.Missing {
+  const out = system.memory(128)
+  system.setWord(out, 8, 0x44e6137754ec77fa)
+  system.setWord(out + 8, 8, 0x4cc8445ffd88328c)
+  const inner = made(system.call(at(holder(), 0), "ppp>i", [holder(), out, out + 16]), out + 16, "DXGI device")
+  const adapter = made(system.call(at(inner, 7), "pp>i", [inner, out + 16]), out + 16, "DXGI adapter")
+  system.setWords(out, 1, [0x1c, 0x3a, 0xc8, 0x50, 0x72, 0xe0, 0x48, 0x4c, 0x87, 0xb0, 0x36, 0x30, 0xfa, 0x36, 0xa6, 0xd0], 0, 16)
+  const factory = made(system.call(at(adapter, 6), "ppp>i", [adapter, out, out + 16]), out + 16, "DXGI 1.2")
+  system.setWords(out + 32, 4, [Math.max(width, 1), Math.max(height, 1), 28, 0, 1, 0, 0x20, 2, 0, 4, 0, TEARS], 0, 12)
+  tears = TEARS
+  if (system.call(at(factory, 15), "ppppppp>i", [factory, holder(), window, out + 32, 0, 0, out + 16]) < 0) {
+    tears = 0
+    system.setWord(out + 76, 4, 0)
+    made(system.call(at(factory, 15), "ppppppp>i", [factory, holder(), window, out + 32, 0, 0, out + 16]), out + 16, "swap chain")
+  }
+  chain = system.word(out + 16, 8)
+  waits = sync ? 1 : 0
+  system.call(at(factory, 8), "ppp>i", [factory, window, 2])
+  for (const held of [factory, adapter, inner]) { drop(held) }
+  system.release(out)
+}
+
+door function resized(width: int, height: int) uses shell {
+  if (chainAt() == 0) { return }
+  system.call(at(road(), 111), "p>v", [road()])
+  if (system.call(at(chainAt(), 13), "pppppp>i", [chainAt(), 0, width, height, 0, tears]) < 0) { graphics.fault(`the window does not take ${width} x ${height}`) }
+}
+
+door function shown(): bool uses shell {
+  const out = own() + LOOSE
+  system.setWord(out, 8, 0x4e89d2086f15aaf2)
+  system.setWord(out + 8, 8, 0x9c4fd3359548b49a)
+  if (system.call(at(chain, 9), "pppp>i", [chain, 0, out, out + 16]) < 0) { return false }
+  const back = system.word(out + 16, 8)
+  system.call(at(context, 47), "ppp>v", [context, back, system.word(graphics.row(graphics.SCREEN) + graphics.OBJECT, 8)])
+  drop(back)
+  return system.call(at(chain, 8), "ppp>i", [chain, waits, waits == 0 && tears != 0 ? 0x200 : 0]) == 0
+}
+
+const WRAPS = [3, 1, 2, 4]
+
+door function sampler(slot: int, s: graphics.Sampler) uses shell fails system.Missing {
+  const out = system.memory(64)
+  const edge = WRAPS[s.edge]
+  const filter = s.sharp > 1 ? 0x55 : (s.smooth ? 0x14 : 0) | (s.levels ? 1 : 0)
+  system.setWords(out, 4, [s.compare == graphics.NEVER ? filter : filter | 0x80, edge, edge, edge, 0, s.sharp, s.compare + 1], 0, 7)
+  system.setReal(out + 48, 4, s.levels ? 3.0e38 : 0.0)
+  const state = made(system.call(at(holder(), 23), "ppp>i", [holder(), out, out + 56]), out + 56, "sampler")
+  for (const stage of [26, 10, 70]) { system.call(at(road(), stage), "pppp>v", [road(), slot, 1, out + 56]) }
+  drop(state)
+  system.release(out)
+}
+
+door function close() uses shell {
+  const top = own()
+  if (top == 0) {
+    ended()
+    return
+  }
+  for (let i = 0; i < 8 * SIZES; i += 1) { drop(system.word(top + KEPT + 16 * i, 8)) }
+  for (let i = 0; i < IN_LINE; i += 1) { drop(system.word(top + LINE + 16 * i, 8)) }
+  const all = marked()
+  for (let i = 0; all != 0 && i < FRAMES; i += 1) {
+    drop(system.word(all + NOTES * i, 8))
+    for (let k = 0; k <= STAMPS; k += 1) { drop(system.word(all + NOTES * i + 64 + 16 * k, 8)) }
+  }
+  if (all != 0) { system.release(all) }
+  system.release(top)
+  ended()
+}
+
+door function ended() uses shell {
+  for (const held of [chain, numbered, context, device]) { drop(held) }
+  marks = 0
+  whole = 0.0
+  marking = -1
+  numbered = 0
+  chain = 0
+  device = 0
+  context = 0
+  mine = 0
+  written = 0
+}
+
+door function card(): string uses shell {
+  return described() catch { return "" }
+}
+
+let ownMemory = 0
+door function shares(): bool { return ownMemory < 0x40000000 }
+
+door function factory(): int uses shell fails system.Missing {
+  const out = system.memory(24)
+  system.setWords(out, 1, [0x78, 0xae, 0x0a, 0x77, 0x6f, 0xf2, 0xba, 0x4d, 0xa8, 0x29, 0x25, 0x3c, 0x83, 0xd1, 0xb3, 0x87], 0, 16)
+  const held = made(system.call(windowNative.symbol("dxgi.dll", "CreateDXGIFactory1"), "pp>i", [out, out + 16]), out + 16, "DXGI 1.1")
+  system.release(out)
+  return held
+}
+
+door function adapterAt(index: int): int uses shell fails system.Missing {
+  const all = factory()
+  const out = system.memory(8)
+  const found = system.call(at(all, 7), "ppp>i", [all, index, out]) < 0 ? 0 : system.word(out, 8)
+  system.release(out)
+  drop(all)
+  return found
+}
+
+door function cards(): string[] uses shell {
+  let names: string[] = []
+  const out = system.memory(320)
+  try {
+    while (names.length < 16) {
+      const adapter = adapterAt(names.length)
+      if (adapter == 0) { break }
+      system.call(at(adapter, 8), "pp>i", [adapter, out])
+      names.push(windowNative.unicode(out, 128))
+      drop(adapter)
+    }
+  } catch (e: system.Missing) { return names }
+  system.release(out)
+  return names
+}
+
+door function described(): string uses shell fails system.Missing {
+  const out = system.memory(320)
+  system.setWord(out, 8, 0x44e6137754ec77fa)
+  system.setWord(out + 8, 8, 0x4cc8445ffd88328c)
+  const inner = made(system.call(at(holder(), 0), "ppp>i", [holder(), out, out + 16]), out + 16, "DXGI device")
+  const adapter = made(system.call(at(inner, 7), "pp>i", [inner, out + 16]), out + 16, "DXGI adapter")
+  system.call(at(adapter, 8), "pp>i", [adapter, out])
+  const text = windowNative.unicode(out, 128)
+  ownMemory = system.word(out + 272, 8)
+  drop(adapter)
+  drop(inner)
+  system.release(out)
+  return text
+}
+
+door function block(bytes: int, usage: int, bind: int, access: int, more: int, stride: int): int uses shell fails system.Missing {
+  const out = system.memory(32)
+  system.setWords(out, 4, [bytes, usage, bind, access, more, stride], 0, 6)
+  const held = made(system.call(at(holder(), 3), "pppp>i", [holder(), out, 0, out + 24]), out + 24, "memory of the card")
+  system.release(out)
+  return held
+}
+
+door function buffer(row: int) uses shell fails system.Missing {
+  const use = system.word(row + graphics.PURPOSE, 8)
+  const bytes = (system.word(row + graphics.BYTES, 8) + 15) / 16 * 16
+  const stride = system.word(row + graphics.STRIDE, 8)
+  const seen = (use & (graphics.SHADER | graphics.STORE)) != 0
+  const raw = seen && ((use & (graphics.VERTICES | graphics.INDICES | graphics.INDIRECT)) != 0 || stride < 4)
+  const bind = ((use & graphics.VERTICES) != 0 ? 1 : 0) | ((use & graphics.INDICES) != 0 ? 2 : 0) | ((use & graphics.SHADER) != 0 ? 8 : 0) | ((use & graphics.STORE) != 0 ? 128 : 0)
+  const more = ((use & graphics.INDIRECT) != 0 ? 16 : 0) | (raw ? 32 : seen ? 64 : 0)
+  const moving = (use & graphics.FRAME) != 0
+  const room = seen && !raw ? (bytes + stride - 1) / stride * stride : bytes
+  const held = block(room, moving ? 2 : 0, bind, moving ? 0x10000 : 0, more, seen && !raw ? stride : 0)
+  system.setWord(row + graphics.OBJECT, 8, held)
+  const out = system.memory(40)
+  if ((use & graphics.SHADER) != 0) {
+    system.setWords(out, 4, [39, 11, 0, room / 4, 1], 0, 5)
+    system.setWord(row + VIEW, 8, made(system.call(at(holder(), 7), "pppp>i", [holder(), held, raw ? out : 0, out + 32]), out + 32, "view of a buffer"))
+  }
+  if ((use & graphics.STORE) != 0) {
+    system.setWords(out, 4, [39, 1, 0, room / 4, 1], 0, 5)
+    system.setWord(row + WRITTEN, 8, made(system.call(at(holder(), 8), "pppp>i", [holder(), held, raw ? out : 0, out + 32]), out + 32, "view of a buffer to write"))
+  }
+  system.release(out)
+}
+
+door function picture(format: int, width: int, height: int, depth: int, layers: int, levels: int, usage: int, bind: int, access: int, more: int): int uses shell fails system.Missing {
+  const out = system.memory(56)
+  let result = 0
+  if (depth > 0) {
+    system.setWords(out, 4, [width, height, depth, levels, format, usage, bind, access, more], 0, 9)
+    result = system.call(at(holder(), 6), "pppp>i", [holder(), out, 0, out + 48])
+  } else {
+    system.setWords(out, 4, [width, height, levels, Math.max(layers, 1), format, 1, 0, usage, bind, access, more], 0, 11)
+    result = system.call(at(holder(), 5), "pppp>i", [holder(), out, 0, out + 48])
+  }
+  const held = made(result, out + 48, "memory of the card")
+  system.release(out)
+  return held
+}
+
+door function sheets(row: int): int uses shell {
+  return Math.max(Math.max(system.word(row + graphics.LAYERS, 8), system.word(row + graphics.THICK, 8)), 1)
+}
+
+door function texture(row: int) uses shell fails system.Missing {
+  const of = system.takeWords(row + graphics.PURPOSE, 8, 8)
+  const [use, format, width, height, depth, layers, levels, cube] = of
+  const mips = levels > 1 && (use & graphics.TARGET) != 0
+  const bind = ((use & graphics.SHADER) != 0 || mips ? 8 : 0) | ((use & graphics.TARGET) != 0 ? 32 : 0) | ((use & graphics.DEPTH) != 0 ? 64 : 0) | ((use & graphics.STORE) != 0 ? 128 : 0)
+  const loose = (use & graphics.DEPTH) != 0 && (use & graphics.SHADER) != 0 ? LOOSENED.get(format) ?? format : format
+  const held = picture(loose, width, height, depth, layers, levels, 0, bind, 0, (mips ? 1 : 0) | (cube == 1 ? 4 : 0))
+  system.setWord(row + graphics.OBJECT, 8, held)
+  system.setWord(row + VIEWS, 8, system.memory(8 * levels * (2 + 3 * sheets(row))))
+  if ((bind & 8) != 0) { system.setWord(row + VIEW, 8, seen(row, 0, levels)) }
+}
+
+door function seen(row: int, mip: int, count: int): int uses shell fails system.Missing {
+  const format = system.word(row + graphics.FORMAT, 8)
+  const layers = system.word(row + graphics.LAYERS, 8)
+  const cube = system.word(row + graphics.CUBE, 8) == 1 && count == system.word(row + graphics.LEVELS, 8)
+  const sort = system.word(row + graphics.THICK, 8) > 0 ? 8 : cube ? (layers > 6 ? 10 : 9) : layers > 0 ? 5 : 4
+  const out = system.memory(32)
+  system.setWords(out, 4, [VIEWED.get(format) ?? format, sort, mip, count, 0, sort == 10 ? layers / 6 : layers], 0, 6)
+  const view = made(system.call(at(holder(), 7), "pppp>i", [holder(), system.word(row + graphics.OBJECT, 8), out, out + 24]), out + 24, "view of a texture")
+  system.release(out)
+  return view
+}
+
+door function level(row: int, mip: int): int uses shell fails system.Missing {
+  const place = system.word(row + VIEWS, 8) + 8 * mip
+  if (system.word(place, 8) == 0) { system.setWord(place, 8, seen(row, mip, 1)) }
+  return system.word(place, 8)
+}
+
+door function writable(row: int, mip: int): int uses shell fails system.Missing {
+  const levels = system.word(row + graphics.LEVELS, 8)
+  const place = system.word(row + VIEWS, 8) + 8 * (levels + mip)
+  if (system.word(place, 8) != 0) { return system.word(place, 8) }
+  const format = system.word(row + graphics.FORMAT, 8)
+  const layers = system.word(row + graphics.LAYERS, 8)
+  const depth = system.word(row + graphics.THICK, 8)
+  const out = system.memory(32)
+  system.setWords(out, 4, [VIEWED.get(format) ?? format, depth > 0 ? 8 : layers > 0 ? 5 : 4, mip, 0, depth > 0 ? Math.max(depth >> mip, 1) : layers], 0, 5)
+  const view = made(system.call(at(holder(), 8), "pppp>i", [holder(), system.word(row + graphics.OBJECT, 8), out, out + 24]), out + 24, "view of a texture to write")
+  system.release(out)
+  system.setWord(place, 8, view)
+  return view
+}
+
+door function target(row: int, mip: int, sheet: int, sort: int): int uses shell fails system.Missing {
+  const levels = system.word(row + graphics.LEVELS, 8)
+  const place = system.word(row + VIEWS, 8) + 8 * (2 * levels + (sheet * 3 + sort) * levels + mip)
+  if (system.word(place, 8) != 0) { return system.word(place, 8) }
+  const format = system.word(row + graphics.FORMAT, 8)
+  const layers = system.word(row + graphics.LAYERS, 8)
+  const depth = system.word(row + graphics.THICK, 8)
+  const out = system.memory(40)
+  if (sort == 0) { system.setWords(out, 4, [VIEWED.get(format) ?? format, depth > 0 ? 8 : layers > 0 ? 5 : 4, mip, sheet, 1], 0, 5) }
+  else { system.setWords(out, 4, [DEEP.get(format) ?? format, layers > 0 ? 4 : 3, sort - 1, mip, sheet, 1], 0, 6) }
+  const view = made(system.call(at(holder(), sort == 0 ? 9 : 10), "pppp>i", [holder(), system.word(row + graphics.OBJECT, 8), out, out + 32]), out + 32, "view of a texture to draw into")
+  system.release(out)
+  system.setWord(place, 8, view)
+  return view
+}
+
+door function free(row: int) uses shell {
+  const sort = system.word(row, 8)
+  drop(system.word(row + graphics.OBJECT, 8))
+  if (sort == graphics.A_TEXTURE) {
+    drop(system.word(row + VIEW, 8))
+    const views = system.word(row + VIEWS, 8)
+    if (views != 0) {
+      const count = system.word(row + graphics.LEVELS, 8) * (2 + 3 * sheets(row))
+      for (let i = 0; i < count; i += 1) { drop(system.word(views + 8 * i, 8)) }
+      system.release(views)
+    }
+  } else if (sort == graphics.A_BUFFER) {
+    drop(system.word(row + VIEW, 8))
+    drop(system.word(row + WRITTEN, 8))
+  } else {
+    if (sort == graphics.A_PIPELINE) {
+      for (const part of [LAYOUT, PIXEL, BLEND, DEPTHS, RASTER]) { drop(system.word(row + part, 8)) }
+    }
+    if (system.word(row + SLOTS, 8) != 0) { system.release(system.word(row + SLOTS, 8)) }
+  }
+  forget(row)
+}
+
+door function forget(row: int) uses shell {
+  const top = own()
+  for (let i = 0; i < 96; i += 1) {
+    if (system.word(top + READS + 16 * i + 8, 8) == row) { system.setWords(top + READS + 16 * i, 8, [0, 0], 0, 2) }
+  }
+  for (let i = 0; i < 8; i += 1) {
+    if (system.word(top + WRITES + 16 * i + 8, 8) == row) { system.setWords(top + WRITES + 16 * i, 8, [0, 0], 0, 2) }
+  }
+  for (let i = 0; i < 16; i += 1) { system.setWord(top + STATES + 8 * i, 8, 0) }
+}
+
+const MODELS: Map<graphics.Stage, string> = { vertex: "vs_5_0", pixel: "ps_5_0", compute: "cs_5_0" }
+
+const REASONS: Map<int, string> = new Map([[0x887a0001, "INVALID_CALL"], [0x887a0005, "DEVICE_REMOVED"], [0x887a0006, "DEVICE_HUNG"], [0x887a0007, "DEVICE_RESET"], [0x887a0020, "DRIVER_INTERNAL_ERROR"], [0x8007000e, "OUT_OF_MEMORY"]])
+const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+
+door function spelled(from: int, size: int): string uses shell {
+  const whole = (size + 2) / 3 * 4
+  const into = system.memory(whole + 4)
+  for (let i = 0; i < size; i += 3) {
+    const v = system.word(from + i, 1) << 16 | (i + 1 < size ? system.word(from + i + 1, 1) << 8 : 0) | (i + 2 < size ? system.word(from + i + 2, 1) : 0)
+    const at = into + i / 3 * 4
+    system.setWord(at, 1, LETTERS.charCodeAt(v >> 18))
+    system.setWord(at + 1, 1, LETTERS.charCodeAt(v >> 12 & 63))
+    system.setWord(at + 2, 1, i + 1 < size ? LETTERS.charCodeAt(v >> 6 & 63) : 61)
+    system.setWord(at + 3, 1, i + 2 < size ? LETTERS.charCodeAt(v & 63) : 61)
+  }
+  const text = system.read(into, whole)
+  system.release(into)
+  return text
+}
+
+function digit(c: int): int { return c >= 97 ? c - 71 : c >= 65 ? c - 65 : c >= 48 ? c + 4 : c == 43 ? 62 : 63 }
+
+door function poured(text: string, out: int): string uses shell fails system.Missing {
+  const size = text.length / 4 * 3 - (text.endsWith("==") ? 2 : text.endsWith("=") ? 1 : 0)
+  if (text.length % 4 != 0 || size < 1) { return "a finished shader is broken" }
+  const held = made(system.call(windowNative.symbol("d3dcompiler_47.dll", "D3DCreateBlob"), "pp>i", [size, out]), out, "memory of a shader")
+  const into = system.call(at(held, 3), "p>p", [held])
+  for (let i = 0; i < size; i += 3) {
+    const k = i / 3 * 4
+    const v = digit(text.charCodeAt(k)) << 18 | digit(text.charCodeAt(k + 1)) << 12 | digit(text.charCodeAt(k + 2)) << 6 | digit(text.charCodeAt(k + 3))
+    system.setWord(into + i, 1, v >> 16)
+    if (i + 1 < size) { system.setWord(into + i + 1, 1, v >> 8 & 255) }
+    if (i + 2 < size) { system.setWord(into + i + 2, 1, v & 255) }
+  }
+  return ""
+}
+
+door function finished(code: graphics.Shader): string uses shell fails system.Missing {
+  const out = system.memory(16)
+  const why = compiled(code, out)
+  const held = system.word(out, 8)
+  system.release(out)
+  if (why != "") { fail system.Missing { name: `${code.name}: ${why}` } }
+  const text = spelled(system.call(at(held, 3), "p>p", [held]), system.call(at(held, 4), "p>p", [held]))
+  drop(held)
+  return text
+}
+
+door function compiled(code: graphics.Shader, out: int): string uses shell fails system.Missing {
+  if (code.language == "dxbc") { return poured(code.text, out) }
+  const text = windowNative.bytes(code.text)
+  const entry = windowNative.bytes(code.entry)
+  const model = windowNative.bytes(MODELS[code.stage])
+  const result = system.call(windowNative.symbol("d3dcompiler_47.dll", "D3DCompile"), "ppppppppppp>i", [text, code.text.length, 0, 0, 0, entry, model, 0x8800, 0, out, out + 8])
+  for (const held of [text, entry, model]) { system.release(held) }
+  const said = system.word(out + 8, 8)
+  if (result >= 0) {
+    drop(said)
+    return ""
+  }
+  const why = said == 0 ? `D3DCompile gave ${result & 0xffffffff}` : system.text(system.call(at(said, 3), "p>p", [said]))
+  drop(said)
+  return why
+}
+
+door function slotted(row: int, lists: graphics.Slot[][]) uses shell {
+  let all: int[] = []
+  for (let stage = 0; stage < lists.length; stage += 1) {
+    for (const slot of lists[stage]) {
+      if (slot.kind == "sampler") { continue }
+      all.push(stage, slot.kind == "block" ? 0 : slot.kind == "buffer" ? 1 : 2, slot.register, slot.written ? 1 : 0)
+    }
+  }
+  const place = system.memory(8 * all.length + 8)
+  system.setWords(place, 8, all, 0, all.length)
+  system.setWord(row + SLOTS, 8, place)
+  system.setWord(row + SLOTTED, 8, all.length / 4)
+}
+
+function parted(name: string): int {
+  let end = name.length
+  while (end > 0 && name.charCodeAt(end - 1) >= 48 && name.charCodeAt(end - 1) <= 57) { end -= 1 }
+  return end
+}
+
+door function instances() uses shell fails system.Missing {
+  if (numbered != 0) { return }
+  const numbers = system.memory(262160)
+  for (let i = 0; i < 65536; i += 1) { system.setWord(numbers + 4 * i, 4, i) }
+  numbered = block(262144, 0, 1, 0, 0, 0)
+  system.call(at(road(), 48), "ppppppp>v", [road(), numbered, 0, 0, numbers, 0, 0])
+  system.setWord(numbers, 8, numbered)
+  system.setWords(numbers + 8, 4, [4, 0], 0, 2)
+  system.call(at(road(), 18), "pppppp>v", [road(), COUNTED, 1, numbers, numbers + 8, numbers + 12])
+  system.release(numbers)
+}
+
+door function layout(fields: graphics.Attribute[], code: int): int uses shell fails system.Missing {
+  if (fields.length == 0) { return 0 }
+  const out = system.memory(8 + 32 * fields.length)
+  let names: int[] = []
+  for (let i = 0; i < fields.length; i += 1) {
+    const f = fields[i]
+    const end = parted(f.name)
+    const line = out + 8 + 32 * i
+    names.push(windowNative.bytes(f.name.slice(0, end)))
+    system.setWord(line, 8, names[i])
+    system.setWords(line + 8, 4, [parseInt(f.name.slice(end, f.name.length)) ?? 0, f.format, f.stream, f.at, f.step == 0 ? 0 : 1, f.step], 0, 6)
+  }
+  const held = made(system.call(at(holder(), 11), "pppppp>i", [holder(), out + 8, fields.length, system.call(at(code, 3), "p>p", [code]), system.call(at(code, 4), "p>p", [code]), out]), out, "vertex layout: the pipeline's attributes do not fit the vertex shader")
+  for (const text of names) { system.release(text) }
+  system.release(out)
+  return held
+}
+
+door function pipeline(row: int, p: graphics.Pipeline, vertex: graphics.Shader, pixel: graphics.Shader | null): string uses shell fails system.Missing {
+  const out = system.memory(288)
+  const early = compiled(vertex, out)
+  if (early != "") { return early }
+  const first = system.word(out, 8)
+  const size = system.call(at(first, 4), "p>p", [first])
+  system.setWord(row + graphics.OBJECT, 8, made(system.call(at(holder(), 12), "ppppp>i", [holder(), system.call(at(first, 3), "p>p", [first]), size, 0, out]), out, "vertex shader"))
+  if (pixel != null) {
+    const late = compiled(pixel, out)
+    if (late != "") { return late }
+    const second = system.word(out, 8)
+    system.setWord(row + PIXEL, 8, made(system.call(at(holder(), 15), "ppppp>i", [holder(), system.call(at(second, 3), "p>p", [second]), system.call(at(second, 4), "p>p", [second]), 0, out]), out, "pixel shader"))
+    drop(second)
+  }
+  const counts = vertex.inputs.some(input => input.semantic == "INSTANCE0")
+  if (counts) { instances() }
+  system.setWord(row + LAYOUT, 8, layout(counts ? [...p.attributes, { name: "INSTANCE", stream: COUNTED, at: 0, format: graphics.R32_UINT, step: 1 }] : p.attributes, first))
+  drop(first)
+  const over = p.blend == graphics.OVER ? 6 : p.blend == graphics.ADD ? 2 : 1
+  const mixed = p.blend == graphics.MULTIPLY
+  for (let i = 0; i < 8; i += 1) { system.setWords(out + 16 + 32 * i, 4, [p.blend == graphics.OPAQUE ? 0 : 1, mixed ? 9 : 2, over, 1, mixed ? 7 : 2, over, 1, 15], 0, 8) }
+  system.setWords(out + 8, 4, [0, 0], 0, 2)
+  system.setWord(row + BLEND, 8, made(system.call(at(holder(), 20), "ppp>i", [holder(), out + 8, out]), out, "blend state"))
+  system.setWords(out + 8, 4, [p.depth == graphics.NO_DEPTH ? 0 : 1, p.depth == graphics.DEPTH_WRITE || p.depth == graphics.DEPTH_SET ? 1 : 0, TESTS[p.depth], 0, 0, 1, 1, 1, 8, 1, 1, 1, 8], 0, 13)
+  system.setWord(row + DEPTHS, 8, made(system.call(at(holder(), 21), "ppp>i", [holder(), out + 8, out]), out, "depth state"))
+  system.setWords(out + 8, 4, [3, p.cull + 1, 1, p.bias, 0, 0, 1, 0, 0, 0], 0, 10)
+  system.setReal(out + 28, 4, p.slope)
+  system.setWord(row + RASTER, 8, made(system.call(at(holder(), 22), "ppp>i", [holder(), out + 8, out]), out, "rasterizer state"))
+  system.setWord(row + SHAPE, 8, p.shape == graphics.STRIP ? 5 : 4)
+  slotted(row, pixel == null ? [vertex.slots] : [vertex.slots, pixel.slots])
+  let streams = 0
+  for (const field of p.attributes) { streams = Math.max(streams, field.stream + 1) }
+  system.setWord(row + STREAMED, 8, streams)
+  system.release(out)
+  return ""
+}
+
+door function program(row: int, code: graphics.Shader): string uses shell fails system.Missing {
+  const out = system.memory(16)
+  const why = compiled(code, out)
+  if (why != "") { return why }
+  const held = system.word(out, 8)
+  system.setWord(row + graphics.OBJECT, 8, made(system.call(at(holder(), 18), "ppppp>i", [holder(), system.call(at(held, 3), "p>p", [held]), system.call(at(held, 4), "p>p", [held]), 0, out]), out, "compute shader"))
+  drop(held)
+  system.release(out)
+  slotted(row, [code.slots])
+  system.setWords(row + GROUP, 8, code.group, 0, 3)
+  return ""
+}
+
+door function frame(): int uses shell { return system.word(graphics.state() + graphics.FRAMES, 8) }
+
+door function begin(width: int, height: int): bool uses shell {
+  const before = frame() - graphics.queued()
+  if (before > 0) { drawnBy(before) }
+  screens(width, height)
+  system.setWord(own() + LOOSE, 8, 0)
+  opening()
+  return true
+}
+
+door function screens(width: int, height: int) uses shell {
+  const row = graphics.row(graphics.SCREEN)
+  if (system.word(row, 8) != 0 && system.word(row + graphics.WIDTH, 8) == width && system.word(row + graphics.HEIGHT, 8) == height) { return }
+  const plain = graphics.row(graphics.SCREEN_PLAIN)
+  graphics.empty(row)
+  graphics.empty(plain)
+  const held = picture(27, width, height, 0, 0, 1, 0, 40, 0, 0) catch { return }
+  for (const [place, format] of [[row, 29], [plain, 28]]) {
+    system.setWords(place, 8, [graphics.A_TEXTURE, held, graphics.SHADER | graphics.TARGET, format, width, height, 0, 0, 1, 0], 0, 10)
+    system.setWord(place + VIEWS, 8, system.memory(40))
+    const view = seen(place, 0, 1) catch { 0 }
+    system.setWord(place + VIEW, 8, view)
+  }
+  system.call(at(held, 1), "p>u", [held])
+  resized(width, height)
+}
+
+door function start(top: int) uses shell {
+  settle()
+  const all = own() + TARGETS
+  let count = 0
+  for (let i = 0; i < 8; i += 1) {
+    const from = top + graphics.COLOURS + 64 * i
+    const row = graphics.aimed(from, false)
+    const view = row == 0 ? 0 : target(row, system.word(from + 8, 8), system.word(from + 16, 8), 0) catch { 0 }
+    system.setWord(all + 8 * i, 8, view)
+    if (view != 0) {
+      count = i + 1
+      loosen(row)
+    }
+  }
+  const from = top + graphics.FAR
+  const row = graphics.aimed(from, true)
+  const far = row == 0 ? 0 : target(row, system.word(from + 8, 8), system.word(from + 16, 8), system.word(from + 32, 8) == 1 ? 1 : 2) catch { 0 }
+  if (far != 0 && system.word(from + 32, 8) == 1) { loosen(row) }
+  system.setWord(all + 64, 8, far)
+  aimedAt(count, all, far)
+  viewport(top)
+}
+
+door function aimedAt(count: int, colours: int, far: int) uses shell {
+  system.call(at(road(), 33), "pppp>v", [road(), count, colours, far])
+  for (let i = 0; i < 16; i += 1) { system.setWord(own() + OUTPUT + 8 * i, 8, 0) }
+}
+
+door function pouring() uses shell {
+  const all = own() + OUTPUT
+  let first = 8
+  let last = 7
+  for (let i = 7; i >= 0; i -= 1) {
+    if (system.word(all + 8 * i, 8) == 0) { continue }
+    if (first == 8) { last = i }
+    first = i
+  }
+  system.call(at(road(), 34), "pppppppp>v", [road(), 0xffffffff, 0, 0, Math.min(first, 7), last - Math.min(first, 7) + 1, all + 8 * Math.min(first, 7), 0])
+}
+
+door function loosen(row: int) uses shell {
+  for (let i = 0; i < 96; i += 1) {
+    if (system.word(mine + READS + 16 * i + 8, 8) == row) {
+      system.setWord(mine + READS + 16 * i, 8, 0)
+      system.setWord(mine + READS + 16 * i + 8, 8, 0)
+    }
+  }
+}
+
+door function viewport(top: int) uses shell {
+  const out = own() + LOOSE
+  const from = top + graphics.VIEW
+  for (let i = 0; i < 4; i += 1) { system.setReal(out + 4 * i, 4, 0.0 + system.word(from + 8 * i, 8)) }
+  system.setReal(out + 16, 4, 0.0)
+  system.setReal(out + 20, 4, 1.0)
+  system.call(at(road(), 44), "ppp>v", [road(), 1, out])
+}
+
+door function clear(slot: int, red: float, green: float, blue: float, alpha: float) uses shell {
+  const view = system.word(mine + TARGETS + 8 * slot, 8)
+  if (view == 0) { return }
+  const out = mine + LOOSE
+  system.setReal(out, 4, red)
+  system.setReal(out + 4, 4, green)
+  system.setReal(out + 8, 4, blue)
+  system.setReal(out + 12, 4, alpha)
+  system.call(at(context, 50), "ppp>v", [context, view, out])
+}
+
+door function clearDepth(value: float) uses shell {
+  const view = system.word(mine + TARGETS + 64, 8)
+  if (view != 0) { system.call(at(context, 53), "pppfp>v", [context, view, 1, 0], [value]) }
+}
+
+door function compute() uses shell {
+  settle()
+  aimedAt(0, 0, 0)
+}
+
+door function settle() uses shell {
+  if (written == 0) { return }
+  const empty = mine + LOOSE + 256
+  for (let i = 0; i < 8; i += 1) {
+    system.setWord(empty + 8 * i, 8, 0)
+    system.setWord(mine + WRITES + 16 * i, 8, 0)
+    system.setWord(mine + WRITES + 16 * i + 8, 8, 0)
+  }
+  system.call(at(context, 68), "ppppp>v", [context, 0, written, empty, 0])
+  written = 0
+}
+
+door function constants(slot: int, from: int, bytes: int) uses shell {
+  const room = (bytes + 15) / 16 * 16
+  const top = own()
+  let place = top + KEPT + 16 * SIZES * slot
+  for (let i = 0; i < SIZES - 1; i += 1) {
+    if (system.word(place + 8, 8) == room || system.word(place + 8, 8) == 0) { break }
+    place += 16
+  }
+  if (system.word(place + 8, 8) != room) {
+    drop(system.word(place, 8))
+    const more = block(room, 0, 4, 0, 0, 0) catch { return }
+    system.setWord(place, 8, more)
+    system.setWord(place + 8, 8, room)
+  }
+  const held = system.word(place, 8)
+  system.call(at(road(), 48), "ppppppp>v", [road(), held, 0, 0, from, 0, 0])
+  system.setWord(top + BLOCKS + 8 * slot, 8, held)
+}
+
+const BLOCKED = [7, 16, 71]
+const READING = [25, 8, 67]
+
+door function bind(call: int, slot: int, view: int) uses shell {
+  system.setWord(mine + LOOSE, 8, view)
+  system.call(at(context, call), "pppp>v", [context, slot, 1, mine + LOOSE])
+}
+
+door function opened(slot: int, view: int) uses shell {
+  system.setWord(mine + LOOSE, 8, view)
+  system.call(at(context, 68), "ppppp>v", [context, slot, 1, mine + LOOSE, 0])
+  written = Math.max(written, slot + 1)
+}
+
+door function reach(row: int, only: int, top: int): bool uses shell {
+  const slots = system.word(row + SLOTS, 8)
+  const count = system.word(row + SLOTTED, 8)
+  const all = own()
+  let poured = false
+  for (let i = 0; i < count; i += 1) {
+    const slot = slots + 32 * i
+    const stage = only == 2 ? 2 : system.word(slot, 8)
+    const sort = system.word(slot + 8, 8)
+    const register = system.word(slot + 16, 8)
+    if (sort == 0) {
+      const held = system.word(all + BLOCKS + 8 * register, 8)
+      const shadow = all + HELD + 64 * stage + 8 * register
+      if (system.word(shadow, 8) == held) { continue }
+      bind(BLOCKED[stage], register, held)
+      system.setWord(shadow, 8, held)
+      continue
+    }
+    const writes = system.word(slot + 24, 8) == 1
+    const from = top + (writes ? graphics.WRITES : graphics.READS) + 16 * register
+    const held = graphics.bound(from, register, sort == 1, writes)
+    if (held == 0) { return false }
+    const mip = system.word(from + 8, 8)
+    const shadow = all + (writes ? WRITES + 16 * register : READS + 512 * stage + 16 * register)
+    const view = viewed(held, mip, writes, sort == 1)
+    if (writes && stage != 2) {
+      if (system.word(all + OUTPUT + 8 * register, 8) == view) { continue }
+      loosen(held)
+      system.setWord(all + OUTPUT + 8 * register, 8, view)
+      system.setWord(all + OUTPUT_ROWS + 8 * register, 8, held)
+      poured = true
+      continue
+    }
+    if (system.word(shadow, 8) == view) { continue }
+    if (writes) {
+      loosen(held)
+      opened(register, view)
+    } else {
+      closed(held)
+      bind(READING[stage], register, view)
+    }
+    system.setWord(shadow, 8, view)
+    system.setWord(shadow + 8, 8, held)
+  }
+  if (poured) { pouring() }
+  return true
+}
+
+door function viewed(row: int, mip: int, writes: bool, buffer: bool): int uses shell {
+  if (!writes && mip == 0) { return system.word(row + VIEW, 8) }
+  if (buffer) { return system.word(row + WRITTEN, 8) }
+  return (writes ? writable(row, mip) : level(row, mip - 1)) catch { return 0 }
+}
+
+door function closed(row: int) uses shell {
+  const all = own() + WRITES
+  const out = own() + OUTPUT
+  for (let i = 0; i < 8; i += 1) {
+    if (system.word(out + OUTPUT_ROWS - OUTPUT + 8 * i, 8) == row) {
+      system.setWord(out + 8 * i, 8, 0)
+      system.setWord(out + OUTPUT_ROWS - OUTPUT + 8 * i, 8, 0)
+      pouring()
+    }
+    if (system.word(all + 16 * i + 8, 8) != row) { continue }
+    opened(i, 0)
+    system.setWord(all + 16 * i, 8, 0)
+    system.setWord(all + 16 * i + 8, 8, 0)
+  }
+}
+
+door function shift(place: int, value: int): bool uses shell {
+  if (system.word(mine + STATES + 8 * place, 8) == value + 1) { return false }
+  system.setWord(mine + STATES + 8 * place, 8, value + 1)
+  return true
+}
+
+door function shaped(row: int) uses shell {
+  const line = road()
+  const layout = system.word(row + LAYOUT, 8)
+  if (shift(0, layout)) { system.call(at(line, 17), "pp>v", [line, layout]) }
+  if (shift(1, system.word(row + SHAPE, 8))) { system.call(at(line, 24), "pp>v", [line, system.word(row + SHAPE, 8)]) }
+  if (shift(2, system.word(row + graphics.OBJECT, 8))) { system.call(at(line, 11), "pppp>v", [line, system.word(row + graphics.OBJECT, 8), 0, 0]) }
+  if (shift(3, system.word(row + PIXEL, 8))) { system.call(at(line, 9), "pppp>v", [line, system.word(row + PIXEL, 8), 0, 0]) }
+  if (shift(4, system.word(row + BLEND, 8))) { system.call(at(line, 35), "pppp>v", [line, system.word(row + BLEND, 8), 0, 0xffffffff]) }
+  if (shift(5, system.word(row + DEPTHS, 8))) { system.call(at(line, 36), "ppp>v", [line, system.word(row + DEPTHS, 8), 0]) }
+  if (shift(6, system.word(row + RASTER, 8))) { system.call(at(line, 43), "pp>v", [line, system.word(row + RASTER, 8)]) }
+}
+
+door function streamed(row: int, top: int): bool uses shell {
+  const count = system.word(row + STREAMED, 8)
+  const line = road()
+  const out = own() + LOOSE
+  for (let i = 0; i < count; i += 1) {
+    const held = graphics.stream(top, i)
+    if (held == 0) { return false }
+    const shadow = own() + STREAMS + 8 * i
+    const object = system.word(held + graphics.OBJECT, 8)
+    if (system.word(shadow, 8) == object) { continue }
+    system.setWord(shadow, 8, object)
+    system.setWord(out, 8, object)
+    system.setWord(out + 8, 4, system.word(held + graphics.STRIDE, 8))
+    system.setWord(out + 12, 4, 0)
+    system.call(at(line, 18), "pppppp>v", [line, i, 1, out, out + 8, out + 12])
+  }
+  return true
+}
+
+door function drawing(top: int): bool uses shell {
+  const row = graphics.known(system.word(top + graphics.USED, 8), graphics.A_PIPELINE, "draw")
+  if (row == 0 || !streamed(row, top) || !reach(row, 0, top)) { return false }
+  shaped(row)
+  return true
+}
+
+door function draw(count: int, instances: int, first: int, firstInstance: int) uses shell {
+  if (drawing(graphics.state())) { system.call(at(road(), 21), "ppppp>v", [road(), count, instances, first, firstInstance]) }
+}
+
+door function indexed(top: int): bool uses shell {
+  const list = graphics.known(system.word(top + graphics.INDEXED, 8), graphics.A_BUFFER, "drawIndexed")
+  if (list == 0) { return false }
+  const object = system.word(list + graphics.OBJECT, 8)
+  if (shift(7, object)) { system.call(at(road(), 19), "pppp>v", [road(), object, system.word(list + graphics.STRIDE, 8) == 2 ? 57 : 42, 0]) }
+  return true
+}
+
+door function drawIndexed(count: int, instances: int, first: int, base: int, firstInstance: int) uses shell {
+  const top = graphics.state()
+  if (drawing(top) && indexed(top)) { system.call(at(road(), 20), "pppppp>v", [road(), count, instances, first, base, firstInstance]) }
+}
+
+door function drawIndirect(from: int, at: int, listed: bool) uses shell {
+  const top = graphics.state()
+  if (!drawing(top) || listed && !indexed(top)) { return }
+  system.call(graphicsWin.at(road(), listed ? 39 : 40), "ppp>v", [road(), system.word(from + graphics.OBJECT, 8), at])
+}
+
+door function programmed(top: int): int uses shell {
+  const row = graphics.known(system.word(top + graphics.USED, 8), graphics.A_PROGRAM, "dispatch")
+  if (row == 0 || !reach(row, 2, top)) { return 0 }
+  const object = system.word(row + graphics.OBJECT, 8)
+  if (shift(8, object)) { system.call(at(road(), 69), "pppp>v", [road(), object, 0, 0]) }
+  return row
+}
+
+door function dispatch(width: int, height: int, depth: int) uses shell {
+  const row = programmed(graphics.state())
+  if (row == 0) { return }
+  const x = system.word(row + GROUP, 8)
+  const y = system.word(row + GROUP + 8, 8)
+  const z = system.word(row + GROUP + 16, 8)
+  system.call(at(road(), 41), "pppp>v", [road(), (width + x - 1) / x, (height + y - 1) / y, (depth + z - 1) / z])
+}
+
+door function dispatchIndirect(from: int, at: int) uses shell {
+  if (programmed(graphics.state()) == 0) { return }
+  system.call(graphicsWin.at(road(), 42), "ppp>v", [road(), system.word(from + graphics.OBJECT, 8), at])
+}
+
+door function fillBuffer(into: int, place: int, from: int, bytes: int) uses shell {
+  const held = system.word(into + graphics.OBJECT, 8)
+  const out = own() + LOOSE
+  if ((system.word(into + graphics.PURPOSE, 8) & graphics.FRAME) != 0) {
+    if (system.call(at(road(), 14), "pppppp>i", [road(), held, 0, 4, 0, out]) < 0) { return }
+    system.call(copier(), "ppp>p", [system.word(out, 8) + place, from, bytes])
+    system.call(at(road(), 15), "ppp>v", [road(), held, 0])
+    return
+  }
+  system.setWord(out, 4, place)
+  system.setWord(out + 4, 4, 0)
+  system.setWord(out + 8, 4, 0)
+  system.setWord(out + 12, 4, place + bytes)
+  system.setWord(out + 16, 4, 1)
+  system.setWord(out + 20, 4, 1)
+  system.call(at(road(), 48), "ppppppp>v", [road(), held, 0, out, from, 0, 0])
+}
+
+door function append(into: int, fresh: bool, place: int, from: int, bytes: int) uses shell {
+  const held = system.word(into + graphics.OBJECT, 8)
+  const out = own() + LOOSE
+  if (system.call(at(road(), 14), "pppppp>i", [road(), held, 0, fresh ? 4 : 5, 0, out]) < 0) { return }
+  system.call(copier(), "ppp>p", [system.word(out, 8) + place, from, bytes])
+  system.call(at(road(), 15), "ppp>v", [road(), held, 0])
+}
+
+const WHOLE = [3, 12, 17, 30, 32, 36, 42, 43, 57, 62]
+
+door function wipe(row: int, mip: int, value: float, whole: int, ints: bool) uses shell {
+  const buffered = system.word(row, 8) == graphics.A_BUFFER
+  const view = viewed(row, mip, true, buffered)
+  if (view == 0) { return }
+  const out = own() + LOOSE
+  const plain = buffered || WHOLE.includes(system.word(row + graphics.FORMAT, 8))
+  for (let i = 0; i < 4; i += 1) {
+    if (plain) { system.setWord(out + 4 * i, 4, whole) } else { system.setReal(out + 4 * i, 4, ints ? 0.0 + whole : value) }
+  }
+  system.call(at(road(), plain ? 51 : 52), "ppp>v", [road(), view, out])
+}
+
+door function marked(): int { return marks }
+door function turned(): int { return turn }
+
+door function measured() uses shell {
+  const all = system.memory(FRAMES * NOTES)
+  for (let i = 0; i < FRAMES; i += 1) {
+    const first = query(holder(), 3) catch { return }
+    system.setWord(all + NOTES * i, 8, first)
+    for (let k = 0; k <= STAMPS; k += 1) {
+      const stamp = query(holder(), 2) catch { return }
+      system.setWord(all + NOTES * i + 64 + 16 * k, 8, stamp)
+    }
+  }
+  noted(all)
+}
+
+door function noted(all: int) { marks = all }
+door function turns() { turn = (turn + 1) % FRAMES }
+
+door function mark(timer: int) uses shell {
+  counting(timer)
+  const place = marked() + NOTES * turned()
+  const count = marked() == 0 ? STAMPS : system.word(place + 8, 8)
+  if (count >= STAMPS) { return }
+  system.setWord(place + 72 + 16 * count, 8, timer)
+  system.setWord(place + 8, 8, count + 1)
+  system.call(at(road(), 28), "pp>v", [road(), system.word(place + 64 + 16 * count, 8)])
+}
+
+door function counting(timer: int) { marking = timer }
+door function counted(): int { return marking }
+
+door function opening() uses shell {
+  if (marked() == 0) { return }
+  answered()
+  turns()
+  const place = marked() + NOTES * turned()
+  system.setWord(place + 8, 8, 0)
+  system.setWord(place + 16, 8, graphics.frame())
+  system.setWord(place + 24, 8, 0)
+  system.call(at(road(), 27), "pp>v", [road(), system.word(place, 8)])
+  mark(counted())
+}
+
+door function closing() uses shell {
+  const all = marked()
+  if (all == 0) { return }
+  const place = all + NOTES * turned()
+  const count = system.word(place + 8, 8)
+  system.call(at(road(), 28), "pp>v", [road(), system.word(place + 64 + 16 * count, 8)])
+  system.call(at(road(), 28), "pp>v", [road(), system.word(place, 8)])
+  system.setWord(place + 24, 8, 1)
+}
+
+door function answered() uses shell {
+  for (let i = 1; i <= FRAMES; i += 1) {
+    const place = marked() + NOTES * ((turned() + i) % FRAMES)
+    if (system.word(place + 24, 8) == 1 && summed(place)) { system.setWord(place + 24, 8, 0) }
+  }
+}
+
+door function answer(query: int, out: int, bytes: int): bool uses shell {
+  return system.call(at(road(), 29), "ppppp>i", [road(), query, out, bytes, 0]) == 0
+}
+
+door function summed(place: int): bool uses shell {
+  const out = own() + LOOSE
+  if (!answer(system.word(place, 8), out, 16)) { return false }
+  if (system.word(out + 8, 4) != 0) { return true }
+  const each = 1000.0 / system.word(out, 8)
+  const count = system.word(place + 8, 8)
+  let last = 0
+  let all = 0.0
+  for (let i = 0; i <= count; i += 1) {
+    if (!answer(system.word(place + 64 + 16 * i, 8), out, 8)) { return true }
+    const now = system.word(out, 8)
+    if (i > 0) {
+      graphics.add(system.word(place + 72 + 16 * (i - 1), 8), (now - last) * each)
+      all += (now - last) * each
+    }
+    last = now
+  }
+  graphics.timed(system.word(place + 16, 8))
+  took(all)
+  return true
+}
+
+door function took(all: float) { whole = all }
+
+door function copier(): int uses shell { return windowNative.symbol("msvcrt.dll", "memcpy") catch { return 0 } }
+
+door function fillTexture(into: int, mip: int, layer: int, from: int, rowBytes: int, sliceBytes: int) uses shell {
+  system.call(at(road(), 48), "ppppppp>v", [road(), system.word(into + graphics.OBJECT, 8), mip + layer * system.word(into + graphics.LEVELS, 8), 0, from, rowBytes, sliceBytes])
+}
+
+door function copy(to: int, from: int) uses shell {
+  system.call(at(road(), 47), "ppp>v", [road(), system.word(to + graphics.OBJECT, 8), system.word(from + graphics.OBJECT, 8)])
+}
+
+door function copyPart(to: int, x: int, y: int, z: int, from: int, width: int, height: int, depth: int) uses shell {
+  const box = own() + LOOSE
+  for (let i = 0; i < 12; i += 4) { system.setWord(box + i, 4, 0) }
+  system.setWord(box + 12, 4, width)
+  system.setWord(box + 16, 4, height)
+  system.setWord(box + 20, 4, depth)
+  system.call(at(road(), 46), "ppppppppp>v", [road(), system.word(to + graphics.OBJECT, 8), 0, x, y, z, system.word(from + graphics.OBJECT, 8), 0, box])
+}
+
+door function makeMips(row: int) uses shell {
+  system.call(at(road(), 54), "pp>v", [road(), system.word(row + VIEW, 8)])
+}
+
+door function download(row: int, mip: int, layer: int, into: int) uses shell {
+  downloaded(row, mip, layer, into) catch (e: system.Missing) { graphics.fault(`download: ${e.name}`) }
+}
+
+door function downloaded(row: int, mip: int, layer: int, into: int) uses shell fails system.Missing {
+  const line = road()
+  const held = system.word(row + graphics.OBJECT, 8)
+  const out = system.memory(16)
+  if (system.word(row, 8) == graphics.A_BUFFER) {
+    const bytes = system.word(row + graphics.BYTES, 8)
+    const store = block((bytes + 15) / 16 * 16, 3, 0, 0x20000, 0, 0)
+    const box = system.memory(24)
+    system.setWords(box, 4, [0, 0, 0, bytes, 1, 1], 0, 6)
+    system.call(at(line, 46), "ppppppppp>v", [line, store, 0, 0, 0, 0, held, 0, box])
+    const from = made(system.call(at(line, 14), "pppppp>i", [line, store, 0, 1, 0, out]), out, "content of a buffer")
+    system.call(copier(), "ppp>p", [into, from, bytes])
+    system.call(at(line, 15), "ppp>v", [line, store, 0])
+    system.release(box)
+    drop(store)
+  } else {
+    const format = system.word(row + graphics.FORMAT, 8)
+    const width = Math.max(system.word(row + graphics.WIDTH, 8) >> mip, 1)
+    const height = Math.max(system.word(row + graphics.HEIGHT, 8) >> mip, 1)
+    const thick = system.word(row + graphics.THICK, 8)
+    const depth = Math.max(thick >> mip, 1)
+    const screen = row == graphics.row(graphics.SCREEN) || row == graphics.row(graphics.SCREEN_PLAIN)
+    const store = picture(screen ? 27 : LOOSENED.get(format) ?? format, width, height, thick > 0 ? depth : 0, 0, 1, 3, 0, 0x20000, 0)
+    system.call(at(line, 46), "ppppppppp>v", [line, store, 0, 0, 0, 0, held, mip + layer * system.word(row + graphics.LEVELS, 8), 0])
+    const from = made(system.call(at(line, 14), "pppppp>i", [line, store, 0, 1, 0, out]), out, "content of a texture")
+    const pitch = system.word(out + 8, 4)
+    const slice = system.word(out + 12, 4)
+    const wide = graphics.rowBytes(format, width)
+    const rows = graphics.rowsOf(format, height)
+    for (let z = 0; z < depth; z += 1) {
+      for (let y = 0; y < rows; y += 1) { system.call(copier(), "ppp>p", [into + (z * rows + y) * wide, from + z * slice + y * pitch, wide]) }
+    }
+    system.call(at(line, 15), "ppp>v", [line, store, 0])
+    drop(store)
+  }
+  system.release(out)
+}
+
+door function present(): bool uses shell {
+  settle()
+  closing()
+  const seen = chainAt() == 0 || shown()
+  handed()
+  const taken = system.call(at(device, 39), "p>i", [device]) & 0xffffffff
+  if (taken != 0) { graphics.takenAway(`${REASONS.get(taken) ?? "UNKNOWN"} (${taken.toString(16)})`) }
+  return seen && !graphics.broken()
+}
+
+door function handed() uses shell {
+  const place = mine + LINE + 16 * (frame() % IN_LINE)
+  system.call(at(context, 28), "pp>v", [context, system.word(place, 8)])
+  system.setWord(place + 8, 8, frame())
+  system.call(at(context, 111), "p>v", [context])
+}
+
+door function drawnBy(number: int) uses shell {
+  const place = own() + LINE + 16 * (number % IN_LINE)
+  if (number < 1 || system.word(place + 8, 8) != number) { return }
+  const out = own() + LOOSE
+  while (system.call(at(road(), 29), "ppppp>i", [road(), system.word(place, 8), out, 4, 0]) == 1) { rested() }
+  system.setWord(place + 8, 8, 0)
+}
+
+door function rested() uses shell {
+  try {
+    if (timer == 0) { timer = system.call(windowNative.symbol("kernel32.dll", "CreateWaitableTimerExW"), "pppp>p", [0, 0, 2, 0x1f0003]) }
+    if (timer == 0) {
+      system.call(windowNative.symbol("kernel32.dll", "Sleep"), "p>v", [1])
+      return
+    }
+    system.setWord(own() + LOOSE + 8, 8, -5000)
+    system.call(windowNative.symbol("kernel32.dll", "SetWaitableTimer"), "pppppp>i", [timer, own() + LOOSE + 8, 0, 0, 0, 0])
+    system.call(windowNative.symbol("kernel32.dll", "WaitForSingleObject"), "pp>u", [timer, 0xffffffff])
+  } catch (e: system.Missing) { graphics.fault(e.name) }
+}
+
+door function waiting(): int uses shell {
+  const out = own() + LOOSE
+  let many = 0
+  for (let i = 0; i < IN_LINE; i += 1) {
+    const place = own() + LINE + 16 * i
+    if (system.word(place + 8, 8) != 0 && system.call(at(road(), 29), "ppppp>i", [road(), system.word(place, 8), out, 4, 1]) == 1) { many += 1 }
+  }
+  return many
+}
+
+door function finish() uses shell {
+  for (let i = IN_LINE - 1; i >= 0; i -= 1) { drawnBy(frame() - i) }
+  if (marked() != 0) { answered() }
+}
+
+door function cardTime(): float { return whole }

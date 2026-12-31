@@ -20,11 +20,13 @@ type Emit = {
   kept: int[],
   homes: int[],
   twins: int[],
-  spoils: Map<string, int>,
+  known: registers.Known,
   own: int,
   codes: int[],
   waits: bool
 }
+
+type Need = { mask: int, by: int }
 
 const R11 = 11
 const RAX = 0
@@ -1311,7 +1313,7 @@ function slow(name: string): bool {
   return SLOW.indexOf(name) >= 0
 }
 
-function spoiled(g: graph.Graph, spoils: Map<string, int>, clears: bool): int {
+function spoiled(g: graph.Graph, known: registers.Known, clears: bool): int {
   let mask = 1 << RAX | (clears ? 1 << RDX : 0)
   for (let b = 0; b < g.first.length; b += 1) {
     for (let id = g.rank[b] < 0 ? -1 : g.first[b]; id >= 0; id = g.next[id]) {
@@ -1324,7 +1326,7 @@ function spoiled(g: graph.Graph, spoils: Map<string, int>, clears: bool): int {
       } else if (op == graph.RAISE) {
         mask = mask | 1 << RDX
       } else if (op == graph.CALL) {
-        const lost = registers.lost(g, intelCall.PASSED, spoils, id)
+        const lost = registers.lost(g, intelCall.PASSED, known, id)
         if (lost == -1 && !slow(g.names[g.n[id]])) { return -1 }
         mask = mask | (lost == -1 ? REALS | 1 << RDX : lost)
       } else if (op == graph.BRANCH || op == graph.COLD) {
@@ -1340,13 +1342,34 @@ function spoiled(g: graph.Graph, spoils: Map<string, int>, clears: bool): int {
   return mask
 }
 
-function run(mut a: schema.Code, g: graph.Graph, plan: registers.Plan, p: schema.Piece, target: schema.Target, fast: bool, spoils: Map<string, int>, mut codes: int[]) {
+function callee(g: graph.Graph, id: int): string {
+  const op = g.op[id]
+  return op == graph.CALL ? g.names[g.n[id]] : op == graph.LOSE ? intelCall.LOSE : op == graph.PUSH ? (g.n[id] == 0 ? intelCall.ADD : intelCall.FLAG) : ""
+}
+
+function awaited(g: graph.Graph, later: Map<string, int>, near: Map<string, int>, place: int): Need {
+  let out: Need = { mask: optimize.NEVER, by: 0 }
+  for (let b = 0; b < g.first.length; b += 1) {
+    for (let id = g.rank[b] < 0 ? -1 : g.first[b]; id >= 0; id = g.next[id]) {
+      const name = callee(g, id)
+      const turn = name == "" ? null : later.get(name)
+      if (turn == null) { continue }
+      const mate = near.get(name)
+      if (mate != null && mate != optimize.OPEN) { continue }
+      if (mate == null && turn > 0 && turn < place) { return { mask: optimize.WAIT, by: turn } }
+      const must = g.op[id] == graph.CALL && !slow(name)
+      if (must || out.by == 0) { out = { mask: must ? optimize.OPEN : optimize.LEFT, by: turn < 0 ? -turn : turn } }
+    }
+  }
+  return out
+}
+
+function run(mut a: schema.Code, g: graph.Graph, plan: registers.Plan, p: schema.Piece, target: schema.Target, fast: bool, known: registers.Known, own: int, mut codes: int[]) {
   const start = a.size + a.stage.length
   const patches = a.patches.length
   const rows = a.rows.length
   const steps = a.steps.length
-  const own = spoils.get(p.name)
-  let e: Emit = { g: g, plan: plan, s: x64.blank(a.checked.has("") || a.checked.has(p.name)), saves: [], size: 0, slots: plan.slots, row: rows, lined: dwarf.lines(p), fast: fast, stubs: [], labels: [], next: 0, flags: -1, after: 0, lean: [], starts: [], bare: false, tests: false, kept: [], homes: [], twins: [], spoils: spoils, own: own == null ? -1 : own & registers.LOW, codes: [], waits: p.name.endsWith("#") }
+  let e: Emit = { g: g, plan: plan, s: x64.blank(a.checked.has("") || a.checked.has(p.name)), saves: [], size: 0, slots: plan.slots, row: rows, lined: dwarf.lines(p), fast: fast, stubs: [], labels: [], next: 0, flags: -1, after: 0, lean: [], starts: [], bare: false, tests: false, kept: [], homes: [], twins: [], known: known, own: own, codes: [], waits: p.name.endsWith("#") }
   for (const r of bank().late) {
     if (((plan.used >> r) & 1) != 0) { e.saves.push(r) }
   }

@@ -105,12 +105,15 @@ function append(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const held = ilist.temp(p)
   if (taken >= 0) {
     pushed(t, b, p, list, args, single)
+    if (!single && args.length == 1 && typekey.heap(typekey.element(t, typekey.base(t, t.nodes[list].ty)))) { emitexpr.hold(t, p, t.nodes[args[0]].kids[0]) }
     ilist.save(p, held)
   }
   if (!single) {
     ilist.heap(p)
   }
   emitwrite.mutable(t, b, p, list, taken)
+  const limit = retention.bound(t, list)
+  if (limit > 0) { loans.moving(t, p, list) }
   if (taken >= 0) {
     ilist.load(p, held)
   } else {
@@ -119,10 +122,11 @@ function append(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   if (single) {
     ilist.heap(p)
   }
-  const limit = retention.bound(t, list)
   if (limit > 0) {
     ilist.number(p, limit)
     flat.call(t, p, t.nodes[list].ty, single ? "kept" : "keptAll", 4)
+  } else if (scaledWords.packed(t, list)) {
+    ilist.call(p, "rt_flags.add", 3)
   } else {
     flat.call(t, p, t.nodes[list].ty, single ? "add" : "extend", 3)
   }

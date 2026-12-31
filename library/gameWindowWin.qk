@@ -1,0 +1,410 @@
+const NAMES = ["PeekMessageW", "TranslateMessage", "DispatchMessageW", "DefWindowProcW", "GetRawInputData", "MsgWaitForMultipleObjectsEx", "SetCursor", "ClipCursor", "ClientToScreen", "SetCapture", "ReleaseCapture", "GetMessageTime", "GetKeyState", "SetWindowPos", "MapVirtualKeyW", "GetClientRect", "GetClipCursor", "GetSystemMetrics"]
+const PEEK = 0
+const TRANSLATE = 1
+const DISPATCH = 2
+const USUAL = 3
+const RAW_DATA = 4
+const WAITS = 5
+const CURSOR = 6
+const CLIP = 7
+const ON_SCREEN = 8
+const CAPTURE = 9
+const UNCAPTURE = 10
+const WHEN = 11
+const KEY_STATE = 12
+const PLACE = 13
+const SCANNED = 14
+const INNER = 15
+const CLIPPED = 16
+const METRICS = 17
+const TICKS = 18
+const PAD_ASK = 19
+const PAD_SHAKE = 20
+
+const LETTER = 256
+const RECT = 320
+const CLIP_RECT = 336
+const POINT = 352
+const RAW = 384
+const RAW_SIZE = 448
+const LAST_X = 456
+const LAST_Y = 464
+const PAD_STATE = 480
+const HIGH_HALF = 504
+const LOOKED = 512
+const PLACEMENT = 528
+const STYLE = 576
+const ARROW = 584
+const PANE = 592
+const LARGE = 600
+const SHAPE = 608
+const ROOM = 640
+
+const KEYS = [0, 41, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 45, 46, 42, 43, 20, 26, 8, 21, 23, 28, 24, 12, 18, 19, 47, 48, 40, 224, 4, 22, 7, 9, 10, 11, 13, 14, 15, 51, 52, 53, 225, 49, 29, 27, 6, 25, 5, 17, 16, 54, 55, 56, 229, 85, 226, 44, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 72, 71, 95, 96, 97, 86, 92, 93, 94, 87, 89, 90, 91, 98, 99, 70, 0, 100, 68, 69]
+const FAR_KEYS: Map<int, int> = new Map([[28, 88], [29, 228], [53, 84], [55, 70], [56, 230], [69, 83], [70, 72], [71, 74], [72, 82], [73, 75], [75, 80], [77, 79], [79, 77], [80, 81], [81, 78], [82, 73], [83, 76], [91, 227], [92, 231], [93, 101]])
+const SIGNS = [160, 161, 91, 92]
+const SIGNED = [225, 229, 227, 231]
+
+let table = 0
+door function own(): int { return table }
+door function user(at: int): int uses shell { return system.word(table + 8 * at, 8) }
+door function placed(at: int) { table = at }
+
+door function look(name: string): int uses shell fails system.Missing { return windowNative.symbol("user32.dll", name) }
+door function kernel(name: string): int uses shell fails system.Missing { return windowNative.symbol("kernel32.dll", name) }
+
+door function tabled() uses shell fails system.Missing {
+  const at = system.memory(ROOM)
+  for (let i = 0; i < NAMES.length; i += 1) { system.setWord(at + 8 * i, 8, look(NAMES[i])) }
+  system.setWord(at + 8 * TICKS, 8, kernel("GetTickCount"))
+  for (const library of ["xinput1_4.dll", "xinput9_1_0.dll"]) {
+    if (system.word(at + 8 * PAD_ASK, 8) != 0) { break }
+    try {
+      system.setWord(at + 8 * PAD_ASK, 8, windowNative.symbol(library, "XInputGetState"))
+      system.setWord(at + 8 * PAD_SHAKE, 8, windowNative.symbol(library, "XInputSetState"))
+    } catch (e: system.Missing) { system.setWord(at + 8 * PAD_ASK, 8, 0) }
+  }
+  placed(at)
+}
+
+door function aware() uses shell {
+  try { system.call(look("SetProcessDpiAwarenessContext"), "p>i", [-4]) } catch (e: system.Missing) { return }
+}
+
+door function open(wish: gameWindow.Wish) uses shell fails system.Missing {
+  tabled()
+  aware()
+  const at = own()
+  const instance = system.call(kernel("GetModuleHandleW"), "p>p", [0])
+  const name = windowNative.wide("QuicksilverStage")
+  const title = windowNative.wide(wish.title)
+  const form = system.memory(72)
+  system.setWord(at + ARROW, 8, system.call(look("LoadCursorW"), "pp>p", [0, 32512]))
+  system.setWord(form + 8, 8, system.callback(procedure))
+  system.setWord(form + 24, 8, instance)
+  system.setWord(form + 32, 8, system.call(look("LoadIconW"), "pp>p", [instance, 1]))
+  system.setWord(form + 40, 8, system.word(at + ARROW, 8))
+  system.setWord(form + 64, 8, name)
+  system.call(look("RegisterClassW"), "p>h", [form])
+  const window = system.call(look("CreateWindowExW"), "pppppppppppp>p", [0x40000, name, title, 0xcf0000, 0x80000000, 0x80000000, 640, 480, 0, 0, instance, 0])
+  for (const held of [form, title, name]) { system.release(held) }
+  if (window == 0) { fail system.Missing { name: "window" } }
+  system.setWord(at + PANE, 8, window)
+  middle(window, wish.width, wish.height)
+  dressed(window)
+  system.setWords(at + RECT, 4, [0x20001, 0], 0, 2)
+  system.setWord(at + RECT + 8, 8, window)
+  system.call(look("RegisterRawInputDevices"), "ppp>i", [at + RECT, 1, 16])
+  if (wish.hidden) { return }
+  system.call(look("ShowWindow"), "pp>i", [window, 5])
+  system.call(look("SetForegroundWindow"), "p>i", [window])
+  system.call(look("SetFocus"), "p>p", [window])
+}
+
+door function middle(window: int, width: int, height: int) uses shell fails system.Missing {
+  const at = own()
+  const dots = system.call(look("GetDpiForWindow"), "p>u", [window])
+  system.setReal(gameWindow.state() + gameWindow.SCALE, 8, dots / 96.0)
+  system.setWords(at + RECT, 4, [0, 0, width, height], 0, 4)
+  system.call(look("AdjustWindowRectExForDpi"), "ppppp>i", [at + RECT, 0xcf0000, 0, 0x40000, dots])
+  const wide = windowNative.signed(at + RECT + 8) - windowNative.signed(at + RECT)
+  const tall = windowNative.signed(at + RECT + 12) - windowNative.signed(at + RECT + 4)
+  const around = system.memory(40)
+  system.setWord(around, 4, 40)
+  system.call(look("GetMonitorInfoW"), "pp>i", [system.call(look("MonitorFromWindow"), "pp>p", [window, 1]), around])
+  const left = windowNative.signed(around + 20)
+  const top = windowNative.signed(around + 24)
+  const across = windowNative.signed(around + 28) - left
+  const deep = windowNative.signed(around + 32) - top
+  system.release(around)
+  const w = Math.min(wide, across)
+  const h = Math.min(tall, deep)
+  system.call(user(PLACE), "ppppppp>i", [window, 0, left + (across - w) / 2, top + (deep - h) / 2, w, h, 0x14])
+  system.call(user(INNER), "pp>i", [window, at + RECT])
+  system.setWord(gameWindow.state() + gameWindow.WIDE, 8, system.word(at + RECT + 8, 4))
+  system.setWord(gameWindow.state() + gameWindow.HIGH, 8, system.word(at + RECT + 12, 4))
+}
+
+door function dressed(window: int) uses shell {
+  const at = own()
+  system.setWord(at + RECT, 4, 1)
+  try { system.call(windowNative.symbol("dwmapi.dll", "DwmSetWindowAttribute"), "pppp>i", [window, 20, at + RECT, 4]) } catch (e: system.Missing) { return }
+}
+
+door function handle(): int uses shell { return system.word(own() + PANE, 8) }
+
+door function close() uses shell {
+  const at = own()
+  try {
+    system.call(look("DestroyWindow"), "p>i", [system.word(at + PANE, 8)])
+    const name = windowNative.wide("QuicksilverStage")
+    system.call(look("UnregisterClassW"), "pp>i", [name, system.call(kernel("GetModuleHandleW"), "p>p", [0])])
+    system.release(name)
+  } catch (e: system.Missing) { system.setWord(at + PANE, 8, 0) }
+  system.release(at)
+  placed(0)
+}
+
+door function ticks(): int uses shell { return system.call(user(TICKS), ">u", []) }
+
+door function step(ms: int) uses shell {
+  const at = own()
+  const letter = at + LETTER
+  const peek = user(PEEK)
+  const translate = user(TRANSLATE)
+  const dispatch = user(DISPATCH)
+  if (ms > 0) { system.call(user(WAITS), "ppppp>u", [0, 0, ms, 0x04ff, 4]) }
+  while (system.call(peek, "ppppp>i", [letter, 0, 0, 0, 1]) != 0) {
+    system.call(translate, "p>i", [letter])
+    system.call(dispatch, "p>p", [letter])
+  }
+  const now = ticks()
+  system.setWord(gameWindow.state() + gameWindow.NOW, 8, now)
+  if (gameWindow.front()) { slipped(now) }
+  if (gameWindow.front() && gameWindow.flag(gameWindow.HOLDS)) { clipped() }
+  pads(now)
+}
+
+door function slipped(now: int) uses shell {
+  for (let i = 0; i < SIGNS.length; i += 1) {
+    if (gameWindow.down(SIGNED[i]) && (system.call(user(KEY_STATE), "p>h", [SIGNS[i]]) & 0x8000) == 0) { gameWindow.key(SIGNED[i], false, now) }
+  }
+}
+
+door function clipped() uses shell {
+  const at = own()
+  system.call(user(CLIPPED), "p>i", [at + RECT])
+  if (system.word(at + RECT, 8) != system.word(at + CLIP_RECT, 8) || system.word(at + RECT + 8, 8) != system.word(at + CLIP_RECT + 8, 8)) { hold(true) }
+}
+
+door function shown(): int uses shell { return gameWindow.hidden() ? 0 : system.word(own() + SHAPE, 8) != 0 ? system.word(own() + SHAPE, 8) : system.word(own() + ARROW, 8) }
+door function veiled() uses shell { system.call(user(CURSOR), "p>p", [shown()]) }
+
+door function point(colours: int[], side: int, x: int, y: int) uses shell fails system.Missing {
+  const at = own()
+  const old = system.word(at + SHAPE, 8)
+  system.setWord(at + SHAPE, 8, side == 0 ? 0 : shaped(colours, side, x, y))
+  veiled()
+  if (old != 0) { system.call(look("DestroyCursor"), "p>i", [old]) }
+}
+
+door function shaped(colours: int[], side: int, x: int, y: int): int uses shell fails system.Missing {
+  const row = (side + 31) / 32 * 4
+  const bytes = 44 + 4 * side * side + row * side
+  const from = system.memory(bytes)
+  system.setWords(from, 2, [x, y], 0, 2)
+  system.setWords(from + 4, 4, [40, side, 2 * side, 0x200001], 0, 4)
+  for (let i = 0; i < side * side; i += 1) { system.setWord(from + 44 + 4 * ((side - 1 - i / side) * side + i % side), 4, colours[i]) }
+  const made = system.call(look("CreateIconFromResourceEx"), "ppppppp>p", [from, bytes, 0, 0x30000, side, side, 0])
+  system.release(from)
+  if (made == 0) { fail system.Missing { name: "pointer" } }
+  return made
+}
+
+door function hold(on: bool) uses shell {
+  const at = own()
+  if (!on) {
+    system.call(user(CLIP), "p>i", [0])
+    return
+  }
+  const window = system.word(at + PANE, 8)
+  system.call(user(INNER), "pp>i", [window, at + RECT])
+  system.setWord(at + POINT, 4, system.word(at + RECT + 8, 4) / 2)
+  system.setWord(at + POINT + 4, 4, system.word(at + RECT + 12, 4) / 2)
+  system.call(user(ON_SCREEN), "pp>i", [window, at + POINT])
+  const x = windowNative.signed(at + POINT)
+  const y = windowNative.signed(at + POINT + 4)
+  system.setWords(at + RECT, 4, [x, y, x + 1, y + 1], 0, 4)
+  system.call(user(CLIP), "p>i", [at + RECT])
+  system.call(user(CLIPPED), "p>i", [at + CLIP_RECT])
+}
+
+door function named(title: string) uses shell {
+  const name = windowNative.wide(title)
+  try { system.call(look("SetWindowTextW"), "pp>i", [handle(), name]) } catch (e: system.Missing) { graphics.fault(e.name) }
+  system.release(name)
+}
+
+door function sized(width: int, height: int) uses shell {
+  if (system.word(own() + LARGE, 8) != 0) { return }
+  middle(handle(), width, height) catch (e: system.Missing) { graphics.fault(e.name) }
+}
+
+door function filling(): bool uses shell { return system.word(own() + LARGE, 8) != 0 }
+
+door function full(on: bool) uses shell {
+  try { spread(on) } catch (e: system.Missing) { graphics.fault(e.name) }
+}
+
+door function spread(on: bool) uses shell fails system.Missing {
+  const at = own()
+  if ((system.word(at + LARGE, 8) != 0) == on) { return }
+  const window = handle()
+  system.setWord(at + LARGE, 8, on ? 1 : 0)
+  if (!on) {
+    system.call(look("SetWindowLongPtrW"), "ppp>p", [window, -16, system.word(at + STYLE, 8)])
+    system.call(look("SetWindowPlacement"), "pp>i", [window, at + PLACEMENT])
+    system.call(user(PLACE), "ppppppp>i", [window, 0, 0, 0, 0, 0, 0x27])
+    return
+  }
+  system.setWord(at + PLACEMENT, 4, 44)
+  system.call(look("GetWindowPlacement"), "pp>i", [window, at + PLACEMENT])
+  const style = system.call(look("GetWindowLongPtrW"), "pp>p", [window, -16])
+  system.setWord(at + STYLE, 8, style)
+  const around = system.memory(40)
+  system.setWord(around, 4, 40)
+  system.call(look("GetMonitorInfoW"), "pp>i", [system.call(look("MonitorFromWindow"), "pp>p", [window, 2]), around])
+  const left = windowNative.signed(around + 4)
+  const top = windowNative.signed(around + 8)
+  system.call(look("SetWindowLongPtrW"), "ppp>p", [window, -16, style & ~0xcf0000])
+  system.call(user(PLACE), "ppppppp>i", [window, 0, left, top, windowNative.signed(around + 12) - left, windowNative.signed(around + 16) - top, 0x24])
+  system.release(around)
+}
+
+door function half(value: int): int { return (value & 0xffff ^ 0x8000) - 0x8000 }
+
+door function procedure(window: int, message: int, w: int, l: int): int uses shell {
+  const kind = message & 0xffffffff
+  if (kind == 0xff) { raw(l) }
+  if (kind >= 0x100 && kind <= 0x105) {
+    if (kind == 0x102) { written(w & 0xffff) } else { struck(w & 0xff, l, kind == 0x100 || kind == 0x104) }
+    if (kind != 0x104 || (w & 0xff) != 0x73) { return 0 }
+  }
+  if (kind >= 0x200 && kind <= 0x20c) {
+    pointed(window, kind, w, l)
+    return 0
+  }
+  const at = gameWindow.state()
+  if (at != 0) {
+    if (kind == 5) {
+      system.setWord(at + gameWindow.SEEN, 8, w == 1 ? 0 : 1)
+      if (w != 1) {
+        system.setWord(at + gameWindow.WIDE, 8, l & 0xffff)
+        system.setWord(at + gameWindow.HIGH, 8, l >> 16 & 0xffff)
+      }
+    }
+    if (kind == 7 || kind == 8) { gameWindow.fronted(kind == 7, ticks()) }
+    if (kind == 16) {
+      system.setWord(at + gameWindow.CLOSING, 8, 1)
+      return 0
+    }
+    if (kind == 0x20 && (l & 0xffff) == 1) {
+      veiled()
+      return 1
+    }
+    if (kind == 0x2e0) {
+      system.setReal(at + gameWindow.SCALE, 8, (w & 0xffff) / 96.0)
+      const left = windowNative.signed(l)
+      const top = windowNative.signed(l + 4)
+      system.call(user(PLACE), "ppppppp>i", [window, 0, left, top, windowNative.signed(l + 8) - left, windowNative.signed(l + 12) - top, 0x14])
+      return 0
+    }
+  }
+  if (kind == 0x14) { return 1 }
+  if (kind == 0x112 && ((w & 0xfff0) == 0xf100 || (w & 0xfff0) == 0xf140 || (w & 0xfff0) == 0xf170)) { return 0 }
+  return system.call(user(USUAL), "pppp>p", [window, message, w, l])
+}
+
+door function when(): int uses shell { return system.call(user(WHEN), ">u", []) }
+
+door function struck(sign: int, l: int, on: bool) uses shell {
+  let scan = l >> 16 & 0x1ff
+  if ((scan & 0xff) == 0) { scan = system.call(user(SCANNED), "pp>u", [sign, 4]) & 0xff }
+  const code = scan >= 256 ? FAR_KEYS.get(scan & 0xff) ?? 0 : scan < KEYS.length ? KEYS[scan] : 0
+  gameWindow.key(code, on, when())
+}
+
+door function written(unit: int) uses shell {
+  const at = own() + HIGH_HALF
+  if (unit >= 0xd800 && unit < 0xdc00) {
+    system.setWord(at, 8, unit)
+    return
+  }
+  const first = system.word(at, 8)
+  system.setWord(at, 8, 0)
+  gameWindow.wrote(unit >= 0xdc00 && unit < 0xe000 ? (first == 0 ? 0 : 0x10000 + (first - 0xd800 << 10) + unit - 0xdc00) : unit)
+}
+
+door function pointed(window: int, kind: int, w: int, l: int) uses shell {
+  const at = gameWindow.state()
+  if (kind == 0x20a) {
+    gameWindow.added(gameWindow.WHEEL, half(w >> 16) / 120.0)
+    return
+  }
+  system.setReal(at + gameWindow.AT_X, 8, 0.0 + half(l))
+  system.setReal(at + gameWindow.AT_Y, 8, 0.0 + half(l >> 16))
+  if (kind == 0x200) { return }
+  const which = kind >= 0x20b ? 2 + (w >> 16 & 3) : (kind - 0x201) / 3
+  const on = kind >= 0x20b ? kind == 0x20b : (kind - 0x201) % 3 == 0
+  gameWindow.key(gameWindow.MOUSE_LEFT + which, on, when())
+  if (on) {
+    system.call(user(CAPTURE), "p>p", [window])
+    return
+  }
+  for (let i = 0; i < 5; i += 1) { if (gameWindow.down(gameWindow.MOUSE_LEFT + i)) { return } }
+  system.call(user(UNCAPTURE), ">i", [])
+}
+
+door function raw(l: int) uses shell {
+  const at = own()
+  system.setWord(at + RAW_SIZE, 4, 64)
+  const got = system.call(user(RAW_DATA), "ppppp>i", [l, 0x10000003, at + RAW, at + RAW_SIZE, 24])
+  if (got <= 0 || system.word(at + RAW, 4) != 0) { return }
+  const x = windowNative.signed(at + RAW + 36)
+  const y = windowNative.signed(at + RAW + 40)
+  const flags = system.word(at + RAW + 24, 2)
+  if ((flags & 1) == 0) {
+    gameWindow.added(gameWindow.STEP_X, 0.0 + x)
+    gameWindow.added(gameWindow.STEP_Y, 0.0 + y)
+    return
+  }
+  const known = system.word(at + LAST_X, 8) != 0
+  if (known) {
+    const all = (flags & 2) != 0 ? 78 : 0
+    gameWindow.added(gameWindow.STEP_X, (x + 1 - system.word(at + LAST_X, 8)) * system.call(user(METRICS), "p>i", [all]) / 65535.0)
+    gameWindow.added(gameWindow.STEP_Y, (y + 1 - system.word(at + LAST_Y, 8)) * system.call(user(METRICS), "p>i", [all + 1]) / 65535.0)
+  }
+  system.setWord(at + LAST_X, 8, x + 1)
+  system.setWord(at + LAST_Y, 8, y + 1)
+}
+
+door function pads(now: int) uses shell {
+  const at = own()
+  const ask = user(PAD_ASK)
+  if (ask == 0) { return }
+  const turn = now / 500
+  const looks = turn != system.word(at + LOOKED, 8)
+  system.setWord(at + LOOKED, 8, turn)
+  for (let i = 0; i < gameWindow.MOST_PADS; i += 1) {
+    const pad = gameWindow.padAt(i)
+    if (system.word(pad, 8) == 0 && !(looks && turn % gameWindow.MOST_PADS == i)) { continue }
+    if (system.call(ask, "pp>u", [i, at + PAD_STATE]) != 0) {
+      for (let k = 0; k < gameWindow.PAD; k += 8) { system.setWord(pad + k, 8, 0) }
+      continue
+    }
+    system.setWord(pad, 8, 1)
+    system.setWord(pad + gameWindow.PAD_NOW, 8, system.word(at + PAD_STATE + 4, 2))
+    stick(pad + gameWindow.PAD_AXES, at + PAD_STATE + 8, 7849.0)
+    stick(pad + gameWindow.PAD_AXES + 16, at + PAD_STATE + 12, 8689.0)
+    system.setReal(pad + gameWindow.PAD_AXES + 32, 8, system.word(at + PAD_STATE + 6, 1) / 255.0)
+    system.setReal(pad + gameWindow.PAD_AXES + 40, 8, system.word(at + PAD_STATE + 7, 1) / 255.0)
+  }
+}
+
+door function stick(into: int, from: int, rest: float) uses shell {
+  const x = 0.0 + half(system.word(from, 2))
+  const y = 0.0 + half(system.word(from + 2, 2))
+  const far = Math.sqrt(x * x + y * y)
+  const by = far <= rest ? 0.0 : Math.min((far - rest) / (32767.0 - rest), 1.0) / far
+  system.setReal(into, 8, x * by)
+  system.setReal(into + 8, 8, y * by)
+}
+
+door function shake(pad: int, low: float, high: float): bool uses shell {
+  const ask = user(PAD_SHAKE)
+  if (ask == 0) { return false }
+  const at = own() + PAD_STATE
+  system.setWord(at, 2, Math.round(Math.max(0.0, Math.min(low, 1.0)) * 65535.0))
+  system.setWord(at + 2, 2, Math.round(Math.max(0.0, Math.min(high, 1.0)) * 65535.0))
+  return system.call(ask, "pp>u", [pad, at]) == 0
+}

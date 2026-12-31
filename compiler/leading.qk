@@ -1,0 +1,45 @@
+function choose(mut t: schema.Tree) {
+  if (t.leading.size == 0) { return }
+  let lists: Map<int, int> = new Map()
+  for (let id = 0; id < t.nodes.length; id += 1) {
+    const node = t.nodes[id]
+    if (node.tag == tag.CONST_DECL && node.kids.length == 2 && node.kids[1] >= 0 && listing(t, node.kids[1])) { lists.set(id, node.kids[1]) }
+  }
+  let named: Map<int, int> = new Map()
+  let firsts: Map<int, int> = new Map()
+  for (let id = 0; id < t.nodes.length; id += 1) {
+    const node = t.nodes[id]
+    if (node.tag == tag.NAME && lists.has(node.ref)) { named.set(node.ref, counted(named, node.ref) + 1) }
+    if (node.tag != tag.INDEX || t.nodes[node.kids[1]].tag != tag.INTEGER || t.nodes[node.kids[1]].text != "0") { continue }
+    const from = node.kids[0]
+    if (listing(t, from)) { t.leading.set(from, true) }
+    const decl = t.nodes[from].tag == tag.NAME ? t.nodes[from].ref : -1
+    if (lists.has(decl)) { firsts.set(decl, counted(firsts, decl) + 1) }
+  }
+  for (const decl of firsts.keys()) {
+    if (firsts[decl] == named[decl]) { t.leading.set(lists[decl], true) }
+  }
+}
+
+function counted(by: Map<int, int>, id: int): int {
+  return by.has(id) ? by[id] : 0
+}
+
+function listing(t: schema.Tree, id: int): bool {
+  const node = t.nodes[id]
+  return node.tag == tag.CALL && (node.target == builtin.KEYS || node.target == builtin.VALUES) && (node.m & 15) == 0
+}
+
+function stops(t: schema.Tree, body: int): bool {
+  const node = t.nodes[body]
+  const last = node.tag != tag.BLOCK ? body : node.kids.length == 0 ? -1 : node.kids[node.kids.length - 1]
+  return last >= 0 && (t.nodes[last].tag == tag.BREAK_STMT || t.nodes[last].tag == tag.RETURN_STMT) && !continues(t, body)
+}
+
+function continues(t: schema.Tree, id: int): bool {
+  if (t.nodes[id].tag == tag.CONTINUE_STMT) { return true }
+  for (const kid of t.nodes[id].kids) {
+    if (kid >= 0 && continues(t, kid)) { return true }
+  }
+  return false
+}

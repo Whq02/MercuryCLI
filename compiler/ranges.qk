@@ -178,13 +178,13 @@ function keptLength(g: graph.Graph, loads: int[], id: int): int {
   const base = g.a[id]
   if (g.op[base] != graph.COLD || !length(g, id) || g.home[base] != g.home[id] || g.ty[id] != graph.INT) { return -1 }
   const name = g.names[g.n[base]]
-  if (name != "rt_share.unique" && name != "rt_share.own") { return -1 }
+  if (!apart.within(name)) { return -1 }
   let holder = g.c[base]
   let first = base
   if (g.op[holder] == graph.LOAD && g.home[holder] == g.home[id] && g.b[holder] < 0 && g.n[holder] == 0 && (g.f[holder] >> graph.CLASS & 255) == graph.PLACE) {
     let at = g.prev[holder]
     for (let i = 0; at >= 0 && i < LIMIT; i += 1) {
-      if (g.op[at] == graph.COLD && g.names[g.n[at]] == "rt_share.own" && g.pool[g.x[at] + 1] == g.a[holder]) {
+      if (apart.answer(g, at) && g.pool[g.x[at] + 1] == g.a[holder]) {
         holder = g.c[at]
         first = at
         break
@@ -1248,7 +1248,7 @@ function monotone(g: graph.Graph): bool {
       if (op == graph.INVOKE || op == graph.SYSTEM) { return false }
       if (op == graph.STORE) {
         const kind = g.f[id] >> graph.CLASS & 255
-        if (kind == graph.ITEM || kind == graph.OUTSIDE || kind == graph.KEPT || kind == graph.WORD && g.n[id] >= layout.ITEMS) { continue }
+        if (kind == graph.ITEM || kind == graph.OUTSIDE || kind == graph.KEPT || kind == graph.COPY || kind == graph.WORD && g.n[id] >= layout.ITEMS) { continue }
         if (initialized(g, g.a[id]) != id) { return false }
       }
     }

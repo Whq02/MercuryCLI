@@ -1,0 +1,439 @@
+const UNITS = "/System/Library/Frameworks/AudioToolbox.framework/AudioToolbox"
+const CLOCK = "/usr/lib/libSystem.B.dylib"
+
+const NAMES = ["AudioUnitSetParameter", "AudioUnitSetProperty", "AudioUnitGetProperty", "AudioUnitReset", "AudioUnitRender", "AudioOutputUnitStart", "AudioOutputUnitStop"]
+const PUT = 0
+const SET = 8
+const GET = 16
+const RESET = 24
+const RENDER = 32
+const START = 40
+const REST = 48
+const TICKS = 56
+const TABLE_UNIT = 64
+const LAST = 72
+const WAY_OUT = 80
+const TIME = 88
+const RENDERED = 96
+const TRIED = 104
+const RUNS = 112
+const LOOSE = 128
+const LEFT = 512
+const PART = 1024
+const RIGHT = 4608
+const ROOM = 8704
+
+const PLAYER = 0
+const TAPE = 8
+const FILTER = 16
+const SLICES = 24
+const NEXT = 32
+const WIND = 40
+const WHOLE = 48
+const SINCE = 56
+const TURNS = 64
+const STOOD = 72
+const SLICE = 136
+const MOST_SLICES = 64
+const AHEAD = 3.0
+
+const GLOBAL = 0
+const INPUT = 1
+const OUTPUT = 2
+const EVERYTHING = 0xffffffff
+const BYPASS = 21
+const QUALITY = 26
+const IS_RUNNING = 2001
+const PLENTY = 32
+const LONGEST = 4096
+const LAST_RENDERED = 61
+const PLAY_TIME = 3302
+const REAL = 41
+const SHORT = 44
+
+let table = 0
+door function own(): int { return table }
+door function placed(at: int) { table = at }
+door function word(at: int): int uses shell { return system.word(table + at, 8) }
+door function keep(at: int, value: int) uses shell { system.setWord(table + at, 8, value) }
+
+door function put(unit: int, which: int, scope: int, element: int, value: float) uses shell {
+  system.call(system.word(table + PUT, 8), "ppppfp>i", [unit, which, scope, element, 0], [value])
+}
+
+door function property(unit: int, which: int, scope: int, element: int, from: int, bytes: int): int uses shell {
+  return system.call(system.word(table + SET, 8), "pppppp>i", [unit, which, scope, element, from, bytes])
+}
+
+door function whole(unit: int, which: int, scope: int, element: int, value: int) uses shell {
+  const at = own() + LOOSE
+  system.setWord(at, 8, value)
+  property(unit, which, scope, element, at, 4)
+}
+
+door function reset(unit: int, scope: int, element: int) uses shell { system.call(system.word(table + RESET, 8), "ppp>i", [unit, scope, element]) }
+
+door function unit(type: int, kind: int): int uses shell fails system.Missing {
+  const at = own() + LOOSE
+  system.setWords(at, 4, [type, kind, 0x6170706c, 0, 0], 0, 5)
+  const found = system.call(windowNative.symbol(UNITS, "AudioComponentFindNext"), "pp>p", [0, at])
+  if (found == 0 || system.call(windowNative.symbol(UNITS, "AudioComponentInstanceNew"), "pp>i", [found, at + 32]) != 0) { fail system.Missing { name: `unit of sound ${kind.toString(16)}` } }
+  return system.word(at + 32, 8)
+}
+
+door function shaped(unit: int, scope: int, element: int, channels: int) uses shell fails system.Missing { formed(unit, scope, element, channels, REAL, 4) }
+
+door function formed(unit: int, scope: int, element: int, channels: int, kind: int, bytes: int) uses shell fails system.Missing {
+  const at = own() + LOOSE
+  system.setReal(at, 8, 0.0 + gameSound.RATE)
+  system.setWords(at + 8, 4, [0x6c70636d, kind, bytes, 1, bytes, channels, 8 * bytes, 0], 0, 8)
+  if (property(unit, 8, scope, element, at, 40) != 0) { fail system.Missing { name: `sound of ${channels} channels` } }
+}
+
+door function joined(from: int, out: int, to: int, into: int) uses shell fails system.Missing {
+  const at = own() + LOOSE
+  system.setWord(at, 8, from)
+  system.setWord(at + 8, 4, out)
+  system.setWord(at + 12, 4, into)
+  if (property(to, 1, INPUT, into, at, 16) != 0) { fail system.Missing { name: "way from one unit of sound to the next" } }
+}
+
+door function ready(unit: int, longest: int) uses shell fails system.Missing {
+  whole(unit, 14, GLOBAL, 0, longest)
+  if (system.call(windowNative.symbol(UNITS, "AudioUnitInitialize"), "p>i", [unit]) != 0) { fail system.Missing { name: "unit of sound that begins" } }
+}
+
+door function open() uses shell fails system.Missing {
+  windowNative.load(UNITS)
+  const at = system.memory(ROOM)
+  for (let i = 0; i < NAMES.length; i += 1) { system.setWord(at + 8 * i, 8, windowNative.symbol(UNITS, NAMES[i])) }
+  system.setWord(at + TICKS, 8, windowNative.symbol(CLOCK, "clock_gettime_nsec_np"))
+  placed(at)
+  const voices = gameSound.word(gameSound.COUNT)
+  const rooms = gameSound.word(gameSound.ROOMS)
+  const mixer = unit(0x61756d78, 0x6d786d78)
+  keep(TABLE_UNIT, mixer)
+  whole(mixer, 11, INPUT, 0, voices)
+  whole(mixer, 11, OUTPUT, 0, 1 + rooms)
+  for (let i = 0; i < voices; i += 1) { shaped(mixer, INPUT, i, 1) }
+  for (let i = 0; i <= rooms; i += 1) { shaped(mixer, OUTPUT, i, 2) }
+  for (let i = 0; i < voices; i += 1) { voice(gameSound.voiceAt(i) + gameSound.OWN, mixer, i) }
+  ready(mixer, LONGEST)
+  const last = unit(0x61756d78, 0x6d786d78)
+  keep(LAST, last)
+  whole(last, 11, INPUT, 0, 1 + rooms)
+  whole(last, 11, OUTPUT, 0, 1)
+  for (let i = 0; i <= rooms; i += 1) { shaped(last, INPUT, i, 2) }
+  shaped(last, OUTPUT, 0, 2)
+  joined(mixer, 0, last, 0)
+  for (let i = 0; i < rooms; i += 1) { echoing(gameSound.roomAt(i) + gameSound.ROOM_OWN, mixer, last, i + 1) }
+  ready(last, LONGEST)
+  opened(mixer, voices, 1 + rooms, 0.0)
+  opened(last, 1 + rooms, 1, 0.0)
+  for (let ear = 0; ear < 2; ear += 1) { put(last, 0, GLOBAL, ear << 16 | ear, 1.0) }
+  if (gameSound.word(gameSound.QUIET) != 0) {
+    keep(RUNS, 1)
+    return
+  }
+  const out = unit(0x61756f75, 0x64656620)
+  keep(WAY_OUT, out)
+  shaped(out, INPUT, 0, 2)
+  joined(last, 0, out, 0)
+  keep(TIME, now())
+  runs()
+}
+
+door function opened(mixer: int, inputs: int, outputs: int, first: float) uses shell {
+  put(mixer, 0, GLOBAL, EVERYTHING, 1.0)
+  const wide = mixer == word(LAST) ? 2 : 1
+  for (let i = 0; i < inputs; i += 1) { put(mixer, 1, INPUT, i, wide - 1.0) }
+  for (let i = 0; i < outputs; i += 1) { put(mixer, 1, OUTPUT, i, 1.0) }
+  for (let i = 0; i < wide * inputs; i += 1) { put(mixer, 0, INPUT, i, 1.0) }
+  for (let k = 0; k < 2 * outputs; k += 1) {
+    put(mixer, 0, OUTPUT, k, 1.0)
+    for (let i = 0; i < wide * inputs; i += 1) { put(mixer, 0, GLOBAL, i << 16 | k, first) }
+  }
+}
+
+door function voice(at: int, mixer: int, index: int) uses shell fails system.Missing {
+  const player = unit(0x6175676e, 0x7373706c)
+  system.setWord(at + PLAYER, 8, player)
+  const whole = unit(0x61756663, 0x636f6e76)
+  system.setWord(at + WHOLE, 8, whole)
+  const tape = unit(0x61756663, 0x76617269)
+  system.setWord(at + TAPE, 8, tape)
+  const filter = unit(0x61756678, 0x6c706173)
+  system.setWord(at + FILTER, 8, filter)
+  system.setWord(at + SLICES, 8, system.memory(SLICE * MOST_SLICES))
+  formed(player, OUTPUT, 0, 1, SHORT, 2)
+  formed(whole, INPUT, 0, 1, SHORT, 2)
+  shaped(whole, OUTPUT, 0, 1)
+  shaped(tape, INPUT, 0, 1)
+  shaped(tape, OUTPUT, 0, 1)
+  shaped(filter, INPUT, 0, 1)
+  shaped(filter, OUTPUT, 0, 1)
+  joined(player, 0, whole, 0)
+  joined(whole, 0, tape, 0)
+  joined(tape, 0, filter, 0)
+  gameSoundMac.whole(tape, QUALITY, GLOBAL, 0, PLENTY)
+  ready(player, 4 * LONGEST)
+  ready(whole, 4 * LONGEST)
+  ready(tape, LONGEST)
+  ready(filter, LONGEST)
+  put(filter, 1, GLOBAL, 0, -3.0103)
+  joined(filter, 0, mixer, index)
+}
+
+door function echoing(at: int, mixer: int, last: int, bus: int) uses shell fails system.Missing {
+  const echo = unit(0x61756678, 0x72766232)
+  system.setWord(at, 8, echo)
+  shaped(echo, INPUT, 0, 2)
+  shaped(echo, OUTPUT, 0, 2)
+  joined(mixer, bus, echo, 0)
+  ready(echo, LONGEST)
+  put(echo, 0, GLOBAL, 0, 100.0)
+  joined(echo, 0, last, bus)
+}
+
+door function runs() uses shell {
+  const out = word(WAY_OUT)
+  const began = system.call(windowNative.symbol(UNITS, "AudioUnitInitialize"), "p>i", [out]) catch { 1 }
+  keep(RUNS, began == 0 && system.call(word(START), "p>i", [out]) == 0 ? 1 : 0)
+}
+
+door function close() uses shell {
+  if (own() == 0) { return }
+  if (word(WAY_OUT) != 0) { system.call(word(REST), "p>i", [word(WAY_OUT)]) }
+  gone(word(WAY_OUT))
+  gone(word(LAST))
+  for (let i = 0; i < gameSound.word(gameSound.ROOMS); i += 1) { gone(system.word(gameSound.roomAt(i) + gameSound.ROOM_OWN, 8)) }
+  gone(word(TABLE_UNIT))
+  for (let i = 0; i < gameSound.word(gameSound.COUNT); i += 1) {
+    const at = gameSound.voiceAt(i) + gameSound.OWN
+    for (const place of [FILTER, TAPE, WHOLE, PLAYER]) { gone(system.word(at + place, 8)) }
+    if (system.word(at + SLICES, 8) != 0) { system.release(system.word(at + SLICES, 8)) }
+  }
+  system.release(own())
+  placed(0)
+}
+
+door function gone(unit: int) uses shell { if (unit != 0) { system.call(windowNative.symbol(UNITS, "AudioComponentInstanceDispose"), "p>i", [unit]) catch { return } } }
+
+door function silence(at: int) uses shell {
+  put(word(TABLE_UNIT), 1, INPUT, (at - gameSound.voiceAt(0)) / gameSound.VOICE, 0.0)
+  system.setWord(at + gameSound.OWN + TURNS, 8, 0)
+  if (still()) { reset(system.word(at + gameSound.OWN + PLAYER, 8), GLOBAL, 0) }
+}
+
+door function still(): bool uses shell { return gameSound.word(gameSound.QUIET) != 0 || !out() }
+
+door function told(unit: int, which: int): float uses shell {
+  const at = own() + LOOSE
+  for (let i = 0; i < 64; i += 8) { system.setWord(at + i, 8, 0) }
+  system.setWord(at + 64, 8, which == PLAY_TIME ? 64 : 8)
+  system.call(word(GET), "pppppp>i", [unit, which, GLOBAL, 0, at, at + 64])
+  return system.real(at, 8)
+}
+
+door function quit(one: int): bool uses shell {
+  if (still()) { return true }
+  const at = one + gameSound.OWN
+  const player = system.word(at + PLAYER, 8)
+  const now = told(word(TABLE_UNIT), LAST_RENDERED)
+  if (now != system.real(at + SINCE, 8)) {
+    const place = told(player, PLAY_TIME)
+    system.setReal(at + SINCE, 8, now)
+    system.setWord(at + TURNS, 8, place == system.real(at + STOOD, 8) ? system.word(at + TURNS, 8) + 1 : 0)
+    system.setReal(at + STOOD, 8, place)
+  }
+  if (system.word(at + TURNS, 8) < 2) { return false }
+  reset(player, GLOBAL, 0)
+  return true
+}
+
+door function pause(on: bool) uses shell {
+  if (word(WAY_OUT) != 0) { if (on) { system.call(word(REST), "p>i", [word(WAY_OUT)]) } else { runs() } }
+  if (word(WAY_OUT) == 0) { keep(RUNS, on ? 0 : 1) }
+  if (!on) { keep(TIME, now()) }
+}
+
+door function out(): bool uses shell { return word(RUNS) != 0 && gameSound.word(gameSound.HELD) == 0 }
+
+door function now(): int uses shell { return gameSound.word(gameSound.QUIET) != 0 ? word(RENDERED) * 1000000000 / gameSound.RATE : system.call(word(TICKS), "p>p", [8]) }
+
+door function step() uses shell {
+  if (gameSound.word(gameSound.HELD) != 0) { return }
+  const time = now()
+  watched(time)
+  const passed = Math.max(0, time - word(TIME)) / 1000000000.0
+  keep(TIME, time)
+  if (gameSound.word(gameSound.LOUDER) != 0) {
+    put(word(LAST), 0, GLOBAL, EVERYTHING, system.real(gameSound.state() + gameSound.LOUDNESS, 8))
+    system.setWord(gameSound.state() + gameSound.LOUDER, 8, 0)
+  }
+  for (let i = 0; i < gameSound.word(gameSound.ROOMS); i += 1) { room(gameSound.roomAt(i), i + 1) }
+  const count = gameSound.word(gameSound.COUNT)
+  let fresh = false
+  for (let i = 0; i < count; i += 1) {
+    const one = gameSound.voiceAt(i)
+    const kind = system.word(one + gameSound.KIND, 8)
+    if (kind == gameSound.FREE) { continue }
+    if (kind == gameSound.ENDS) {
+      if (system.word(one + gameSound.CHANGED, 8) == gameSound.HUSHED) { gameSound.silenced(one) } else { hushed(one, i) }
+      continue
+    }
+    if (kind == gameSound.BEGINS && system.word(one + gameSound.HOLDS, 8) != 0) { continue }
+    if (kind == gameSound.SOUNDS) { gameSound.gone(one, passed) }
+    if (system.word(one + gameSound.CHANGED, 8) != 0) { turned(one, i, kind == gameSound.BEGINS) }
+    if (kind == gameSound.BEGINS) {
+      prepared(one, i)
+      fresh = true
+    }
+    if (system.word(one + gameSound.AGAIN, 8) != 0) { fed(one) }
+  }
+  for (let i = 0; fresh && i < count; i += 1) {
+    const one = gameSound.voiceAt(i)
+    if (system.word(one + gameSound.KIND, 8) != gameSound.BEGINS || system.word(one + gameSound.HOLDS, 8) != system.word(one + gameSound.PLAYS, 8)) { continue }
+    begun(system.word(one + gameSound.OWN + PLAYER, 8))
+    system.setWord(one + gameSound.KIND, 8, gameSound.SOUNDS)
+  }
+}
+
+door function watched(time: int) uses shell {
+  const out = word(WAY_OUT)
+  if (out == 0 || time < word(TRIED)) { return }
+  keep(TRIED, time + 1000000000)
+  const at = own() + LOOSE
+  system.setWord(at, 8, 0)
+  system.setWord(at + 8, 8, 4)
+  if (system.call(word(GET), "pppppp>i", [out, IS_RUNNING, GLOBAL, 0, at, at + 8]) != 0 || system.word(at, 4) == 0) { runs() }
+}
+
+door function room(at: int, bus: int) uses shell {
+  if (system.word(at + gameSound.MOVED, 8) == 0) { return }
+  const echo = system.word(at + gameSound.ROOM_OWN, 8)
+  const seconds = system.real(at + gameSound.SECONDS, 8)
+  put(echo, 4, GLOBAL, 0, seconds)
+  put(echo, 5, GLOBAL, 0, seconds * system.real(at + gameSound.BRIGHT, 8))
+  for (let ear = 0; ear < 2; ear += 1) { put(word(LAST), 0, GLOBAL, 2 * bus + ear << 16 | ear, system.real(at + gameSound.AMOUNT, 8)) }
+  system.setWord(at + gameSound.MOVED, 8, 0)
+}
+
+door function hushed(one: int, index: int) uses shell {
+  const mixer = word(TABLE_UNIT)
+  for (let k = 0; k < 2 + 2 * gameSound.word(gameSound.ROOMS); k += 1) { put(mixer, 0, GLOBAL, index << 16 | k, 0.0) }
+  system.setWord(one + gameSound.CHANGED, 8, gameSound.HUSHED)
+}
+
+door function speed(one: int): float uses shell {
+  return system.real(one + gameSound.PITCH, 8) * system.word(gameSound.clipAt(system.word(one + gameSound.PLAYS, 8)) + gameSound.SPEED, 8) / gameSound.RATE
+}
+
+door function turned(one: int, index: int, first: bool) uses shell {
+  const at = one + gameSound.OWN
+  const mixer = word(TABLE_UNIT)
+  const what = system.word(one + gameSound.CHANGED, 8)
+  system.setWord(one + gameSound.CHANGED, 8, 0)
+  if ((what & gameSound.HEARD) != 0) { for (let ear = 0; ear < 2; ear += 1) { put(mixer, 0, GLOBAL, index << 16 | ear, system.real(one + gameSound.LEFT + 8 * ear, 8)) } }
+  if ((what & gameSound.ROOMED) != 0) { for (let k = 0; k < 2 * gameSound.word(gameSound.ROOMS); k += 1) { put(mixer, 0, GLOBAL, index << 16 | 2 + k, system.real(one + gameSound.ECHO + 8 * (k / 2), 8)) } }
+  if ((what & gameSound.TURNED) != 0) {
+    const turn = speed(one)
+    if (first || turn != 1.0) { whole(system.word(at + TAPE, 8), BYPASS, GLOBAL, 0, turn == 1.0 ? 1 : 0) }
+    put(system.word(at + TAPE, 8), 0, GLOBAL, 0, turn)
+  }
+  if ((what & gameSound.DULLED) != 0) {
+    const dull = system.real(one + gameSound.DULL, 8)
+    if (first || dull != 0.0) { whole(system.word(at + FILTER, 8), BYPASS, GLOBAL, 0, dull == 0.0 ? 1 : 0) }
+    put(system.word(at + FILTER, 8), 0, GLOBAL, 0, dull == 0.0 ? 20000.0 : Math.max(dull, 10.0))
+  }
+}
+
+door function prepared(one: int, index: int) uses shell {
+  const at = one + gameSound.OWN
+  reset(system.word(at + PLAYER, 8), GLOBAL, 0)
+  reset(system.word(at + WHOLE, 8), GLOBAL, 0)
+  reset(system.word(at + TAPE, 8), GLOBAL, 0)
+  reset(system.word(at + FILTER, 8), GLOBAL, 0)
+  put(word(TABLE_UNIT), 1, INPUT, index, 1.0)
+  reset(word(TABLE_UNIT), INPUT, index)
+  system.setWord(one + gameSound.HOLDS, 8, system.word(one + gameSound.PLAYS, 8))
+  system.setWord(at + NEXT, 8, 0)
+  system.setWord(at + WIND, 8, Math.round(system.real(one + gameSound.AFTER, 8) * gameSound.RATE * speed(one)))
+  if (system.word(one + gameSound.AGAIN, 8) == 0) { sliced(one) }
+}
+
+door function fed(one: int) uses shell {
+  const at = one + gameSound.OWN
+  const reached = Math.max(told(system.word(at + PLAYER, 8), PLAY_TIME), 0.0)
+  const long = system.word(gameSound.clipAt(system.word(one + gameSound.PLAYS, 8)) + gameSound.LENGTH, 8)
+  const ahead = Math.max(AHEAD * gameSound.RATE * speed(one), 0.0 + long)
+  let many = 0
+  while (many < MOST_SLICES / 2 && spare(at) && system.word(at + WIND, 8) - reached < ahead) {
+    sliced(one)
+    many += 1
+  }
+}
+
+door function spare(at: int): bool uses shell {
+  const next = system.word(at + NEXT, 8)
+  return next < MOST_SLICES || (system.word(system.word(at + SLICES, 8) + SLICE * (next % MOST_SLICES) + 80, 4) & 1) != 0
+}
+
+door function sliced(one: int) uses shell {
+  const at = one + gameSound.OWN
+  const clip = gameSound.clipAt(system.word(one + gameSound.PLAYS, 8))
+  const next = system.word(at + NEXT, 8)
+  const from = next == 0 ? system.word(one + gameSound.FROM, 8) : 0
+  const round = system.word(one + gameSound.AGAIN, 8) != 0 && system.word(clip + gameSound.LOOPED, 8) != 0
+  const count = system.word(clip + (round ? gameSound.ROUND : gameSound.LENGTH), 8) - from
+  const wind = system.word(at + WIND, 8)
+  const slice = system.word(at + SLICES, 8) + SLICE * (next % MOST_SLICES)
+  const list = slice + 112
+  system.setWord(list, 8, 1)
+  system.setWord(list + 8, 4, 1)
+  system.setWord(list + 12, 4, 2 * count)
+  system.setWord(list + 16, 8, system.word(clip + (round ? gameSound.LOOPED : gameSound.OBJECT), 8) + 2 * from)
+  for (let i = 0; i < 112; i += 8) { system.setWord(slice + i, 8, 0) }
+  system.setReal(slice, 8, 0.0 + wind)
+  system.setWord(slice + 56, 4, 1)
+  system.setWord(slice + 96, 4, count)
+  system.setWord(slice + 104, 8, list)
+  property(system.word(at + PLAYER, 8), 3300, GLOBAL, 0, slice, 112)
+  system.setWord(at + NEXT, 8, next + 1)
+  system.setWord(at + WIND, 8, wind + count)
+}
+
+door function begun(player: int) uses shell {
+  const stamp = own() + LOOSE
+  for (let i = 0; i < 64; i += 8) { system.setWord(stamp + i, 8, 0) }
+  system.setReal(stamp, 8, -1.0)
+  system.setWord(stamp + 56, 4, 1)
+  property(player, 3301, GLOBAL, 0, stamp, 64)
+}
+
+door function heard(into: int, count: int): int uses shell {
+  const at = own()
+  let done = 0
+  while (done < count && out()) {
+    const part = Math.min(count - done, PART)
+    const stamp = at + LOOSE
+    for (let i = 0; i < 80; i += 8) { system.setWord(stamp + i, 8, 0) }
+    system.setReal(stamp, 8, 0.0 + word(RENDERED))
+    system.setWord(stamp + 56, 4, 1)
+    const list = stamp + 80
+    system.setWord(list, 8, 2)
+    for (let ear = 0; ear < 2; ear += 1) {
+      system.setWord(list + 8 + 16 * ear, 4, 1)
+      system.setWord(list + 12 + 16 * ear, 4, 4 * part)
+      system.setWord(list + 16 + 16 * ear, 8, at + (ear == 0 ? LEFT : RIGHT))
+    }
+    if (system.call(word(RENDER), "pppppp>i", [word(LAST), stamp + 64, stamp, 0, part, list]) != 0) { break }
+    for (let i = 0; i < part; i += 1) {
+      system.setWord(into + 8 * (done + i), 4, system.word(at + LEFT + 4 * i, 4))
+      system.setWord(into + 8 * (done + i) + 4, 4, system.word(at + RIGHT + 4 * i, 4))
+    }
+    done += part
+    keep(RENDERED, word(RENDERED) + part)
+  }
+  return done
+}

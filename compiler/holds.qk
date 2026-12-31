@@ -11,10 +11,12 @@ const REPEAT = 10
 const DONE = 11
 const LEFT = 12
 const SPENT = 13
-const TURN = 14
+const PLAIN = 14
+const TURN = 15
 const GAIN = "rt_share.gain"
 const HOLD = "rt_rows.hold"
 const LOSE = "rt_share.lose"
+const TAKEN = "rt_rows.taken"
 const PURE = -1
 const SIMPLE = -2
 const INLINE = -3
@@ -25,6 +27,8 @@ type Temp = { at: int, kept: bool, late: bool, crossed: bool, checked: bool, end
 type Flight = { id: int, at: int, part: bool, slot: int, into: int }
 
 type State = { stack: int[], pending: int[] }
+
+type Exits = { slots: int[], since: int[], pending: bool[], failed: int[], ended: int[] }
 
 type Walk = {
   name: string,
@@ -56,6 +60,7 @@ function tag(kind: int): int {
 }
 
 function made(mut p: schema.Piece) {
+  p.mades += 1
   p.ops.push(tag(MADE))
 }
 
@@ -106,7 +111,7 @@ function held(t: schema.Tree, mut p: schema.Piece, ty: int) {
 }
 
 function gaining(name: string): bool {
-  return name == GAIN || name == HOLD || name == owns.KEEP
+  return name == GAIN || name == HOLD || name == owns.KEEP || name == owns.SNAPSHOT
 }
 
 function store(mut p: schema.Piece, slot: int) {
@@ -117,6 +122,23 @@ function store(mut p: schema.Piece, slot: int) {
 function declare(mut p: schema.Piece, slot: int) {
   p.ops.push(tag(FIRST))
   ilist.save(p, slot)
+}
+
+function pass(mut p: schema.Piece, slot: int) {
+  declare(p, slot)
+  p.passing.push(slot)
+}
+
+function passed(mut p: schema.Piece, from: int) {
+  while (p.passing.length > from) {
+    ilist.number(p, 0)
+    store(p, p.passing[p.passing.length - 1])
+    p.passing.pop()
+  }
+}
+
+function stay(mut p: schema.Piece, from: int) {
+  while (p.passing.length > from) { p.passing.pop() }
 }
 
 function open(t: schema.Tree, mut p: schema.Piece) {
@@ -135,6 +157,10 @@ function close(t: schema.Tree, mut p: schema.Piece) {
   if (p.breakTo >= 0) {
     p.ops.push(tag(DONE))
   }
+}
+
+function plain(mut p: schema.Piece) {
+  p.ops.push(tag(PLAIN))
 }
 
 function left(mut p: schema.Piece, slot: int) {
@@ -401,6 +427,13 @@ function carried(w: Walk, id: int): bool {
   return false
 }
 
+function born(w: Walk, id: int): int {
+  for (const flight of w.fled) {
+    if (flight.id == id) { return flight.slot }
+  }
+  return -1
+}
+
 function live(w: Walk, ids: int[]): bool {
   for (const id of ids) {
     if (!w.temps[id].kept) {
@@ -479,7 +512,7 @@ function settle(mut w: Walk, p: schema.Piece, gone: int[], i: int, early: bool) 
   }
 }
 
-function mark(mut w: Walk, i: int, kind: int, call: int): int {
+function mark(mut w: Walk, i: int, kind: int, call: int, handed: int): int {
   if (kind == ENTER) {
     w.entered = true
     return 0
@@ -497,8 +530,13 @@ function mark(mut w: Walk, i: int, kind: int, call: int): int {
     return 0
   }
   if (kind == LEFT || kind == SPENT) {
-    const own = members(w, w.stack[top], true)
-    w.left.set(i, kind == SPENT ? own : join(own, members(w, w.stack[top], false)))
+    let free = members(w, w.stack[top], true)
+    if (kind == LEFT) {
+      for (const id of members(w, w.stack[top], false)) {
+        if (born(w, id) == handed && !listed(free, id)) { free.push(id) }
+      }
+    }
+    w.left.set(i, free)
     w.stack[top] = 0
     return 0
   }
@@ -554,8 +592,17 @@ function walk(p: schema.Piece): Walk {
       tagged = 0
       continue
     }
+    if (code == opcode.HOLD && n == PLAIN) {
+      if (w.stack.length > 0 && w.stack[w.stack.length - 1] != 0 && members(w, w.stack[w.stack.length - 1], true).length == 0) {
+        pop(w, gone)
+        w.stack.push(0)
+        settle(w, p, gone, i, true)
+        gone = []
+      }
+      continue
+    }
     if (code == opcode.HOLD) {
-      tagged = mark(w, i, n, call)
+      tagged = mark(w, i, n, call, i > 0 ? p.ops[i - 1] >> 32 : -1)
       continue
     }
     const top = w.stack.length - 1
@@ -683,7 +730,7 @@ function walk(p: schema.Piece): Walk {
       case opcode.INTR:
         const name = ilist.text(p, word)
         if (!gaining(name)) { call = i }
-        const lent = code == opcode.INTR ? name != "invoke" : name.startsWith("rt_") && !gaining(name)
+        const lent = code == opcode.INTR ? name != "invoke" : name.startsWith("rt_") && !gaining(name) && name != TAKEN
         let from = 0
         for (let k = 0; k < n && w.stack.length > 0; k += 1) {
           if (lent) {
@@ -881,21 +928,131 @@ function uninterrupted(releases: int[], i: int): bool {
   return lo * 2 == releases.length || releases[lo * 2] > i * 2
 }
 
+function ends(w: Walk): int[] {
+  let last: int[] = []
+  for (const temp of w.temps) { last.push(temp.at) }
+  for (let k = 0; k < w.releases.length; k += 2) { until(last, w.releases[k + 1], w.releases[k] / 2) }
+  for (const i of w.kept.keys()) {
+    for (const id of at(w.kept, i)) { until(last, id, i) }
+  }
+  for (const i of w.leaving.keys()) {
+    for (const id of at(w.leaving, i)) { until(last, id, i) }
+  }
+  return last
+}
+
+function until(mut last: int[], id: int, i: int) {
+  if (last[id] < i) { last[id] = i }
+}
+
+function home(mut q: schema.Piece, mut kept: int[], mut spans: int[], from: int, last: int[], id: int): int {
+  for (let k = 0; k < kept.length && last.length > 0; k += 1) {
+    if (spans[k] >= from) { continue }
+    spans[k] = last[id]
+    return kept[k]
+  }
+  const slot = ilist.temp(q)
+  kept.push(slot)
+  spans.push(last.length == 0 ? from : last[id])
+  return slot
+}
+
+function exits(p: schema.Piece, w: Walk, kept: int[], late: int[], count: int, whole: bool): Exits {
+  let out: Exits = { slots: [], since: [], pending: [], failed: [-1], ended: [-1] }
+  if (w.holding.length + kept.length + late.length == 0) { return out }
+  let kinds: int[] = []
+  for (let slot = 0; slot < count; slot += 1) { kinds.push(0) }
+  for (const slot of w.holding) { kinds[slot] = 1 }
+  for (const slot of late) { kinds[slot] = 1 }
+  for (const slot of kept) { kinds[slot] = 2 }
+  for (let slot = 0; slot < count; slot += 1) {
+    if (whole || slot < p.argc) { opens(out, kinds, slot, -1) }
+  }
+  let turns: int[] = []
+  for (let id = 0; id < p.labels; id += 1) { turns.push(-1) }
+  for (let i = 0; i < p.ops.length; i += 1) {
+    const code = p.ops[i] & 127
+    const n = p.ops[i] >> 32
+    if (code == opcode.LABEL || (code == opcode.JUMP || code == opcode.ZERO || code == opcode.CHECK && n >= 0) && turns[n] >= 0) { turns[n] = i }
+  }
+  let start = 0
+  let end = -1
+  for (let i = 0; i < p.ops.length; i += 1) {
+    const code = p.ops[i] & 127
+    const n = p.ops[i] >> 32
+    if (code == opcode.SAVE || code == opcode.ADDR) {
+      opens(out, kinds, n, i > end ? i : start)
+    } else if (code == opcode.LABEL && turns[n] > i) {
+      if (i > end) { start = i }
+      if (turns[n] > end) { end = turns[n] }
+    } else if (p.ops[i] == tag(MADE)) {
+      const id = w.made.get(i)
+      if (id != null && w.temps[id].slot >= 0) { opens(out, kinds, w.temps[id].slot, i > end ? i : start) }
+    }
+  }
+  return out
+}
+
+function opens(mut e: Exits, mut kinds: int[], slot: int, since: int) {
+  if (kinds[slot] == 0) { return }
+  e.slots.push(slot)
+  e.since.push(since)
+  e.pending.push(kinds[slot] == 2)
+  e.failed.push(-1)
+  e.ended.push(-1)
+  kinds[slot] = 0
+}
+
+function filled(e: Exits, i: int): int {
+  let lo = 0
+  let hi = e.since.length
+  while (lo < hi) {
+    const mid = (lo + hi) / 2
+    if (e.since[mid] <= i) { lo = mid + 1 }
+    else { hi = mid }
+  }
+  return lo
+}
+
+function exit(mut q: schema.Piece, mut e: Exits, i: int, failing: bool): int {
+  const at = filled(e, i)
+  if (failing) {
+    if (e.failed[at] < 0) { e.failed[at] = ilist.label(q) }
+    return e.failed[at]
+  }
+  if (e.ended[at] < 0) { e.ended[at] = ilist.label(q) }
+  return e.ended[at]
+}
+
+function unwind(mut q: schema.Piece, e: Exits, failing: bool, restart: bool, kept: int[]): bool {
+  const labels = failing ? e.failed : e.ended
+  let open = false
+  for (let k = e.slots.length; k >= 0; k -= 1) {
+    if (labels[k] >= 0) {
+      ilist.here(q, labels[k])
+      if (restart) { rejoin(q, kept) }
+      open = true
+    }
+    if (open && k > 0 && (failing || !e.pending[k - 1])) { lose(q, e.slots[k - 1]) }
+  }
+  return open
+}
+
 function act(p: schema.Piece, found: Walk, own: bool): schema.Piece {
   let w = found
   let q = lower.piece(p.name, p.argc, p.slots)
   q.labels = p.labels
   let kept: int[] = []
   let late: int[] = []
+  let spans: int[] = []
   const armed = p.texts.indexOf(landing.ARM) >= 0
+  const restart = (w.holding.length > 0 || w.temps.length > 0) && resumed(p)
+  const last = armed || restart || w.temps.length < 2 ? [] : ends(w)
   for (let id = 0; id < w.temps.length; id += 1) {
     if (armed) { w.temps[id].crossed = true }
     const temp = w.temps[id]
     if (temp.kept && !temp.late) {
-      if (temp.checked) {
-        w.temps[id].slot = ilist.temp(q)
-        kept.push(w.temps[id].slot)
-      }
+      if (temp.checked) { w.temps[id].slot = home(q, kept, spans, temp.at, last, id) }
     } else if (temp.late || temp.end == -1) {
       w.temps[id].late = true
       w.temps[id].slot = ilist.temp(q)
@@ -904,14 +1061,12 @@ function act(p: schema.Piece, found: Walk, own: bool): schema.Piece {
       const next = temp.at + 1
       w.temps[id].slot = (p.ops[next] & 127) == opcode.DROP && temp.end == next * 2 + 1 ? INLINE : SIMPLE
     } else {
-      w.temps[id].slot = ilist.temp(q)
-      kept.push(w.temps[id].slot)
+      w.temps[id].slot = home(q, kept, spans, temp.at, last, id)
     }
   }
   const all = join(join(w.holding, kept), late)
   const cleanup = all.length > 0
-  const restart = (cleanup || w.temps.length > 0) && resumed(p)
-  const pad = cleanup ? ilist.label(q) : -1
+  let ways = exits(p, w, kept, late, q.slots, armed || restart)
   let moved: Map<int, int> = new Map()
   for (const i of w.leaving.keys()) {
     if (i >= 2 && (p.ops[i] & 127) == opcode.RETURN && gains(p, i - 1) && (p.ops[i - 2] & 127) == opcode.LOAD) {
@@ -935,8 +1090,6 @@ function act(p: schema.Piece, found: Walk, own: bool): schema.Piece {
   }
   let spare = -1
   let tagged = 0
-  let raised = false
-  let normal = -1
   let cursor = 0
   let next = w.releases.length == 0 ? -1 : w.releases[0]
   for (let i = 0; i < p.ops.length; i += 1) {
@@ -1003,7 +1156,7 @@ function act(p: schema.Piece, found: Walk, own: bool): schema.Piece {
             q.ops.push(tag(-1 - slot))
           }
         }
-      } else {
+      } else if (n != PLAIN) {
         tagged = n == REPEAT ? FIRST : n == DONE ? 0 : n
       }
       continue
@@ -1034,17 +1187,12 @@ function act(p: schema.Piece, found: Walk, own: bool): schema.Piece {
       ilist.call(q, LOSE, 2)
       ilist.drop(q)
     } else if (code == opcode.RETURN && cleanup && w.leaving.size > 1 && !w.deep.has(i) && !moved.has(i) && at(w.leaving, i).length == 0) {
-      if (normal < 0) { normal = ilist.label(q) }
-      ilist.jump(q, normal)
+      const label = exit(q, ways, i, false)
+      ilist.jump(q, label)
     } else if (code == opcode.RETURN && cleanup) {
       const mover = moved.get(i)
-      for (const slot of w.holding) {
-        if (mover == null || slot != mover) {
-          lose(q, slot)
-        }
-      }
-      for (const slot of late) {
-        lose(q, slot)
+      for (let k = filled(ways, i) - 1; k >= 0; k -= 1) {
+        if (!ways.pending[k] && (mover == null || ways.slots[k] != mover)) { lose(q, ways.slots[k]) }
       }
       for (const id of at(w.leaving, i)) {
         if (w.temps[id].slot >= 0 && !w.temps[id].late) {
@@ -1053,13 +1201,15 @@ function act(p: schema.Piece, found: Walk, own: bool): schema.Piece {
       }
       ilist.copy(q, p, word)
     } else if (code == opcode.RAISE && cleanup && !w.deep.has(i)) {
-      ilist.jump(q, pad)
-      raised = true
+      const label = exit(q, ways, i, true)
+      ilist.jump(q, label)
     } else if (code == opcode.RAISE && cleanup) {
-      failing(q, all, kept, restart)
+      if (restart) { rejoin(q, kept) }
+      for (let k = filled(ways, i) - 1; k >= 0; k -= 1) { lose(q, ways.slots[k]) }
+      ilist.copy(q, p, word)
     } else if (code == opcode.CHECK && n < 0 && cleanup) {
-      ilist.check(q, pad)
-      raised = true
+      const label = exit(q, ways, i, true)
+      ilist.check(q, label)
     } else if (code != opcode.CALL || moved.size == 0 || !moved.has(i + 1)) {
       ilist.copy(q, p, word)
     }
@@ -1078,11 +1228,13 @@ function act(p: schema.Piece, found: Walk, own: bool): schema.Piece {
       }
     }
     if (code == opcode.LABEL) {
+      let gone: int[] = []
       for (const id of at(w.caught, n)) {
-        if (w.temps[id].slot >= 0 && !w.temps[id].late) {
-          lose(q, w.temps[id].slot)
-          clear(q, w.temps[id].slot)
-        }
+        const slot = w.temps[id].slot
+        if (slot < 0 || w.temps[id].late || listed(gone, slot)) { continue }
+        gone.push(slot)
+        lose(q, slot)
+        clear(q, slot)
       }
     }
     tagged = 0
@@ -1093,16 +1245,8 @@ function act(p: schema.Piece, found: Walk, own: bool): schema.Piece {
       next = cursor == w.releases.length ? -1 : w.releases[cursor]
     }
   }
-  if (normal >= 0) {
-    ilist.here(q, normal)
-    everything(q, w.holding)
-    everything(q, late)
-    ilist.finish(q)
-  }
-  if (raised) {
-    ilist.here(q, pad)
-    failing(q, all, kept, restart)
-  }
+  if (unwind(q, ways, false, false, kept)) { ilist.finish(q) }
+  if (unwind(q, ways, true, restart, kept)) { ilist.raise(q) }
   let out = finished(p, q)
   out.holding = all
   out.temporary = q.temporary
@@ -1121,27 +1265,17 @@ function gains(p: schema.Piece, i: int): bool {
   return (word & 127) == opcode.CALL && ilist.value(p, word) == 1 && gaining(ilist.text(p, word))
 }
 
-function failing(mut q: schema.Piece, slots: int[], pending: int[], restart: bool) {
-  if (restart) {
-    const leave = ilist.label(q)
-    ilist.dup(q)
-    ilist.call(q, "rt_job.rejoins", 1)
-    ilist.zero(q, leave)
-    for (const slot of pending) {
-      lose(q, slot)
-      clear(q, slot)
-    }
-    ilist.raise(q)
-    ilist.here(q, leave)
-  }
-  everything(q, slots)
-  ilist.raise(q)
-}
-
-function everything(mut q: schema.Piece, slots: int[]) {
-  for (const slot of slots) {
+function rejoin(mut q: schema.Piece, pending: int[]) {
+  const leave = ilist.label(q)
+  ilist.dup(q)
+  ilist.call(q, "rt_job.rejoins", 1)
+  ilist.zero(q, leave)
+  for (const slot of pending) {
     lose(q, slot)
+    clear(q, slot)
   }
+  ilist.raise(q)
+  ilist.here(q, leave)
 }
 
 function release(mut q: schema.Piece, w: Walk, mut free: int[], id: int) {

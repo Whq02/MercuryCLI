@@ -22,6 +22,7 @@ const SHOW = 26
 const SHOWN = 4
 const POURS = 5
 const CUT = -4102
+const LEFT = 600000
 const CUTS = 8
 const LINKS = 65
 const LINK = 10
@@ -269,7 +270,7 @@ function partAt(h: block, place: text, at: int, most: int, near: bool): int {
 function upto(h: block, fd: handle, most: number, left: int, stop: block): int {
   const want = left >= 0 && left < most ? left : most
   let room = left >= 0 ? want : most < CHUNK ? most : CHUNK
-  let text = rt_text.make(h, room)
+  let text = rt_text.fresh(h, room)
   let size = 0
   let got = 1
   while (got > 0 && size < want) {
@@ -285,7 +286,7 @@ function upto(h: block, fd: handle, most: number, left: int, stop: block): int {
     }
     size += got > 0 ? got : 0
   }
-  store(text + layout.LENGTH, size)
+  rt_text.finished(text, text + layout.TEXT + size)
   text = rt_heap.trim(h, text, layout.TEXT + room + 1, layout.TEXT + size + 1)
   return got < 0 ? rt_heap.freed(h, text, got) : text
 }
@@ -379,7 +380,7 @@ function sheet(h: block, paths: text, most: number, needs: int): block {
   store(made + MOST, most)
   store(made + SIEVE, needs == 0 || load(needs + layout.LENGTH) == 0 ? 0 : rt_search.sieve(h, needs))
   store(made + GUARD, most == LISTING ? 0 : rt_ospath.guarded(h))
-  store(made + SLOTS, rt_heap.alloc(h, WIDEST * rt_job.PARTS_BYTES + 8))
+  store(made + SLOTS, rt_heap.alloc(h, wide(count, WIDEST) * rt_job.PARTS_BYTES + 8))
   return made
 }
 
@@ -424,7 +425,7 @@ function folded(h: block, sheet: block) {
 
 function shared(sheet: block, width: number) {
   const slots = load(sheet + SLOTS)
-  const turns = slots + WIDEST * rt_job.PARTS_BYTES
+  const turns = slots + width * rt_job.PARTS_BYTES
   const count = load(sheet + COUNT)
   const steps = width * TURNS < STEPS ? width * TURNS : STEPS
   for (let j = 0; j < width; j += 1) {
@@ -475,7 +476,7 @@ function share(data: block): int {
   const readers = load(data + rt_job.PARTS_WIDTH)
   const most = load(data + rt_job.PARTS_MOST)
   const guard = load(data + rt_job.PARTS_GUARD)
-  store(data + rt_job.PARTS_BUFFER, load(data + rt_job.PARTS_SIEVE) == 0 ? 0 : rt_heap.alloc(heap, WINDOW))
+  store(data + rt_job.PARTS_BUFFER, load(data + rt_job.PARTS_SIEVE) == 0 ? 0 : rt_heap.spare(heap, WINDOW))
   let folder = 0
   let width = -1
   let dir = -1
@@ -558,13 +559,13 @@ function bundle(h: block, tasks: block, count: number, most: number, sieve: bloc
       if (sieve != 0 && seat == 0) {
         seat = rt_heap.alloc(h, rt_job.PARTS_BYTES)
         store(seat + rt_job.PARTS_SIEVE, sieve)
-        store(seat + rt_job.PARTS_BUFFER, rt_heap.alloc(h, WINDOW))
+        store(seat + rt_job.PARTS_BUFFER, rt_heap.spare(h, WINDOW))
       }
       const path = rt_text.from(h, load(task), load(task + 8))
       text = rt_heap.freed(h, path, most == LISTING ? rt_fileops.listUnsorted(h, path) : alone(h, path, most, seat))
-      text = text >= 0 ? text : text == ABSENT ? rt_text.make(h, 0) : 0
+      text = text >= 0 ? text : text == ABSENT ? literal("") : 0
     } else if (text <= 0) {
-      text = text == ABSENT ? rt_text.make(h, 0) : 0
+      text = text == ABSENT ? literal("") : 0
     } else if (load(task + 24) != h) {
       const far = text
       text = rt_text.from(h, far + layout.TEXT, load(far + layout.LENGTH))
@@ -917,6 +918,41 @@ function words(h: block, path: text, list: list, size: number): int {
   return publish(h, path, 0x1ed, list, size, 2) < 0 ? rt_fail.stop(5) : 0
 }
 
+function keep(h: block, path: text, list: list, size: number): int {
+  if (!rt_fileops.plain(path) || !rt_ospath.abroad(h, path, false)) { return 0 }
+  const part = rt_text.join(h, path, literal(".part")) + layout.TEXT
+  let fd = rt_os.openNew(h, part, 0x1a4)
+  if (fd < 0 && ready(h, path, part)) { fd = rt_os.openNew(h, part, 0x1a4) }
+  if (fd < 0) { return 0 }
+  const sent = poured(h, fd, list, size, 2)
+  const made = sent < 0 ? shut(fd, sent) : placed(h, fd, part, path + layout.TEXT)
+  if (made < 0) { rt_os.remove(h, part) }
+  return 0
+}
+
+function ready(h: block, path: text, part: block): bool {
+  const facts = rt_os.stat(h, part)
+  if (facts < 0) { return folder(h, path) }
+  const written = load(facts + layout.TEXT + 9) / 1000000
+  rt_heap.free(h, facts)
+  return written + LEFT < rt_os.now(h) && rt_os.remove(h, part) >= 0
+}
+
+function folder(h: block, path: text): bool {
+  let cut = load(path + layout.LENGTH) - 1
+  while (cut > 0 && load8(path + layout.TEXT + cut) != 47) { cut -= 1 }
+  return rt_os.mkdir(h, rt_text.from(h, path + layout.TEXT, cut) + layout.TEXT) >= 0
+}
+
+function kept(h: block, path: text): int {
+  if (load(path + layout.LENGTH) == 1 && load8(path + layout.TEXT) == 46) {
+    const here = rt_os.realpath(h, path + layout.TEXT)
+    return here < 0 ? rt_text.make(h, 0) : here
+  }
+  const text = read(h, path)
+  return text >= 0 ? text : text == -2 ? 0 : rt_text.make(h, 0)
+}
+
 function laid(h: block, fd: handle, list: block, size: number): int {
   const buffer = rt_heap.scratch(h, LAID)
   const words = load(list + layout.DATA)
@@ -1018,6 +1054,10 @@ function changed(word: number, path: string): int fails NotFound | Denied | Chan
     fail Changed { path }
   }
   return fault(word, path)
+}
+
+function copyFault(word: number, from: string, to: string): int fails NotFound | Denied {
+  return fault(word, word == TAKEN ? to : from)
 }
 
 function taken(word: number, path: string): int fails NotFound | Denied | Exists {

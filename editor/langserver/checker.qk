@@ -32,7 +32,7 @@ function start(carried: string, target: schema.Target): Checker uses files, cloc
 
 function native(path: string, host: schema.Target): schema.Target {
   const name = inputs.stem(path)
-  return [host, ...targets.all()].find(each => name == `rt_${each.system}` || name == `rt_${each.system}path`) ?? host
+  return [host, ...targets.programs()].find(each => name == `rt_${each.system}` || name == `rt_${each.system}path`) ?? host
 }
 
 function serve(carried: string, host: schema.Target): int uses files, screen, clock {

@@ -63,6 +63,7 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
       if (clean && b.error != "" && held != null && pairs.copied(t, id, source)) {
         undo.back(t, b, s, held)
         t.nodes[id] = t.nodes[source]
+        t.madeAnew.set(id, true)
         return infer(t, b, s, id, expected)
       }
       if (t.heeding) {
@@ -72,8 +73,13 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
       if (called && (t.nodes[id].target == builtin.TO_NUMBER || t.nodes[id].target == closures.ARROW || t.nodes[id].ref >= 0 && !(s.module.startsWith("rt_") && needs.quiet(t, s, t.nodes[id].ref)))) {
         needs.prepend(b, start, id)
       }
-      if (called && t.changed.size > 0 && (t.nodes[id].ref >= 0 || t.nodes[id].target == closures.ARROW || b.needed.length > start)) {
+      if (called && t.changed.size > 0 && (t.nodes[id].ref >= 0 || t.nodes[id].target == closures.ARROW || b.needed.length > start || closures.hands(t, b, s, id))) {
         closures.forget(t, s)
+      }
+      if (called) {
+        for (const arg of ast.tail(t, id, 1)) {
+          if (t.nodes[arg].tag == tag.ARROW) { statements.settle(t, b, s, t.nodes[arg].kids[1]) }
+        }
       }
     case tag.BINARY:
       actual = t.nodes[id].text == "??" ? coalesce(t, b, s, id, expected) : binary(t, b, s, id, expected)
@@ -343,7 +349,7 @@ function fit(mut t: schema.Tree, mut b: schema.Table, id: int, actual: int, expe
   }
   if (actual == typekey.INT && typekey.real(typekey.base(t, expected))) {
     const from = floats.behind(t, id)
-    fractional(t, b, t.nodes[from].tag == tag.CALL ? from : id)
+    fractional(t, b, t.nodes[from].tag == tag.CALL && !through(t, from) ? from : id)
   }
   if (precision.fit(t, id, actual, expected)) { return true }
   if (actual == typekey.INT && (expected == typekey.FLOAT || expected == t.nulls[typekey.FLOAT])) {
@@ -618,6 +624,16 @@ function keys(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
   return infer(t, b, s, made, expected)
 }
 
+function wholeShown(mut t: schema.Tree, mut b: schema.Table, id: int) {
+  const text = quotients.shownOn(t, t.nodes[id].kids[0])
+  const digits = t.nodes[t.nodes[id].kids[1]].text
+  if (text == "") {
+    diag.reject(t, b, id, `the value before ?. is an int, so .toFixed(${digits}) would print only zeros after the point: write .toFixed(0) there, or test it against null and write (value * 1.0).toFixed(${digits}) for the zeros`)
+    return
+  }
+  diag.reject(t, b, id, `${text} is an int, so .toFixed(${digits}) would print only zeros after the point: write (${text} * 1.0).toFixed(${digits}) to show a whole number with decimals on purpose, or ${text}.toFixed(0)`)
+}
+
 function said(t: schema.Tree, id: int, other: string): string {
   const text = measures.spelled(t, id, 0)
   return text.indexOf("…") < 0 ? text : other
@@ -870,6 +886,9 @@ function binary(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
       belongs(t, b, s, id)
       return typekey.BOOL
   }
+  if (t.nodes[id].text == "**" && t.floated.size > 0 && (quotient(t, t.nodes[id].kids[0], true) || quotient(t, t.nodes[id].kids[1], true))) {
+    return powered(t, b, s, id)
+  }
   return numeric(t, b, s, id, t.nodes[id].text == "+")
 }
 
@@ -1047,6 +1066,11 @@ function filled(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
       settled(b)
       return typekey.STRING
     }
+    if (clean && b.error != "" && b.misfit == right && ty == typekey.INT && (expected != typekey.INT || b.open == id) && t.nodes[right].ty == typekey.FLOAT) {
+      settled(b)
+      present(t, b, t.nodes[id].kids[0], whole, t.nulls[typekey.FLOAT], -1, builtin.WIDEN)
+      return typekey.FLOAT
+    }
   } else {
     infer(t, b, s, right, ty)
   }
@@ -1148,22 +1172,57 @@ function tens(t: schema.Tree, id: int): bool {
 }
 
 function divides(t: schema.Tree, id: int): bool {
+  return quotient(t, id, false)
+}
+
+function quotient(t: schema.Tree, id: int, marked: bool): bool {
   const kind = t.nodes[id].tag
   const op = t.nodes[id].text
   const kids = t.nodes[id].kids
   if (kind == tag.CALL) {
-    return t.nodes[id].target == builtin.NUMBER && t.nodes[kids[0]].text == "Number" || t.nodes[id].target == builtin.REDUCE && t.nodes[kids[1]].tag == tag.ARROW && divides(t, t.nodes[kids[1]].kids[1])
+    if (through(t, id)) {
+      for (let i = 1; i < kids.length; i += 1) {
+        if (quotient(t, kids[i], marked)) { return true }
+      }
+      return false
+    }
+    return t.nodes[id].target == builtin.NUMBER && t.nodes[kids[0]].text == "Number" || t.nodes[id].target == builtin.REDUCE && t.nodes[kids[1]].tag == tag.ARROW && quotient(t, t.nodes[kids[1]].kids[1], marked)
   }
   if (kind == tag.UNARY) {
-    return op == "-" && divides(t, kids[0])
+    return op == "-" && quotient(t, kids[0], marked)
   }
-  if (kind == tag.TERNARY) {
-    return divides(t, kids[1]) || divides(t, kids[2])
-  }
-  if (kind != tag.BINARY || op != "/" && op != "+" && op != "-" && op != "*" && op != "%" && op != "??") {
+  if (kind == tag.BINARY && op == "-" && t.nodes[kids[0]].tag == tag.INTEGER && t.nodes[kids[0]].tok == t.nodes[id].tok) {
     return false
   }
-  return op == "/" && t.nodes[id].ty == typekey.INT || divides(t, kids[0]) || divides(t, kids[1])
+  if (kind == tag.TERNARY) {
+    return quotient(t, kids[1], marked) || quotient(t, kids[2], marked)
+  }
+  if (kind != tag.BINARY || op != "/" && op != "+" && op != "-" && op != "*" && op != "%" && op != "**" && op != "??") {
+    return false
+  }
+  return op == "/" && (marked ? t.floated.has(t.nodes[id].tok) : t.nodes[id].ty == typekey.INT) || quotient(t, kids[0], marked) || quotient(t, kids[1], marked)
+}
+
+function through(t: schema.Tree, id: int): bool {
+  const node = t.nodes[id]
+  if (node.ref < 0 || !node.target.startsWith("math.")) { return false }
+  const name = math(t, node.ref)
+  return name == "abs" || name == "min" || name == "max"
+}
+
+function math(t: schema.Tree, fn: int): string {
+  const file = t.files[syntax.unit(t, t.nodes[fn].tok)]
+  return file.supplied || file.name != "math" || t.nodes[fn].tag != tag.FN ? "" : specialize.stem(t.nodes[fn].text)
+}
+
+function powered(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): int {
+  const tok = t.nodes[id].tok
+  const kids = t.nodes[id].kids
+  t.nodes[id].tag = tag.CALL
+  t.nodes[id].text = ""
+  t.nodes[id].kids = [ast.add(t, tag.MEMBER, "pow", tok, [ast.add(t, tag.NAME, "math", tok, t.emptyKids)]), kids[0], kids[1]]
+  bindings.note(t, b)
+  return calls.infer(t, b, s, id, 0)
 }
 
 function fractional(t: schema.Tree, mut b: schema.Table, id: int) {
@@ -1177,6 +1236,9 @@ function fractional(t: schema.Tree, mut b: schema.Table, id: int) {
   }
   if (t.nodes[id].tag == tag.CALL) {
     if (t.nodes[id].target == builtin.REDUCE) { fractional(t, b, t.nodes[kids[1]].kids[1]) }
+    if (through(t, id)) {
+      for (let i = 1; i < kids.length; i += 1) { fractional(t, b, kids[i]) }
+    }
     return
   }
   for (let i = t.nodes[id].tag == tag.TERNARY ? 1 : 0; i < kids.length; i += 1) {

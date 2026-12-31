@@ -1,16 +1,30 @@
 function all(): schema.Target[] {
   let list: schema.Target[] = []
-  list.push({ name: "macos-arm64", system: "macos", chip: "arm64", format: "macho", start: 680, iat: 0, slots: 0, debug: false, limit: 0, own: false, proved: false , alone: false, unmerged: false, born: 0 })
-  list.push({ name: "macos-x86-64", system: "macos", chip: "x86-64", format: "macho", start: 680, iat: 0, slots: 0, debug: false, limit: 0, own: false, proved: false , alone: false, unmerged: false, born: 0 })
-  list.push({ name: "linux-x86-64", system: "linux", chip: "x86-64", format: "elf", start: 120, iat: 0, slots: 0, debug: false, limit: 0, own: false, proved: false , alone: false, unmerged: false, born: 0 })
-  list.push({ name: "linux-arm64", system: "linux", chip: "arm64", format: "elf", start: 120, iat: 0, slots: 0, debug: false, limit: 0, own: false, proved: false , alone: false, unmerged: false, born: 0 })
-  list.push({ name: "windows-x86-64", system: "windows", chip: "x86-64", format: "pe", start: 0, iat: 0, slots: 0, debug: false, limit: 0, own: false, proved: false , alone: false, unmerged: false, born: 0 })
-  list.push({ name: "windows-arm64", system: "windows", chip: "arm64", format: "pe", start: 0, iat: 0, slots: 0, debug: false, limit: 0, own: false, proved: false , alone: false, unmerged: false, born: 0 })
+  list.push({ name: "macos-arm64", system: "macos", chip: "arm64", format: "macho", start: 680, stack: layout.STACK_BYTES, iat: 0, slots: 0, debug: false, limit: 0, own: false, proved: false , alone: false, unmerged: false, born: 0 })
+  list.push({ name: "macos-x86-64", system: "macos", chip: "x86-64", format: "macho", start: 680, stack: layout.STACK_BYTES, iat: 0, slots: 0, debug: false, limit: 0, own: false, proved: false , alone: false, unmerged: false, born: 0 })
+  list.push({ name: "linux-x86-64", system: "linux", chip: "x86-64", format: "elf", start: 120, stack: layout.STACK_BYTES, iat: 0, slots: 0, debug: false, limit: 0, own: false, proved: false , alone: false, unmerged: false, born: 0 })
+  list.push({ name: "linux-arm64", system: "linux", chip: "arm64", format: "elf", start: 120, stack: layout.STACK_BYTES, iat: 0, slots: 0, debug: false, limit: 0, own: false, proved: false , alone: false, unmerged: false, born: 0 })
+  list.push({ name: "windows-x86-64", system: "windows", chip: "x86-64", format: "pe", start: 0, stack: layout.STACK_BYTES, iat: 0, slots: 0, debug: false, limit: 0, own: false, proved: false , alone: false, unmerged: false, born: 0 })
+  list.push({ name: "windows-arm64", system: "windows", chip: "arm64", format: "pe", start: 0, stack: layout.STACK_BYTES, iat: 0, slots: 0, debug: false, limit: 0, own: false, proved: false , alone: false, unmerged: false, born: 0 })
   return list
 }
 
+function programs(): schema.Target[] {
+  let list = all()
+  list.push({ name: "efi-x86-64", system: "efi", chip: "x86-64", format: "pe", start: pe.PAGE, stack: efiImage.STACK, iat: 0, slots: 0, debug: false, limit: 0, own: false, proved: false, alone: false, unmerged: false, born: 0 })
+  return list
+}
+
+function program(name: string): schema.Target | null {
+  return named(programs(), name)
+}
+
 function choose(name: string): schema.Target | null {
-  for (const target of all()) {
+  return named(all(), name)
+}
+
+function named(list: schema.Target[], name: string): schema.Target | null {
+  for (const target of list) {
     if (target.name == name) {
       return target
     }
@@ -22,6 +36,12 @@ function debugging(target: schema.Target): schema.Target {
   let out = target
   out.start = target.format == "macho" ? macho.ROOM : target.start
   out.debug = true
+  return out
+}
+
+function reporting(target: schema.Target): schema.Target {
+  let out = target
+  out.report = true
   return out
 }
 
@@ -46,6 +66,12 @@ function unmerged(target: schema.Target): schema.Target {
 function counting(target: schema.Target, born: int): schema.Target {
   let out = target
   out.born = born
+  return out
+}
+
+function stacked(target: schema.Target, bytes: int): schema.Target {
+  let out = target
+  out.stack = bytebuf.align(bytes, pe.PAGE)
   return out
 }
 
@@ -76,15 +102,37 @@ function assemble(program: schema.Program, chosen: schema.Target, mut object: re
 
 function generate(program: schema.Program, chosen: schema.Target, mut object: relink.ObjectFile, listing: string): schema.Image uses screen {
   if (listing == "--graph") {
-    const bodies = inline.table(program, true)
-    for (const p of program.functions) { screen.print(optimize.shown(p, bodies, chosen.chip == "arm64")) }
+    const bodies = inline.complete(program)
+    for (const p of program.functions) { screen.print(optimize.shown(p, bodies, chosen.chip == "arm64", chosen.system == "efi")) }
+    return { words: [], size: 0, error: "" }
+  }
+  if (listing == "--wide") {
+    const bodies = inline.complete(program)
+    let told: Map<string, bool> = new Map()
+    for (const p of program.functions) {
+      if (p.library) { continue }
+      let places: string[] = []
+      for (const line of optimize.verdicts(p, bodies, chosen.chip == "arm64", chosen.system == "efi")) {
+        places.push(line.slice(0, line.indexOf(": ")))
+        if (!told.has(line)) {
+          told.set(line, true)
+          screen.print(line)
+        }
+      }
+      for (const line of p.notes) {
+        if (places.indexOf(line.slice(0, line.indexOf(": "))) < 0 && !told.has(line)) {
+          told.set(line, true)
+          screen.print(line)
+        }
+      }
+    }
     return { words: [], size: 0, error: "" }
   }
   let writes: elf.Span[] = []
   let status: int | null = null
-  if (chosen.format != "macho" && !chosen.debug) { status = elf.direct(program, writes) }
+  if (chosen.system != "efi" && chosen.format != "macho" && !chosen.debug) { status = elf.direct(program, writes) }
   let plan: pe.Plan | null = null
-  if (chosen.format == "pe") { plan = pe.plan(program, status != null, writes.length > 0, chosen.debug) }
+  if (chosen.system == "windows") { plan = pe.plan(program, status != null, writes.length > 0, chosen.debug) }
   let target = plan == null ? chosen : pe.place(plan, chosen)
   if (target.format == "elf") {
     target.start += elf.headers(program)
@@ -94,9 +142,9 @@ function generate(program: schema.Program, chosen: schema.Target, mut object: re
   if (status != null) {
     elf.stream(a, target, writes, status)
   } else if (target.chip == "arm64") {
-    arm64.emit(a, program, target)
+    arm64.emit(a, program, target, object)
   } else if (target.chip == "x86-64") {
-    x64.emit(a, program, target)
+    x64.emit(a, program, target, object)
   } else {
     a.error = `no code generator for chip ${target.chip}`
   }
@@ -106,21 +154,24 @@ function generate(program: schema.Program, chosen: schema.Target, mut object: re
   const bound = stackUse.report(program, target, a.frameBytes)
   if (bound.error != "") { return { words: [], size: 0, error: bound.error } }
   if (a.trace.active) { relink.capture(object, a, program, target, plan, bound) }
-  const image = finish(a, target, plan, status != null)
+  const image = finish(a, target, plan, status != null, bound.native)
   if (image.error == "" && listing == "--stack") { screen.print(stackUse.text(bound.native, bound.job, bound.checked)) }
   if (image.error == "" && listing == "--map") { screen.print(assembly.map(a)) }
   return image
 }
 
-function finish(mut a: schema.Code, target: schema.Target, plan: pe.Plan | null, direct: bool): schema.Image {
+function finish(mut a: schema.Code, target: schema.Target, plan: pe.Plan | null, direct: bool, native: int): schema.Image {
   if (target.format == "macho") {
     return macho.write(a, target)
   }
   if (target.format == "elf") {
     return elf.write(a, target)
   }
+  if (target.system == "efi") {
+    return efiImage.write(a, target)
+  }
   if (plan != null) {
-    return pe.write(plan, a, target, direct)
+    return pe.write(plan, a, target, direct, native)
   }
   return { words: [], size: 0, error: `no writer for format ${target.format}` }
 }

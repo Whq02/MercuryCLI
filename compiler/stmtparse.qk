@@ -538,6 +538,18 @@ function failure(mut t: schema.Tree): int {
   return ast.branch(t, tag.FAIL_STMT, at, [typeNode, value])
 }
 
+function indices(mut t: schema.Tree, id: int, at: int, mut steps: int[]) {
+  casts.looked(t, id)
+  const kind = t.nodes[id].tag
+  if (kind != tag.INDEX && kind != tag.MEMBER) { return }
+  indices(t, t.nodes[id].kids[0], at, steps)
+  if (kind == tag.INDEX) {
+    const key = `[key ${id}]`
+    steps.push(ast.at(t, tag.CONST_DECL, key, at, [-1, t.nodes[id].kids[1]]))
+    t.nodes[id].kids[1] = ast.leaf(t, tag.NAME, key, at)
+  }
+}
+
 function caught(mut t: schema.Tree, at: int, body: int, many: bool): int {
   const kind = t.nodes[body].tag
   const valued = kind == tag.CONST_DECL || kind == tag.LET_DECL || kind == tag.ASSIGN
@@ -563,9 +575,18 @@ function caught(mut t: schema.Tree, at: int, body: int, many: bool): int {
   children[0] = t.nodes[body].kids[1]
   const tried = ast.branch(t, tag.TRY_STMT, at, children)
   if (kind == tag.ASSIGN && t.nodes[body].text != "=") {
+    const target = t.nodes[body].kids[0]
+    let steps: int[] = []
+    indices(t, target, at, steps)
+    const before = `[before ${at}]`
     const name = `[caught ${at}]`
-    t.nodes[body].kids[1] = ast.leaf(t, tag.NAME, name, at)
-    return ast.branch(t, tag.BLOCK, at, [ast.at(t, tag.CONST_DECL, name, at, [-1, tried]), body])
+    steps.push(ast.at(t, tag.LET_DECL, before, at, [-1, ast.copy(t, target)]))
+    steps.push(ast.at(t, tag.CONST_DECL, name, at, [-1, tried]))
+    steps.push(ast.at(t, tag.ASSIGN, t.nodes[body].text, at, [ast.leaf(t, tag.NAME, before, at), ast.leaf(t, tag.NAME, name, at)]))
+    t.nodes[body].text = "="
+    t.nodes[body].kids[1] = ast.leaf(t, tag.NAME, before, at)
+    steps.push(body)
+    return ast.branch(t, tag.BLOCK, at, steps)
   }
   t.nodes[body].kids[1] = tried
   return body

@@ -1,3 +1,5 @@
+const HANDED = "handed"
+
 function writable(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, bare: bool): int {
   const kind = t.nodes[id].tag
   if (bare && kind != tag.NAME && kind != tag.MEMBER && kind != tag.INDEX) {
@@ -138,8 +140,14 @@ function root(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int,
       t.changed.set(t.nodes[from].tok, true)
     }
     if (outer && closures.captured(t, closures.host(t, s.fn), found)) { t.shared.set(t.nodes[from].tok, true) }
-    if (op != "" && kind == tag.MUT_PARAM && t.changing.size > 0 && t.changing.has(t.nodes[found].tok)) {
+    if (op != "" && op != HANDED && kind == tag.MUT_PARAM && t.changing.size > 0 && t.changing.has(t.nodes[found].tok)) {
       return refuse(t, b, id, "mark parameter " + name + " mut to replace the caller's whole value")
+    }
+    if (op != HANDED && !(whole && op != "") && kind == tag.MUT_PARAM && t.nodes[found].ref >= 0) {
+      const held = t.nodes[closures.origin(t, found)]
+      if (held.tag == tag.PARAM) {
+        return refuse(t, b, id, held.target == closures.ARROW ? `copy ${held.text} into a let to change it: an arrow's parameters never change` : `mark parameter ${held.text} mut to change it`)
+      }
     }
     const arrow = t.nodes[s.fn].tag == tag.ARROW && !(outer && t.nodes[found].target != closures.ARROW)
     if (kind == tag.LET_DECL || kind == tag.CONST_DECL || kind == tag.FOR_OF || kind == tag.MUT_PARAM || kind == tag.MEMORY || (kind == tag.PARAM && op != "" && !arrow)) {

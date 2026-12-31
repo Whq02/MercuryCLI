@@ -1,6 +1,6 @@
 type Front = { program: schema.Program, error: string, lacks: string, claims: bool, meter: times.Meter, doors: string[], uses?: probe.Uses[], receipt?: freshcheck.Receipt, origin?: relink.Origin, copyNotes?: string, seat?: string, partial?: bool, inspection?: bool, debt?: callAhead.Change[], traceUnits?: int[], links?: int[][] }
 
-type Outcome = { pieces: schema.Piece[], whole: bool, claims: bool, notes: string[] }
+type Outcome = { pieces: schema.Piece[], whole: bool, claims: bool, notes: string[], strict: int[] }
 
 type Turn = { front: Front, again: schema.Tree, more: bool }
 
@@ -9,7 +9,15 @@ type Range = { from: int, to: int, first: int, last: int }
 type Base = { tree: schema.Tree, table: schema.Table }
 
 function checked(base: Base, job: Range): Outcome uses clock {
-  return unit(base.tree, base.table, job.from, job.to, job.first, job.last)
+  let tree = base.tree
+  let out = unit(tree, base.table, job.from, job.to, job.first, job.last)
+  while (out.strict.length > 0) {
+    for (const tok of out.strict) {
+      tree.strict.set(tok, true)
+    }
+    out = unit(tree, base.table, job.from, job.to, job.first, job.last)
+  }
+  return out
 }
 
 const UNIT = 65536
@@ -223,6 +231,14 @@ function pass(t: schema.Tree, check: bool, counting: bool, meter: times.Meter, a
     }
     return again(next, tree, timing)
   }
+  const owing = b.blamed.length > 0 ? b.blamed : b.hollow
+  if (b.error != "" && owing.length > 0) {
+    let next = t
+    for (const tok of owing) {
+      next.strict.set(tok, true)
+    }
+    return again(next, tree, timing)
+  }
   let partial = false
   const ripple = ask.ripple != null && b.owed.size > 0
   if (b.error == "" && b.deferred < 0) {
@@ -255,6 +271,7 @@ function pass(t: schema.Tree, check: bool, counting: bool, meter: times.Meter, a
   if (b.error == "" && b.divided >= 0) {
     expressions.divided(tree, b)
   }
+  if (b.error == "" && tree.floated.size > 0) { quotients.check(tree, b) }
   if (b.error == "" && b.locals.length > 0) {
     statements.finish(tree, b)
   }
@@ -293,7 +310,7 @@ function pass(t: schema.Tree, check: bool, counting: bool, meter: times.Meter, a
     }
     return last(t, checked)
   }
-  if (b.error != "" || check) {
+  if (b.error != "" || check && (tree.target.system != "efi" || b.mains.length == 0)) {
     return last(t, { program: program, error: b.error, lacks: b.lacks, claims: b.claims, meter: timing, doors: [], links: links, copyNotes: copied.notes(tree, b).join("\n") })
   }
   program = reachable.program(tree, b, counting ? copies.mark(tree, lowered) : lowered)
@@ -382,16 +399,24 @@ function unit(t: schema.Tree, b: schema.Table, from: int, to: int, first: int, l
     const body = stmtparse.routine(tree)
     tree.nodes[tree.bodies[i]].kids[3] = body
   }
+  let blamed: int[] = []
   for (let i = from; i < to && tree.error == "" && table.error == ""; i += 1) {
+    const hollow = table.hollow.length
+    const more = table.more.length
     statements.judge(tree, table, table.functions[i])
+    if (table.error != "" || table.more.length > more) {
+      for (let k = hollow; k < table.hollow.length; k += 1) {
+        blamed.push(table.hollow[k])
+      }
+    }
   }
   if (tree.error != "" || table.error != "" || table.issued.length > 0 || table.misfit >= 0 || table.floating.size > 0 || table.effectError != "" || table.owed.size > 0 || table.more.length > 0 || table.inferred.size > 0 || table.deferred >= 0 || table.divided >= 0 || table.locals.length > 0 || tree.spawning || tree.generic || tree.arms.length > arms || tree.arrows.length > arrows || tree.roots.length > roots || tree.fieldIds.size > fields || tree.failures.length > failures || tree.changing.size > changing || tree.waits.size > waits || tree.shared.size + tree.changed.size > shared) {
-    return { pieces: pieces, whole: true, claims: false, notes: [] }
+    return { pieces: pieces, whole: true, claims: false, notes: [], strict: blamed }
   }
   arenas.verify(tree, table)
   allcores.prepare(tree)
   for (let i = from; i < to; i += 1) {
     lower.whole(tree, table, table.functions[i], pieces)
   }
-  return { pieces: pieces, whole: false, claims: table.claims, notes: copied.notes(tree, table) }
+  return { pieces: pieces, whole: false, claims: table.claims, notes: copied.notes(tree, table), strict: [] }
 }

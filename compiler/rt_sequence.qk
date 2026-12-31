@@ -190,8 +190,10 @@ const ORIGINAL = 24
 const WORK = 32
 const LEFT = 40
 const RIGHT = 48
-const START = 56
-const TABLE = 64
+const MIRROR = 56
+const START = 64
+const TOLD = 72
+const TABLE = 80
 
 function sorted(h: block, ptr: block): bool {
   const held = load32(ptr + layout.SHARED)
@@ -202,6 +204,12 @@ function sorted(h: block, ptr: block): bool {
     const list = load(frame + RECEIVER)
     if (list == ptr) {
       spare += 1
+      if (load(frame + MIRROR) == 0) {
+        const bytes = load(list + layout.LENGTH) * rt_share.step(list)
+        const mirror = rt_list.make(h, 0, (bytes + 7) / 8)
+        store(frame + MIRROR, mirror)
+        rt_bytes.copy(load(mirror + layout.DATA), load(list + layout.DATA), bytes)
+      }
     } else if (rt_share.kind(list) == layout.REFS_TAG) {
       const given = times(load(frame + ORIGINAL), ptr)
       spare += given + times(load(frame + WORK), ptr) + (load(frame + LEFT) == ptr ? 1 : 0) + (load(frame + RIGHT) == ptr ? 1 : 0)
@@ -229,16 +237,23 @@ function again(from: block, list: list): bool {
   return false
 }
 
-function observed(h: block, ptr: list, f: int, owned: int): list {
+function observed(h: block, ptr: list, f: int, owned: int, told: text, cell: int): list {
+  if (rt_share.kind(ptr) == layout.REFS_TAG) return byPlaces(h, ptr, f, owned, told, cell)
+  if (cell != 0) store(cell, ptr)
   const size = load(ptr + layout.LENGTH)
+  if (size < 2) {
+    if (owned == 0) { rt_share.gain(ptr) }
+    return owned == 1 ? rt_share.part(h, ptr, 0, size) : ptr
+  }
+  const before = load32(ptr + layout.SHARED)
   rt_share.gain(ptr)
-  if (size < 2) return ptr
-  const frame = stackBytes(104)
+  const frame = stackBytes(128)
   const table = frame + TABLE
   store(frame + RECEIVER, ptr)
   store(frame + START, load(ptr + layout.DATA))
-  store(table + layout.LENGTH, 20)
-  for (let k = 0; k < 5; k += 1) { store32(table + layout.TEXT + k * 4, 0x40 | (2 + k) << 24) }
+  store(frame + TOLD, told)
+  store(table + layout.LENGTH, 24)
+  for (let k = 0; k < 6; k += 1) { store32(table + layout.TEXT + k * 4, 0x40 | (2 + k) << 24) }
   rt_fault.watch(h, frame, table)
   const kind = rt_share.kind(ptr)
   const step = rt_share.step(ptr)
@@ -254,38 +269,243 @@ function observed(h: block, ptr: list, f: int, owned: int): list {
       rt_share.lose(h, ptr)
     }
     store(frame + START, load(out + layout.DATA))
-    const work = rt_share.part(h, original, 0, size)
-    store(frame + WORK, work)
-    let from = out
-    let into = work
-    for (let width = 1; width < size; width = width * 2) {
-      for (let low = 0; low < size; low += width * 2) {
-        const middle = low + width < size ? low + width : size
-        const high = low + width * 2 < size ? low + width * 2 : size
-        let left = low
-        let right = middle
-        for (let k = low; k < high; k += 1) {
-          if (right == high || left < middle && !compared(frame, from, f, kind, step, left, right)) {
-            transfer(frame, from, into, kind, step, left, k)
-            left += 1
-          } else {
-            transfer(frame, from, into, kind, step, right, k)
-            right += 1
+    if (load(h + layout.WITHIN) != 0 || load(h + rt_arena.TEAM) > 0 || rt_fault.handler(h) != 0 || load(h + layout.WORKER) != 0) {
+      const places = indexed(h, frame, f, kind, step, size)
+      if (owned == 1 && load(frame + MIRROR) != 0) { unchanged(frame, kind, step, size) }
+      rt_share.clear(h, frame + MIRROR)
+      permuted(h, out, places, step, size)
+    } else {
+      const work = rt_share.part(h, original, 0, size)
+      store(frame + WORK, work)
+      let from = out
+      let into = work
+      for (let width = 1; width < size; width = width * 2) {
+        for (let low = 0; low < size; low += width * 2) {
+          const middle = low + width < size ? low + width : size
+          const high = low + width * 2 < size ? low + width * 2 : size
+          let left = low
+          let right = middle
+          for (let k = low; k < high; k += 1) {
+            if (right == high || left < middle && !compared(frame, from, f, kind, step, left, right)) {
+              if (load(frame + MIRROR) != 0) { expected(frame, from, into, kind, step, left, k) }
+              transfer(frame, from, into, kind, step, left, k)
+              left += 1
+            } else {
+              if (load(frame + MIRROR) != 0) { expected(frame, from, into, kind, step, right, k) }
+              transfer(frame, from, into, kind, step, right, k)
+              right += 1
+            }
           }
         }
+        const prior = from
+        from = into
+        into = prior
       }
-      const prior = from
-      from = into
-      into = prior
-    }
-    if (from != out) {
-      for (let k = 0; k < size; k += 1) { transfer(frame, from, out, kind, step, k, k) }
+      if (from != out) {
+        for (let k = 0; k < size; k += 1) {
+          if (load(frame + MIRROR) != 0) { expected(frame, from, out, kind, step, k, k) }
+          transfer(frame, from, out, kind, step, k, k)
+        }
+      }
     }
     rt_share.clear(h, frame + WORK)
+  }
+  if (owned == 1 && load(frame + MIRROR) != 0) { unchanged(frame, kind, step, size) }
+  if (owned == 1 && before == 0 && load32(ptr + layout.SHARED) == 0) { rt_fault.raise(heap(), told) }
+  rt_share.clear(h, frame + MIRROR)
+  if (owned == 1) {
+    rt_fault.forget(h, frame)
+    if (load32(ptr + layout.SHARED) == before + 1) {
+      store32(ptr + layout.SHARED, before)
+    } else {
+      rt_share.lose(h, ptr)
+    }
+    return original
   }
   rt_share.clear(h, frame + ORIGINAL)
   rt_fault.forget(h, frame)
   return out
+}
+
+function byPlaces(h: block, ptr: list, f: int, owned: int, told: text, cell: int): list {
+  const size = load(ptr + layout.LENGTH)
+  if (size < 2) {
+    if (cell != 0) store(cell, ptr)
+    if (owned == 0) { rt_share.gain(ptr) }
+    return owned == 1 ? rt_share.part(h, ptr, 0, size) : ptr
+  }
+  const before = load32(ptr + layout.SHARED)
+  rt_share.gain(ptr)
+  const frame = stackBytes(128)
+  const table = frame + TABLE
+  store(frame + RECEIVER, ptr)
+  store(frame + START, load(ptr + layout.DATA))
+  store(frame + TOLD, told)
+  store(table + layout.LENGTH, 24)
+  for (let k = 0; k < 6; k += 1) { store32(table + layout.TEXT + k * 4, 0x40 | (2 + k) << 24) }
+  rt_fault.watch(h, frame, table)
+  const kind = rt_share.kind(ptr)
+  const step = rt_share.step(ptr)
+  const original = rt_share.part(h, ptr, 0, size)
+  store(frame + ORIGINAL, original)
+  let i = 1
+  while (i < size && !compared(frame, load(frame + RECEIVER), f, kind, step, i - 1, i)) { i += 1 }
+  if (i < size) {
+    if (owned == 0) {
+      store(frame + RECEIVER, rt_share.part(h, ptr, 0, size))
+      rt_share.lose(h, ptr)
+    }
+    const out: list = load(frame + RECEIVER)
+    store(frame + START, load(out + layout.DATA))
+    const places = indexed(h, frame, f, kind, step, size)
+    if (owned == 1 && load(frame + MIRROR) != 0) { unchanged(frame, kind, step, size) }
+    rt_share.clear(h, frame + MIRROR)
+    permuted(h, load(frame + RECEIVER), places, step, size)
+    rt_share.clear(h, frame + WORK)
+  }
+  if (owned == 1 && load(frame + MIRROR) != 0) { unchanged(frame, kind, step, size) }
+  const last: list = load(frame + RECEIVER)
+  if (cell != 0) store(cell, last)
+  if (owned == 1 && before == 0 && load32(last + layout.SHARED) == 0) { rt_fault.raise(heap(), told) }
+  rt_share.clear(h, frame + MIRROR)
+  if (owned == 1) {
+    rt_fault.forget(h, frame)
+    if (load32(last + layout.SHARED) == before + 1) {
+      store32(last + layout.SHARED, before)
+    } else {
+      rt_share.lose(h, last)
+    }
+    return original
+  }
+  rt_share.clear(h, frame + ORIGINAL)
+  rt_fault.forget(h, frame)
+  return last
+}
+
+function indexed(h: block, frame: block, f: int, kind: number, step: number, size: number): block {
+  const places = rt_list.make(h, 0, size * 2)
+  store(frame + WORK, places)
+  let from = load(places + layout.DATA)
+  let into = from + size * 8
+  for (let k = 0; k < size; k += 1) { store(from + k * 8, k) }
+  for (let width = 1; width < size; width = width * 2) {
+    for (let low = 0; low < size; low += width * 2) {
+      const middle = low + width < size ? low + width : size
+      const high = low + width * 2 < size ? low + width * 2 : size
+      let left = low
+      let right = middle
+      for (let k = low; k < high; k += 1) {
+        if (right == high || left < middle && !compared(frame, load(frame + RECEIVER), f, kind, step, load(from + left * 8), load(from + right * 8))) {
+          store(into + k * 8, load(from + left * 8))
+          left += 1
+        } else {
+          store(into + k * 8, load(from + right * 8))
+          right += 1
+        }
+      }
+    }
+    const prior = from
+    from = into
+    into = prior
+  }
+  return from
+}
+
+function permuted(h: block, list: list, places: block, step: number, size: number) {
+  const data = load(list + layout.DATA)
+  const before = rt_heap.spare(h, size * step)
+  rt_bytes.copy(before, data, size * step)
+  for (let k = 0; k < size; k += 1) { rt_bytes.copy(data + k * step, before + load(places + k * 8) * step, step) }
+  rt_heap.free(h, before)
+}
+
+function replaced(h: block, at: slot, old: int, now: int) {
+  for (let frame = load(h + rt_heap.FRAMES); frame != 0; frame = load(frame)) {
+    if (load(frame + 8) != frame + TABLE) continue
+    const list: list = load(frame + RECEIVER)
+    if (list == old) {
+      adopted(h, frame, old, now)
+      continue
+    }
+    if (load(frame + MIRROR) == 0) continue
+    const place = at - load(list + layout.DATA)
+    if (place < 0 || place >= load(list + layout.LENGTH) * 8 || rt_share.kind(list) != layout.REFS_TAG) continue
+    const kept = load(load(frame + MIRROR) + layout.DATA) + place
+    if (load(kept) == old) { store(kept, now) }
+  }
+}
+
+function adopted(h: block, frame: block, old: list, now: list) {
+  if (rt_share.kind(now) != layout.REFS_TAG) return
+  store(frame + RECEIVER, rt_share.gain(now))
+  store(frame + START, load(now + layout.DATA))
+  rt_share.lose(h, old)
+}
+
+function itemized(h: block, at: slot, now: int): int {
+  for (let frame = load(h + rt_heap.FRAMES); frame != 0; frame = load(frame)) {
+    if (load(frame + 8) != frame + TABLE || load(frame + MIRROR) == 0) continue
+    const list: list = load(frame + RECEIVER)
+    const place = at - load(list + layout.DATA)
+    if (place < 0 || place >= load(list + layout.LENGTH) * 8 || rt_share.kind(list) != layout.REFS_TAG) continue
+    const kept = load(load(frame + MIRROR) + layout.DATA) + place
+    if (load(kept) == load(at)) { store(kept, now) }
+  }
+  return 0
+}
+
+function differs(frame: block, list: list, kind: number, step: number, index: number): bool {
+  const at = load(list + layout.DATA) + index * step
+  const kept = load(load(frame + MIRROR) + layout.DATA) + index * step
+  return kind == layout.BYTES_TAG ? load8(at) != load8(kept) : load(at) != load(kept)
+}
+
+function unchanged(frame: block, kind: number, step: number, size: number) {
+  const list = load(frame + RECEIVER)
+  let same = load(list + layout.LENGTH) == size && load(list + layout.DATA) == load(frame + START)
+  for (let i = 0; same && i < size; i += 1) { same = !differs(frame, list, kind, step, i) }
+  if (!same) { changed(frame) }
+}
+
+function changed(frame: block) {
+  restored(load(frame + RECEIVER), load(frame + ORIGINAL))
+  const what: text = load(frame + TOLD)
+  rt_fault.raise(heap(), what)
+}
+
+function restored(list: list, original: list) {
+  const size = load(original + layout.LENGTH)
+  if (load(list + layout.CAPACITY) < size) { return }
+  const held = load(list + layout.LENGTH)
+  const to = load(list + layout.DATA)
+  const from = load(original + layout.DATA)
+  if (rt_share.kind(list) == layout.REFS_TAG) {
+    for (let i = 0; i < size; i += 1) {
+      const old = i < held ? load(to + i * 8) : 0
+      store(to + i * 8, rt_share.gain(load(from + i * 8)))
+      if (old != 0) { rt_share.lose(heap(), old) }
+    }
+    for (let i = size; i < held; i += 1) { rt_share.lose(heap(), load(to + i * 8)) }
+  } else {
+    rt_bytes.copy(to, from, size * rt_share.step(list))
+  }
+  store(list + layout.LENGTH, size)
+}
+
+function reached(list: list, key: number, told: text): int {
+  if (key < 0 || key >= load(list + layout.LENGTH)) { rt_fault.raise(heap(), told) }
+  return 0
+}
+
+function stayed(source: list, now: list, told: text): int {
+  if (source != now) { rt_fault.raise(heap(), told) }
+  return 0
+}
+
+function placed(dest: list, original: list, source: list): list {
+  if (dest != source) { restored(source, original) }
+  rt_share.gain(dest)
+  return dest
 }
 
 function address(frame: block, ptr: list, step: number, index: number): block {
@@ -307,7 +527,7 @@ function argument(frame: block, at: block, kind: number, slot: number): int {
 function compared(frame: block, from: list, f: int, kind: number, step: number, left: number, right: number): bool {
   const a = argument(frame, address(frame, from, step, left), kind, LEFT)
   const b = argument(frame, address(frame, from, step, right), kind, RIGHT)
-  const later = invoke(load(f + layout.FIELDS), f, a, b) > 0
+  const later = invoke(load(f + layout.FIELDS), f, b, a) < 0
   if (kind == layout.REFS_TAG) {
     rt_share.clear(heap(), frame + RIGHT)
     rt_share.clear(heap(), frame + LEFT)
@@ -327,6 +547,14 @@ function transfer(frame: block, from: list, into: list, kind: number, step: numb
   } else {
     store(b, load(a))
   }
+}
+
+function expected(frame: block, from: list, into: list, kind: number, step: number, source: number, target: number) {
+  if (into != load(frame + RECEIVER)) { return }
+  if (load(into + layout.LENGTH) != load(load(frame + ORIGINAL) + layout.LENGTH) || load(into + layout.DATA) != load(frame + START) || differs(frame, into, kind, step, target)) { changed(frame) }
+  const a = address(frame, from, step, source)
+  const kept = load(load(frame + MIRROR) + layout.DATA) + target * step
+  if (kind == layout.BYTES_TAG) { store8(kept, load8(a)) } else { store(kept, load(a)) }
 }
 
 const INDEX_KEYS = -2

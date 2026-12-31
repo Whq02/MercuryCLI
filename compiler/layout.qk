@@ -65,11 +65,12 @@ const SHELF = 576
 const FREED = 584
 const REUSED = 592
 const BINS = 600
+const SYSTEM_CALLS = BINS
 const ASKED = 1984
 const LOCKS = 1992
 const FLOOR = 2000
 const STACK_BYTES = 0x800000
-const JOB_FRAME = 40
+const JOB_FRAME = 32
 const STACK_LOW = 0x1590
 const VECTOR_LEVEL = STACK_LOW + 8
 const FAULTING = VECTOR_LEVEL + 8
@@ -109,6 +110,7 @@ const OPERATION = 127
 const MAILBOXES = 32
 const STRAYS = 40
 const FELL = 64
+const FIRMWARE = 80
 const WORD = 0x80
 const PAIR = 0x100
 const SCALAR = 0x200
@@ -203,6 +205,7 @@ function doors(): string[] {
     "112 clock.mark(): clock.Mark scalar quiet",
     "113 clock.awake(): clock.Awake scalar quiet",
     "47 clock.allocated(): int scalar quiet",
+    "93 clock.systemCalls(): int scalar quiet",
     "48 shell.run.kept(string, int): shell.TimedOutput raise rt_shellfail.starting then rt_heldprocess.kept pair env",
     "48 shell.run.partial(string, int): shell.Output raise rt_shellfail.running last then rt_heldprocess.kept pair env",
     "49 screen.ready(): bool scalar quiet",
@@ -237,7 +240,7 @@ function doors(): string[] {
     "76 files.digest(string): string raise rt_files.fault quiet",
     "77 files.chmod(string, int): void raise rt_files.fault pair",
     "78 files.setTimes(string, int, int): void raise rt_files.fault pair",
-    "79 files.copy(string, string): rt_fileops.Stat raise rt_files.fault then rt_fileops.facts",
+    "79 files.copy(string, string): rt_fileops.Stat raise rt_files.copyFault last then rt_fileops.facts",
     "83 files.cloneFolder(string, string): bool raise rt_files.fault scalar",
     "80 files.sync(string): void raise rt_files.fault",
     "81 memory.used(): int scalar quiet",
@@ -401,9 +404,12 @@ function direct(): string[] {
     "0 system.setReals(int, int, float[], int, int): void call rt_native.setReals",
     "0 system.setRows(int, int, record[], int, int): void call rt_native.setRows",
     "0 system.setWords(int, int, int[], int, int): void call rt_native.setWords",
+    "0 system.fill(int, int, int[], int, int): void",
     "0 system.takeReals(int, int, int): float[] call rt_native.takeReals",
     "0 system.takeWords(int, int, int): int[] call rt_native.takeWords",
-    "0 system.text(int): string call rt_native.text"
+    "0 system.text(int): string call rt_native.text",
+    "0 efi.image(): int call rt_native.zero",
+    "0 efi.table(): int call rt_native.zero"
   ]
 }
 

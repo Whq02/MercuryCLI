@@ -155,7 +155,7 @@ door function open(options: window.Options): window.Win uses shell fails system.
   const name = windowNative.wide("QuicksilverWindow")
   const instance = system.call(windowNative.symbol("kernel32.dll", "GetModuleHandleW"), "p>p", [0])
   register(name, instance)
-  const flags = 0x08000080 | (options.input == true ? 0 : 32) | (options.above == false ? 0 : 8)
+  const flags = 0x80 | (options.keys == true ? 0 : 0x08000000) | (options.input == true || options.keys == true ? 0 : 32) | (options.above == false ? 0 : 8)
   const handle = system.call(user("CreateWindowExW"), "pppppppppppp>p", [flags, name, 0, 0x80000000, Math.round(display.x), Math.round(display.y), 1, 1, 0, 0, instance, 0])
   system.release(name)
   if (handle == 0) { fail system.Missing { name: "window" } }
@@ -208,10 +208,12 @@ door function displayGeneration(): int {
   return generation
 }
 
+door function silent(handle: int): bool uses shell { return (system.call(user("GetWindowLongPtrW"), "pp>p", [handle, -20]) & 0x08000000) != 0 catch { return true } }
+
 door function procedure(handle: int, message: int, w: int, l: int): int uses shell {
   const kind = message & 0xffffffff
   if (kind == 126 || kind == 736 || kind == 26 && w == 47 || kind == 536 && (w == 4 || w == 7 || w == 18)) { changed() }
-  if (kind == 33) { return 3 }
+  if (kind == 33 && silent(handle)) { return 3 }
   const proc = user("DefWindowProcW") catch { return 0 }
   return system.call(proc, "pppp>p", [handle, message, w, l])
 }
@@ -224,6 +226,8 @@ door function register(name: int, instance: int) uses shell fails system.Missing
   system.call(user("RegisterClassW"), "p>h", [info])
   system.release(info)
 }
+
+door function front(pane: window.Win): bool uses shell fails system.Missing { return system.call(user("GetFocus"), ">p", []) == pane.handle }
 
 door function next(pane: window.Win): window.Event | null uses shell fails system.Missing {
   const msg = system.memory(48)

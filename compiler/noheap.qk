@@ -1,0 +1,714 @@
+const CALLED = 0
+const GROWN = 1
+const VALUE = 2
+const STORED = 4
+const WATCHED = ["rt_share.ownWatched", "rt_share.uniqueWatched"]
+const TAKERS = ["rt_heap.spare", "rt_heap.alloc", "rt_heap.refill", "rt_heap.grow", "rt_heap.paged", "rt_heap.takeSpan", "rt_heap.inRoom", "rt_heap.fit", "rt_heap.fresh", "rt_heap.dedicated", "rt_heap.box", "rt_heap.regrow", "rt_heap.resize", "rt_heap.remap", "rt_heap.started", "rt_arena.begin"]
+const GIVERS = ["rt_heap.free", "rt_heap.file", "rt_share.lose", "rt_share.clear", "rt_heap.unload", "rt_heap.tick", "rt_heap.pulse"]
+const RAISERS = ["rt_fault.raise", "rt_fault.thrown", "rt_fault.overflow", "rt_fault.exhausted", "rt_fault.stopped", "rt_fault.throwing"]
+const MADE = ["rt_fail.fraction", "rt_fail.unread", "rt_fail.shape", "rt_fail.unset"]
+const CAUGHT = "rt_fault.catches"
+const RECORDS = ["rt_job.named", "rt_journal.begin"]
+const RECORDING = "rt_job.active"
+const JOBS = "rt_job.hold"
+const MEMORY = "@memory"
+const SETTLE = "rt_map.settle"
+const TEAMS = ["rt_arena.calls", "rt_arena.rove"]
+const PLAIN = ["rt_heap.spare", "rt_heap.alloc", "rt_heap.grow", "rt_heap.refill", "rt_heap.fresh", "rt_heap.dedicated"]
+const APART = ["rt_rows.hold", "rt_own.snapshot", "rt_own.keep"]
+const COPIED = "cannot prove that no block is taken here: a value this line keeps or passes on may be copied first; if the line also changes what holds it, make that change on a line of its own before"
+const RECORDED = "cannot prove that no block is taken here: a call of this door function may be kept in a record, and then it takes memory"
+const CERTAIN = "takes a block here: "
+const DOUBT = "cannot prove that no block is taken here: "
+const NONE = 0
+const FAULTY = 1
+const UNKNOWN = 2
+const TAKES = 3
+
+type Call = { name: string, path: string, row: int, how: int, sure: bool }
+
+type Ending = { here: string, line: string, path: string, name: string }
+
+type Tally = { places: Map<string, bool>, watched: Map<string, bool>, stored: Map<string, bool> }
+
+type Walk = { index: Map<string, int>, own: bool[], caught: bool, records: bool, jobs: bool, bodies: inline.Table, fast: bool, arm: bool, firmware: bool, sites: Map<int, Call[]>, state: Map<string, int>, through: Map<string, string>, lent: Map<string, string[]>, heard: string[], hidden: bool, lone: bool, sure: Map<string, bool>, apart: Map<string, bool>, folds: Map<string, bool>, watches: Map<string, bool> }
+
+function prepared(program: schema.Program, target: schema.Target): Walk {
+  const fast = assemblyBatch.optimized(program, target)
+  let bodies = fast && !target.unmerged ? inline.complete(program) : inline.empty()
+  let w: Walk = { index: new Map(), own: [], caught: caught(program), records: records(program), jobs: program.scheduled, bodies: bodies, fast: fast, arm: target.chip == "arm64", firmware: target.system == "efi", sites: new Map(), state: new Map(), through: new Map(), lent: new Map(), heard: heard(program), hidden: hidden(program), lone: true, sure: new Map(), apart: new Map(), folds: new Map(), watches: new Map() }
+  for (let i = 0; i < program.functions.length; i += 1) {
+    const each = program.functions[i]
+    w.index.set(each.name, i)
+    const mine = !each.library && !each.name.startsWith("rt_") && !each.name.startsWith("!") && !each.name.startsWith("@")
+    w.own.push(mine)
+    if (mine) {
+      if (w.bodies.small.has(each.name) || w.bodies.late.has(each.name)) { w.folds.set(each.name, true) }
+      w.bodies.small.delete(each.name)
+      w.bodies.late.delete(each.name)
+    }
+  }
+  w.bodies.small.delete(RECORDING)
+  w.bodies.late.delete(RECORDING)
+  w.bodies.small.delete(SETTLE)
+  w.bodies.late.delete(SETTLE)
+  for (const team of TEAMS) {
+    if (w.index.has(team)) { w.lone = false }
+  }
+  settle(w, program)
+  surely(w, program)
+  return w
+}
+
+function surely(mut w: Walk, program: schema.Program) {
+  for (const name of PLAIN) { w.sure.set(name, true) }
+  let names: string[] = []
+  let graphs: graph.Graph[] = []
+  for (let i = 0; i < program.functions.length; i += 1) {
+    const p = program.functions[i]
+    const known = w.state.get(p.name)
+    if (w.own[i] || known == null || known != TAKES || w.sure.has(p.name) || p.cold || optimize.handmade(p.name) || !graphBuild.able(p)) { continue }
+    let g = graphBuild.made(p)
+    if (g.error != "") { continue }
+    graph.shape(g)
+    names.push(p.name)
+    graphs.push(g)
+  }
+  let changed = true
+  while (changed) {
+    changed = false
+    for (let i = 0; i < names.length; i += 1) {
+      if (w.sure.has(names[i]) || !taken(w, graphs[i])) { continue }
+      w.sure.set(names[i], true)
+      changed = true
+    }
+  }
+}
+
+function taken(w: Walk, g: graph.Graph): bool {
+  if (g.order.length == 0) { return false }
+  let found: int[] = [g.order[0]]
+  let seen: Map<int, bool> = new Map()
+  seen.set(g.order[0], true)
+  for (let k = 0; k < found.length; k += 1) {
+    const b = found[k]
+    if (takes(w, g, b)) { continue }
+    const last = g.last[b]
+    if (last >= 0 && g.op[last] == graph.RETURN) { return false }
+    for (const to of [g.s0[b], g.s1[b]]) {
+      if (to >= 0 && !seen.has(to)) {
+        seen.set(to, true)
+        found.push(to)
+      }
+    }
+  }
+  return true
+}
+
+function takes(w: Walk, g: graph.Graph, b: int): bool {
+  for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+    const op = g.op[id]
+    if ((op == graph.CALL || op == graph.COLD) && (w.sure.has(g.names[g.n[id]]) || RAISERS.indexOf(g.names[g.n[id]]) >= 0)) { return true }
+  }
+  return false
+}
+
+function line(g: graph.Graph, id: int): string {
+  const at = g.at[id]
+  return g.rows[at] == 0 ? "" : `${g.paths[at]}:${g.rows[at]}`
+}
+
+function certain(w: Walk, g: graph.Graph, folded: bool, b: int, from: int, here: string): bool {
+  let found: int[] = [b]
+  let seen: Map<int, bool> = new Map()
+  for (let k = 0; k < found.length; k += 1) {
+    const at = found[k]
+    let passes = false
+    let left = false
+    for (let id = k == 0 ? from : g.first[at]; id >= 0 && !passes && !left; id = g.next[id]) {
+      const op = g.op[id]
+      const row = line(g, id)
+      passes = (op == graph.CALL || op == graph.COLD) && row == here && w.sure.has(g.names[g.n[id]]) && (!fades(g.names[g.n[id]]) || !folded && !lent(g, id))
+      left = !passes && (op == graph.RETURN || row != "" && row != here)
+    }
+    if (passes) { continue }
+    if (left) { return false }
+    for (const to of [g.s0[at], g.s1[at]]) {
+      if (to >= 0 && !seen.has(to)) {
+        seen.set(to, true)
+        found.push(to)
+      }
+    }
+  }
+  return true
+}
+
+function fades(name: string): bool {
+  return name.startsWith("rt_list.") || name.startsWith("rt_rows.") || name.startsWith("rt_flags.") || name.startsWith("rt_record.") || name.startsWith("rt_heap.")
+}
+
+function lent(g: graph.Graph, made: int): bool {
+  let held: int[] = [made]
+  for (let k = 0; k < held.length; k += 1) {
+    const value = held[k]
+    const slot = g.op[value] == graph.SLOT ? g.n[value] : -1
+    for (const b of g.order) {
+      for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+        const op = g.op[id]
+        if (slot >= 0 && op == graph.SLOT && g.n[id] == slot) { keep(held, id) }
+        if (id == value || !uses(g, id, value)) { continue }
+        if (op == graph.INVOKE) { return true }
+        if (op == graph.CALL || op == graph.COLD) {
+          const name = g.names[g.n[id]]
+          if (!name.startsWith("rt_") && !name.startsWith("@")) { return true }
+          keep(held, id)
+          for (let i = g.x[id]; i < g.x[id] + g.k[id]; i += 1) {
+            const other = apart.current(g, g.pool[i])
+            if (g.op[other] == graph.CALL || g.op[other] == graph.COLD || g.op[other] == graph.SLOT) { keep(held, other) }
+          }
+        } else if (op == graph.PHI || op == graph.ADD || op == graph.LOAD) {
+          keep(held, id)
+        } else if (op == graph.STORE && g.c[id] >= 0 && apart.current(g, g.c[id]) == value) {
+          const into = holding(g, g.a[id])
+          if (into >= 0) { keep(held, into) }
+        }
+      }
+    }
+  }
+  return false
+}
+
+function keep(mut held: int[], id: int) {
+  if (held.indexOf(id) < 0) { held.push(id) }
+}
+
+function uses(g: graph.Graph, id: int, value: int): bool {
+  if (g.a[id] >= 0 && apart.current(g, g.a[id]) == value || g.b[id] >= 0 && apart.current(g, g.b[id]) == value || g.c[id] >= 0 && apart.current(g, g.c[id]) == value) { return true }
+  for (let i = g.x[id]; i < g.x[id] + g.k[id]; i += 1) {
+    if (apart.current(g, g.pool[i]) == value) { return true }
+  }
+  return false
+}
+
+function holding(g: graph.Graph, address: int): int {
+  let at = apart.current(g, address)
+  while (g.op[at] == graph.ADD || g.op[at] == graph.LOAD) { at = apart.current(g, g.a[at]) }
+  return g.op[at] == graph.CALL || g.op[at] == graph.COLD || g.op[at] == graph.SLOT ? at : -1
+}
+
+function sured(w: Walk, g: graph.Graph, folded: bool, mut found: Call[]) {
+  let lines: Map<string, bool> = new Map()
+  for (const b of g.order) {
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      const here = line(g, id)
+      if (here == "" || lines.has(here)) { continue }
+      lines.set(here, certain(w, g, folded, b, id, here))
+    }
+  }
+  for (let i = 0; i < found.length; i += 1) {
+    const here = `${found[i].path}:${found[i].row}`
+    const sure = lines.get(here)
+    found[i].sure = sure != null && sure && w.sure.has(found[i].name)
+  }
+}
+
+function check(program: schema.Program, target: schema.Target, names: string[], mut proved: string[]): string[] {
+  let w = prepared(program, target)
+  let found: string[] = []
+  for (const name of names) {
+    const roots = named(program, name)
+    let kinds: string[] = []
+    for (const root of roots) {
+      const kind = base(root)
+      if (kinds.indexOf(kind) < 0) { kinds.push(kind) }
+    }
+    if (kinds.length == 0) {
+      found.push(`--no-heap ${name}: main reaches no function ${name}`)
+    } else if (kinds.length > 1) {
+      found.push(`--no-heap ${name}: more than one function is ${name}: ${kinds.join(", ")}; name it with its file`)
+    } else {
+      let lines: string[] = []
+      let tally: Tally = { places: new Map(), watched: new Map(), stored: new Map() }
+      for (const root of roots) {
+        for (const line of walk(w, program, root, tally)) {
+          if (lines.indexOf(line) < 0) { lines.push(line) }
+        }
+      }
+      const ends = tally.places.size == 0 ? "" : ` ${ending(tally.places.size)}`
+      const count = tally.watched.size
+      const read = read(tally, lines)
+      const watched = `${count} ${count == 1 ? "write that copies only when its value has a second holder" : "writes that copy only when their value has a second holder"}`
+      if (lines.length == 0) {
+        const claim = `${name} takes no heap block in a call that returns`
+        proved.push(count == 0 ? `${claim}.${ends}` : `${claim}, in THIS build. Proved by reading: ${read} ${read == 1 ? "place" : "places"}. Watched: ${watched}; in this build such a write stops the program with a Fault that names its line. A build without --no-heap copies there.${ends}`)
+        continue
+      }
+      for (const line of lines) {
+        if (found.indexOf(line) < 0) { found.push(line) }
+      }
+      if (count > 0) { found.push(`${name}: proved by reading: ${read} ${read == 1 ? "place" : "places"}; watched: ${watched}`) }
+      if (ends != "") { found.push(ends.slice(1, ends.length)) }
+    }
+  }
+  return found
+}
+
+function read(tally: Tally, lines: string[]): int {
+  let count = 0
+  for (const here of tally.stored.keys()) {
+    if (tally.watched.has(here)) { continue }
+    let refused = false
+    for (const line of lines) { refused = refused || line.startsWith(`${here}: `) }
+    if (!refused) { count += 1 }
+  }
+  return count
+}
+
+function watching(mut w: Walk, program: schema.Program, name: string): bool {
+  const known = w.watches.get(name)
+  if (known != null) { return known }
+  let queue: string[] = [name]
+  let seen: Map<string, bool> = new Map()
+  seen.set(name, true)
+  let found = false
+  for (let k = 0; k < queue.length && !found; k += 1) {
+    const at = w.index.get(queue[k])
+    if (at == null || w.own[at]) { continue }
+    for (const call of sites(w, program, at)) {
+      found = found || WATCHED.indexOf(call.name) >= 0
+      if (call.name != "" && !seen.has(call.name)) {
+        seen.set(call.name, true)
+        queue.push(call.name)
+      }
+    }
+  }
+  w.watches.set(name, found)
+  return found
+}
+
+function ending(places: int): string {
+  return `A call that ends by a Fault may take one for the Fault's words: ${places} ${places == 1 ? "place" : "places"}.`
+}
+
+function caught(program: schema.Program): bool {
+  if (program.scheduled) { return true }
+  for (const p of program.functions) {
+    if (!p.name.startsWith("rt_") && catches(p)) { return true }
+  }
+  return false
+}
+
+function hidden(program: schema.Program): bool {
+  for (const p of program.functions) {
+    if (p.library && !p.name.startsWith("rt_") && catches(p)) { return true }
+  }
+  return false
+}
+
+function catches(p: schema.Piece): bool {
+  for (const word of p.ops) {
+    if ((word & 127) == opcode.CALL && ilist.text(p, word) == CAUGHT) { return true }
+  }
+  return false
+}
+
+function records(program: schema.Program): bool {
+  for (const p of program.functions) {
+    if (RECORDS.indexOf(p.name) >= 0) { return true }
+  }
+  return false
+}
+
+function heard(program: schema.Program): string[] {
+  let found: string[] = []
+  for (const p of program.functions) {
+    for (const word of p.ops) {
+      if ((word & 127) != opcode.FUNC) { continue }
+      const name = ilist.text(p, word)
+      if (!name.startsWith(callbackAbi.PREFIX)) { continue }
+      const target = name.slice(callbackAbi.PREFIX.length, name.length)
+      if (!target.startsWith("rt_") && !target.startsWith("@") && found.indexOf(target) < 0) { found.push(target) }
+    }
+  }
+  return found
+}
+
+function named(program: schema.Program, name: string): string[] {
+  let found: string[] = []
+  let exact: string[] = []
+  for (const p of program.functions) {
+    if (p.name.startsWith("rt_") || p.name.startsWith("!") || p.name.startsWith("@")) { continue }
+    const whole = base(p.name)
+    const dot = whole.indexOf(".")
+    if (whole == name) { exact.push(p.name) } else if (dot >= 0 && whole.slice(dot + 1, whole.length) == name) { found.push(p.name) }
+  }
+  const got = exact.length > 0 ? exact : found
+  let kept: string[] = []
+  for (const each of got) {
+    if (!wrapping(got, each)) { kept.push(each) }
+  }
+  return kept
+}
+
+function wrapping(got: string[], name: string): bool {
+  const at = name.indexOf("$body")
+  return at >= 0 && got.indexOf(name.slice(0, at) + name.slice(at + 5, name.length)) >= 0
+}
+
+function base(name: string): string {
+  const variant = name.indexOf("$")
+  return plain(variant < 0 ? name : name.slice(0, variant))
+}
+
+function plain(name: string): string {
+  const waits = name.endsWith("#") ? name.slice(0, name.length - 1) : name
+  const typed = waits.endsWith(">") ? waits.slice(0, waits.indexOf("<")) : waits
+  return typed.endsWith("]") ? typed.slice(0, typed.indexOf("[")) : typed
+}
+
+function raises(name: string): bool {
+  return name.startsWith("rt_fail.") || RAISERS.indexOf(name) >= 0
+}
+
+function fault(w: Walk, name: string): bool {
+  return raises(name) && (w.caught || MADE.indexOf(name) >= 0)
+}
+
+function quiet(name: string): bool {
+  return raises(name)
+}
+
+function sites(mut w: Walk, program: schema.Program, at: int): Call[] {
+  const known = w.sites.get(at)
+  if (known != null) { return known }
+  const p = program.functions[at]
+  let found: Call[] = []
+  if (w.fast && !p.cold && !optimize.handmade(p.name) && graphBuild.able(p)) {
+    let g = graphBuild.made(p)
+    if (g.error == "") {
+      optimize.passes(g, w.bodies, false, w.arm, w.firmware)
+      graphed(g, w.records, found)
+      sured(w, g, w.folds.has(p.name), found)
+    } else {
+      listed(p, found)
+    }
+  } else {
+    listed(p, found)
+    if (w.own[at] && graphBuild.able(p)) {
+      let g = graphBuild.made(p)
+      if (g.error == "") {
+        graph.shape(g)
+        sured(w, g, w.folds.has(p.name), found)
+      }
+    }
+  }
+  if (w.own[at]) { apart(w, p) }
+  w.sites.set(at, found)
+  return found
+}
+
+function apart(mut w: Walk, p: schema.Piece) {
+  let path = ""
+  let row = 0
+  for (const word of p.ops) {
+    const op = word & 127
+    if (op == opcode.LINE) {
+      path = ilist.text(p, word)
+      row = ilist.value(p, word)
+    } else if (op == opcode.CALL && APART.indexOf(ilist.text(p, word)) >= 0) {
+      w.apart.set(`${path}:${row}`, true)
+    }
+  }
+}
+
+function reached(g: graph.Graph, records: bool): int[] {
+  if (g.order.length == 0) { return [] }
+  let found: int[] = [g.order[0]]
+  let seen: bool[] = []
+  for (let b = 0; b < g.first.length; b += 1) { seen.push(false) }
+  seen[g.order[0]] = true
+  for (let k = 0; k < found.length; k += 1) {
+    const b = found[k]
+    const last = g.last[b]
+    const dead = !records && last >= 0 && g.op[last] == graph.BRANCH && (g.f[last] & 255) == graph.NE && asks(g, g.a[last])
+    for (const to of [dead ? -1 : g.s0[b], g.s1[b]]) {
+      if (to >= 0 && !seen[to]) {
+        seen[to] = true
+        found.push(to)
+      }
+    }
+  }
+  return found
+}
+
+function asks(g: graph.Graph, id: int): bool {
+  return id >= 0 && g.op[id] == graph.CALL && g.names[g.n[id]] == RECORDING
+}
+
+function graphed(g: graph.Graph, records: bool, mut found: Call[]) {
+  for (const b of reached(g, records)) {
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      const op = g.op[id]
+      const at = g.at[id]
+      if (op == graph.CALL || op == graph.COLD) {
+        found.push({ name: g.names[g.n[id]], path: g.paths[at], row: g.rows[at], how: CALLED, sure: false })
+      } else if (op == graph.PUSH) {
+        found.push({ name: g.n[id] == 1 ? intelCall.FLAG : intelCall.ADD, path: g.paths[at], row: g.rows[at], how: GROWN, sure: false })
+      } else if (op == graph.INVOKE) {
+        found.push({ name: "", path: g.paths[at], row: g.rows[at], how: VALUE, sure: false })
+      } else if (op == graph.FUNC) {
+        found.push({ name: g.names[g.n[id]], path: g.paths[at], row: g.rows[at], how: CALLED, sure: false })
+      } else if (op == graph.STORE) {
+        found.push({ name: "", path: g.paths[at], row: g.rows[at], how: STORED, sure: false })
+      }
+    }
+  }
+}
+
+function listed(p: schema.Piece, mut found: Call[]) {
+  let path = ""
+  let row = 0
+  for (const word of p.ops) {
+    const op = word & 127
+    if (op == opcode.LINE) {
+      path = ilist.text(p, word)
+      row = ilist.value(p, word)
+    } else if (op == opcode.CALL || op == opcode.FUNC || op == opcode.NAMED) {
+      found.push({ name: ilist.text(p, word), path: path, row: row, how: CALLED, sure: false })
+    } else if (op == opcode.INTR && ilist.text(p, word).startsWith(closures.INVOKE)) {
+      found.push({ name: "", path: path, row: row, how: VALUE, sure: false })
+    } else if (op == opcode.BINARY && (ilist.text(p, word) == "/" || ilist.text(p, word) == "%")) {
+      found.push({ name: "rt_fail.stop", path: path, row: row, how: CALLED, sure: false })
+    } else if (op == opcode.PUT) {
+      found.push({ name: "", path: path, row: row, how: STORED, sure: false })
+    }
+  }
+  for (const job of p.jobCalls) { found.push({ name: job, path: path, row: row, how: CALLED, sure: false }) }
+}
+
+function settle(mut w: Walk, program: schema.Program) {
+  let order: int[] = []
+  for (let i = 0; i < program.functions.length; i += 1) {
+    const name = program.functions[i].name
+    if (w.own[i] || name.startsWith(nativeAbi.PREFIX) || !w.jobs && name == JOBS || w.lone && name == SETTLE) { continue }
+    if (TAKERS.indexOf(name) >= 0) {
+      w.state.set(name, TAKES)
+    } else if (fault(w, name)) {
+      w.state.set(name, FAULTY)
+    } else if (GIVERS.indexOf(name) < 0 && !quiet(name)) {
+      order.push(i)
+    }
+  }
+  let changed = true
+  while (changed) {
+    changed = false
+    for (const i of order) {
+      const name = program.functions[i].name
+      const before = w.state.get(name)
+      if (before != null && before == TAKES) { continue }
+      let worst = before == null ? NONE : before
+      let via = ""
+      for (const call of sites(w, program, i)) {
+        const got = call.how == VALUE ? UNKNOWN : weight(w, call.name)
+        if (got > worst) {
+          worst = got
+          via = call.name
+          if (got == TAKES) { break }
+        }
+      }
+      if (before == null || worst != before) {
+        if (worst != NONE) {
+          w.state.set(name, worst)
+          w.through.set(name, via)
+          changed = true
+        }
+      }
+    }
+  }
+}
+
+function weight(w: Walk, name: string): int {
+  if (GIVERS.indexOf(name) >= 0 || name.startsWith(nativeAbi.PREFIX) || !w.jobs && name == JOBS || w.lone && name == SETTLE) { return NONE }
+  if (TAKERS.indexOf(name) >= 0) { return TAKES }
+  if (fault(w, name)) { return FAULTY }
+  if (quiet(name)) { return NONE }
+  const known = w.state.get(name)
+  return known == null ? NONE : known
+}
+
+function walk(mut w: Walk, program: schema.Program, root: string, mut tally: Tally): string[] {
+  let found: string[] = []
+  let endings: Ending[] = []
+  let caught = w.hidden
+  let seen: Map<string, string> = new Map()
+  let reported: Map<string, bool> = new Map()
+  let queue: string[] = [root]
+  let outside = ""
+  let told = false
+  seen.set(root, "")
+  for (let k = 0; k < queue.length || outside != "" && !told; k += 1) {
+    if (k >= queue.length) {
+      told = true
+      for (const back of w.heard) {
+        if (!seen.has(back) && w.index.has(back)) {
+          seen.set(back, `${outside}a native call, which may run `)
+          queue.push(back)
+        }
+      }
+      if (k >= queue.length) { break }
+    }
+    const name = queue[k]
+    const at = w.index.get(name)
+    if (at == null) { continue }
+    caught = caught || catches(program.functions[at])
+    const chain = seen.get(name)
+    const path = chain == null ? "" : chain
+    for (const call of sites(w, program, at)) {
+      const here = call.row == 0 ? short(name) : `${call.path}:${call.row}`
+      if (call.how == STORED) {
+        if (call.row != 0) { tally.stored.set(here, true) }
+        continue
+      }
+      if (WATCHED.indexOf(call.name) >= 0) {
+        tally.watched.set(here, true)
+        if (w.caught) { endings.push({ here: here, line: `${here}: ${DOUBT}a fault here may be caught, and then its message is made`, path: path, name: name }) }
+        continue
+      }
+      if (call.name.startsWith(nativeAbi.PREFIX)) {
+        if (outside == "") { outside = `${path}${short(name)} (${here}) -> ` }
+        continue
+      }
+      const to = call.how == VALUE ? null : w.index.get(call.name)
+      if (call.how == VALUE) {
+        report(found, reported, `${here}: ${DOUBT}a function value is called`, "", path, name)
+      } else if (to == null) {
+        report(found, reported, `${here}: ${DOUBT}${call.name} is not a function the compiler built`, "", path, name)
+      } else if (w.own[to]) {
+        if (!seen.has(call.name)) {
+          const body = unwatched(call.name) == `${unwatched(name)}$body`
+          seen.set(call.name, body ? path : call.row == 0 ? `${path}${short(name)} -> ` : `${path}${short(name)} (${here}) -> `)
+          queue.push(call.name)
+        }
+      } else {
+        for (const back of called(w, program, call.name)) {
+          if (!seen.has(back)) {
+            seen.set(back, `${path}${short(name)} (${here}) -> `)
+            queue.push(back)
+          }
+        }
+        const got = weight(w, call.name)
+        if (!wrapped(w, name, call) && watching(w, program, call.name)) { tally.watched.set(here, true) }
+        if (got != NONE && wrapped(w, name, call)) {
+          report(found, reported, `${here}: ${RECORDED}`, "", path, name)
+        } else if (got == TAKES) {
+          const once = call.name == MEMORY || call.name.startsWith(constants.READ)
+          const words = why(w, call.name, call.sure, !call.sure && w.apart.has(here))
+          report(found, reported, `${here}: ${words}`, once ? call.name : "", path, name)
+        } else if (got == UNKNOWN) {
+          report(found, reported, `${here}: ${DOUBT}${call.name} calls what the compiler does not follow`, "", path, name)
+        } else if (got == FAULTY) {
+          endings.push({ here: here, line: `${here}: ${why(w, call.name, false, false)}`, path: path, name: name })
+        }
+      }
+    }
+  }
+  for (const end of endings) {
+    if (caught) { report(found, reported, end.line, "", end.path, end.name) } else { tally.places.set(end.here, true) }
+  }
+  return found
+}
+
+function wrapped(w: Walk, name: string, call: Call): bool {
+  const body = `${unwatched(name)}$body`
+  return call.row == 0 && w.index.has(body) && unwatched(call.name) != body
+}
+
+function unwatched(name: string): string {
+  const at = name.indexOf("$watched")
+  return at < 0 ? name : name.slice(0, at) + name.slice(at + 8, name.length)
+}
+
+function called(mut w: Walk, program: schema.Program, name: string): string[] {
+  const known = w.lent.get(name)
+  if (known != null) { return known }
+  let found: string[] = []
+  let queue: string[] = [name]
+  let seen: Map<string, bool> = new Map()
+  seen.set(name, true)
+  for (let k = 0; k < queue.length; k += 1) {
+    const at = w.index.get(queue[k])
+    if (at == null) { continue }
+    const outside = program.functions[at].library && !queue[k].startsWith("rt_") && !queue[k].startsWith("@")
+    for (const call of sites(w, program, at)) {
+      if (outside && call.name.startsWith(nativeAbi.PREFIX)) {
+        for (const back of w.heard) {
+          if (!seen.has(back) && w.index.has(back)) {
+            seen.set(back, true)
+            found.push(back)
+          }
+        }
+      }
+      if (call.how == VALUE || seen.has(call.name) || GIVERS.indexOf(call.name) >= 0) { continue }
+      seen.set(call.name, true)
+      const to = w.index.get(call.name)
+      if (to == null) { continue }
+      if (w.own[to]) { found.push(call.name) } else { queue.push(call.name) }
+    }
+  }
+  w.lent.set(name, found)
+  return found
+}
+
+function report(mut found: string[], mut reported: Map<string, bool>, line: string, once: string, path: string, name: string) {
+  const key = once == "" ? line : once
+  if (reported.has(key)) { return }
+  reported.set(key, true)
+  found.push(`${line}; through ${path}${short(name)}`)
+}
+
+function short(name: string): string {
+  if (name.startsWith("=>")) { return "an arrow" }
+  const bare = base(name)
+  const dot = bare.indexOf(".")
+  return dot < 0 ? bare : bare.slice(dot + 1, bare.length)
+}
+
+function trail(w: Walk, name: string): string[] {
+  let found: string[] = [name]
+  let at = w.through.get(name)
+  while (at != null && at != "" && found.indexOf(at) < 0) {
+    found.push(at)
+    at = w.through.get(at)
+  }
+  return found
+}
+
+function why(w: Walk, name: string, certain: bool, kept: bool): string {
+  const head = certain ? CERTAIN : DOUBT
+  const made = certain ? "is made" : "may be made"
+  const way = trail(w, name)
+  const last = way[way.length - 1]
+  for (const step of way) {
+    if (step.startsWith(constants.READ)) { return `${DOUBT}the first read of a table builds it; read it outside and pass it in` }
+  }
+  if (name == SETTLE) { return `${DOUBT}another core may hold this map` }
+  if (name.startsWith(allcores.PREFIX)) { return `${DOUBT}the turns of this loop are shared among the cores, and that takes memory` }
+  if (way.indexOf(MEMORY) >= 0) { return `${DOUBT}the first read of door memory builds it` }
+  if (raises(last) && MADE.indexOf(last) < 0) { return `${DOUBT}a fault here may be caught, and then its message is made` }
+  if (raises(last)) { return `${DOUBT}a fault here writes its message on the heap` }
+  if (way.indexOf("rt_share.own") >= 0 || way.indexOf("rt_share.unique") >= 0 || name == "rt_share.narrowed") { return `${DOUBT}a value with a second name is copied before it is written; keep one name for it` }
+  if (way.indexOf("rt_heap.regrow") >= 0 || way.indexOf("rt_list.ahead") >= 0 || way.indexOf("rt_flags.ahead") >= 0) { return `${DOUBT}a list may grow; make it with its full length before, and write its items` }
+  if (name == "rt_fault.landed" || name == "rt_job.faultRecord") { return `${head}a catch ${certain ? "takes" : "may take"} the fault's record` }
+  if (name.startsWith("rt_map.") || name.startsWith("rt_lookup.")) { return `${DOUBT}a map may grow; give it its keys before, or use a list` }
+  if (name.startsWith("rt_door.") || name.startsWith("rt_journal.") || name == "rt_job.door") { return `${DOUBT}a door call here, such as screen.print, may take one` }
+  if (name.startsWith("rt_job.enter") || name == "rt_job.frame") { return `${head}a function that can wait ${certain ? "keeps" : "may keep"} its place on the heap in a job` }
+  if (name == "rt_job.leave") { return `${DOUBT}a function that can wait hands its result to its job, which may take one` }
+  if (name.startsWith("rt_job.") || name.startsWith("rt_arena.") || name.startsWith("rt_allcores.") || name.startsWith(arenas.ENTRY)) { return `${head}a job or an arena${certain ? "" : " may take one"}` }
+  if (kept && (name.startsWith("rt_list.") || name.startsWith("rt_rows.") || name.startsWith("rt_record.") || name.startsWith("rt_own.") || name.startsWith("rt_heap."))) { return COPIED }
+  if (name.startsWith("rt_text.") || name.startsWith("rt_num.") || name.startsWith("rt_real.") || name.startsWith("rt_jsonwrite.") || name.startsWith("rt_strings.") || name.startsWith("@join")) { return `${head}text ${made}; make it once before, or keep the numbers` }
+  if (name.startsWith("rt_list.") || name.startsWith("rt_rows.") || name.startsWith("rt_flags.") || name.startsWith("rt_sequence.")) { return `${head}a list ${made}; make it once before and write its items` }
+  if (name.startsWith("rt_record.")) { return `${head}a record or function value ${made}; make it once before and change it` }
+  if (name.startsWith("rt_ranks.") || name.startsWith("rt_sequence.sort") || name.startsWith("rt_sequence.observed")) { return `${DOUBT}a sort of a long list takes work space` }
+  if (name.startsWith("rt_heap.")) { return `${head}a value ${made} (a record, a function value or a number kept as any type); make it once before` }
+  return `${DOUBT}${name} may take one`
+}

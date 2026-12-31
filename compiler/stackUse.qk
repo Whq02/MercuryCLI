@@ -1,6 +1,6 @@
 type Bound = { native: int, job: int, checked: int, error: string }
 
-type Boundary = { closed: bool, callback: string, targets?: Map<string, callbackTargets.Proof> }
+type Boundary = { closed: bool, callback: string, mute?: bool, shelf?: Map<string, bool>, targets?: Map<string, callbackTargets.Proof> }
 
 const NATIVE = 1
 const JOB = 2
@@ -41,8 +41,16 @@ function boundary(t: schema.Tree, b: schema.Table): Boundary {
   if (b.mains.length == 0 || t.verified.size > 0) { return { closed: false, callback: "" } }
   const live = b.named.size > 0 ? b.named : growth.reached(t, b)
   let edge = crossing(t, b, live)
+  edge.mute = !callbackTargets.lifted(t)
   edge.targets = callbackTargets.known(t, b, live)
+  edge.shelf = shelf(t)
   return edge
+}
+
+function shelf(t: schema.Tree): Map<string, bool> {
+  let out: Map<string, bool> = new Map()
+  for (const file of t.files) { out.set(file.name, file.path.endsWith(".wasm") || file.supplied && (statements.within(file.path, "library") || statements.within(file.path, "secure"))) }
+  return out
 }
 
 function crossing(t: schema.Tree, b: schema.Table, live: Map<int, bool>): Boundary {
@@ -83,6 +91,36 @@ function inside(program: schema.Program, path: int[], to: int): bool {
     if (path[k] == to) { return true }
   }
   return false
+}
+
+function housed(shelf: Map<string, bool>, name: string): bool {
+  let found = false
+  for (let i = 0; i < name.length; i += 1) {
+    if (name[i] == ".") {
+      const held = shelf.get(name.slice(0, i))
+      if (held != null) { found = held }
+    }
+  }
+  return found
+}
+
+function shelved(program: schema.Program, shelf: Map<string, bool> | null, path: int[], to: int): bool {
+  if (shelf == null) { return false }
+  for (let k = path.length - 1; k >= 0; k -= 1) {
+    if (!housed(shelf, program.functions[path[k]].name)) { return false }
+    if (path[k] == to) { return true }
+  }
+  return false
+}
+
+function returns(back: Map<int, int>, state: int[], from: int): int {
+  let at = from
+  while (state[at] == 2) {
+    const up = back.get(at)
+    if (up == null) { return -1 }
+    at = up
+  }
+  return at
 }
 
 function frame(mut a: schema.Code, name: string, need: int): bool {
@@ -255,13 +293,15 @@ function unknown(p: schema.Piece, where: string, edge: Boundary | null): string 
 function report(program: schema.Program, target: schema.Target, frames: Map<string, int>): Bound {
   const edge = program.boundary
   const closed = edge != null && edge.closed
+  const shelf = edge == null ? null : edge.shelf
+  const mute = edge != null && edge.mute == true
   const arm = target.chip == "arm64"
   let dispatch: Dispatch = { word: arm ? 16 : 8, near: assemblyBatch.optimized(program, target) ? armCode.NEAR : 0, depths: new Map(), order: 0 }
   const chains = runtime(program, frames, dispatch)
   if (chains != "") {
     return refused(chains)
   }
-  const limit = layout.STACK_BYTES - (target.system == "windows" ? 0 : layout.STACK_BYTES >> 2) - layout.FAULT_STACK
+  const limit = target.stack - (target.format == "pe" ? 0 : target.stack >> 2) - layout.FAULT_STACK
   let names: Map<string, int> = new Map()
   let state: int[] = []
   let cursor: int[] = []
@@ -276,7 +316,7 @@ function report(program: schema.Program, target: schema.Target, frames: Map<stri
     if (!runtime) { names.set(p.name, state.length) }
     if (!runtime && proofs != null && proofs.size > 0) {
       const proof = callbackTargets.emitted(p, proofs)
-      if (proof != null && proof.names.length > 0) {
+      if (proof != null && proof.proved) {
         indirect.set(state.length, proof)
         if (proof.ordered && dispatch.order == 0) { return refused(unknown(p, proof.places[0], edge)) }
       } else if (proof != null && (proof.ordered || proof.places.length > 0)) {
@@ -296,6 +336,7 @@ function report(program: schema.Program, target: schema.Target, frames: Map<stri
   let high = 0
   let depth = 0
   let path: int[] = []
+  let back: Map<int, int> = new Map()
   for (let root = 0; root < state.length; root += 1) {
     if (state[root] != 0) { continue }
     path.push(root)
@@ -321,7 +362,7 @@ function report(program: schema.Program, target: schema.Target, frames: Map<stri
       cursor[i] = k + 1
       const intrinsic = (op & 127) == opcode.INTR
       if (intrinsic || call == "rt_job.call") {
-        if (intrinsic && (!call.startsWith(closures.INVOKE) || indirect.has(i))) { continue }
+        if (intrinsic && (!call.startsWith(closures.INVOKE) || indirect.has(i) || mute)) { continue }
         if (program.checkedRecursion != true && !(p.library && closed)) { return refused(unknown(p, place(p, k), edge)) }
         checked = checked | (intrinsic ? NATIVE : JOB)
         continue
@@ -340,13 +381,18 @@ function report(program: schema.Program, target: schema.Target, frames: Map<stri
         path.push(to)
         continue
       }
-      if (state[to] == 1) {
-        if (program.checkedRecursion != true && !(closed && inside(program, path, to))) {
+      const top = program.checkedRecursion == true || state[to] == 2 && back.size == 0 ? -1 : returns(back, state, to)
+      if (top >= 0) {
+        if (!(closed && inside(program, path, top)) && !shelved(program, shelf, path, top)) {
           if (p.library && edge != null && edge.callback != "") { return refused(edge.callback) }
           const callee = choices != null ? "a callback" : suspended ? name.slice(0, name.length - 1) : name
           const where = choices == null ? place(p, k) : choices.places[k - p.ops.length]
           return refused(`${where}: cannot bound recursion through ${callee}: use a loop or compile with --checked-recursion`)
         }
+        const up = back.get(i)
+        if (top != i && (up == null || path.indexOf(top) < path.indexOf(up))) { back.set(i, top) }
+      }
+      if (state[to] == 1) {
         checked = checked | (suspended ? JOB : NATIVE)
       } else if (suspended) {
         if (job[to] > job[i]) { job[i] = job[to] }

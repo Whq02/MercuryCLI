@@ -15,8 +15,8 @@ function vector(features: mnemeSignal.SignalFeatures, counts: mnemeSignal.Signal
   for (const kind of ["fact", "ruling", "pending", "handoff", "session"]) {
     x.push(features.kind == kind ? 1.0 : 0.0)
   }
-  x.push(float(`${counts.opened + 1}`) / float(`${Math.max(counts.offered, counts.opened) + 2}`))
-  x.push(float(`${counts.cited + 1}`) / float(`${counts.opened + 2}`))
+  x.push(float(`${counts.opened + 1}`) * 1.0 / float(`${Math.max(counts.offered, counts.opened) + 2}`))
+  x.push(float(`${counts.cited + 1}`) * 1.0 / float(`${counts.opened + 2}`))
   return x
 }
 

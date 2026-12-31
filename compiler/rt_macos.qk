@@ -2,17 +2,34 @@ const BACKING = 0x800000
 
 const OVERHANG = true
 const PIECES = false
+const FIRST = 0x100000
+const CARVING = 22
+const SLAB = 0x4000000
 
 function reserve(size: number): int {
-  return backed(size, size)
+  return backed(size, size, 0)
 }
 
 function reserveMapped(size: number): int {
-  return backed(size, rt_heap.reservation(size))
+  const extent = rt_heap.reservation(size)
+  const h = heap()
+  if (size <= rt_heap.PARKABLE || h == 0) return backed(size, extent, 0)
+  const last = load(h + rt_heap.LAST_MAP)
+  const gap = rt_heap.PARK * 4
+  const first = (h + rt_heap.PARK * 2 - 1) & -rt_heap.PARK
+  const wish = last == 0 ? first : last + gap
+  let got = backed(size, extent, wish)
+  if (got != 0 && got >> 32 != h >> 32) {
+    unreserve(got, extent)
+    got = backed(size, extent, first)
+  }
+  if (got != 0) store(h + rt_heap.LAST_MAP, got)
+  return got
 }
 
-function backed(size: number, extent: number): int {
-  const got = syscall(197, 0, extent, size == extent ? 3 : 0, 0x1002, -1, 0)
+function backed(size: number, extent: number, wish: block): int {
+  let got = syscall(197, wish, extent, size == extent ? 3 : 0, 0x1002, -1, 0)
+  if (got <= 0 && wish != 0) { got = syscall(197, 0, extent, size == extent ? 3 : 0, 0x1002, -1, 0) }
   if (got <= 0) return 0
   if (size > BACKING) {
     for (let offset = 0; offset < size; offset += BACKING) {
@@ -31,8 +48,16 @@ function backed(size: number, extent: number): int {
 }
 
 function growPages(base: block, old: number, size: number): int {
-  if (size > rt_heap.reservation(old)) return 0
-  return syscall(74, base, size, 3, 0, 0, 0) == 0 ? base : 0
+  const extent = rt_heap.reservation(old)
+  if (size <= extent) return syscall(74, base, size, 3, 0, 0, 0) == 0 ? base : 0
+  if (old <= rt_heap.PARKABLE) return 0
+  const at = base + extent
+  const extra = rt_heap.reservation(size) - extent
+  const got = syscall(197, at, extra, 0, 0x1002, -1, 0)
+  if (got <= 0) return 0
+  if (got == at && syscall(74, base, size, 3, 0, 0, 0) == 0) return base
+  unreserve(got, extra)
+  return 0
 }
 
 function discardPages(base: int, size: number): int {
@@ -452,9 +477,6 @@ function noted(h: block, image: int): block {
   return note == 0 ? 0 : load(note + 8)
 }
 
-function sentry(_owner: block) {
-}
-
 function cease(status: number): int {
   return quit(status)
 }
@@ -475,6 +497,19 @@ function leave(status: number): int {
 
 function write(fd: handle, ptr: block, size: number): int {
   return retry(4, fd, ptr, size < 0x7fffffff ? size : 0x7fffffff)
+}
+
+function writeLine(fd: handle, ptr: block, size: number): int {
+  if (fd == 1 && size > 0 && size < 512) {
+    const line = stackBytes(512)
+    rt_bytes.copy(line, ptr, size)
+    store8(line + size, 10)
+    const sent = offer(fd, line, size + 1)
+    if (sent == size + 1) { return 0 }
+    if (sent > 0) { return rt_stream.send(fd, line + sent, size + 1 - sent) }
+    if (sent != -11) { return sent == 0 ? -5 : sent }
+  }
+  return rt_stream.splitLine(fd, ptr, size)
 }
 
 function writeTo(fd: handle, ptr: block, size: number, _painting: bool): int {
@@ -1224,10 +1259,18 @@ function netSend(fd: handle, ptr: block, size: number): int {
 }
 
 function netWrite(h: block, fd: handle, ptr: block, size: number, limit: number): int {
-  const ready = poll(h, fd, 4, limit)
-  if (ready < 0) {
-    return ready
+  let left = limit
+  if (limit > 0 && load(h + rt_job.STATE) == 0) {
+    const end = rt_clock.deadline(h, limit)
+    const first = trySend(fd, ptr, size)
+    if (first != 0) { return first }
+    left = rt_clock.remaining(h, end)
   }
+  const ready = poll(h, fd, 4, left)
+  return ready < 0 ? ready : trySend(fd, ptr, size)
+}
+
+function trySend(fd: handle, ptr: block, size: number): int {
   const loose = syscall(92, fd, 4, 4, 0, 0, 0)
   if (loose < 0) {
     return loose
@@ -1237,8 +1280,22 @@ function netWrite(h: block, fd: handle, ptr: block, size: number, limit: number)
   return sent == -35 || sent == -4 ? 0 : sent < 0 || held >= 0 ? sent : held
 }
 
-function netFirst(h: block, fd: handle, ptr: block, size: number, _limit: number, _found: slot): int {
-  return netRead(h, fd, ptr, size, 0)
+function netFirst(h: block, fd: handle, ptr: block, size: number, limit: number, found: slot): int {
+  const enough = limit >= 2 * rt_network.PACE
+  if (enough && rt_handles.brief(found)) {
+    const got = syscall(29, fd, ptr, size, 0, 0, 0)
+    return got == -35 || got == -4 ? -110 : got
+  }
+  const got = netRead(h, fd, ptr, size, 0)
+  if (got == -110 && enough && rt_handles.local(found)) {
+    const cell = stackBytes(16)
+    store(cell, rt_network.PACE / 1000)
+    store(cell + 8, rt_network.PACE % 1000 * 1000)
+    if (syscall(105, fd, 0xffff, 0x1006, cell, 16, 0) == 0) {
+      rt_handles.bounded(found)
+    }
+  }
+  return got
 }
 
 function netRead(h: block, fd: handle, ptr: block, size: number, limit: number): int {
@@ -1309,8 +1366,9 @@ function netPort(h: block, fd: handle): int {
 
 function netAccept(h: block, fd: handle, limit: number, bound: number): int {
   const end = rt_clock.deadline(h, limit)
-  let peer = -35
+  let peer = retry(30, fd, 0, 0)
   while (peer == -35 || peer == -53) {
+    if (peer == -35 && limit == 0) { return -110 }
     const ready = poll(h, fd, 1, rt_clock.remaining(h, end))
     if (ready < 0) {
       return ready

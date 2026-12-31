@@ -4,7 +4,7 @@ const DEPTH = 4
 type Word = { known: bool, list: int, base: int, at: int }
 
 function within(name: string): bool {
-  return name == "rt_share.unique" || name == "rt_share.own"
+  return name == "rt_share.unique" || name == "rt_share.own" || name == "rt_share.uniqueWatched" || name == "rt_share.ownWatched"
 }
 
 function current(g: graph.Graph, id: int): int {
@@ -92,7 +92,7 @@ function items(g: graph.Graph, x: int, y: int): bool {
 }
 
 function answer(g: graph.Graph, id: int): bool {
-  return g.op[id] == graph.COLD && g.names[g.n[id]] == "rt_share.own"
+  return g.op[id] == graph.COLD && (g.names[g.n[id]] == "rt_share.own" || g.names[g.n[id]] == "rt_share.ownWatched")
 }
 
 function word(g: graph.Graph, address: int, index: int, offset: int): Word {
@@ -154,21 +154,42 @@ function one(g: graph.Graph, changed: int, other: int, depth: int): bool {
 }
 
 function alone(g: graph.Graph, id: int): bool {
-  return g.op[id] == graph.COLD && within(g.names[g.n[id]]) || g.op[id] == graph.LOAD && g.b[id] < 0 && g.n[id] == 0 && g.op[current(g, g.a[id])] == graph.PARAM && (g.f[id] >> graph.CLASS & 255) == graph.PLACE
+  return g.op[id] == graph.COLD && within(g.names[g.n[id]]) || g.op[id] == graph.LOAD && g.b[id] < 0 && g.n[id] == 0 && g.op[current(g, g.a[id])] == graph.PARAM && !g.reached && (g.f[id] >> graph.CLASS & 255) == graph.PLACE
+}
+
+function head(g: graph.Graph, x: int): bool {
+  let work = [current(g, x)]
+  for (let i = 0; i < work.length; i += 1) {
+    const at = work[i]
+    const op = g.op[at]
+    const kind = g.f[at] >> graph.CLASS & 255
+    if (op == graph.PHI) {
+      for (let k = g.x[at]; k < g.x[at] + g.k[at]; k += 1) {
+        const from = current(g, g.pool[k])
+        if (work.indexOf(from) < 0) { work.push(from) }
+      }
+    } else if (op == graph.CALL) {
+      const name = g.names[g.n[at]]
+      if (name.startsWith("rt_") && !known.makes(name) && name != "rt_record.make" && name != "rt_record.blank") { return false }
+    } else if (!(op == graph.COLD && within(g.names[g.n[at]]) || op == graph.DATA || op == graph.LOAD && (kind == graph.PLACE || kind == graph.ITEM))) {
+      return false
+    }
+  }
+  return true
 }
 
 function meet(g: graph.Graph, changed: Word, other: Word, depth: int): bool {
   if (!changed.known || !other.known) { return true }
   if (changed.list >= 0 && other.list >= 0) { return one(g, changed.list, other.list, depth) }
-  if (changed.list >= 0) { return one(g, changed.list, other.base, depth) }
-  if (other.list >= 0) { return one(g, changed.base, other.list, depth) }
-  if (changed.at != other.at) { return false }
+  if (changed.list >= 0) { return g.reached && !head(g, other.base) || one(g, changed.list, other.base, depth) }
+  if (other.list >= 0) { return g.reached && !head(g, changed.base) || one(g, changed.base, other.list, depth) }
+  if (changed.at != other.at) { return g.reached && changed.base != other.base && !(head(g, changed.base) && head(g, other.base)) }
   return changed.base == other.base || !alone(g, changed.base) || one(g, changed.base, other.base, depth)
 }
 
 function words(g: graph.Graph, by: int, id: int): bool {
   const kind = g.op[id] == graph.COLD ? graph.PLACE : g.f[id] >> graph.CLASS & 255
-  if (kind == graph.ANY || kind == graph.BYTE || kind == graph.OUTSIDE || kind == graph.KEPT || g.name.startsWith("rt_")) { return false }
+  if (kind == graph.ANY || kind == graph.BYTE || kind == graph.OUTSIDE || kind == graph.KEPT || kind == graph.COPY || g.name.startsWith("rt_")) { return false }
   const op = g.op[by]
   const over = g.f[by] >> graph.CLASS & 255
   if (op == graph.STORE && over != graph.HEAD) { return over != graph.ANY && kind != graph.HEAD && !meet(g, word(g, g.a[by], g.b[by], g.n[by]), source(g, id), DEPTH) }

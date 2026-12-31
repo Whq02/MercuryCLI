@@ -24,6 +24,8 @@ type Graph = {
   names: string[],
   pure: bool[],
   paths: string[],
+  told: int[],
+  foreign: int[],
   rows: int[],
   first: int[],
   last: int[],
@@ -49,6 +51,7 @@ type Graph = {
   frame: int,
   moved: bool,
   loose: bool,
+  reached: bool,
   error: string
 }
 
@@ -134,12 +137,14 @@ const PLACE = 4
 const HEAD = 5
 const OUTSIDE = 6
 const KEPT = 7
-const ROW = 8
+const COPY = 8
+const ROW = 9
 
 const SCALE = 4
 const CLASS = 8
 const FIXED = 0x10000
 const TRAP = 0x20000
+const EXACT = 0x20000
 const FOLDED = 0x40000
 const KIND = 20
 const BOTH = 0x40000
@@ -156,7 +161,7 @@ const NARROW = 0x2000000
 const HALF = 0x4000000
 
 function empty(name: string, argc: int, slots: int): Graph {
-  return { buffers: { zeros: [], missing: [] }, name: name, argc: argc, slots: slots, op: [], ty: [], a: [], b: [], c: [], n: [], m: [], f: [], x: [], k: [], at: [], home: [], next: [], prev: [], rep: [], pool: [], names: [], pure: [], paths: [], rows: [], first: [], last: [], s0: [], s1: [], preds: [], cold: [], order: [], rank: [], idom: [], into: [], out: [], depth: [], head: [], over: [], yes: [], no: [], packs: [], framed: false, held: [], refills: [], watch: -1, frame: -1, moved: false, loose: true, error: "" }
+  return { buffers: { zeros: [], missing: [] }, name: name, argc: argc, slots: slots, op: [], ty: [], a: [], b: [], c: [], n: [], m: [], f: [], x: [], k: [], at: [], home: [], next: [], prev: [], rep: [], pool: [], names: [], pure: [], paths: [], told: [], foreign: [], rows: [], first: [], last: [], s0: [], s1: [], preds: [], cold: [], order: [], rank: [], idom: [], into: [], out: [], depth: [], head: [], over: [], yes: [], no: [], packs: [], framed: false, held: [], refills: [], watch: -1, frame: -1, moved: false, loose: true, reached: false, error: "" }
 }
 
 function block(mut g: Graph): int {

@@ -1,3 +1,5 @@
+const EMPTIED = 16384
+
 function mark(ptr: block): block {
   if (ptr != 0 && load(ptr) == 0 && !rt_arena.borrowed(heap(), ptr)) {
     store32(ptr + layout.SHAPE, layout.STRING_SHAPE)
@@ -101,7 +103,7 @@ function members(h: block, block: block, kind: number, data: block, start: block
   } else if (kind == layout.ROWS_TAG) {
     top = rows(data, load(block + layout.LENGTH), forms() + load32(block + layout.SHAPE) + 8, top)
   } else if (kind == layout.MAP_INTS_TAG || kind == layout.MAP_REFS_TAG) {
-    const count = load(block + layout.LENGTH) + load(block + layout.HOLES)
+    const count = load(block + layout.LENGTH) + load32(block + layout.HOLES)
     const values = load(block + layout.VALUES)
     if (load(block + layout.STRING_KEYS) != 0) top = each(data, count, top)
     if (kind == layout.MAP_REFS_TAG) top = each(values, count, top)
@@ -185,6 +187,16 @@ function narrowed(list: list, start: number, end: number, h: block): list {
   dropped(h, list, 0, low)
   store(list + layout.LENGTH, count)
   rt_heap.advance(list, low, count, step(list))
+  return list
+}
+
+function shortened(list: list, start: number, end: number, h: block): list {
+  const size = load(list + layout.LENGTH)
+  if (rt_text.clip(end, size) > 0 || load(list + layout.CAPACITY) * step(list) > EMPTIED || load32(list + layout.SHARED) != 0 || rt_arena.borrowed(h, list)) {
+    return narrowed(list, start, end, h)
+  }
+  dropped(h, list, 0, size)
+  store(list + layout.LENGTH, 0)
   return list
 }
 
@@ -292,8 +304,26 @@ function unique(h: block, ptr: int): int {
 }
 
 function own(h: block, at: slot): int {
-  const ptr = unique(h, load(at))
-  store(at, ptr)
+  const old = load(at)
+  const ptr = unique(h, old)
+  if (ptr != old) {
+    store(at, ptr)
+    if (load(h + rt_heap.FRAMES) != 0) { rt_sequence.replaced(h, at, old, ptr) }
+  }
+  return ptr
+}
+
+function ownWatched(h: block, at: slot): int {
+  return uniqueWatched(h, load(at))
+}
+
+function uniqueWatched(h: block, ptr: int): int {
+  if (ptr != 0) {
+    if (load32(ptr + layout.SHARED) != 0 || load(h + rt_arena.TEAM) > 0 && rt_arena.borrowed(h, ptr)) {
+      if (load(h + rt_heap.FRAMES) != 0 && rt_sequence.sorted(h, ptr)) return ptr
+      return rt_fault.raise(h, literal("this write would copy a value that has a second holder"))
+    }
+  }
   return ptr
 }
 

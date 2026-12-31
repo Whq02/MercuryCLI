@@ -275,7 +275,7 @@ function inside(w: block, value: block, alone: int) {
   } else if (kind == layout.MAP_INTS_TAG || kind == layout.MAP_REFS_TAG) {
     const keys = load(value + layout.DATA)
     if (keys != 0) {
-      const size = (load(value + layout.LENGTH) + load(value + layout.HOLES)) * 8
+      const size = (load(value + layout.LENGTH) + load32(value + layout.HOLES)) * 8
       if (keys != value + layout.MAP_ITEMS) weigh(w, keys, alone)
       if (load(value + layout.STRING_KEYS) != 0) {
         push(w, keys, keys + size, alone)

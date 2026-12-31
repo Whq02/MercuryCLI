@@ -1,5 +1,5 @@
 type Part = { kind: int, from: int, general: int, real: int, stack: int }
-type Call = { parts: Part[], stack: int, floats: int, windows: bool, result: int }
+type Call = { parts: Part[], argc: int, stack: int, floats: int, windows: bool, result: int }
 
 const PREFIX = "@native:"
 const GATE = "@gate:"
@@ -11,24 +11,46 @@ const REALS = 8
 const WORD = 112
 const SINGLE = 102
 const DOUBLE = 100
+const PAIR = 50
+const FOUR = 52
 const ARM = 97
 const APPLE = 109
 const WINDOWS = 119
 const RBX = 3
 
+function width(kind: int): int {
+  return kind == PAIR ? 2 : kind == FOUR ? 4 : 1
+}
+
 function fits(shape: string, words: int, reals: int): bool {
   const size = shape.length - 2
-  if (size != words + reals || shape.charCodeAt(size) != 62 || "vpiuhbfd".indexOf(shape.slice(size + 1, size + 2)) < 0) { return false }
+  if (size < 0 || shape.charCodeAt(size) != 62 || "vpiuhbfd".indexOf(shape.slice(size + 1, size + 2)) < 0) { return false }
+  let given = 0
+  let floating = 0
   for (let i = 0; i < size; i += 1) {
     const kind = shape.charCodeAt(i)
-    if (kind != WORD && kind != SINGLE && kind != DOUBLE) { return false }
+    if (kind == WORD) {
+      given += 1
+    } else if (kind == SINGLE || kind == DOUBLE || kind == PAIR || kind == FOUR) {
+      floating += width(kind)
+    } else {
+      return false
+    }
   }
-  return true
+  return given == words && floating == reals
+}
+
+function taken(shape: string): int {
+  let count = 0
+  for (let i = 0; i < shape.length - 2; i += 1) {
+    if (shape.charCodeAt(i) != WORD) { count += width(shape.charCodeAt(i)) }
+  }
+  return count
 }
 
 function named(shape: string, target: schema.Target): string {
   if (target.chip == "arm64") { return PREFIX + (target.system == "macos" ? "m" : "a") + shape }
-  return PREFIX + (target.system == "windows" ? "w" : "s") + shape
+  return PREFIX + (target.format == "pe" ? "w" : "s") + shape
 }
 
 function handmade(name: string): bool {
@@ -45,7 +67,8 @@ function read(name: string): Call {
     if (part.stack >= 0) { stack = (part.stack >> 3) + 1 }
     if (part.real >= 0) { floats += 1 }
   }
-  return { parts: all, stack: stack, floats: floats, windows: abi == WINDOWS, result: name.charCodeAt(name.length - 1) }
+  const shape = name.slice(at + 1, name.length)
+  return { parts: all, argc: 1 + words(shape) + taken(shape), stack: stack, floats: floats, windows: abi == WINDOWS, result: name.charCodeAt(name.length - 1) }
 }
 
 function words(shape: string): int {
@@ -58,33 +81,54 @@ function words(shape: string): int {
 
 function parts(shape: string, abi: int): Part[] {
   const positional = abi == WINDOWS
-  const most = abi == ARM || abi == APPLE ? 8 : SYSV.length
+  const arm = abi == ARM || abi == APPLE
+  const most = arm ? 8 : SYSV.length
   const first = 1 + words(shape)
   let general = 0
   let real = 0
   let stack = 0
+  let word = 0
   let read = 0
   let out: Part[] = []
   for (let i = 0; i < shape.length - 2; i += 1) {
     const kind = shape.charCodeAt(i)
-    const floating = kind != WORD
-    let part: Part = { kind: kind, from: floating ? first + read : 1 + i - read, general: -1, real: -1, stack: -1 }
-    if (floating) { read += 1 }
-    if (positional && i < POSITIONS.length) {
-      part.general = i
-      if (floating) { part.real = i }
-    } else if (!positional && floating && real < REALS) {
-      part.real = real
-      real += 1
-    } else if (!positional && !floating && general < most) {
-      part.general = general
-      general += 1
+    const count = width(kind)
+    const from = kind == WORD ? 1 + word : first + read
+    if (kind == WORD) { word += 1 } else { read += count }
+    if (positional) {
+      let part: Part = { kind: kind, from: from, general: -1, real: -1, stack: -1 }
+      if (i < POSITIONS.length) {
+        part.general = i
+        if (kind == SINGLE || kind == DOUBLE) { part.real = i }
+      } else {
+        part.stack = stack
+        stack += 8
+      }
+      out.push(part)
+    } else if (kind == WORD) {
+      let part: Part = { kind: kind, from: from, general: -1, real: -1, stack: -1 }
+      if (general < most) {
+        part.general = general
+        general += 1
+      } else {
+        part.stack = (stack + 7) & -8
+        stack = part.stack + 8
+      }
+      out.push(part)
+    } else if (real + count <= REALS && (count < 4 || arm)) {
+      for (let k = 0; k < count; k += 1) {
+        out.push({ kind: count > 1 ? DOUBLE : kind, from: from + k, general: -1, real: real, stack: -1 })
+        real += 1
+      }
     } else {
-      const width = abi == APPLE && kind == SINGLE ? 4 : 8
-      part.stack = (stack + width - 1) & -width
-      stack = part.stack + width
+      if (arm) { real = REALS }
+      const size = abi == APPLE && kind == SINGLE ? 4 : 8
+      for (let k = 0; k < count; k += 1) {
+        const at = (stack + size - 1) & -size
+        out.push({ kind: count > 1 ? DOUBLE : kind, from: from + k, general: -1, real: -1, stack: at })
+        stack = at + size
+      }
     }
-    out.push(part)
   }
   return out
 }
@@ -92,7 +136,7 @@ function parts(shape: string, abi: int): Part[] {
 function piece(name: string): schema.Piece {
   if (name.startsWith(PREFIX)) {
     const call = read(name)
-    let p = lower.piece(name, call.parts.length + 1, call.parts.length + 1)
+    let p = lower.piece(name, call.argc, call.argc)
     ilist.call(p, GATE + String(call.stack), 0)
     ilist.finish(p)
     return p
@@ -113,11 +157,11 @@ function homes(name: string): int[] {
   const arm = abi == ARM || abi == APPLE
   const call = read(name)
   let out = [arm ? -1 : FN]
-  while (out.length <= call.parts.length) { out.push(-1) }
+  while (out.length < call.argc) { out.push(-1) }
   for (const part of call.parts) {
     if (part.real >= 0) {
       out[part.from] = (arm ? armCode.REALS : intelCode.FIRST) + part.real
-    } else if (part.general >= 0) {
+    } else if (part.general >= 0 && width(part.kind) == 1) {
       out[part.from] = arm ? part.general : call.windows ? POSITIONS[part.general] : SYSV[part.general]
     }
   }
@@ -126,7 +170,7 @@ function homes(name: string): int[] {
 
 function typed(mut g: graph.Graph, b: int, mut args: int[], name: string, at: int) {
   for (const part of read(name).parts) {
-    if (part.kind != WORD) { args[part.from] = known.real(g, b, args[part.from], at) }
+    for (let k = 0; part.kind != WORD && k < width(part.kind); k += 1) { args[part.from + k] = known.real(g, b, args[part.from + k], at) }
   }
 }
 
@@ -140,7 +184,7 @@ function intel(mut a: schema.Code, p: schema.Piece, target: schema.Target) {
   const rows = a.rows.length
   a.frame = 0
   a.depth = 0
-  if (p.name.startsWith(GATE)) { intelGate(a, count(p.name), target.system == "windows") } else { intelStub(a, read(p.name)) }
+  if (p.name.startsWith(GATE)) { intelGate(a, count(p.name), target.format == "pe") } else { intelStub(a, read(p.name)) }
   a.depth = 0
   places.close(a, rows)
 }
@@ -217,14 +261,40 @@ function intelBody(mut a: schema.Code, more: int, windows: bool, warned: bool, l
   if (more > 0) { x64.out(a, 0x10000c2 + (8 * more << 8)) } else { x64.out(a, 0x1c3) }
 }
 
+function copied(mut a: schema.Code, mark: int, reg: int) {
+  x64.move(a, 0x18d, reg, x64.RSP, a.depth - mark)
+}
+
+function push(mut a: schema.Code, mark: int) {
+  copied(a, mark, x64.R11)
+  x64call.lay(a, x64.cell(x64.REG, x64.R11))
+}
+
+function release(mut a: schema.Code, bytes: int) {
+  if (bytes == 0) { return }
+  x64.stack(a, bytes)
+  a.depth -= bytes
+}
+
 function intelStub(mut a: schema.Code, call: Call) {
   const all = call.parts
-  const argc = all.length + 1
+  const argc = call.argc
+  let marks: int[] = []
+  let held = 0
+  for (const part of all) {
+    marks.push(-1)
+    if (width(part.kind) == 1) { continue }
+    for (let k = width(part.kind) - 1; k >= 0; k -= 1) { x64call.lay(a, { kind: x64.SLOT, n: 0, k: 8 * (argc - part.from - k) }) }
+    marks[marks.length - 1] = a.depth
+    held += 8 * width(part.kind)
+  }
   for (let i = all.length - 1; i >= 0; i -= 1) {
     const part = all[i]
     if (part.stack < 0) { continue }
     const at: x64.Cell = { kind: x64.SLOT, n: 0, k: 8 * (argc - part.from) }
-    if (part.kind == SINGLE) {
+    if (marks[i] >= 0) {
+      push(a, marks[i])
+    } else if (part.kind == SINGLE) {
       intelCode.scalar(a, 0xf2, 0x5a, 0, at)
       intelCode.bits(a, 0, x64.R11)
       x64call.lay(a, x64.cell(x64.REG, x64.R11))
@@ -233,14 +303,20 @@ function intelStub(mut a: schema.Code, call: Call) {
     }
   }
   const registers = call.windows ? POSITIONS : SYSV
-  for (const part of all) {
+  for (let i = 0; i < all.length; i += 1) {
+    const part = all[i]
     const at: x64.Cell = { kind: x64.SLOT, n: 0, k: 8 * (argc - part.from) }
     if (part.real >= 0) { intelCode.scalar(a, 0xf2, part.kind == SINGLE ? 0x5a : 0x10, part.real, at) }
-    if (part.general >= 0 && part.real < 0) { x64.move(a, 0x18b, registers[part.general], x64.RSP, at.k + a.depth) }
+    if (part.general >= 0 && marks[i] >= 0) {
+      copied(a, marks[i], registers[part.general])
+    } else if (part.general >= 0 && part.real < 0) {
+      x64.move(a, 0x18b, registers[part.general], x64.RSP, at.k + a.depth)
+    }
   }
   x64.move(a, 0x18b, FN, x64.RSP, 8 * argc + a.depth)
   dwarf.frame(a, a.depth, 8)
   intelLast(a, call)
+  release(a, held)
   x64.out(a, 0x1d231)
   x64.out(a, 0x10000c2 + (8 * argc << 8))
 }
@@ -263,9 +339,25 @@ function intelMade(mut a: schema.Code, mut e: intelCode.Emit, id: int) {
   const first = g.x[id]
   const call = read(g.names[g.n[id]])
   const all = call.parts
+  let marks: int[] = []
+  let held = 0
+  for (const part of all) {
+    marks.push(-1)
+    if (width(part.kind) == 1) { continue }
+    for (let k = width(part.kind) - 1; k >= 0; k -= 1) {
+      intelCode.bits(a, intelCode.real(a, e, g.pool[first + part.from + k], intelCode.X15), x64.R11)
+      x64call.lay(a, x64.cell(x64.REG, x64.R11))
+    }
+    marks[marks.length - 1] = a.depth
+    held += 8 * width(part.kind)
+  }
   for (let i = all.length - 1; i >= 0; i -= 1) {
     const part = all[i]
     if (part.stack < 0) { continue }
+    if (marks[i] >= 0) {
+      push(a, marks[i])
+      continue
+    }
     const from = g.pool[first + part.from]
     if (part.kind == WORD) {
       intelCode.pushed(a, e, from)
@@ -281,17 +373,21 @@ function intelMade(mut a: schema.Code, mut e: intelCode.Emit, id: int) {
   for (const part of all) {
     if (part.real >= 0) {
       moves.push(intelCall.value(intelCode.FIRST + part.real, g.pool[first + part.from]))
-    } else if (part.general >= 0) {
+    } else if (part.general >= 0 && width(part.kind) == 1) {
       moves.push(intelCall.value(registers[part.general], g.pool[first + part.from]))
     }
   }
   moves.push(intelCall.value(FN, g.pool[first]))
   intelCall.run(a, e, moves)
+  for (let i = 0; i < all.length; i += 1) {
+    if (all[i].general >= 0 && marks[i] >= 0) { copied(a, marks[i], registers[all[i].general]) }
+  }
   for (const part of all) {
     if (part.real >= 0 && part.kind == SINGLE) { intelCode.scalar(a, 0xf2, 0x5a, part.real, x64.cell(x64.REG, part.real)) }
   }
   intelCode.line(a, e, id)
   intelLast(a, call)
+  release(a, held)
 }
 
 function arm(mut a: schema.Code, p: schema.Piece) {
@@ -383,7 +479,7 @@ function stacked(mut a: schema.Code, part: Part, reg: int) {
 }
 
 function armStub(mut a: schema.Code, call: Call) {
-  const argc = call.parts.length + 1
+  const argc = call.argc
   const area = 8 * (call.stack + 1 & -2)
   const loose = argc > 8
   arm64.word(a, 0xf81f0ffe)

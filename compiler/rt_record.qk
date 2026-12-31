@@ -49,6 +49,17 @@ function copy(h: block, ptr: record): record {
   return out
 }
 
+function has(ptr: block, key: int): bool {
+  const shape = forms() + load32(ptr + layout.SHAPE)
+  const count = load(shape)
+  let i = 0
+  while (i < count) {
+    if (load(shape + 8 + i * 16) == key) { return true }
+    i += 1
+  }
+  return false
+}
+
 function slot(ptr: record, key: int): int {
   if (ptr == 0) {
     return rt_fail.stop(2)

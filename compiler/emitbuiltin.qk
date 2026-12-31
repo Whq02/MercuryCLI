@@ -5,6 +5,7 @@ const CHOICES = 32
 function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const target = t.nodes[id].target
   const row = doortable.called(t.doors, target)
+  if (t.target.system == "efi" && efiImage.lacks(row)) { efiImage.missed(p, row.name) }
   if (target == precision.HALF || target == precision.SINGLE || target == precision.HALF_BITS || target == precision.SINGLE_BITS || target == precision.HALF_VALUE || target == precision.SINGLE_VALUE) {
     precision.cast(t, b, p, id)
     return
@@ -31,6 +32,8 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   if ((target == builtin.CODE || target == builtin.CHAR_AT || target == builtin.STRING_AT || target == builtin.POINT) && t.nodes[id].kids.length == 2 && emitexpr.sliceByte(t, b, p, receiver(t, id), t.nodes[id].kids[1], target)) { return }
   const mark = p.given.length
   switch (target) {
+    case builtin.FILL:
+      fill(t, b, p, id)
     case builtin.PUSH:
       lists.append(t, b, p, id)
     case builtin.SLICE:
@@ -90,6 +93,8 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       if (target == builtin.VALUES && flat.rows(t, t.nodes[id].ty)) {
         flat.shape(t, p, t.nodes[id].ty)
         runtime(p, "rt_rows", "values", 3)
+      } else if (t.leading.has(id) && t.leading[id] && (target == builtin.KEYS || typekey.value(t, held(t, id)) != typekey.BOOL)) {
+        runtime(p, "rt_lookup", target == builtin.KEYS ? "firstKeys" : "firstValues", 2)
       } else {
         runtime(p, target == builtin.VALUES && typekey.value(t, held(t, id)) == typekey.BOOL ? "rt_flags" : "rt_lookup", target == builtin.KEYS ? "keys" : "values", 2)
       }
@@ -164,7 +169,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     case builtin.CIPHER:
       ilist.heap(p)
       operands(t, b, p, id)
-      ilist.func(p, t.target.name == "windows-x86-64" ? "rt_vector.gcmWin" : "rt_vector.gcm")
+      ilist.func(p, kernelFor(t, "rt_vector.gcm"))
       runtime(p, "rt_native", "cipher", 9)
     case builtin.CIPHERS:
       if (t.target.name == "linux-arm64") {
@@ -175,13 +180,13 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
         ilist.number(p, t.target.name == "macos-arm64" ? 1 : 0)
       } else {
         ilist.heap(p)
-        ilist.func(p, t.target.name == "windows-x86-64" ? "rt_vector.gcmWin" : "rt_vector.gcm")
+        ilist.func(p, kernelFor(t, "rt_vector.gcm"))
         runtime(p, "rt_native", "ciphers", 2)
       }
     case builtin.DIGEST:
       ilist.heap(p)
       operands(t, b, p, id)
-      ilist.func(p, t.target.name == "windows-x86-64" ? "rt_vector.digestWin" : "rt_vector.digest")
+      ilist.func(p, kernelFor(t, "rt_vector.digest"))
       ilist.number(p, t.target.chip == "arm64" ? 1 : 0)
       runtime(p, "rt_native", "digested", 7)
     case builtin.ADLER:
@@ -296,7 +301,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       operands(t, b, p, id)
       runtime(p, flat.form(t, held(t, id)) == flat.BYTES ? "rt_flags" : "rt_share", "until", 2)
     case builtin.MAP:
-      if (!parallel.map(t, b, p, id)) { emitloop.each(t, b, p, id) }
+      if (!parallel.map(t, b, p, id)) { emitloop.each(t, b, p, id, emitloop.APART) }
     case builtin.FLATMAP:
     case builtin.FILTER:
     case builtin.FIND:
@@ -306,7 +311,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     case builtin.FOR_EACH:
     case builtin.SOME:
     case builtin.EVERY:
-      emitloop.each(t, b, p, id)
+      emitloop.each(t, b, p, id, emitloop.APART)
     case builtin.REDUCE:
       fold.emit(t, b, p, id)
     case builtin.CONTAINS:
@@ -523,7 +528,7 @@ function conditional(t: schema.Tree, b: schema.Table, mut p: schema.Piece, test:
 }
 
 function remember(t: schema.Tree, b: schema.Table, mut p: schema.Piece, expr: int, set: int) {
-  if (t.live.size > 0) { return }
+  if (loans.lent(t, t.nodes[receiver(t, set)].ty)) { return }
   let read = expr
   if (t.nodes[read].tag == tag.BINARY && t.nodes[read].text == "??") { read = t.nodes[read].kids[0] }
   if (t.nodes[read].tag != tag.CALL || t.nodes[read].target != builtin.GET && t.nodes[read].target != builtin.HAS) { return }
@@ -547,11 +552,11 @@ function written(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, 
     ilist.number(p, 0)
     return
   }
-  if (verb == "set" && t.live.size == 0 && update(t, b, p, receiver(t, id), args[0], args[1])) { return }
+  if (verb == "set" && !loans.lent(t, t.nodes[receiver(t, id)].ty) && update(t, b, p, receiver(t, id), args[0], args[1])) { return }
   if (verb == "set") { remember(t, b, p, args[1], id) }
-  const renewed = verb == "set" && t.live.size == 0 ? accumulate.renewed(t, b, p, id, receiver(t, id), args[0], args[1], true) : accumulate.OLD
+  const renewed = verb == "set" && !loans.lent(t, t.nodes[receiver(t, id)].ty) ? accumulate.renewed(t, b, p, id, receiver(t, id), args[0], args[1], true) : accumulate.OLD
   if (renewed.from >= 0) { args = [args[0], renewed.from] }
-  if (verb == "set" && t.live.size == 0 && sliced(t, p, args[0]) && retention.bound(t, receiver(t, id)) == 0) {
+  if (verb == "set" && !loans.lent(t, t.nodes[receiver(t, id)].ty) && sliced(t, p, args[0]) && retention.bound(t, receiver(t, id)) == 0) {
     rangeSet(t, b, p, receiver(t, id), args[0], args[1])
     return
   }
@@ -584,7 +589,7 @@ function written(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, 
   if (verb == "set") {
     const before = p.aims.size == 0 ? null : p.aims.get(`write ${id}`)
     if (before == null) {
-      emitwrite.entry(t, p, receiver(t, id))
+      emitwrite.entry(t, p, receiver(t, id), false)
     } else {
       p.aims.delete(`write ${id}`)
       ilist.load(p, before)
@@ -593,7 +598,7 @@ function written(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, 
     }
     if (renewed.over >= 0) { ilist.here(p, renewed.over) }
   } else {
-    runtime(p, t.live.size > 0 ? "rt_lookup" : "rt_map", verb, args.length + 2)
+    runtime(p, loans.lent(t, t.nodes[receiver(t, id)].ty) ? "rt_lookup" : "rt_map", verb, args.length + 2)
   }
 }
 
@@ -601,10 +606,32 @@ function receiver(t: schema.Tree, id: int): int {
   return t.nodes[t.nodes[id].kids[0]].kids[0]
 }
 
+function fill(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  const args = t.nodes[id].kids
+  const list = receiver(t, id)
+  const recorded = t.spawning || t.remembering
+  if (recorded) { ilist.heap(p) }
+  emitexpr.value(t, b, p, args[1])
+  emitexpr.value(t, b, p, args[2])
+  const taken = emitwrite.first(t, b, p, list)
+  emitexpr.value(t, b, p, args[3])
+  emitexpr.value(t, b, p, args[4])
+  emitwrite.mutable(t, b, p, list, taken)
+  if (t.systemCalls) { countCall(p) }
+  if (recorded) {
+    ilist.number(p, jobemit.mix(0, "system.fill"))
+    ilist.call(p, "rt_job.fill", 7)
+    ilist.check(p, p.handler)
+  } else {
+    ilist.call(p, "rt_native.fill", 5)
+  }
+}
+
 function pop(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, boxed: bool) {
   const taken = emitwrite.ahead(t, b, p, receiver(t, id), [])
   ilist.heap(p)
   emitwrite.mutable(t, b, p, receiver(t, id), taken)
+  loans.popping(t, p, receiver(t, id))
   if (flat.rows(t, held(t, id))) {
     ilist.call(p, "rt_rows.pop", 2)
   } else {
@@ -960,19 +987,55 @@ function sort(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const root = emitcall.root(t, b, list)
   const args = ast.tail(t, id, 1)
   const known = args.length == 0 ? -1 : comparisons.arrow(t, args[0])
-  const taken = root >= 0 ? emitwrite.ahead(t, b, p, list, args) : -1
+  const taken = root < 0 ? -1 : known == comparisons.OPEN ? emitwrite.first(t, b, p, list) : emitwrite.ahead(t, b, p, list, args)
+  const source = known == comparisons.OPEN && root >= 0 ? ilist.temp(p) : -1
+  const cell = source >= 0 ? ilist.temp(p) : -1
   ilist.heap(p)
   if (root < 0) { subject(t, b, p, id) }
   if (args.length == 0) { ilist.number(p, 0) }
   operands(t, b, p, id)
   if (root >= 0) {
     emitwrite.mutable(t, b, p, list, taken)
+    loans.reordering(t, p, list)
+    if (source >= 0) {
+      ilist.dup(p)
+      ilist.save(p, source)
+    }
     ilist.swap(p)
   }
   if (known == comparisons.OPEN) {
+    const told = `${sorting(t, list)} is being sorted: its comparison may not change it`
     ilist.number(p, root >= 0 ? 1 : 0)
-    ilist.call(p, "rt_sequence.observed", 4)
-    if (root >= 0) { holds.made(p) }
+    ilist.data(p, told)
+    if (cell >= 0) {
+      rowviews.region(t, p, 1)
+      ilist.save(p, cell)
+      ilist.load(p, cell)
+    } else {
+      ilist.number(p, 0)
+    }
+    ilist.call(p, "rt_sequence.observed", 6)
+    if (root >= 0) {
+      holds.made(p)
+      ilist.load(p, cell)
+      ilist.read(p)
+      ilist.save(p, source)
+      ilist.load(p, source)
+      if (t.nodes[list].tag == tag.NAME) {
+        emitwrite.current(t, p, list)
+      } else {
+        stillThere(t, b, p, list, taken, told)
+        placeNow(t, b, p, list, taken)
+      }
+      ilist.data(p, told)
+      ilist.call(p, "rt_sequence.stayed", 3)
+      ilist.drop(p)
+      emitwrite.mutable(t, b, p, list, taken)
+      ilist.swap(p)
+      ilist.load(p, source)
+      ilist.call(p, "rt_sequence.placed", 3)
+      holds.made(p)
+    }
     return
   }
   const plan = orders.plan(t, held(t, id), known, args.length > 0)
@@ -992,6 +1055,43 @@ function sort(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   if (plan.guarded) { ilist.number(p, plan.width) }
   ilist.call(p, plan.name, plan.guarded ? 6 : 4)
   if (copy) { ilist.call(p, holds.GAIN, 1) }
+}
+
+function placeNow(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, taken: int) {
+  if (t.nodes[id].tag == tag.NAME) {
+    emitwrite.current(t, p, id)
+    return
+  }
+  emitwrite.fetch(t, b, p, id, taken)
+  ilist.swap(p)
+  ilist.drop(p)
+  if (emitwrite.keyed(t, id)) {
+    ilist.swap(p)
+    ilist.drop(p)
+  }
+}
+
+function stillThere(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, taken: int, told: string) {
+  const node = t.nodes[id]
+  if (node.tag != tag.MEMBER && node.tag != tag.INDEX) { return }
+  stillThere(t, b, p, node.kids[0], taken, told)
+  if (node.tag == tag.INDEX && !emitwrite.keyed(t, id)) {
+    placeNow(t, b, p, node.kids[0], taken)
+    ilist.load(p, taken + emitwrite.take(t, b, p, node.kids[0], -1))
+    ilist.data(p, told)
+    ilist.call(p, "rt_sequence.reached", 3)
+    ilist.drop(p)
+  }
+}
+
+function sorting(t: schema.Tree, id: int): string {
+  const node = t.nodes[id]
+  if (node.tag == tag.NAME) { return node.text }
+  if (node.tag == tag.MEMBER) { return `${sorting(t, node.kids[0])}.${node.text}` }
+  if (node.tag != tag.INDEX) { return "a list" }
+  const key = t.nodes[node.kids[1]]
+  const inside = key.tag == tag.INTEGER || key.tag == tag.NAME ? key.text : key.tag == tag.STRING_LIT ? `"${key.text}"` : "..."
+  return `${sorting(t, node.kids[0])}[${inside}]`
 }
 
 function sendSlice(t: schema.Tree, id: int): bool {
@@ -1044,6 +1144,21 @@ function joinedSend(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: in
   return true
 }
 
+function countCall(mut p: schema.Piece) {
+  ilist.heap(p)
+  ilist.number(p, layout.SYSTEM_CALLS)
+  ilist.binary(p, "+")
+  ilist.dup(p)
+  ilist.read(p)
+  ilist.number(p, 1)
+  ilist.binary(p, "+")
+  ilist.put(p)
+}
+
+function measured(call: string): bool {
+  return call == "rt_native.ints" || call == "rt_native.mixed" || call == "rt_native.reals" || call == "rt_native.setWords" || call == "rt_native.takeWords" || call == "rt_native.setReals" || call == "rt_native.takeReals" || call == "rt_native.setRows" || call == "rt_native.read" || call == "rt_native.write"
+}
+
 function direct(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, row: layout.Door): bool {
   const args = ast.tail(t, id, 1)
   const list = row.call == "rt_native.reals"
@@ -1051,7 +1166,7 @@ function direct(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, r
   const shape = t.nodes[args[1]].text
   const integers = nativeAbi.words(shape)
   const words = counted(t, args[2], integers)
-  const reals = args.length > 3 ? counted(t, args[3], shape.length - 2 - integers) : 0
+  const reals = args.length > 3 ? counted(t, args[3], nativeAbi.taken(shape)) : 0
   if (args.length > 3 && t.nodes[args[2]].tag == tag.NAME && t.nodes[args[3]].tag != tag.NAME && reals != 0) { return false }
   if (words < 0 || reals < 0 || !nativeAbi.fits(shape, words, reals)) { return false }
   const kind = shape.slice(shape.length - 1, shape.length)
@@ -1060,6 +1175,7 @@ function direct(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, r
   emitexpr.value(t, b, p, args[0])
   items(t, b, p, args[2], words)
   if (args.length > 3) { items(t, b, p, args[3], reals) }
+  if (t.systemCalls) { countCall(p) }
   ilist.call(p, nativeAbi.named(shape, t.target), 1 + words + reals)
   if (list) {
     ilist.call(p, "rt_native.single", 2)
@@ -1194,7 +1310,7 @@ function jsonRows(t: schema.Tree, fn: int): int {
 }
 
 function jsonText(t: schema.Tree, text: int): bool {
-  return !t.spawning && !t.remembering && t.catalog != "" && t.nodes[text].tag == tag.CALL && t.nodes[text].ref < 0 && t.nodes[text].target == "#files.read" && (t.nodes[text].m & 15) == 0
+  return !t.spawning && !t.remembering && t.catalog != "" && t.target.system != "efi" && t.nodes[text].tag == tag.CALL && t.nodes[text].ref < 0 && t.nodes[text].target == "#files.read" && (t.nodes[text].m & 15) == 0
 }
 
 function jsonPlan(t: schema.Tree, id: int): int {
@@ -1414,6 +1530,7 @@ function door(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, row
     ilist.number(p, jobemit.mix(0, jobtypes.result(t.types[typekey.base(t, t.plains[row.gives == "job" ? t.nodes[id].ty : t.nodes[args[0]].ty])])))
     ilist.call(p, row.call, 3)
   } else {
+    if (t.systemCalls && measured(row.call)) { countCall(p) }
     ilist.call(p, row.call, folded ? 3 : args.length + 1)
   }
   if (row.raiser != "") {
@@ -1474,8 +1591,12 @@ function fault(mut p: schema.Piece, raiser: string, subject: int, last: int, han
   ilist.here(p, done)
 }
 
+function kernelFor(t: schema.Tree, name: string): string {
+  return t.target.format == "pe" && t.target.chip == "x86-64" ? `${name}Win` : name
+}
+
 function codec(t: schema.Tree, mut p: schema.Piece, name: string) {
-  if (t.target.chip == "arm64" || t.target.system == "windows" || t.target.debug) {
+  if (t.target.chip == "arm64" || t.target.format == "pe" || t.target.debug) {
     ilist.number(p, 0)
   } else {
     ilist.func(p, name)

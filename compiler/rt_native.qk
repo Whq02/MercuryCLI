@@ -27,6 +27,14 @@ function image(): int {
   return 0
 }
 
+function zero(_h: block): int {
+  return 0
+}
+
+function unjobbed(_h: block, _frame: block): int {
+  return 0
+}
+
 function sysv(): int {
   return 0
 }
@@ -674,14 +682,25 @@ function takeReals(h: block, address: block, size: number, count: number): list 
   return out
 }
 
+function received(address: block, size: number, data: block, count: number): int {
+  if (size == 1 || size == 2 || size == 4) { return swept(WORDS_IN + narrower(size), data, address, count) }
+  return rt_bytes.copy(data, address, count * 8)
+}
+
+function destination(size: number, from: number, count: number, numbers: list): block {
+  if (size != 1 && size != 2 && size != 4 && size != 8) {
+    return rt_fault.raise(heap(), literal("system.fill: use a word size of 1, 2, 4 or 8 bytes"))
+  }
+  return span(numbers, 8, from, count)
+}
+
+function fill(address: block, size: number, from: number, count: number, numbers: list): int {
+  return received(address, size, destination(size, from, count, numbers), count)
+}
+
 function takeWords(h: block, address: block, size: number, count: number): list {
   const out = blank(h, count)
-  const data = load(out + layout.DATA)
-  if (size == 1 || size == 2 || size == 4) {
-    swept(WORDS_IN + narrower(size), data, address, load(out + layout.LENGTH))
-  } else {
-    rt_bytes.copy(data, address, load(out + layout.LENGTH) * 8)
-  }
+  received(address, size, load(out + layout.DATA), load(out + layout.LENGTH))
   return out
 }
 

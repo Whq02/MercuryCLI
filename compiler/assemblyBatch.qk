@@ -1,6 +1,9 @@
-type Input = { bodies: inline.Table, program: schema.Program, target: schema.Target, checked: Map<string, bool>, counts: bool, workers: bool, trace: bool, stamp: int, spoils: Map<string, int> }
+type Input = { bodies: inline.Table, program: schema.Program, target: schema.Target, checked: Map<string, bool>, counts: bool, workers: bool, trace: bool, stamp: int, masks: Map<string, int>, later: Map<string, int>, base: int, keeps: bool, notes: bool, count: census.Census }
 type Span = { first: int, end: int }
 type Part = { code: schema.Code, specs: string[], stubs: int[] }
+type Job = { fns: schema.Piece[], places: int[] }
+type Drawn = { parts: Part[], masks: int[], needs: int[] }
+type Early = { parts: Part[], at: int[], masks: Map<string, int>, kept: int[] }
 
 function optimized(program: schema.Program, target: schema.Target): bool {
   return !target.debug && program.counting != true && program.fromSeed != true
@@ -87,28 +90,142 @@ function one(mut a: schema.Code, mut buffers: graph.Buffers, input: Input, fn: s
     if (!optimized(input.program, input.target) || !optimize.arm(a, buffers, fn, input.target, input.bodies, stubs)) { arm64.piece(a, fn, input.target, stubs, input.program.own) }
   } else if (input.target.system == "linux" && fn.name == "rt_os.matrixRelay") {
     x64avx.relay(a, input.program)
-  } else if (!optimized(input.program, input.target) || !optimize.intel(a, buffers, fn, input.target, input.bodies, input.spoils, stubs)) {
+  } else if (!optimized(input.program, input.target) || !optimize.intel(a, buffers, fn, input.target, input.bodies, input.masks, stubs)) {
     x64.piece(a, fn, input.target, specs)
   }
 }
 
-function part(input: Input, span: Span): Part {
+function started(input: Input): schema.Code {
   const blank: schema.Program = { functions: [], shapes: [], scheduled: false, own: false, views: dwarfvalues.table() }
   let a = assembly.begin(blank, 0, false)
   a.trace = relink.trace(input.trace, input.stamp)
   a.checked = input.checked
   a.counts = input.counts
+  if (input.notes) { a.notes = ready.quiet() }
   if (input.workers) { assembly.named(a, parallel.START) }
+  return a
+}
+
+function ended(mut a: schema.Code, specs: string[], stubs: int[]): Part {
+  bytebuf.flush(a)
+  assembly.gather(a)
+  if (a.notes != null) { assembly.settle(a) }
+  a.checked = new Map()
+  return { code: a, specs: specs, stubs: stubs }
+}
+
+function part(input: Input, span: Span): Part {
+  let a = started(input)
   let specs: string[] = []
   let stubs: int[] = []
   let buffers: graph.Buffers = { zeros: [], missing: [] }
   for (let i = span.first; i < span.end; i += 1) {
     one(a, buffers, input, input.program.functions[i], specs, stubs)
   }
-  bytebuf.flush(a)
-  assembly.gather(a)
-  a.checked = new Map()
-  return { code: a, specs: specs, stubs: stubs }
+  return ended(a, specs, stubs)
+}
+
+function drawn(input: Input, job: Job): Drawn {
+  let out: Drawn = { parts: [], masks: [], needs: [] }
+  let near: Map<string, int> = new Map()
+  let buffers: graph.Buffers = { zeros: [], missing: [] }
+  for (let i = 0; i < job.fns.length; i += 1) {
+    const fn = job.fns[i]
+    if (i > 0 && optimize.barred(fn, input.later, near, input.bodies)) {
+      out.masks.push(optimize.BARRED)
+      out.needs.push(0)
+      continue
+    }
+    let a = started(input)
+    let specs: string[] = []
+    let stubs: int[] = []
+    const turn = input.base + job.places[i]
+    const need = optimize.pledged(a, buffers, fn, input.target, input.bodies, { masks: input.masks, near: near, before: turn }, input.later, job.places[i], input.keeps, stubs)
+    let mask = need.mask
+    if (mask == optimize.PLAIN) {
+      if (input.keeps) { x64.piece(a, fn, input.target, specs) }
+      mask = optimize.NEVER
+    } else if (mask >= 0) {
+      mask = mask | turn << 32
+    }
+    if (mask != optimize.WAIT) { near.set(fn.name, mask) }
+    out.masks.push(mask)
+    out.needs.push(need.by)
+    if (input.keeps && mask >= optimize.NEVER) { out.parts.push(ended(a, specs, stubs)) }
+  }
+  return out
+}
+
+function together(input: Input, jobs: Job[]): Drawn[] {
+  let made: Drawn[] = []
+  for (const job of jobs) { made.push(arena drawn(input, job)) }
+  return made
+}
+
+function alone(input: Input, jobs: Job[]): Drawn[] {
+  let made: Drawn[] = []
+  for (const job of jobs) {
+    const one = arena drawn(input, job)
+    made.push(one)
+  }
+  return made
+}
+
+function pledges(whole: Input, mut bodies: inline.Table, mut s: ready.Store): Early {
+  const functions = whole.program.functions
+  const asked: inline.Asked = { program: whole.program, uses: whole.count.uses, sites: whole.count.sites }
+  let input = whole
+  input.program.functions = []
+  input.bodies = bodies
+  for (const name of optimize.KERNELS) {
+    input.masks.set(name, bytesIntel.CHANGED)
+    const at = s.index.get(name)
+    if (at == null) { continue }
+    s.masks[at] = bytesIntel.CHANGED
+  }
+  let t = waves.begin(whole.program, whole.count, input)
+  let out: Early = { parts: [], at: moduleEdges.filled(-1, functions.length), masks: new Map(), kept: [] }
+  let groups = waves.round(t, input, s)
+  while (groups.length > 0) {
+    let jobs: Job[] = []
+    if (s.active) {
+      input.bodies = inline.empty()
+      let all: int[] = []
+      for (const group of groups) {
+        for (const at of group) { all.push(at) }
+      }
+      inline.drawn(bodies, asked, whole.count, all)
+      input.bodies = bodies
+    }
+    for (const group of groups) {
+      let job: Job = { fns: [], places: [] }
+      for (const at of group) {
+        job.fns.push(functions[at])
+        job.places.push(t.place[at] + 1)
+      }
+      jobs.push(job)
+    }
+    const base = input.base
+    const made = t.little ? alone(input, jobs) : together(input, jobs)
+    for (let i = 0; i < groups.length; i += 1) {
+      let next = 0
+      for (let k = 0; k < groups[i].length; k += 1) {
+        const at = groups[i][k]
+        const mask = made[i].masks[k]
+        waves.settle(t, input, at, mask, made[i].needs[k])
+        if (s.active && mask >= 0) { s.masks[at] = mask }
+        if (!input.keeps || mask < optimize.NEVER) { continue }
+        if (s.active) { ready.add(s, at, mask < 0 ? -1 : mask & registers.LOW, mask < 0 ? optimize.LAST : base + t.place[at] + 1, made[i].parts[next]) }
+        out.at[at] = out.parts.length + next
+        next += 1
+      }
+      for (const each of made[i].parts) { out.parts.push(each) }
+    }
+    groups = waves.round(t, input, s)
+  }
+  out.masks = input.masks
+  out.kept = t.kept
+  return out
 }
 
 function append(mut a: schema.Code, block: schema.Code) {
@@ -187,12 +304,27 @@ function join(mut a: schema.Code, block: schema.Code) {
   append(a, block)
 }
 
-function emit(mut a: schema.Code, program: schema.Program, target: schema.Target, mut specs: string[], mut stubs: int[]) {
+function place(mut a: schema.Code, part: Part, mut specs: string[], mut stubs: int[]) {
+  join(a, part.code)
+  for (const spec of part.specs) { specs.push(spec) }
+  for (const stub of part.stubs) { stubs.push(stub) }
+}
+
+function emit(mut a: schema.Code, program: schema.Program, target: schema.Target, mut specs: string[], mut stubs: int[], mut object: relink.ObjectFile) {
   const fast = optimized(program, target)
   const merging = fast && !target.unmerged
-  let bodies = inline.table(allcores.without(program), merging)
-  allcores.agree(bodies, program)
-  const input: Input = { bodies: bodies, program: program, target: target, checked: a.checked, counts: a.counts, workers: a.names.has(parallel.START), trace: a.trace.active, stamp: a.trace.stamp, spoils: fast && target.chip != "arm64" ? optimize.spoils(program, bodies, a.checked) : new Map() }
+  let s = object.store
+  object.store = ready.shut()
+  s.active = s.active && merging && !a.trace.active
+  const count = census.taken(program, fast, s.active)
+  if (s.active) {
+    s.checked = a.checked
+    s.flags = (a.checked.has("") ? 1 : 0) | (a.counts ? 2 : 0) | (a.names.has(parallel.START) ? 4 : 0) | (program.own ? 8 : 0) | (program.scheduled ? 16 : 0) | (program.checkedRecursion == true ? 32 : 0)
+  }
+  let bodies = merging ? inline.table(program, count, s) : inline.empty()
+  let input: Input = { bodies: inline.empty(), program: program, target: target, checked: a.checked, counts: a.counts, workers: a.names.has(parallel.START), trace: a.trace.active, stamp: a.trace.stamp, masks: new Map(), later: new Map(), base: 0, keeps: merging, notes: s.active, count: count }
+  let early = fast && target.chip != "arm64" ? pledges(input, bodies, s) : { parts: [], at: moduleEdges.filled(-1, program.functions.length), masks: new Map(), kept: moduleEdges.filled(-1, program.functions.length) }
+  input.masks = early.masks
   let spans: Span[] = []
   let first = 0
   let weight = 0
@@ -215,22 +347,44 @@ function emit(mut a: schema.Code, program: schema.Program, target: schema.Target
   if (first < program.functions.length) { spans.push({ first: first, end: program.functions.length }) }
   let buffers: graph.Buffers = { zeros: [], missing: [] }
   if (spans.length <= 1) {
+    input.bodies = bodies
     for (const fn of program.functions) { one(a, buffers, input, fn, specs, stubs) }
     assembly.gather(a)
     return
   }
-  let parts: Part[] = []
+  let left: Span[] = []
   for (const span of spans) {
+    if (span.first == span.end || early.at[span.first] >= 0 || early.kept[span.first] >= 0) { continue }
+    if (s.active) { early.kept[span.first] = ready.last(s, span.first) }
+    if (early.kept[span.first] < 0) { left.push(span) }
+  }
+  if (s.active) {
+    let drawn: int[] = []
+    for (const span of left) { drawn.push(span.first) }
+    inline.drawn(bodies, { program: program, uses: count.uses, sites: count.sites }, count, drawn)
+  }
+  input.bodies = bodies
+  let parts: Part[] = []
+  for (const span of left) {
     parts.push(arena part(input, span))
   }
-  for (let i = 0; i < spans.length; i += 1) {
-    if (spans[i].first == spans[i].end) {
-      one(a, buffers, input, program.functions[spans[i].first], specs, stubs)
+  if (s.active) {
+    for (let i = 0; i < left.length; i += 1) { ready.add(s, left[i].first, -1, optimize.LAST, parts[i]) }
+  }
+  const blank = started(input)
+  let next = 0
+  for (const span of spans) {
+    if (span.first == span.end) {
+      one(a, buffers, input, program.functions[span.first], specs, stubs)
       assembly.gather(a)
+    } else if (early.kept[span.first] >= 0) {
+      place(a, ready.part(s, early.kept[span.first], blank), specs, stubs)
+    } else if (early.at[span.first] >= 0) {
+      place(a, early.parts[early.at[span.first]], specs, stubs)
     } else {
-      join(a, parts[i].code)
-      for (const spec of parts[i].specs) { specs.push(spec) }
-      for (const stub of parts[i].stubs) { stubs.push(stub) }
+      place(a, parts[next], specs, stubs)
+      next += 1
     }
   }
+  object.store = s
 }

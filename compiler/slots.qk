@@ -44,7 +44,7 @@ function gather(g: graph.Graph, mut taken: bool[], mut cells: Cells, id: int) {
   const op = g.op[id]
   const base = g.a[id]
   if (simplify.kept(g, id)) { return }
-  if ((op == graph.LOAD || op == graph.STORE) && g.op[base] == graph.SLOT && g.b[id] < 0 && g.n[id] >= 0 && g.n[id] < WIDE && (g.n[id] & 7) == 0 && (g.f[id] & 15) == 3) {
+  if ((op == graph.LOAD || op == graph.STORE) && (g.f[id] >> graph.CLASS & 255) != graph.COPY && g.op[base] == graph.SLOT && g.b[id] < 0 && g.n[id] >= 0 && g.n[id] < WIDE && (g.n[id] & 7) == 0 && (g.f[id] & 15) == 3) {
     note(cells, g.n[base], g.n[id], id)
   } else {
     escape(g, taken, base)
@@ -53,7 +53,7 @@ function gather(g: graph.Graph, mut taken: bool[], mut cells: Cells, id: int) {
   escape(g, taken, g.c[id])
   for (let i = 0; i < g.k[id]; i += 1) {
     const arg = g.pool[g.x[id] + i]
-    if (op == graph.COLD && i == 1 && g.op[arg] == graph.SLOT && g.names[g.n[id]] == "rt_share.own") {
+    if (i == 1 && g.op[arg] == graph.SLOT && apart.answer(g, id)) {
       note(cells, g.n[arg], 0, id)
     } else if (op == graph.CALL && g.op[arg] == graph.SLOT && !g.names[g.n[id]].startsWith("rt_") && alone(g, id, i)) {
       cells.lent.set(g.n[arg], true)
@@ -101,7 +101,7 @@ function follow(mut g: graph.Graph, mut r: Reach, sites: int[], slot: int, held:
     } else if (g.op[id] == graph.CALL) {
       r.last[b] = lend(g, id, slot, arriving(g, r, b))
     } else {
-      g.n[id] = graph.name(g, "rt_share.unique")
+      g.n[id] = graph.name(g, g.names[g.n[id]] == "rt_share.ownWatched" ? "rt_share.uniqueWatched" : "rt_share.unique")
       g.pool[g.x[id] + 1] = g.c[id]
       r.last[b] = id
       if (held >= 0) { keep(g, id, held) }

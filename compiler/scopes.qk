@@ -19,6 +19,7 @@ function begin(mut t: schema.Tree, mut b: schema.Table, id: int): schema.Scope {
       ast.convert(t, p, builtin.SHARED)
     }
     if (t.shared.size > 0 && t.nodes[p].tag == tag.PARAM && t.nodes[p].ref < 0 && t.shared.has(t.nodes[p].tok)) {
+      if (t.nodes[p].target == typekey.OMITTED) { t.omitted.set(p, true) }
       t.nodes[p].target = closures.CELL
       t.sharing = true
     }
@@ -104,14 +105,14 @@ function reserved(word: string): bool {
   return false
 }
 
-function branch(mut t: schema.Tree, b: schema.Table, mut s: schema.Scope, condition: int, positive: bool) {
+function branch(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, condition: int, positive: bool) {
   narrows(t, b, s, condition, positive)
   if (t.heeding) {
     vows.learned(t, s, condition, positive)
   }
 }
 
-function narrows(mut t: schema.Tree, b: schema.Table, mut s: schema.Scope, condition: int, positive: bool) {
+function narrows(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, condition: int, positive: bool) {
   const kind = t.nodes[condition].tag
   const text = t.nodes[condition].text
   if (kind == tag.UNARY && text == "!") {
@@ -127,6 +128,7 @@ function narrows(mut t: schema.Tree, b: schema.Table, mut s: schema.Scope, condi
       tagged.refine(t, b, s, t.nodes[condition].kids[1], builtin.ARRAY_TEST, positive)
     } else if (positive) {
       guarded(t, b, s, condition)
+      statements.settle(t, b, s, condition)
     } else if (t.nodes[condition].target == builtin.NAN) {
       nulls.tested(t, s, t.nodes[condition].kids[1])
     }
@@ -147,6 +149,7 @@ function narrows(mut t: schema.Tree, b: schema.Table, mut s: schema.Scope, condi
       }
     } else if (positive ? text == "&&" : text == "||") {
       narrows(t, b, s, left, positive)
+      statements.settle(t, b, s, right)
       narrows(t, b, s, right, positive)
     } else if (positive ? text == "||" : text == "&&") {
       const base = s.narrow

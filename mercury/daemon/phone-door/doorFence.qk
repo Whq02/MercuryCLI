@@ -2,7 +2,7 @@ const NOT_TAKEN = "The phone\u{2019}s door acts for the operator, so it did not 
 const REMEDY = "Open the door\u{2019}s address in a browser of your own or on your phone"
 const NOBODY_OF_YOURS = "no process of this user holds its other end, so it cannot be told apart from a Mercury session"
 
-type Judged = { kind: "admitted", unnamed: string | null } | { kind: "refused", words: string }
+type Judged = { kind: "admitted", localOnly: bool, unnamed: string | null } | { kind: "refused", words: string }
 
 function notTaken(why: string): string {
   return `${NOT_TAKEN}: ${why}. ${REMEDY}.`
@@ -32,6 +32,9 @@ function judge(doorPort: int, remotePort: int): Judged uses files, shell, clock 
   if (end.kind == "unread") {
     return { kind: "refused", words: notTaken(`${end.unread}, so it cannot be told apart from a Mercury session`) }
   }
+  if (end.kind == "forwarder") {
+    return { kind: "admitted", localOnly: false, unnamed: notTaken(NOBODY_OF_YOURS) }
+  }
   for (const holder of end.holders) {
     const why = whyNot(controlGate.standingOfPeer({ kind: "process", process: holder }))
     if (why == null) {
@@ -39,5 +42,5 @@ function judge(doorPort: int, remotePort: int): Judged uses files, shell, clock 
     }
     return { kind: "refused", words: notTaken(why) }
   }
-  return { kind: "admitted", unnamed: end.holders.length == 0 ? notTaken(NOBODY_OF_YOURS) : null }
+  return { kind: "admitted", localOnly: files.system() == "windows", unnamed: end.holders.length == 0 ? notTaken(NOBODY_OF_YOURS) : null }
 }

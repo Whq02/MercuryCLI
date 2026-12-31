@@ -15,11 +15,12 @@ function deliver(fd: handle, ptr: block, size: number, painting: bool): int {
 }
 
 function line(h: block, fd: handle, text: text): int {
-  let sent = send(fd, text + layout.TEXT, load(text + layout.LENGTH))
-  if (sent == 0) {
-    sent = send(fd, literal("\n") + layout.TEXT, 1)
-  }
-  return written(fd, sent)
+  return written(fd, rt_os.writeLine(fd, text + layout.TEXT, load(text + layout.LENGTH)))
+}
+
+function splitLine(fd: handle, ptr: block, size: number): int {
+  const sent = send(fd, ptr, size)
+  return sent == 0 ? send(fd, literal("\n") + layout.TEXT, 1) : sent
 }
 
 function written(fd: handle, sent: int): int {

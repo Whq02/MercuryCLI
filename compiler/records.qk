@@ -774,6 +774,7 @@ function merged(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
       own = []
     }
   }
+  if (t.nodes[id].kids.length == 1 && own.length == 0 && made == t.nodes[t.nodes[id].kids[0]].kids[0]) { t.spreadAlone.set(id, true) }
   made = laid(t, tok, made, own)
   t.nodes[id] = t.nodes[made]
   bindings.note(t, b)

@@ -1,8 +1,22 @@
 function keep(ptr: map): int {
+  return copied(ptr, false)
+}
+
+function snapshot(ptr: map): int {
+  return copied(ptr, true)
+}
+
+function copied(ptr: map, shares: bool): int {
   if (ptr == 0) {
     return 0
   }
   const h = heap()
+  if (shares && callable(ptr)) {
+    const cell = stackBytes(8)
+    store(cell, ptr)
+    rt_share.gain(load(cell))
+    return load(cell)
+  }
   const root = twin(h, ptr)
   if (root == ptr || !nests(root)) {
     return root
@@ -11,7 +25,7 @@ function keep(ptr: map): int {
   const met = rt_list.make(h, 0, 16)
   rt_list.push(h, todo, root)
   while (load(todo + layout.LENGTH) != 0) {
-    inside(h, rt_list.pop(h, todo, 0), todo, met)
+    inside(h, rt_list.pop(h, todo, 0), todo, met, shares)
   }
   while (load(met + layout.LENGTH) != 0) {
     const from = rt_list.pop(h, met, 0)
@@ -91,7 +105,20 @@ function nests(ptr: int): bool {
   return kind > 0 || kind == layout.REFS_TAG || kind == layout.ROWS_TAG || kind == layout.MAP_REFS_TAG || kind == layout.MAP_INTS_TAG && load(ptr + layout.STRING_KEYS) != 0
 }
 
-function inside(h: block, block: int, todo: list, met: list) {
+function callable(ptr: int): bool {
+  const shape = load32(ptr + layout.SHAPE)
+  if (shape == 0 || shape == layout.STRING_SHAPE) {
+    return false
+  }
+  const at = forms() + shape
+  if (load(at) <= 0) {
+    return false
+  }
+  const first = load(at + 8)
+  return first == layout.CODE_KEY || first <= layout.NATIVE_KEY
+}
+
+function inside(h: block, block: int, todo: list, met: list, shares: bool) {
   const shape = forms() + load32(block + layout.SHAPE)
   const kind = load(shape)
   if (kind > 0) {
@@ -99,36 +126,36 @@ function inside(h: block, block: int, todo: list, met: list) {
     const end = block + layout.FIELDS + kind * 8
     for (let field = block + layout.FIELDS; field < end; field += 8) {
       if (load(heap) != 0) {
-        child(h, field, todo, met)
+        child(h, field, todo, met, shares)
       }
       heap += 16
     }
   } else if (kind == layout.REFS_TAG) {
-    each(h, load(block + layout.DATA), load(block + layout.LENGTH), todo, met)
+    each(h, load(block + layout.DATA), load(block + layout.LENGTH), todo, met, shares)
   } else if (kind == layout.ROWS_TAG) {
     const count = load(shape + 8)
     for (let k = 0; k < load(block + layout.LENGTH) * count; k += 1) {
-      if (load(shape + 24 + k % count * 16) != 0) { child(h, load(block + layout.DATA) + k * 8, todo, met) }
+      if (load(shape + 24 + k % count * 16) != 0) { child(h, load(block + layout.DATA) + k * 8, todo, met, shares) }
     }
   } else {
     const count = load(block + layout.LENGTH)
     if (load(block + layout.STRING_KEYS) != 0) {
-      each(h, load(block + layout.DATA), count, todo, met)
+      each(h, load(block + layout.DATA), count, todo, met, shares)
     }
     if (kind == layout.MAP_REFS_TAG) {
-      each(h, load(block + layout.VALUES), count, todo, met)
+      each(h, load(block + layout.VALUES), count, todo, met, shares)
     }
   }
 }
 
-function each(h: block, at: int, count: number, todo: list, met: list) {
+function each(h: block, at: int, count: number, todo: list, met: list, shares: bool) {
   const end = at + count * 8
   for (let p = at; p < end; p += 8) {
-    child(h, p, todo, met)
+    child(h, p, todo, met, shares)
   }
 }
 
-function child(h: block, at: slot, todo: list, met: list) {
+function child(h: block, at: slot, todo: list, met: list, shares: bool) {
   const old = load(at)
   if (old == 0) {
     return
@@ -139,6 +166,10 @@ function child(h: block, at: slot, todo: list, met: list) {
     const shares = load32(moved + layout.SHARED)
     if (shares >= 0) store32(moved + layout.SHARED, shares + 1)
     store(at, moved)
+    return
+  }
+  if (shares && callable(old)) {
+    rt_share.gain(old)
     return
   }
   const held = head >> 32

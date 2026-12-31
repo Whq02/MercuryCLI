@@ -1,0 +1,463 @@
+type Door = { place: int, library: string, name: string }
+
+const KIT = "/System/Library/Frameworks/AppKit.framework/AppKit"
+const CORE = "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation"
+const DRAWN = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics"
+const PADS = "/System/Library/Frameworks/GameController.framework/GameController"
+const OBJC = "/usr/lib/libobjc.A.dylib"
+const SYSTEM = "/usr/lib/libSystem.B.dylib"
+
+const NAMES = ["nextEventMatchingMask:untilDate:inMode:dequeue:", "dateWithTimeIntervalSinceNow:", "sendEvent:", "type", "window", "keyCode", "isARepeat", "modifierFlags", "characters", "length", "characterAtIndex:", "CGEvent", "buttonNumber", "valueForKey:", "getValue:", "isKeyWindow", "isActive", "occlusionState", "hide", "unhide", "controllers", "count", "objectAtIndex:", "extendedGamepad", "dpad", "up", "down", "left", "right", "buttonMenu", "buttonOptions", "leftThumbstickButton", "rightThumbstickButton", "leftShoulder", "rightShoulder", "buttonA", "buttonB", "buttonX", "buttonY", "isPressed", "leftThumbstick", "rightThumbstick", "xAxis", "yAxis", "leftTrigger", "rightTrigger", "styleMask", "toggleFullScreen:", "setFrame:display:", "center", "set"]
+const NEXT = 0
+const SINCE_NOW = 1
+const SEND_EVENT = 2
+const TYPE = 3
+const WINDOW = 4
+const KEY_CODE = 5
+const REPEATS = 6
+const FLAGS = 7
+const LETTERS = 8
+const LENGTH = 9
+const LETTER_AT = 10
+const INNER_EVENT = 11
+const BUTTON = 12
+const VALUE_OF = 13
+const GIVES = 14
+const IS_KEY = 15
+const IS_ACTIVE = 16
+const OCCLUSION = 17
+const HIDE = 18
+const UNHIDE = 19
+const CONTROLLERS = 20
+const COUNT = 21
+const ITEM = 22
+const EXTENDED = 23
+const CROSS = 24
+const ARMS = 25
+const BUTTONS = 29
+const PRESSED = 39
+const LEFT_STICK = 40
+const RIGHT_STICK = 41
+const ACROSS = 42
+const ALONG = 43
+const LEFT_TRIGGER = 44
+const RIGHT_TRIGGER = 45
+const STYLE = 46
+const TOGGLE = 47
+const PLACE = 48
+const CENTER = 49
+const WEAR = 50
+
+const SEND = 416
+const PUSH = 424
+const POP = 432
+const FIELD = 440
+const AMOUNT = 448
+const CLOCK = 456
+const TIES = 464
+const WARP = 472
+const MODE = 480
+const DATES = 488
+const CURSORS = 496
+const PAD_LIST = 504
+const APP = 512
+const PANE = 520
+const VIEW = 528
+const AGENT = 536
+const HIDDEN = 544
+const K_PLACE = 552
+const K_BOUNDS = 560
+const K_FRAME = 568
+const K_SCALE = 576
+const K_TIME = 584
+const K_VALUE = 592
+const TALLEST = 600
+const OUT = 608
+const LARGE = 656
+const MOVING = 664
+const SAVED = 672
+const FRAME = 680
+const MOVED = 712
+const SHAPE = 720
+const TIED = 728
+const ROOM = 736
+const PATIENCE = 5000
+
+const KEYS = [4, 22, 7, 9, 11, 10, 29, 27, 6, 25, 100, 5, 20, 26, 8, 21, 28, 23, 30, 31, 32, 33, 35, 34, 46, 38, 36, 45, 37, 39, 48, 18, 24, 47, 12, 19, 40, 15, 13, 52, 14, 51, 49, 54, 56, 17, 16, 55, 43, 44, 53, 42, 0, 41, 231, 227, 225, 57, 226, 224, 229, 230, 228, 0, 108, 99, 0, 85, 0, 87, 0, 83, 128, 129, 127, 84, 88, 0, 86, 109, 110, 103, 98, 89, 90, 91, 92, 93, 94, 95, 111, 96, 97, 0, 0, 0, 62, 63, 64, 60, 65, 66, 0, 68, 0, 104, 107, 105, 0, 67, 101, 69, 0, 106, 73, 74, 75, 76, 61, 77, 59, 78, 58, 80, 79, 81, 82, 0]
+const HELD_BY: Map<int, int> = new Map([[224, 0x1], [225, 0x2], [229, 0x4], [227, 0x8], [231, 0x10], [226, 0x20], [230, 0x40], [228, 0x2000]])
+const TAPS = [4, 5, 6, 7, 8, 9, 12, 13, 14, 15]
+
+let table = 0
+door function own(): int { return table }
+door function placed(at: int) { table = at }
+door function word(at: int): int uses shell { return system.word(table + at, 8) }
+
+door function tell(object: int, name: int): int uses shell {
+  const at = table
+  return system.call(system.word(at + SEND, 8), "pp>p", [object, system.word(at + 8 * name, 8)])
+}
+
+door function told(object: int, name: int, a: int): int uses shell {
+  const at = table
+  return system.call(system.word(at + SEND, 8), "ppp>p", [object, system.word(at + 8 * name, 8), a])
+}
+
+door function yes(object: int, name: int): bool uses shell { return (tell(object, name) & 255) != 0 }
+
+door function reading(object: int, key: int) uses shell { told(told(object, VALUE_OF, word(key)), GIVES, own() + OUT) }
+
+door function amount(object: int, key: int): float uses shell {
+  const value = object == 0 ? 0 : told(object, VALUE_OF, word(key))
+  if (value == 0) { return 0.0 }
+  const out = own() + OUT + 32
+  system.call(word(AMOUNT), "ppp>b", [value, 13, out])
+  return system.real(out, 8)
+}
+
+door function named(title: string) uses shell {
+  try { graphicsMac.ask(handle(), "setTitle:", graphicsMac.words(title)) } catch (e: system.Missing) { graphics.fault(e.name) }
+}
+
+door function tabled() uses shell fails system.Missing {
+  for (const path of [KIT, CORE, DRAWN, PADS]) { windowNative.load(path) }
+  const at = system.memory(ROOM)
+  for (let i = 0; i < NAMES.length; i += 1) { system.setWord(at + 8 * i, 8, graphicsMac.sel(NAMES[i])) }
+  const doors: Door[] = [
+    { place: SEND, library: OBJC, name: "objc_msgSend" }, { place: PUSH, library: OBJC, name: "objc_autoreleasePoolPush" }, { place: POP, library: OBJC, name: "objc_autoreleasePoolPop" },
+    { place: FIELD, library: DRAWN, name: "CGEventGetIntegerValueField" }, { place: AMOUNT, library: CORE, name: "CFNumberGetValue" }, { place: CLOCK, library: SYSTEM, name: "clock_gettime_nsec_np" },
+    { place: TIES, library: DRAWN, name: "CGAssociateMouseAndMouseCursorPosition" }, { place: WARP, library: DRAWN, name: "CGWarpMouseCursorPosition" }
+  ]
+  for (const d of doors) { system.setWord(at + d.place, 8, windowNative.symbol(d.library, d.name)) }
+  system.setWord(at + MODE, 8, system.word(windowNative.symbol(CORE, "kCFRunLoopDefaultMode"), 8))
+  const classes: [int, string][] = [[DATES, "NSDate"], [CURSORS, "NSCursor"], [PAD_LIST, "GCController"]]
+  for (const [place, name] of classes) { system.setWord(at + place, 8, graphicsMac.cls(name)) }
+  const keys: [int, string][] = [[K_PLACE, "locationInWindow"], [K_BOUNDS, "bounds"], [K_FRAME, "frame"], [K_SCALE, "backingScaleFactor"], [K_TIME, "timestamp"], [K_VALUE, "value"]]
+  for (const [place, name] of keys) { system.setWord(at + place, 8, graphicsMac.get(graphicsMac.words(name), "retain")) }
+  placed(at)
+}
+
+door function asked(self: int, name: int, from: int): int uses shell {
+  system.setWord(gameWindow.state() + gameWindow.CLOSING, 8, 1)
+  return self & name & from & 0
+}
+
+door function enters(self: int, name: int, note: int): int uses shell {
+  goes(1)
+  return self & name & note & 0
+}
+
+door function exits(self: int, name: int, note: int): int uses shell {
+  goes(0)
+  return self & name & note & 0
+}
+
+door function goes(large: int) uses shell {
+  if (word(MOVING) != 0) { return }
+  system.setWord(own() + MOVING, 8, 1)
+  system.setWord(own() + MOVED, 8, ticks())
+  system.setWord(own() + LARGE, 8, large)
+}
+
+door function rests(self: int, name: int, note: int): int uses shell {
+  system.setWord(own() + MOVING, 8, 0)
+  return self & name & note & 0
+}
+
+door function hears(form: int, name: string, answer: int, kind: string) uses shell fails system.Missing {
+  const text = windowNative.bytes(kind)
+  system.call(windowNative.symbol(OBJC, "class_addMethod"), "pppp>b", [form, graphicsMac.sel(name), answer, text])
+}
+
+door function agent(): int uses shell fails system.Missing {
+  const name = windowNative.bytes("QuicksilverStage")
+  const known = system.call(windowNative.symbol(OBJC, "objc_getClass"), "p>p", [name])
+  const form = known != 0 ? known : system.call(windowNative.symbol(OBJC, "objc_allocateClassPair"), "ppp>p", [graphicsMac.cls("NSObject"), name, 0])
+  if (known == 0) {
+    hears(form, "windowShouldClose:", system.callback(asked), "c@:@")
+    hears(form, "applicationShouldTerminate:", system.callback(asked), "Q@:@")
+    hears(form, "windowWillEnterFullScreen:", system.callback(enters), "v@:@")
+    hears(form, "windowWillExitFullScreen:", system.callback(exits), "v@:@")
+    for (const verb of ["DidEnter", "DidExit", "DidFailToEnter", "DidFailToExit"]) { hears(form, `window${verb}FullScreen:`, system.callback(rests), "v@:@") }
+    system.call(windowNative.symbol(OBJC, "objc_registerClassPair"), "p>v", [form])
+  }
+  system.release(name)
+  return graphicsMac.get(form, "new")
+}
+
+door function open(wish: gameWindow.Wish) uses shell fails system.Missing {
+  tabled()
+  const at = own()
+  const token = system.call(word(PUSH), ">p", [])
+  const app = graphicsMac.get(graphicsMac.cls("NSApplication"), "sharedApplication")
+  graphicsMac.ask(app, "setActivationPolicy:", wish.hidden ? 1 : 0)
+  const screens = graphicsMac.get(graphicsMac.cls("NSScreen"), "screens")
+  const main = graphicsMac.get(screens, "firstObject")
+  if (main == 0) { fail system.Missing { name: "no display" } }
+  const scale = amount(main, K_SCALE)
+  reading(main, K_FRAME)
+  system.setReal(at + TALLEST, 8, system.real(at + OUT + 24, 8))
+  const pane = system.call(word(SEND), "pp4ppp>p", [graphicsMac.get(graphicsMac.cls("NSWindow"), "alloc"), graphicsMac.sel("initWithContentRect:styleMask:backing:defer:"), 15, 2, 0], [0.0, 0.0, wish.width / scale, wish.height / scale])
+  if (pane == 0) { fail system.Missing { name: "window" } }
+  system.setWord(at + APP, 8, app)
+  system.setWord(at + PANE, 8, pane)
+  system.setWord(at + VIEW, 8, graphicsMac.get(pane, "contentView"))
+  system.setWord(at + AGENT, 8, agent())
+  graphicsMac.ask(pane, "setDelegate:", word(AGENT))
+  graphicsMac.ask(app, "setDelegate:", word(AGENT))
+  graphicsMac.ask(pane, "setRestorable:", 0)
+  graphicsMac.ask(pane, "setReleasedWhenClosed:", 0)
+  graphicsMac.ask(pane, "setAcceptsMouseMovedEvents:", 1)
+  graphicsMac.ask(pane, "setCollectionBehavior:", 128)
+  graphicsMac.get(pane, "center")
+  named(wish.title)
+  graphicsMac.get(app, "finishLaunching")
+  if (!wish.hidden) {
+    graphicsMac.ask(pane, "makeKeyAndOrderFront:", 0)
+    graphicsMac.ask(app, "activateIgnoringOtherApps:", 1)
+  }
+  looked()
+  system.call(word(POP), "p>v", [token])
+}
+
+door function handle(): int uses shell { return word(PANE) }
+
+door function close() uses shell {
+  try {
+    graphicsMac.ask(handle(), "setDelegate:", 0)
+    graphicsMac.ask(word(APP), "setDelegate:", 0)
+    graphicsMac.get(handle(), "close")
+    graphicsMac.get(handle(), "release")
+    graphicsMac.get(word(AGENT), "release")
+    for (const place of [K_PLACE, K_BOUNDS, K_FRAME, K_SCALE, K_TIME, K_VALUE]) { graphicsMac.get(word(place), "release") }
+  } catch (e: system.Missing) { graphics.fault(e.name) }
+  system.release(own())
+  placed(0)
+}
+
+door function ticks(): int uses shell { return system.call(word(CLOCK), "p>p", [8]) / 1000000 }
+
+door function step(ms: int) uses shell {
+  const send = word(SEND)
+  const next = word(8 * NEXT)
+  const app = word(APP)
+  const mode = word(MODE)
+  const token = system.call(word(PUSH), ">p", [])
+  let until = ms <= 0 ? 0 : system.call(send, "ppd>p", [word(DATES), word(8 * SINCE_NOW)], [ms / 1000.0])
+  while (true) {
+    const event = system.call(send, "pppppp>p", [app, next, -1, until, mode, 1])
+    if (event == 0) { break }
+    until = 0
+    took(event, send, app)
+  }
+  looked()
+  pads()
+  system.call(word(POP), "p>v", [token])
+}
+
+door function looked() uses shell {
+  const at = gameWindow.state()
+  const pane = word(PANE)
+  const now = ticks()
+  const scale = amount(pane, K_SCALE)
+  reading(word(VIEW), K_BOUNDS)
+  system.setWord(at + gameWindow.NOW, 8, now)
+  system.setReal(at + gameWindow.SCALE, 8, scale)
+  system.setWord(at + gameWindow.WIDE, 8, Math.round(system.real(own() + OUT + 16, 8) * scale))
+  system.setWord(at + gameWindow.HIGH, 8, Math.round(system.real(own() + OUT + 24, 8) * scale))
+  system.setWord(at + gameWindow.SEEN, 8, tell(pane, OCCLUSION) >> 1 & 1)
+  gameWindow.fronted(yes(pane, IS_KEY) && yes(word(APP), IS_ACTIVE), now)
+  turned()
+}
+
+door function took(event: int, send: int, app: int) uses shell {
+  const kind = tell(event, TYPE)
+  if (kind == 10 || kind == 11) {
+    struck(event, kind == 10)
+    return
+  }
+  if (kind == 12) {
+    const code = KEYS[tell(event, KEY_CODE) & 127]
+    const bit = HELD_BY.get(code) ?? 0
+    const when = stamp(event)
+    if (code == gameWindow.CAPS_LOCK) { gameWindow.key(code, true, when) }
+    gameWindow.key(code, (tell(event, FLAGS) & bit) != 0, when)
+    return
+  }
+  if (kind >= 1 && kind <= 7 || kind >= 25 && kind <= 27) { pointed(event, kind) }
+  if (kind == 22) { gameWindow.added(gameWindow.WHEEL, field(tell(event, INNER_EVENT), 93) / 65536.0) }
+  const name = word(8 * SEND_EVENT)
+  system.call(send, "ppp>v", [app, name, event])
+}
+
+door function field(event: int, which: int): int uses shell { return event == 0 ? 0 : system.call(word(FIELD), "pp>p", [event, which]) }
+door function stamp(event: int): int uses shell {
+  const when = Math.round(amount(event, K_TIME) * 1000.0)
+  return when > 0 ? when : ticks()
+}
+
+door function struck(event: int, on: bool) uses shell {
+  const code = KEYS[tell(event, KEY_CODE) & 127]
+  if (!on || !yes(event, REPEATS)) { gameWindow.key(code, on, stamp(event)) }
+  if (!on) { return }
+  if ((tell(event, FLAGS) & 0x100000) != 0) {
+    if (code == gameWindow.Q || code == gameWindow.W) { system.setWord(gameWindow.state() + gameWindow.CLOSING, 8, 1) }
+    return
+  }
+  const text = tell(event, LETTERS)
+  const count = text == 0 ? 0 : tell(text, LENGTH)
+  let first = 0
+  for (let i = 0; i < count; i += 1) {
+    const unit = told(text, LETTER_AT, i) & 0xffff
+    if (unit >= 0xd800 && unit < 0xdc00) {
+      first = unit
+      continue
+    }
+    gameWindow.wrote(unit >= 0xdc00 && unit < 0xe000 ? (first == 0 ? 0 : 0x10000 + (first - 0xd800 << 10) + unit - 0xdc00) : unit)
+    first = 0
+  }
+}
+
+door function pointed(event: int, kind: int) uses shell {
+  const at = gameWindow.state()
+  const inner = tell(event, INNER_EVENT)
+  const moves = kind >= 5 && kind != 25 && kind != 26
+  if (moves) {
+    const x = field(inner, 170)
+    const y = field(inner, 171)
+    const plain = x == 0 && y == 0
+    gameWindow.added(gameWindow.STEP_X, 0.0 + (plain ? field(inner, 4) : x))
+    gameWindow.added(gameWindow.STEP_Y, 0.0 + (plain ? field(inner, 5) : y))
+  }
+  const mine = tell(event, WINDOW) == word(PANE)
+  if (mine) {
+    reading(event, K_PLACE)
+    const scale = gameWindow.scale()
+    system.setReal(at + gameWindow.AT_X, 8, system.real(own() + OUT, 8) * scale)
+    system.setReal(at + gameWindow.AT_Y, 8, gameWindow.height() - system.real(own() + OUT + 8, 8) * scale)
+  }
+  const inside = mine && gameWindow.mouseX() >= 0.0 && gameWindow.mouseY() >= 0.0 && gameWindow.mouseX() < gameWindow.width() && gameWindow.mouseY() < gameWindow.height()
+  if (moves) {
+    if (inside && word(SHAPE) != 0) { tell(word(SHAPE), WEAR) }
+    return
+  }
+  const on = kind == 1 || kind == 3 || kind == 25
+  const which = kind <= 2 ? 0 : kind <= 4 ? 1 : Math.min(tell(event, BUTTON), 4)
+  if (!on || inside) { gameWindow.key(gameWindow.MOUSE_LEFT + which, on, stamp(event)) }
+}
+
+door function veiled() uses shell {
+  const on = gameWindow.hidden()
+  if ((word(HIDDEN) != 0) == on) { return }
+  system.setWord(own() + HIDDEN, 8, on ? 1 : 0)
+  tell(word(CURSORS), on ? HIDE : UNHIDE)
+}
+
+door function point(colours: int[], side: int, x: int, y: int) uses shell fails system.Missing {
+  const token = system.call(word(PUSH), ">p", [])
+  if (word(SHAPE) != 0) { graphicsMac.get(word(SHAPE), "release") }
+  system.setWord(own() + SHAPE, 8, 0)
+  if (side > 0) { system.setWord(own() + SHAPE, 8, shaped(colours, side, x, y)) }
+  if (word(SHAPE) == 0) { graphicsMac.get(graphicsMac.get(word(CURSORS), "arrowCursor"), "set") }
+  system.call(word(POP), "p>v", [token])
+}
+
+door function shaped(colours: int[], side: int, x: int, y: int): int uses shell fails system.Missing {
+  const send = word(SEND)
+  const room = graphicsMac.get(graphicsMac.cls("NSBitmapImageRep"), "alloc")
+  const picture = system.call(send, "ppppppppppppp>p", [room, graphicsMac.sel("initWithBitmapDataPlanes:pixelsWide:pixelsHigh:bitsPerSample:samplesPerPixel:hasAlpha:isPlanar:colorSpaceName:bitmapFormat:bytesPerRow:bitsPerPixel:"), 0, side, side, 8, 4, 1, 0, graphicsMac.words("NSDeviceRGBColorSpace"), 2, 4 * side, 32])
+  const into = graphicsMac.get(picture, "bitmapData")
+  if (into == 0) { fail system.Missing { name: "pointer" } }
+  for (let i = 0; i < side * side; i += 1) {
+    const colour = colours[i]
+    system.setWord(into + 4 * i, 4, colour & 0xff00ff00 | colour >> 16 & 0xff | (colour & 0xff) << 16)
+  }
+  const scale = gameWindow.scale()
+  const image = system.call(send, "pp2>p", [graphicsMac.get(graphicsMac.cls("NSImage"), "alloc"), graphicsMac.sel("initWithSize:")], [side / scale, side / scale])
+  graphicsMac.ask(image, "addRepresentation:", picture)
+  const made = system.call(send, "ppp2>p", [graphicsMac.get(word(CURSORS), "alloc"), graphicsMac.sel("initWithImage:hotSpot:"), image], [x / scale, y / scale])
+  graphicsMac.get(image, "release")
+  graphicsMac.get(picture, "release")
+  return made
+}
+
+door function hold(on: bool) uses shell {
+  const at = own()
+  if ((word(TIED) != 0) == on) { return }
+  system.setWord(at + TIED, 8, on ? 1 : 0)
+  if (on) {
+    reading(word(PANE), K_FRAME)
+    const x = system.real(at + OUT, 8) + system.real(at + OUT + 16, 8) / 2.0
+    const y = system.real(at + TALLEST, 8) - system.real(at + OUT + 8, 8) - system.real(at + OUT + 24, 8) / 2.0
+    system.call(word(WARP), "2>i", [], [x, y])
+  }
+  system.call(word(TIES), "p>i", [on ? 0 : 1])
+}
+
+door function sized(width: int, height: int) uses shell {
+  if (word(LARGE) != 0) { return }
+  const scale = gameWindow.scale()
+  const name = graphicsMac.sel("setContentSize:") catch { return }
+  system.call(word(SEND), "pp2>v", [word(PANE), name], [width / scale, height / scale])
+  tell(word(PANE), CENTER)
+  looked()
+}
+
+door function full(on: bool) uses shell {
+  system.setWord(own() + LARGE, 8, on ? 1 : 0)
+  turned()
+}
+
+door function filling(): bool uses shell { return word(LARGE) != 0 }
+
+door function turned() uses shell {
+  const at = own()
+  if (word(MOVING) != 0 && ticks() - word(MOVED) < PATIENCE) { return }
+  const pane = word(PANE)
+  const send = word(SEND)
+  const large = tell(pane, STYLE) >> 14 & 1
+  if (large != word(LARGE)) {
+    if (large == 0) {
+      reading(pane, K_FRAME)
+      for (let i = 0; i < 32; i += 8) { system.setWord(at + FRAME + i, 8, system.word(at + OUT + i, 8)) }
+      system.setWord(at + SAVED, 8, 1)
+    }
+    const name = word(8 * TOGGLE)
+    system.setWord(at + MOVING, 8, 1)
+    system.setWord(at + MOVED, 8, ticks())
+    system.call(send, "ppp>v", [pane, name, 0])
+    return
+  }
+  if (large != 0 || word(SAVED) == 0) { return }
+  system.setWord(at + SAVED, 8, 0)
+  const name = word(8 * PLACE)
+  system.call(send, "pp4p>v", [pane, name, 1], [system.real(at + FRAME, 8), system.real(at + FRAME + 8, 8), system.real(at + FRAME + 16, 8), system.real(at + FRAME + 24, 8)])
+}
+
+door function pads() uses shell {
+  const list = tell(word(PAD_LIST), CONTROLLERS)
+  const count = list == 0 ? 0 : tell(list, COUNT)
+  for (let i = 0; i < gameWindow.MOST_PADS; i += 1) {
+    const pad = gameWindow.padAt(i)
+    const form = i < count ? tell(told(list, ITEM, i), EXTENDED) : 0
+    if (form == 0) {
+      for (let k = 0; k < gameWindow.PAD; k += 8) { system.setWord(pad + k, 8, 0) }
+      continue
+    }
+    const cross = tell(form, CROSS)
+    let bits = 0
+    for (let k = 0; k < 4; k += 1) { if (yes(tell(cross, ARMS + k), PRESSED)) { bits |= 1 << k } }
+    for (let k = 0; k < TAPS.length; k += 1) { if (yes(tell(form, BUTTONS + k), PRESSED)) { bits |= 1 << TAPS[k] } }
+    system.setWord(pad, 8, 1)
+    system.setWord(pad + gameWindow.PAD_NOW, 8, bits)
+    const axes = pad + gameWindow.PAD_AXES
+    stick(axes, tell(form, LEFT_STICK))
+    stick(axes + 16, tell(form, RIGHT_STICK))
+    system.setReal(axes + 32, 8, amount(tell(form, LEFT_TRIGGER), K_VALUE))
+    system.setReal(axes + 40, 8, amount(tell(form, RIGHT_TRIGGER), K_VALUE))
+  }
+}
+
+door function stick(into: int, from: int) uses shell {
+  system.setReal(into, 8, amount(tell(from, ACROSS), K_VALUE))
+  system.setReal(into + 8, 8, amount(tell(from, ALONG), K_VALUE))
+}

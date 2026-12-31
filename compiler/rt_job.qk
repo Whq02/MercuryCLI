@@ -63,7 +63,8 @@ const HANDS = CROSSED + 8
 const SPARE = HANDS + 8
 const OUT = SPARE + 8
 const HOT = OUT + 8
-const BACKLOG = HOT + 8
+const PRINTS = HOT + 8
+const BACKLOG = PRINTS + 8
 const LAID_BY = BACKLOG + 16
 const BUSY = LAID_BY + 16
 const CHANGING = BUSY + 8
@@ -131,14 +132,15 @@ const PARK = 112
 const GIVES = 120
 const HEAPS = 128
 const HELD = 136
+const BIRTH = 140
 const AWAITS = 144
 const AHEAD = 152
 const ABACK = 160
-const ALLOW = 168
+const NUMBER = 168
 const TICKET = 176
 const ORIGIN = 184
 const TURNS = 192
-const BIRTH = 200
+const GUARD = 200
 const PATH = 208
 const LINED = 216
 const INLINE_TIMER = PATH
@@ -154,9 +156,7 @@ const PAIRS = 1024
 const MIX = 6364136223846793005
 const COMING = 288
 const HEARS = 296
-const NUMBER = 304
-const GUARD = 312
-const TASK = 320
+const TASK = 304
 
 const HEAR_SOURCE = 8
 const HEAR_NATIVE = 16
@@ -236,7 +236,6 @@ const RESOLVE_INPUT = -3
 const PARTS_INPUT = -4
 const WATCH_INPUT = -5
 const SEND_INPUT = -6
-const SENTRY_INPUT = -7
 const CARRY_INPUT = -8
 const SEND_LANE = 136
 const SEND_END = 144
@@ -302,9 +301,10 @@ const AWAKE = 60000
 const FELL = 2
 
 const PC = 8
+const DEPTH = 12
 const PARENT = 16
 const STACK = 24
-const LOCALS = 32
+const LOCALS = layout.JOB_FRAME
 
 function queue(pair: block, task: block): int {
   const tail = load(pair + TAIL)
@@ -320,16 +320,16 @@ function queue(pair: block, task: block): int {
 
 function frame(h: block, code: number, words: number, parent: int): int {
   const bytes = layout.JOB_FRAME + words * 8
-  const depth = (parent == 0 ? 0 : load(parent - 8)) + bytes
+  const depth = (parent == 0 ? 0 : load32(parent + DEPTH)) + bytes
   if (depth > layout.STACK_BYTES) {
     return rt_fault.raise(h, literal("stack overflow"))
   }
   const state = load(h + STATE)
   const local = state + INLINE_FRAME
-  const f = (bytes <= INLINE_SIZE && parent == 0 && load(state + ROOT) != 0 && load(local) == 0 ? local : rt_heap.spare(h, bytes)) + 8
-  store(f - 8, depth)
+  const f = bytes <= INLINE_SIZE && parent == 0 && load(state + ROOT) != 0 && load32(local + DEPTH) == 0 ? local : rt_heap.spare(h, bytes)
   store(f, code)
-  store(f + PC, 0)
+  store32(f + PC, 0)
+  store32(f + DEPTH, depth)
   store(f + PARENT, parent)
   store(f + STACK, f + LOCALS + words * 8)
   return f
@@ -337,19 +337,23 @@ function frame(h: block, code: number, words: number, parent: int): int {
 
 function frameSize(f: block): number {
   const parent = load(f + PARENT)
-  return load(f - 8) - (parent == 0 ? 0 : load(parent - 8)) - layout.JOB_FRAME
+  return load32(f + DEPTH) - (parent == 0 ? 0 : load32(parent + DEPTH)) - layout.JOB_FRAME
 }
 
 function recycle(h: block, f: block) {
-  if (f - 8 == load(h + STATE) + INLINE_FRAME) {
-    store(f - 8, 0)
+  if (f == load(h + STATE) + INLINE_FRAME) {
+    store32(f + DEPTH, 0)
   } else {
-    rt_heap.file(h, f - 8)
+    rt_heap.file(h, f)
   }
 }
 
+function nextSlot(f: block): slot {
+  return load(f + STACK) - 8
+}
+
 function push(f: block, value: int): int {
-  const p = load(f + STACK) - 8
+  const p = nextSlot(f)
   store(p, value)
   store(f + STACK, p)
   return 0
@@ -534,10 +538,10 @@ function again(h: block, f: block, coming: int, pc: int): int {
   const state = load(h + STATE)
   const task = load(state + CURRENT)
   const at = pc & 0xffffffff
-  store(f + PC, at)
+  store32(f + PC, at)
   if (load(state + KEYED) != 0) {
     store(state + KEYED, 0)
-    if (at != pc && load(task + HELD) == 0 && load(state + OPEN) == 0) {
+    if (at != pc && load32(task + HELD) == 0 && load(state + OPEN) == 0) {
       held(h, task, f, at, 0, 0, 0, 0)
     }
   }
@@ -642,11 +646,11 @@ function call(h: block, f: int, word: int, count: number, pc: int): int {
   return enter(h, f, packed & 0xffffff, count, packed >> 24, pc)
 }
 
-function launch(h: block, f: int, code: number, count: number, words: number, gives: int, heaps: int, pc: int): int {
+function launch(h: block, f: int, code: number, count: number, words: number, gives: int, heaps: int, rejoins: int, pc: int): int {
   const parent = load(load(h + STATE) + CURRENT)
   const child = frame(h, code, words, 0)
   const root = parent == load(load(h + STATE) + ROOT)
-  const saved = root || heaps != 0
+  const saved = heaps != 0 || root && rejoins != 0
   const task = create(h, child, load(parent + GROUP), load8(parent + ATOMIC), gives, saved ? count : 0)
   arguments(f, child, count, saved ? task + TASK : 0)
   if (heaps != 0) {
@@ -657,7 +661,7 @@ function launch(h: block, f: int, code: number, count: number, words: number, gi
       }
     }
   }
-  if (saved) { store(task + BIRTH, root ? -1 - count : count) }
+  if (saved) { store32(task + BIRTH, root ? -1 - count : count) }
   push(f, task)
   return again(h, f, task, pc)
 }
@@ -665,7 +669,7 @@ function launch(h: block, f: int, code: number, count: number, words: number, gi
 function own(task: block, child: int, count: number, heaps: int) {
   if (heaps != 0) {
     store(task + HEAPS, heaps)
-    store(task + BIRTH, count)
+    store32(task + BIRTH, count)
     rt_bytes.copy(task + TASK, child + LOCALS, count * 8)
   }
 }
@@ -706,7 +710,7 @@ function named(h: block, f: int, code: number, count: number, words: number, giv
 
 function coded(h: block, places: text, holding: text, crossed: text): int {
   store(load(h + STATE) + CROSSED, crossed)
-  store(load(h + STATE) + MET, rt_heap.alloc(h, PAIRS * 8))
+  if (load(crossed + layout.LENGTH) != 0) { store(load(h + STATE) + MET, rt_heap.alloc(h, PAIRS * 8)) }
   store(load(h + STATE) + CODES, places)
   store(load(h + STATE) + HOLDING, holding)
   return 0
@@ -715,6 +719,16 @@ function coded(h: block, places: text, holding: text, crossed: text): int {
 function observed(task: block): int {
   store8(task + SEEN, 1)
   return 0
+}
+
+function pending(h: block, count: number): list {
+  if (load(h + layout.GIVEN) != 0 || count * TASK > load(h + layout.CAP) - load(h + layout.HELD)) {
+    const empty: list = h + layout.EMPTY_REFS
+    return empty
+  }
+  const out = rt_list.make(h, 1, 0)
+  rt_list.room(h, out, count)
+  return out
 }
 
 function observe(tasks: int): int {
@@ -730,7 +744,7 @@ function deliver(h: block, state: block, task: block, source: block): int {
   let failure = load(source + FAULT)
   if (failure != 0) {
     store(task + ORIGIN, load(source + ORIGIN))
-    failure = planned(h, state, task, rt_share.gain(failure))
+    failure = planned(h, state, task, rt_share.gain(failure), load(nextSlot(f)))
   }
   push(f, failure)
   push(f, load(source + VALUE))
@@ -775,8 +789,7 @@ function listed(allowed: text, text: block, size: number): bool {
   return false
 }
 
-function planned(h: block, state: block, task: block, failure: int): int {
-  const allowed = load(task + ALLOW)
+function planned(h: block, state: block, task: block, failure: int, allowed: text): int {
   if (allowed == 0 || load(allowed + layout.LENGTH) == 0 || load(state + FAULTS) == 0) {
     return failure
   }
@@ -827,13 +840,13 @@ function join(h: block, f: block, source: block, path: int, line: int, allowed: 
   const state = load(h + STATE)
   const task = load(state + CURRENT)
   const at = pc & 0xffffffff
-  store(f + PC, at)
+  store32(f + PC, at)
   if (at != pc && task == load(state + ROOT)) {
-    const saved = load(source + BIRTH)
+    const saved = load32(source + BIRTH)
     const count = saved < 0 ? -1 - saved : 0
     const heaps = load(source + HEAPS)
-    if (saved < 0) { store(source + BIRTH, heaps == 0 ? 0 : count) }
-    if (saved < 0 && load(task + HELD) == 0 && load(state + OPEN) == 0) {
+    if (saved < 0) { store32(source + BIRTH, heaps == 0 ? 0 : count) }
+    if (saved < 0 && load32(task + HELD) == 0 && load(state + OPEN) == 0) {
       let first = load(source + FRAME)
       while (load(first + PARENT) != 0) { first = load(first + PARENT) }
       const birth = born(h, source + TASK, load(first), count, frameSize(first) / 8, load(source + GIVES), heaps)
@@ -848,7 +861,7 @@ function join(h: block, f: block, source: block, path: int, line: int, allowed: 
     }
   }
   store8(source + SEEN, 1)
-  store(task + ALLOW, allowed)
+  store(nextSlot(f), allowed)
   store(task + PATH, path)
   store(task + LINED, line)
   if (load(source + FRAME) == 0) {
@@ -909,12 +922,12 @@ function settle(h: block, state: block, task: block, value: int): int {
   store(task + WAITING, 0)
   const heaps = load(task + HEAPS)
   if (heaps != 0) {
-    const saved = load(task + BIRTH)
+    const saved = load32(task + BIRTH)
     const count = saved < 0 ? -1 - saved : saved
     disown(h, task + TASK, count, heaps)
     if (saved < 0) { disown(h, task + TASK, count, heaps) }
   }
-  store(task + BIRTH, 0)
+  store32(task + BIRTH, 0)
   const owner = load(task + OWNER)
   store(task + OWNER, 0)
   rt_share.lose(h, owner)
@@ -1023,7 +1036,7 @@ function takeUp(h: block, state: block, task: block) {
     store(g + WENT, load(g + WENT) + 1)
   }
   store(state + CURRENT, task)
-  store(state + HOLD, load(task + HELD))
+  store(state + HOLD, load32(task + HELD))
   store(task + COMING, 0)
   if ((load(h + rt_heap.CREW) | load(h + rt_heap.HANDOFF)) != 0 || load(h + JOURNAL) != journal) {
     attend(h, journal)
@@ -1080,7 +1093,7 @@ function broke(h: block, state: block): bool {
   let from = load(state + OPEN)
   let task = load(state + ALL)
   while (task != 0 && from == 0) {
-    from = load(task + HELD) != 0 ? task : 0
+    from = load32(task + HELD) != 0 ? task : 0
     task = load(task + AHEAD)
   }
   const shut = from != 0
@@ -1810,7 +1823,7 @@ function shed(h: block, state: block) {
     const rest = load(each + AHEAD)
     const record = load(each + PARK)
     const kept = load(each + FRAME) != 0 && apart(each)
-    if (kept && load(each + HELD) != 0) {
+    if (kept && load32(each + HELD) != 0) {
       lift(h, state, each)
     }
     if (kept && record != 0) {
@@ -2051,8 +2064,6 @@ function work(data: block): int {
     rt_files.share(data)
   } else if (path == SEND_INPUT) {
     conveyed(data)
-  } else if (path == SENTRY_INPUT) {
-    rt_os.sentry(load(data + NOTE_PATH))
   } else if (path == 0 && load(data + SINK) != 0) {
     sent(data)
   } else if (path == 0) {
@@ -2284,8 +2295,10 @@ function counted(state: block, errand: int, by: int) {
 
 function assign(state: block, hand: block, data: block, errand: int) {
   counted(state, errand, 1)
+  const printing = load(data + FILE_INPUT) == 0 && load(data + SINK) != 0
+  store(state + PRINTS, printing ? 1 : 0)
   store(hand + HAND_ERRAND, errand)
-  store(hand + HAND_NEAR, soon(state))
+  store(hand + HAND_NEAR, printing ? soon(state) : 0)
   store(data + HAND, hand)
   store(data + PRIVATE_HEAP, load(hand + PRIVATE_HEAP))
   store(hand + HAND_WORK, data)
@@ -2388,7 +2401,7 @@ function soon(state: block): int {
 }
 
 function near(state: block): bool {
-  if (load(state + HOT) != 0 && load(state + OUT) != 0) {
+  if (load(state + PRINTS) != 0 && load(state + HOT) != 0 && load(state + OUT) != 0) {
     const from = rt_segment.tick()
     const most = soon(state)
     while (load(state + DOZE) == 0 && rt_segment.tick() - from < most) { rt_arena.rest(state + DOZE, 0) }
@@ -3350,7 +3363,7 @@ function park(h: block, state: block, kind: number, handle: int, limit: number, 
   const task = load(state + CURRENT)
   let record = load(task + PARK)
   if (record == 0) {
-    if (kind == TIMER && load(task + HELD) == 0 && load8(task + ASLEEP) == 0) {
+    if (kind == TIMER && load32(task + HELD) == 0 && load8(task + ASLEEP) == 0) {
       record = task + INLINE_TIMER
       store(record + NOTED, 0)
     } else {
@@ -3682,7 +3695,7 @@ function step(h: block): int {
   const journal = load(h + JOURNAL)
   through(h, state, task)
   store(state + CURRENT, current)
-  store(state + HOLD, load(current + HELD))
+  store(state + HOLD, load32(current + HELD))
   if (load(h + layout.SEGMENTS) > rt_segment.OFF) { rt_segment.yielded(h) }
   attend(h, journal)
   return 1
@@ -3707,18 +3720,21 @@ function turn(h: block, state: block, task: block): int {
   const native = load(h + layout.NATIVE)
   const within = load(h + layout.WITHIN)
   const beneath = load(state + OUTER)
-  const frames = load(h + rt_heap.FRAMES)
   const framed = load(h + rt_heap.FRAMED)
+  const mark = stackBytes(32)
+  store(mark + 16 + layout.LENGTH, 0)
+  const table: text = mark + 16
+  rt_fault.watch(h, mark, table)
   store(state + OUTER, native)
   store(h + layout.WITHIN, 0)
-  store(h + rt_heap.FRAMED, frames)
+  store(h + rt_heap.FRAMED, mark)
   const buf = rt_heap.alloc(h, 104)
   let result = 0
   if (rt_fault.arm(buf) == 0) {
     store(state + LAND, buf)
     result = invoke(load(state + STEPPER), load(task + FRAME))
   }
-  store(h + rt_heap.FRAMES, frames)
+  rt_fault.unwatched(h, mark)
   store(h + rt_heap.FRAMED, framed)
   store(state + LAND, outer)
   store(state + OUTER, beneath)
@@ -3847,18 +3863,19 @@ function guarded(h: block, state: block, task: block, landing: block, what: text
     left(h, state, f)
     f = parent
   }
+  rt_fault.abandoned(h, home, sized(home))
   store(landing + rt_fault.WHAT, what)
   store(landing + rt_fault.PLACE, at)
   store(task + GUARD, load(landing + rt_fault.PRIOR))
   store(task + FRAME, home)
-  store(home + PC, load(landing + rt_fault.RESUME))
+  store32(home + PC, load(landing + rt_fault.RESUME))
   return ready(state, task)
 }
 
 function opened(h: block): int {
   const state = load(h + STATE)
   const task = state == 0 ? 0 : load(state + CURRENT)
-  return task == 0 ? 0 : load(task + HELD) | (load(state + OPEN) == task ? INSIDE : 0)
+  return task == 0 ? 0 : load32(task + HELD) | (load(state + OPEN) == task ? INSIDE : 0)
 }
 
 function lowered(h: block, state: block, task: block, before: int, what: text, at: text) {
@@ -3878,8 +3895,8 @@ function forsaken(h: block, state: block, task: block, what: text, at: text) {
 }
 
 function sunk(h: block, state: block, task: block, depth: int) {
-  for (let each = load(task + HELD); each > depth; each -= 1) { changed(h, state, task, level(task, each)) }
-  store(task + HELD, depth)
+  for (let each = load32(task + HELD); each > depth; each -= 1) { changed(h, state, task, level(task, each)) }
+  store32(task + HELD, depth)
 }
 
 function doom(h: block, state: block, task: block) {
@@ -3982,7 +3999,7 @@ function forgo(h: block, record: block) {
 }
 
 function released(h: block, state: block, task: block, failure: record) {
-  if (load(task + HELD) != 0) {
+  if (load32(task + HELD) != 0) {
     lift(h, state, task)
     if (task == load(state + CURRENT)) {
       store(state + HOLD, 0)
@@ -4190,7 +4207,7 @@ function rejoined(h: block, state: block, task: block, mark: text): int {
     rt_share.lose(h, mark)
     return join(h, f, reborn(h, state, task, birth), load(top + 32), load(top + 40), load(top + 48), load(top + 8))
   }
-  store(f + PC, load(top + 8))
+  store32(f + PC, load(top + 8))
   store(f + LOCALS + (words - 1) * 8, rt_text.from(h, mark + layout.TEXT, 0))
   rt_share.lose(h, mark)
   return ready(state, task)
@@ -4275,8 +4292,14 @@ function drop(h: block, state: block, task: block, failure: record): int {
   return 0
 }
 
+function sized(f: block): int {
+  const parent = load(f + PARENT)
+  return load32(f + DEPTH) - (parent == 0 ? 0 : load32(parent + DEPTH))
+}
+
 function left(h: block, state: block, f: block) {
-  if (load(f + PC) == 0 || load(state + SPOILT) != 0) {
+  rt_fault.abandoned(h, f, sized(f))
+  if (load32(f + PC) == 0 || load(state + SPOILT) != 0) {
     recycle(h, f)
   } else if (load(h + layout.FAULTING) == 0) {
     letGo(h, state, f)
@@ -4332,7 +4355,7 @@ function hold(h: block, delta: int, inside: int): int {
   const state = load(h + STATE)
   if (state != 0) {
     const task = load(state + CURRENT)
-    const depth = load(task + HELD) + delta
+    const depth = load32(task + HELD) + delta
     if (delta > 0) {
       if (load(state + HOLDERS) != 0 && holder(state, task, inside) != 0) {
         clear(h, state, task, inside)
@@ -4340,7 +4363,7 @@ function hold(h: block, delta: int, inside: int): int {
       if (depth <= LEVELS) { store(task + HOLDS + 8 * depth, inside) }
     }
     store(state + HOLD, depth)
-    store(task + HELD, depth)
+    store32(task + HELD, depth)
     if (depth == 0 && load8(task + ASLEEP) != 0) {
       lift(h, state, task)
     }
@@ -4369,7 +4392,7 @@ function clear(h: block, state: block, task: block, inside: int) {
   store(state + BENEATH, beneath)
   store8(task + UNDER, 0)
   store(state + CURRENT, task)
-  store(state + HOLD, load(task + HELD))
+  store(state + HOLD, load32(task + HELD))
   attend(h, journal)
   if (stuck) {
     rt_fault.raise(h, literal("job deadlock: this door function names door memory, and the job inside a door function of that memory can never go on"))
@@ -4385,11 +4408,11 @@ function clear(h: block, state: block, task: block, inside: int) {
 }
 
 function lone(h: block, state: block, task: block): bool {
-  return load(task + HELD) == 0 && load(state + BENEATH) < MOST_BENEATH && load(state + OPEN) == 0 && load(state + SIMULATION) == 0 && load(load(load(state + ROOT) + GROUP)) == 0 && load(load(task + GROUP)) == 0
+  return load32(task + HELD) == 0 && load(state + BENEATH) < MOST_BENEATH && load(state + OPEN) == 0 && load(state + SIMULATION) == 0 && load(load(load(state + ROOT) + GROUP)) == 0 && load(load(task + GROUP)) == 0
 }
 
 function driven(h: block, state: block, owner: block, until: int): bool {
-  store(state + HOLD, load(owner + HELD))
+  store(state + HOLD, load32(owner + HELD))
   if (sleeping(owner) || among(state + POLLING, owner) || among(state + READERS, owner)) {
     const record = load(owner + PARK)
     if (filed(record)) { finishDisk(h, state, load(record + FIRST), record) }
@@ -4423,20 +4446,20 @@ function others(h: block, state: block, owner: block): bool {
 }
 
 function holder(state: block, task: block, inside: int): int {
-  const outermost = load(task + HELD) == 0 ? inside : level(task, 1)
+  const outermost = load32(task + HELD) == 0 ? inside : level(task, 1)
   let wanted = 0
   let wants = false
   let each = load(state + HOLDERS)
   while (each != 0) {
     if (each != task) {
-      for (let depth = 1; depth <= load(each + HELD); depth += 1) {
+      for (let depth = 1; depth <= load32(each + HELD); depth += 1) {
         if (meet(state, inside, NAMES, level(each, depth), NAMES)) {
           return each
         }
         if (wanted == 0 && meet(state, outermost, REACH, level(each, depth), NAMES)) { wanted = each }
       }
       wants = wants || meet(state, inside, NAMES, level(each, 1), REACH)
-      for (let depth = 1; depth <= load(task + HELD); depth += 1) {
+      for (let depth = 1; depth <= load32(task + HELD); depth += 1) {
         wants = wants || meet(state, level(task, depth), NAMES, level(each, 1), REACH)
       }
     }
@@ -4544,7 +4567,7 @@ function heeds(h: block, ticket: int): int {
   store(heed + HEED_NEXT, load(state + HEEDS))
   store(heed + HEED_TICKET, ticket)
   store(heed + HEED_TASK, task)
-  store(heed + HEED_INSIDE, level(current, load(current + HELD)))
+  store(heed + HEED_INSIDE, level(current, load32(current + HELD)))
   store(state + HEEDS, heed)
   return 1
 }
@@ -4942,6 +4965,29 @@ function inspect(h: block, request: int, name: string): int fails Interrupted {
     store(state + OPEN, task)
   }
   return answer
+}
+
+function fill(h: block, address: block, size: number, from: number, count: number, numbers: list, key: number): int fails Interrupted {
+  if (active(h) == 0) { return rt_native.fill(address, size, from, count, numbers) }
+  const data = rt_native.destination(size, from, count, numbers)
+  const request = rt_codec.start(h, key)
+  rt_codec.put(h, request, address, 0)
+  rt_codec.put(h, request, size, 0)
+  rt_codec.put(h, request, from, 0)
+  rt_codec.put(h, request, count, 0)
+  const answer = inspect(h, rt_codec.bytes(h, request), "system.fill")
+  let words = 0
+  if (answer == 0) {
+    words = seal(h, rt_native.takeWords(h, address, size, count), 1, 0)
+  } else {
+    if (rt_codec.failed(answer) != 0) { return rt_codec.damaged() }
+    words = rt_codec.value(h, answer, 1)
+    rt_share.lose(h, answer)
+    if (words == 0 || rt_share.kind(words) != layout.INTS_TAG || load(words + layout.LENGTH) != count) { return rt_codec.damaged() }
+  }
+  rt_bytes.copy(data, load(words + layout.DATA), count * 8)
+  rt_share.lose(h, words)
+  return 0
 }
 
 function seal(h: block, value: int, heap: int, failed: int): int {

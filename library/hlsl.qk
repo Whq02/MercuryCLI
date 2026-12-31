@@ -1,0 +1,1185 @@
+type Tag = "number" | "truth" | "local" | "global" | "member" | "field" | "swizzle" | "cells" | "index" | "unary" | "postfix" | "binary" | "choose" | "assign" | "comma" | "build" | "convert" | "zero" | "list" | "call" | "builtin" | "method" | "declare" | "run" | "if" | "for" | "while" | "do" | "switch" | "case" | "default" | "break" | "continue" | "return" | "discard" | "scope" | "many" | "none"
+type Node = { tag: Tag, text: string, kids: int[], type: string, line: int, file: string }
+type Field = { name: string, type: string, semantic: string, blend: string, rows: bool }
+type Struct = { name: string, fields: Field[] }
+type Param = { name: string, type: string, semantic: string, blend: string, way: "in" | "out" | "inout" }
+type Function = { name: string, given: string, type: string, semantic: string, params: Param[], body: int, group: int[], early: bool }
+type Member = { name: string, type: string, at: int, rows: bool }
+type Block = { name: string, slot: int, members: Member[], bytes: int }
+type Global = { name: string, type: string, kind: "resource" | "state" | "constant" | "shared", slot: int, first: int }
+type Program = { nodes: Node[], structs: Struct[], functions: Function[], blocks: Block[], globals: Global[] }
+type Shape = { base: string, rows: int, columns: int }
+type Traits = { fixed: bool, shared: bool, rows: bool, blend: string, way: "in" | "out" | "inout" }
+type Stream = { leaves: int[], at: int, part: int }
+type Parser = { tokens: hlslTokens.Token[], at: int, made: Program, structs: Map<string, int>, aliases: Map<string, string>, globals: Map<string, int>, members: Map<string, int[]>, wholes: Map<string, int>, scopes: Map<string, string>[], hoisted: Map<string, string>, result: string, group: int[], early: bool, rows: bool }
+
+const BASES: Map<string, string> = { bool: "bool", int: "int", uint: "uint", dword: "uint", float: "float", half: "float", double: "float", min16float: "float", min10float: "float", min16int: "int", min12int: "int", min16uint: "uint" }
+const TEXTURES = ["Texture1D", "Texture1DArray", "Texture2D", "Texture2DArray", "Texture3D", "TextureCube", "TextureCubeArray", "Texture2DMS", "Texture2DMSArray", "RWTexture1D", "RWTexture1DArray", "RWTexture2D", "RWTexture2DArray", "RWTexture3D", "Buffer", "RWBuffer"]
+const STORES = ["StructuredBuffer", "RWStructuredBuffer", "AppendStructuredBuffer", "ConsumeStructuredBuffer", "ByteAddressBuffer", "RWByteAddressBuffer"]
+const SAMPLERS = ["SamplerState", "SamplerComparisonState", "sampler"]
+const PLACES: Map<string, int> = { Texture1D: 1, Texture1DArray: 2, Texture2D: 2, Texture2DArray: 3, Texture3D: 3, TextureCube: 3, TextureCubeArray: 4, Texture2DMS: 2, Texture2DMSArray: 3, RWTexture1D: 1, RWTexture1DArray: 2, RWTexture2D: 2, RWTexture2DArray: 3, RWTexture3D: 3, Buffer: 1, RWBuffer: 1 }
+const MODIFIERS = ["static", "const", "uniform", "extern", "precise", "volatile", "groupshared", "shared", "row_major", "column_major", "nointerpolation", "linear", "centroid", "noperspective", "sample", "in", "out", "inout", "inline", "snorm", "unorm", "globallycoherent"]
+const SAME = ["acos", "asin", "atan", "ceil", "cos", "cosh", "degrees", "exp", "exp2", "floor", "frac", "log", "log10", "log2", "radians", "rcp", "round", "rsqrt", "saturate", "sin", "sinh", "sqrt", "tan", "tanh", "trunc", "ddx", "ddy", "ddx_coarse", "ddx_fine", "ddy_coarse", "ddy_fine", "fwidth", "normalize", "atan2", "fmod", "pow", "step", "ldexp", "lerp", "smoothstep", "reflect", "faceforward", "cross"]
+const ANY = ["abs", "min", "max", "clamp", "mad"]
+const BARRIERS = ["AllMemoryBarrier", "AllMemoryBarrierWithGroupSync", "DeviceMemoryBarrier", "DeviceMemoryBarrierWithGroupSync", "GroupMemoryBarrier", "GroupMemoryBarrierWithGroupSync"]
+const ATOMICS = ["InterlockedAdd", "InterlockedMin", "InterlockedMax", "InterlockedAnd", "InterlockedOr", "InterlockedXor", "InterlockedExchange", "InterlockedCompareExchange", "InterlockedCompareStore"]
+const LEVELS: Map<string, int> = { "||": 1, "&&": 2, "|": 3, "^": 4, "&": 5, "==": 6, "!=": 6, "<": 7, ">": 7, "<=": 7, ">=": 7, "<<": 8, ">>": 8, "+": 9, "-": 9, "*": 10, "/": 10, "%": 10 }
+const COMPARES = ["==", "!=", "<", ">", "<=", ">="]
+const RANKS = ["bool", "int", "uint", "float"]
+
+function shape(type: string): Shape | null {
+  for (const base of RANKS) {
+    if (!type.startsWith(base)) { continue }
+    const rest = type.slice(base.length, type.length)
+    if (rest == "") { return { base, rows: 1, columns: 0 } }
+    const n = rest.charCodeAt(0) - 48
+    if (rest.length == 1 && n >= 1 && n <= 4) { return { base, rows: n, columns: 0 } }
+    if (rest.length == 3 && rest.slice(1, 2) == "x") { return { base, rows: n, columns: rest.charCodeAt(2) - 48 } }
+  }
+  return null
+}
+
+function spelled(base: string, high: int, wide: int): string {
+  return wide > 0 ? `${base}${high}x${wide}` : high == 1 ? base : `${base}${high}`
+}
+
+function size(s: Shape): int {
+  return s.columns > 0 ? s.rows * s.columns : s.rows
+}
+
+function family(type: string): string {
+  const at = type.indexOf("<")
+  return at < 0 ? type : type.slice(0, at)
+}
+
+function element(type: string): string {
+  const at = type.indexOf("<")
+  return at < 0 ? "" : type.slice(at + 1, type.length - 1)
+}
+
+function item(type: string): string {
+  const open = type.indexOf("[")
+  const close = type.indexOf("]")
+  return open < 0 ? "" : type.slice(0, open) + type.slice(close + 1, type.length)
+}
+
+function count(type: string): int {
+  const open = type.indexOf("[")
+  return open < 0 ? 0 : parseInt(type.slice(open + 1, type.indexOf("]"))) ?? 0
+}
+
+function resource(type: string): bool {
+  const name = family(type.includes("[") ? type.slice(0, type.indexOf("[")) : type)
+  return TEXTURES.includes(name) || STORES.includes(name) || SAMPLERS.includes(name)
+}
+
+function token(p: Parser): hlslTokens.Token {
+  return p.at < p.tokens.length ? p.tokens[p.at] : { kind: "end", text: "", line: p.tokens.length > 0 ? p.tokens[p.tokens.length - 1].line : 0, file: p.tokens.length > 0 ? p.tokens[0].file : "", first: true }
+}
+
+function ahead(p: Parser, by: int): string {
+  return p.at + by < p.tokens.length ? p.tokens[p.at + by].text : ""
+}
+
+function wrong(p: Parser, reason: string) fails hlslTokens.Wrong {
+  const t = token(p)
+  fail hlslTokens.Wrong { file: t.file, line: t.line, reason }
+}
+
+function accept(mut p: Parser, text: string): bool {
+  if (token(p).text != text || token(p).kind == "text") { return false }
+  p.at += 1
+  return true
+}
+
+function expect(mut p: Parser, text: string) fails hlslTokens.Wrong {
+  if (!accept(p, text)) { wrong(p, `expected ${text}, found ${token(p).text}`) }
+}
+
+function name(mut p: Parser): string fails hlslTokens.Wrong {
+  const t = token(p)
+  if (t.kind != "name") { wrong(p, `expected a name, found ${t.text}`) }
+  p.at += 1
+  return t.text
+}
+
+function make(mut p: Parser, tag: Tag, text: string, kids: int[], type: string): int {
+  const t = token(p)
+  p.made.nodes.push({ tag, text, kids, type, line: t.line, file: t.file })
+  return p.made.nodes.length - 1
+}
+
+function typeOf(p: Parser, node: int): string {
+  return p.made.nodes[node].type
+}
+
+function numeric(text: string): string {
+  let end = text.length
+  let columns = 0
+  let rows = 1
+  if (end > 3 && text.slice(end - 2, end - 1) == "x") {
+    columns = text.charCodeAt(end - 1) - 48
+    rows = text.charCodeAt(end - 3) - 48
+    end -= 3
+  } else if (end > 1 && text.charCodeAt(end - 1) >= 49 && text.charCodeAt(end - 1) <= 52 && !BASES.has(text)) {
+    rows = text.charCodeAt(end - 1) - 48
+    end -= 1
+  }
+  const base = BASES.get(text.slice(0, end))
+  return base == null || rows < 1 || rows > 4 || columns < 0 || columns > 4 ? "" : spelled(base, rows, columns)
+}
+
+function isType(p: Parser, at: int): bool {
+  if (at >= p.tokens.length || p.tokens[at].kind != "name") { return false }
+  const text = p.tokens[at].text
+  if (seen(p, text) != "") { return false }
+  return text == "void" || text == "vector" || text == "matrix" || text == "unsigned" || text == "ConstantBuffer" || numeric(text) != "" || p.structs.has(text) || p.aliases.has(text) || TEXTURES.includes(text) || STORES.includes(text) || SAMPLERS.includes(text)
+}
+
+function seen(p: Parser, text: string): string {
+  for (let i = p.scopes.length - 1; i >= 0; i -= 1) {
+    const found = p.scopes[i].get(text)
+    if (found == null) { continue }
+    return found
+  }
+  return ""
+}
+
+function readType(mut p: Parser): string fails hlslTokens.Wrong {
+  const text = name(p)
+  if (text == "void") { return text }
+  if (text == "unsigned") {
+    accept(p, "int")
+    return "uint"
+  }
+  if (text == "vector" || text == "matrix") {
+    if (!accept(p, "<")) { return text == "vector" ? "float4" : "float4x4" }
+    const base = BASES.get(name(p)) ?? "float"
+    expect(p, ",")
+    const rows = whole(p)
+    const columns = text == "matrix" && accept(p, ",") ? whole(p) : 0
+    expect(p, ">")
+    return spelled(base, rows, columns)
+  }
+  if (TEXTURES.includes(text) || STORES.includes(text) || text == "ConstantBuffer") {
+    let inner = STORES.includes(text) ? "uint" : "float4"
+    if (accept(p, "<")) {
+      while (accept(p, "unorm") || accept(p, "snorm")) {}
+      inner = readType(p)
+      if (accept(p, ",")) { whole(p) }
+      expect(p, ">")
+    }
+    return `${text}<${inner}>`
+  }
+  if (SAMPLERS.includes(text)) { return text == "sampler" ? "SamplerState" : text }
+  const alias = p.aliases.get(text)
+  if (alias != null) { return alias }
+  if (p.structs.has(text)) { return text }
+  const made = numeric(text)
+  if (made == "") {
+    p.at -= 1
+    wrong(p, `${text} is no type`)
+  }
+  return made
+}
+
+function whole(mut p: Parser): int fails hlslTokens.Wrong {
+  const node = choose(p)
+  const value = constant(p, node)
+  if (value == null) { wrong(p, "expected a whole number known at build time") }
+  return value ?? 0
+}
+
+function constant(p: Parser, node: int): int | null {
+  const n = p.made.nodes[node]
+  switch (n.tag) {
+    case "number": return n.text.includes(".") ? Math.trunc(parseFloat(n.text)) : hlslTokens.whole(n.text)
+    case "truth": return n.text == "true" ? 1 : 0
+    case "convert", "build": return n.kids.length == 1 ? constant(p, n.kids[0]) : null
+    case "swizzle": return n.text.length == 1 ? lettered(p, n.kids[0], "xyzw".indexOf(n.text)) : null
+    case "global":
+      const at = p.globals.get(n.text)
+      if (at == null) { return null }
+      const g = p.made.globals[at]
+      return g.kind == "constant" && g.first >= 0 ? constant(p, g.first) : null
+    case "unary":
+      const value = constant(p, n.kids[0])
+      if (value == null) { return null }
+      return n.text == "-" ? -value : n.text == "~" ? ~value : n.text == "!" ? (value == 0 ? 1 : 0) : value
+    case "binary":
+      const a = constant(p, n.kids[0])
+      const b = constant(p, n.kids[1])
+      if (a == null || b == null) { return null }
+      return hlslTokens.operate(n.text, a, b)
+    default: return null
+  }
+}
+
+function lettered(p: Parser, node: int, at: int): int | null {
+  const n = p.made.nodes[node]
+  if (n.tag == "global") {
+    const g = p.made.globals.find(one => one.name == n.text)
+    return g != null && g.kind == "constant" && g.first >= 0 ? lettered(p, g.first, at) : null
+  }
+  if (n.tag != "build" && n.tag != "convert") { return at == 0 ? constant(p, node) : null }
+  if (n.kids.length == 1) { return lettered(p, n.kids[0], size(shape(typeOf(p, n.kids[0])) ?? { base: "", rows: 1, columns: 0 }) == 1 ? 0 : at) }
+  let left = at
+  for (const kid of n.kids) {
+    const wide = size(shape(typeOf(p, kid)) ?? { base: "", rows: 1, columns: 0 })
+    if (left < wide) { return lettered(p, kid, left) }
+    left -= wide
+  }
+  return null
+}
+
+function traits(mut p: Parser): Traits {
+  let t: Traits = { fixed: false, shared: false, rows: p.rows, blend: "", way: "in" }
+  let still = false
+  while (MODIFIERS.includes(token(p).text) && token(p).kind == "name") {
+    const text = token(p).text
+    if (text == "sample" && ahead(p, 1) != "" && !isType(p, p.at + 1) && !MODIFIERS.includes(ahead(p, 1))) { break }
+    p.at += 1
+    if (text == "const") { t.fixed = true }
+    if (text == "static") { still = true }
+    if (text == "groupshared") { t.shared = true }
+    if (text == "row_major" || text == "column_major") { t.rows = text == "row_major" }
+    if (text == "nointerpolation" || text == "noperspective" || text == "centroid" || text == "sample") { t.blend += (t.blend == "" ? "" : " ") + text }
+    if (text == "out") { t.way = t.way == "inout" ? "inout" : "out" }
+    if (text == "inout") { t.way = "inout" }
+    if (text == "in" && t.way == "out") { t.way = "inout" }
+  }
+  if (!still && !t.fixed) { t.fixed = false }
+  return t
+}
+
+function dims(mut p: Parser, type: string): string fails hlslTokens.Wrong {
+  let sizes = ""
+  while (accept(p, "[")) {
+    if (accept(p, "]")) {
+      sizes += "[0]"
+    } else {
+      sizes += `[${whole(p)}]`
+      expect(p, "]")
+    }
+  }
+  const open = type.indexOf("[")
+  return open < 0 ? type + sizes : type.slice(0, open) + sizes + type.slice(open, type.length)
+}
+
+function semantic(mut p: Parser): string fails hlslTokens.Wrong {
+  let found = ""
+  while (accept(p, ":")) {
+    const text = name(p)
+    if (text == "register" || text == "packoffset") {
+      expect(p, "(")
+      let inner = ""
+      while (token(p).text != ")" && token(p).kind != "end") {
+        inner += token(p).text
+        p.at += 1
+      }
+      expect(p, ")")
+      found = `${text} ${inner}`
+    } else {
+      found = text
+    }
+  }
+  return found
+}
+
+function slotOf(text: string): int {
+  if (!text.startsWith("register ")) { return -1 }
+  const inner = text.slice(9, text.length).split(",")[0]
+  return parseInt(inner.slice(1, inner.length)) ?? -1
+}
+
+function structure(mut p: Parser) fails hlslTokens.Wrong {
+  const title = name(p)
+  if (accept(p, ":")) { wrong(p, "a struct that extends another is not read yet") }
+  p.made.structs.push({ name: title, fields: fields(p) })
+  p.structs.set(title, p.made.structs.length - 1)
+}
+
+function fields(mut p: Parser): Field[] fails hlslTokens.Wrong {
+  let out: Field[] = []
+  expect(p, "{")
+  while (!accept(p, "}")) {
+    const t = traits(p)
+    const type = readType(p)
+    do {
+      const label = name(p)
+      const full = dims(p, type)
+      out.push({ name: label, type: full, semantic: semantic(p), blend: t.blend, rows: t.rows })
+    } while (accept(p, ","))
+    expect(p, ";")
+  }
+  return out
+}
+
+function room(p: Parser, type: string, rows: bool): int {
+  if (type.includes("[")) {
+    const inner = item(type)
+    const each = (room(p, inner, rows) + 15) / 16 * 16
+    return each * (count(type) - 1) + room(p, inner, rows)
+  }
+  const s = shape(type)
+  if (s != null) {
+    if (s.columns == 0) { return 4 * s.rows }
+    return rows ? 16 * (s.rows - 1) + 4 * s.columns : 16 * (s.columns - 1) + 4 * s.rows
+  }
+  const at = p.structs.get(type)
+  if (at == null) { return 0 }
+  return laid(p, p.made.structs[at].fields).bytes
+}
+
+function laid(p: Parser, fields: Field[]): Block {
+  let members: Member[] = []
+  let at = 0
+  for (const field of fields) {
+    const bytes = room(p, field.type, field.rows)
+    const s = shape(field.type)
+    const plain = s != null && s.columns == 0
+    if (field.semantic.startsWith("packoffset ")) {
+      const parts = field.semantic.slice(12, field.semantic.length).split(".")
+      at = 16 * (parseInt(parts[0]) ?? 0) + 4 * Math.max(0, "xyzw".indexOf(parts[1] ?? "x"))
+    } else if (!plain || at % 16 + bytes > 16) {
+      at = (at + 15) / 16 * 16
+    }
+    members.push({ name: field.name, type: field.type, at, rows: field.rows })
+    at += bytes
+  }
+  return { name: "", slot: 0, members, bytes: at }
+}
+
+function block(mut p: Parser) fails hlslTokens.Wrong {
+  const title = name(p)
+  const slot = slotOf(semantic(p))
+  const inside = laid(p, fields(p))
+  for (const member of inside.members) {
+    if (p.members.has(member.name) || p.globals.has(member.name)) { wrong(p, `${member.name} is declared twice`) }
+  }
+  addBlock(p, title, slot, inside, true)
+}
+
+function addBlock(mut p: Parser, title: string, slot: int, inside: Block, open: bool) {
+  p.made.blocks.push({ name: title, slot: slot >= 0 ? slot : p.made.blocks.length, members: inside.members, bytes: (inside.bytes + 15) / 16 * 16 })
+  const at = p.made.blocks.length - 1
+  if (!open) {
+    p.wholes.set(title, at)
+    return
+  }
+  for (let i = 0; i < inside.members.length; i += 1) { p.members.set(inside.members[i].name, [at, i]) }
+}
+
+function coerce(mut p: Parser, node: int, type: string): int fails hlslTokens.Wrong {
+  const from = typeOf(p, node)
+  if (from == type || type == "") { return node }
+  const a = shape(from)
+  const b = shape(type)
+  if (a == null || b == null) { wrong(p, `cannot turn ${from} into ${type}`) }
+  if (a != null && b != null) {
+    const fits = size(a) == 1 || a.columns == 0 && b.columns == 0 && a.rows >= b.rows || a.columns > 0 && b.columns > 0 && a.rows >= b.rows && a.columns >= b.columns || size(a) == size(b)
+    if (!fits) { wrong(p, `cannot turn ${from} into ${type}`) }
+    const n = p.made.nodes[node]
+    if (n.tag == "number" && type == "float") { return make(p, "number", `${hlslTokens.whole(n.text) ?? 0}.0`, [], "float") }
+    if (n.tag == "number" && a.base == "int" && type == "uint" && !n.text.startsWith("-")) { return make(p, "number", `${n.text}u`, [], "uint") }
+  }
+  return make(p, "convert", "", [node], type)
+}
+
+function common(p: Parser, a: string, b: string): string fails hlslTokens.Wrong {
+  const x = shape(a)
+  const y = shape(b)
+  if (x == null || y == null) {
+    wrong(p, `cannot join ${a} and ${b}`)
+    return ""
+  }
+  const base = RANKS[Math.max(RANKS.indexOf(x.base), RANKS.indexOf(y.base))]
+  if (size(x) == 1) { return spelled(base, y.rows, y.columns) }
+  if (size(y) == 1) { return spelled(base, x.rows, x.columns) }
+  if (x.columns > 0 != y.columns > 0) { wrong(p, `cannot join ${a} and ${b}`) }
+  return spelled(base, Math.min(x.rows, y.rows), Math.min(x.columns, y.columns))
+}
+
+function based(type: string, base: string): string {
+  const s = shape(type)
+  return s == null ? type : spelled(base, s.rows, s.columns)
+}
+
+function binary(mut p: Parser, op: string, left: int, right: int): int fails hlslTokens.Wrong {
+  let type = common(p, typeOf(p, left), typeOf(p, right))
+  if (op == "&&" || op == "||") {
+    type = based(type, "bool")
+    return make(p, "binary", op, [coerce(p, left, type), coerce(p, right, type)], type)
+  }
+  const s = shape(type)
+  if (s != null && s.base == "bool" && !COMPARES.includes(op)) { type = based(type, "int") }
+  if (op == "<<" || op == ">>") {
+    const kept = based(type, shape(typeOf(p, left))?.base == "uint" ? "uint" : "int")
+    return make(p, "binary", op, [coerce(p, left, kept), coerce(p, right, kept)], kept)
+  }
+  return make(p, "binary", op, [coerce(p, left, type), coerce(p, right, type)], COMPARES.includes(op) ? based(type, "bool") : type)
+}
+
+function comma(mut p: Parser): int fails hlslTokens.Wrong {
+  let left = assignment(p)
+  while (accept(p, ",")) {
+    const right = assignment(p)
+    left = make(p, "comma", "", [left, right], typeOf(p, right))
+  }
+  return left
+}
+
+function assignment(mut p: Parser): int fails hlslTokens.Wrong {
+  const left = choose(p)
+  const op = token(p).text
+  if (token(p).kind != "mark" || !op.endsWith("=") || COMPARES.includes(op)) { return left }
+  p.at += 1
+  const right = assignment(p)
+  const type = typeOf(p, left)
+  if (op == "=") { return make(p, "assign", op, [left, coerce(p, right, type)], type) }
+  const plain = op.slice(0, op.length - 1)
+  const joined = common(p, type, typeOf(p, right))
+  if (plain == "<<" || plain == ">>" || joined == type) { return make(p, "assign", op, [left, coerce(p, right, type)], type) }
+  return make(p, "assign", "=", [left, coerce(p, binary(p, plain, left, right), type)], type)
+}
+
+function choose(mut p: Parser): int fails hlslTokens.Wrong {
+  const test = level(p, 1)
+  if (!accept(p, "?")) { return test }
+  const yes = assignment(p)
+  expect(p, ":")
+  const no = assignment(p)
+  let type = typeOf(p, yes) == typeOf(p, no) ? typeOf(p, yes) : common(p, typeOf(p, yes), typeOf(p, no))
+  const asked = shape(typeOf(p, test))
+  const given = shape(type)
+  if (asked != null && given != null && size(asked) > 1 && size(given) == 1) { type = spelled(given.base, asked.rows, asked.columns) }
+  return make(p, "choose", "", [coerce(p, test, based(typeOf(p, test), "bool")), coerce(p, yes, type), coerce(p, no, type)], type)
+}
+
+function level(mut p: Parser, lowest: int): int fails hlslTokens.Wrong {
+  let left = unary(p)
+  while (token(p).kind == "mark") {
+    const op = token(p).text
+    const own = LEVELS.get(op) ?? 0
+    if (own < lowest) { break }
+    p.at += 1
+    left = binary(p, op, left, level(p, own + 1))
+  }
+  return left
+}
+
+function unary(mut p: Parser): int fails hlslTokens.Wrong {
+  const t = token(p)
+  if (t.kind == "mark") {
+    if (accept(p, "+")) { return unary(p) }
+    if (accept(p, "-")) {
+      const inner = unary(p)
+      const type = shape(typeOf(p, inner))?.base == "bool" ? based(typeOf(p, inner), "int") : typeOf(p, inner)
+      return make(p, "unary", "-", [coerce(p, inner, type)], type)
+    }
+    if (accept(p, "~")) {
+      const inner = unary(p)
+      return make(p, "unary", "~", [inner], typeOf(p, inner))
+    }
+    if (accept(p, "!")) {
+      const inner = unary(p)
+      const type = based(typeOf(p, inner), "bool")
+      return make(p, "unary", "!", [coerce(p, inner, type)], type)
+    }
+    if (accept(p, "++") || accept(p, "--")) {
+      const inner = unary(p)
+      return make(p, "unary", t.text, [inner], typeOf(p, inner))
+    }
+    if (t.text == "(" && cast(p)) {
+      p.at += 1
+      const type = dims(p, readType(p))
+      expect(p, ")")
+      const inner = unary(p)
+      if (shape(type) == null) { return typeOf(p, inner) == type ? inner : make(p, "zero", "", [], type) }
+      return coerce(p, inner, type)
+    }
+  }
+  return postfix(p, primary(p))
+}
+
+function cast(p: Parser): bool {
+  if (!isType(p, p.at + 1)) { return false }
+  let i = p.at + 2
+  if (i < p.tokens.length && p.tokens[i].text == "<") {
+    while (i < p.tokens.length && p.tokens[i].text != ">") { i += 1 }
+    i += 1
+  }
+  while (i < p.tokens.length && p.tokens[i].text == "[") {
+    while (i < p.tokens.length && p.tokens[i].text != "]") { i += 1 }
+    i += 1
+  }
+  return i < p.tokens.length && p.tokens[i].text == ")"
+}
+
+function literal(text: string): string {
+  const last = text.charCodeAt(text.length - 1) | 32
+  const hex = text.startsWith("0x") || text.startsWith("0X")
+  if (!hex && (last == 102 || last == 104 || text.includes(".") || text.includes("e") || text.includes("E"))) { return "float" }
+  return last == 117 || text.length > 1 && (text.charCodeAt(text.length - 2) | 32) == 117 && last == 108 ? "uint" : "int"
+}
+
+function trimmed(text: string, type: string): string {
+  let end = text.length
+  const hex = text.startsWith("0x") || text.startsWith("0X")
+  while (end > 1) {
+    const last = text.charCodeAt(end - 1) | 32
+    if (last == 117 || last == 108 || !hex && (last == 102 || last == 104)) { end -= 1 } else { break }
+  }
+  const body = text.slice(0, end)
+  if (type == "uint") { return `${body}u` }
+  if (type == "float" && !body.includes(".") && !body.includes("e") && !body.includes("E")) { return `${body}.0` }
+  return type == "float" && body.startsWith(".") ? `0${body}` : body
+}
+
+function primary(mut p: Parser): int fails hlslTokens.Wrong {
+  const t = token(p)
+  if (t.kind == "number") {
+    p.at += 1
+    const type = literal(t.text)
+    return make(p, "number", trimmed(t.text, type), [], type)
+  }
+  if (accept(p, "(")) {
+    const inner = comma(p)
+    expect(p, ")")
+    return inner
+  }
+  if (t.kind != "name") { wrong(p, `expected a value, found ${t.text}`) }
+  if (accept(p, "true") || accept(p, "false")) { return make(p, "truth", t.text, [], "bool") }
+  if (isType(p, p.at)) {
+    const type = readType(p)
+    expect(p, "(")
+    return built(p, type, given(p))
+  }
+  p.at += 1
+  if (token(p).text == "(" && token(p).kind == "mark") {
+    p.at += 1
+    return called(p, t.text, given(p))
+  }
+  const local = seen(p, t.text)
+  if (local != "") {
+    const above = p.hoisted.get(t.text)
+    return above != null && local.startsWith("^") ? make(p, "global", above, [], local.slice(1, local.length)) : make(p, "local", t.text, [], local)
+  }
+  const at = p.members.get(t.text)
+  if (at != null) { return make(p, "member", "", [at[0], at[1]], p.made.blocks[at[0]].members[at[1]].type) }
+  const all = p.wholes.get(t.text)
+  if (all != null) {
+    expect(p, ".")
+    const label = name(p)
+    const members = p.made.blocks[all].members
+    for (let i = 0; i < members.length; i += 1) {
+      if (members[i].name == label) { return make(p, "member", "", [all, i], members[i].type) }
+    }
+    wrong(p, `${t.text} has no ${label}`)
+  }
+  const held = p.globals.get(t.text)
+  if (held == null) {
+    p.at -= 1
+    wrong(p, `nothing here is named ${t.text}`)
+  }
+  return make(p, "global", t.text, [], p.made.globals[held ?? 0].type)
+}
+
+function given(mut p: Parser): int[] fails hlslTokens.Wrong {
+  let args: int[] = []
+  if (accept(p, ")")) { return args }
+  do { args.push(assignment(p)) } while (accept(p, ","))
+  expect(p, ")")
+  return args
+}
+
+function built(mut p: Parser, type: string, args: int[]): int fails hlslTokens.Wrong {
+  const want = shape(type)
+  if (want == null) { wrong(p, `${type} cannot be made from values`) }
+  if (args.length == 1) { return coerce(p, args[0], type) }
+  let total = 0
+  let kids: int[] = []
+  for (const arg of args) {
+    const s = shape(typeOf(p, arg))
+    if (s == null) { wrong(p, `${typeOf(p, arg)} cannot be a part of ${type}`) }
+    total += s == null ? 0 : size(s)
+    kids.push(coerce(p, arg, based(typeOf(p, arg), want?.base ?? "float")))
+  }
+  if (want != null && total != size(want)) { wrong(p, `${type} takes ${size(want)} numbers and got ${total}`) }
+  return make(p, "build", "", kids, type)
+}
+
+function letters(text: string): string {
+  let out = ""
+  for (let i = 0; i < text.length; i += 1) {
+    const at = "xyzwrgba".indexOf(text.slice(i, i + 1))
+    if (at < 0) { return "" }
+    out += "xyzw".slice(at % 4, at % 4 + 1)
+  }
+  return out
+}
+
+function cells(text: string): string {
+  let out = ""
+  for (const part of text.split("_").slice(1)) {
+    const zero = part.startsWith("m")
+    const pair = zero ? part.slice(1, 3) : part
+    if (pair.length != 2) { return "" }
+    out += String(pair.charCodeAt(0) - (zero ? 48 : 49)) + String(pair.charCodeAt(1) - (zero ? 48 : 49))
+  }
+  return out
+}
+
+function postfix(mut p: Parser, from: int): int fails hlslTokens.Wrong {
+  let node = from
+  while (token(p).kind == "mark") {
+    const type = typeOf(p, node)
+    if (accept(p, "[")) {
+      const at = comma(p)
+      expect(p, "]")
+      node = make(p, "index", "", [node, at], indexed(p, type, node, at))
+    } else if (accept(p, ".")) {
+      const label = name(p)
+      if (token(p).text == "(") {
+        p.at += 1
+        node = method(p, node, label, given(p))
+        continue
+      }
+      const s = shape(type)
+      if (s == null) {
+        const at = p.structs.get(type)
+        if (at == null) { wrong(p, `${type} has no ${label}`) }
+        const field = p.made.structs[at ?? 0].fields.find(f => f.name == label)
+        if (field == null) { wrong(p, `${type} has no ${label}`) }
+        node = make(p, "field", label, [node], field?.type ?? "")
+      } else if (s.columns > 0) {
+        const picked = cells(label)
+        if (picked == "") { wrong(p, `${type} has no ${label}`) }
+        node = make(p, "cells", picked, [node], spelled(s.base, picked.length / 2, 0))
+      } else {
+        const picked = letters(label)
+        if (picked == "") { wrong(p, `${type} has no ${label}`) }
+        for (const one of picked.split("")) {
+          if ("xyzw".indexOf(one) >= s.rows) { wrong(p, `${type} has no ${one}`) }
+        }
+        node = make(p, "swizzle", picked, [node], spelled(s.base, picked.length, 0))
+      }
+    } else if (token(p).text == "++" || token(p).text == "--") {
+      const op = token(p).text
+      p.at += 1
+      node = make(p, "postfix", op, [node], type)
+    } else {
+      break
+    }
+  }
+  return node
+}
+
+function indexed(mut p: Parser, type: string, node: int, at: int): string fails hlslTokens.Wrong {
+  if (type.includes("[")) {
+    p.made.nodes[at].type = typeOf(p, at)
+    return item(type)
+  }
+  const s = shape(type)
+  if (s != null) { return s.columns > 0 ? spelled(s.base, s.columns, 0) : s.rows > 1 ? s.base : type }
+  const head = family(type)
+  if (TEXTURES.includes(head) || head == "StructuredBuffer" || head == "RWStructuredBuffer") { return element(type) }
+  wrong(p, `${type} takes no index`)
+  return p.made.nodes[node].type
+}
+
+function floats(s: Shape): string {
+  return spelled("float", s.rows, s.columns)
+}
+
+function method(mut p: Parser, object: int, label: string, args: int[]): int fails hlslTokens.Wrong {
+  const type = typeOf(p, object)
+  const head = family(type)
+  const inner = element(type)
+  const wide = PLACES.get(head) ?? 0
+  const base = shape(inner)?.base ?? "float"
+  let kids = [object, ...args]
+  const place = spelled("float", wide, 0)
+  if (label == "GetDimensions") { return make(p, "method", label, kids, "void") }
+  if (label.startsWith("Sample") || label.startsWith("Gather") || label.startsWith("CalculateLevelOfDetail")) {
+    kids[2] = coerce(p, args[1], label.startsWith("Calculate") && head.endsWith("Array") ? spelled("float", wide - 1, 0) : place)
+    const flat = spelled("float", head.endsWith("Array") ? wide - 1 : wide, 0)
+    const shift = spelled("int", head.endsWith("Array") ? wide - 1 : wide, 0)
+    let next = 3
+    if (label == "SampleGrad") {
+      kids[3] = coerce(p, args[2], flat)
+      kids[4] = coerce(p, args[3], flat)
+      next = 5
+    } else if (label == "SampleLevel" || label == "SampleBias" || label.includes("Cmp")) {
+      kids[3] = coerce(p, args[2], "float")
+      next = 4
+    }
+    for (let i = next; i < kids.length; i += 1) { kids[i] = coerce(p, kids[i], shift) }
+    return make(p, "method", label, kids, label.startsWith("Gather") ? spelled(base, 4, 0) : label.includes("Cmp") || label.startsWith("Calculate") ? "float" : inner)
+  }
+  if (label == "Load" && TEXTURES.includes(head)) {
+    const levels = !head.startsWith("RW") && !head.includes("MS") && !head.includes("Buffer")
+    kids[1] = coerce(p, args[0], spelled("int", levels ? wide + 1 : wide, 0))
+    if (args.length > 1) { kids[2] = coerce(p, args[1], head.includes("MS") ? "int" : spelled("int", wide, 0)) }
+    return make(p, "method", label, kids, inner)
+  }
+  if (head == "StructuredBuffer" || head == "RWStructuredBuffer") {
+    if (label == "Load") { return make(p, "index", "", [object, args[0]], inner) }
+    if (label == "IncrementCounter" || label == "DecrementCounter") { return make(p, "method", label, kids, "uint") }
+  }
+  if (head == "AppendStructuredBuffer" && label == "Append") { return make(p, "method", label, [object, coerce(p, args[0], inner)], "void") }
+  if (head == "ConsumeStructuredBuffer" && label == "Consume") { return make(p, "method", label, kids, inner) }
+  if (head == "ByteAddressBuffer" || head == "RWByteAddressBuffer") {
+    kids[1] = coerce(p, args[0], "uint")
+    const last = label.charCodeAt(label.length - 1) - 48
+    const words = spelled("uint", last >= 2 && last <= 4 ? last : 1, 0)
+    if (label.startsWith("Load")) { return make(p, "method", label, kids, words) }
+    if (label.startsWith("Store")) {
+      kids[2] = coerce(p, args[1], words)
+      return make(p, "method", label, kids, "void")
+    }
+    if (label.startsWith("Interlocked")) { return make(p, "method", label, kids, "void") }
+  }
+  wrong(p, `${type} has no ${label}`)
+  return object
+}
+
+function cost(from: string, to: string): int {
+  if (from == to) { return 0 }
+  const a = shape(from)
+  const b = shape(to)
+  if (a == null || b == null) { return -1 }
+  const base = a.base == b.base ? 0 : b.base == "float" ? 1 : a.base == "float" ? 4 : 2
+  if (a.rows == b.rows && a.columns == b.columns) { return base }
+  if (size(a) == 1) { return base + 10 }
+  if (a.columns == 0 && b.columns == 0 && a.rows > b.rows) { return base + 100 }
+  if (a.columns > 0 && b.columns > 0 && a.rows >= b.rows && a.columns >= b.columns) { return base + 100 }
+  return -1
+}
+
+function called(mut p: Parser, title: string, args: int[]): int fails hlslTokens.Wrong {
+  if (seen(p, title) != "") { wrong(p, `${title} is a variable here, not a function`) }
+  let best = -1
+  let least = 1000000
+  let known = false
+  for (let i = 0; i < p.made.functions.length; i += 1) {
+    const f = p.made.functions[i]
+    if (f.given != title) { continue }
+    known = true
+    if (f.params.length != args.length) { continue }
+    let sum = 0
+    for (let k = 0; k < args.length && sum >= 0; k += 1) {
+      const each = cost(typeOf(p, args[k]), f.params[k].type)
+      sum = each < 0 ? -1 : sum + each
+    }
+    if (sum >= 0 && sum < least) {
+      least = sum
+      best = i
+    }
+  }
+  if (best >= 0) {
+    const f = p.made.functions[best]
+    let kids: int[] = []
+    for (let k = 0; k < args.length; k += 1) { kids.push(f.params[k].way == "in" ? coerce(p, args[k], f.params[k].type) : args[k]) }
+    return make(p, "call", String(best), kids, f.type)
+  }
+  if (known) { wrong(p, `no ${title} takes (${args.map(arg => typeOf(p, arg)).join(", ")})`) }
+  return builtin(p, title, args)
+}
+
+function joined(mut p: Parser, title: string, args: int[], least: string): int fails hlslTokens.Wrong {
+  let type = least
+  for (const arg of args) { type = type == "" ? typeOf(p, arg) : common(p, type, typeOf(p, arg)) }
+  if (title == "abs" && shape(type)?.base == "bool") { type = based(type, "int") }
+  let kids: int[] = []
+  for (const arg of args) { kids.push(coerce(p, arg, type)) }
+  return make(p, "builtin", title, kids, type)
+}
+
+function builtin(mut p: Parser, title: string, args: int[]): int fails hlslTokens.Wrong {
+  if (SAME.includes(title)) { return joined(p, title, args, "float") }
+  if (ANY.includes(title)) { return joined(p, title, args, "") }
+  if (BARRIERS.includes(title)) { return make(p, "builtin", title, [], "void") }
+  if (ATOMICS.includes(title)) {
+    const type = typeOf(p, args[0])
+    let kids = [args[0]]
+    const inputs = title.startsWith("InterlockedCompare") ? 3 : 2
+    for (let i = 1; i < args.length; i += 1) { kids.push(i < inputs ? coerce(p, args[i], type) : args[i]) }
+    return make(p, "builtin", title, kids, "void")
+  }
+  const first = args.length > 0 ? typeOf(p, args[0]) : "float"
+  const s = shape(first) ?? { base: "float", rows: 1, columns: 0 }
+  switch (title) {
+    case "dot":
+      const type = common(p, first, typeOf(p, args[1]))
+      return make(p, "builtin", title, [coerce(p, args[0], type), coerce(p, args[1], type)], shape(type)?.base ?? "float")
+    case "length": return make(p, "builtin", title, [coerce(p, args[0], floats(s))], "float")
+    case "distance":
+      const wide = common(p, floats(s), typeOf(p, args[1]))
+      return make(p, "builtin", title, [coerce(p, args[0], wide), coerce(p, args[1], wide)], "float")
+    case "refract": return make(p, "builtin", title, [coerce(p, args[0], floats(s)), coerce(p, args[1], floats(s)), coerce(p, args[2], "float")], floats(s))
+    case "sign": return make(p, "builtin", title, args, based(first, "int"))
+    case "any", "all": return make(p, "builtin", title, [coerce(p, args[0], based(first, "bool"))], "bool")
+    case "isnan", "isinf", "isfinite": return make(p, "builtin", title, [coerce(p, args[0], floats(s))], based(first, "bool"))
+    case "asfloat": return make(p, "builtin", title, args, based(first, "float"))
+    case "asint": return make(p, "builtin", title, args, based(first, "int"))
+    case "asuint": return make(p, "builtin", title, args, based(first, "uint"))
+    case "countbits", "reversebits", "firstbitlow": return make(p, "builtin", title, [coerce(p, args[0], based(first, "uint"))], based(first, "uint"))
+    case "firstbithigh": return make(p, "builtin", title, args, based(first, "uint"))
+    case "f16tof32": return make(p, "builtin", title, [coerce(p, args[0], based(first, "uint"))], floats(s))
+    case "f32tof16": return make(p, "builtin", title, [coerce(p, args[0], floats(s))], based(first, "uint"))
+    case "transpose": return make(p, "builtin", title, args, spelled(s.base, s.columns, s.rows))
+    case "determinant": return make(p, "builtin", title, args, "float")
+    case "clip": return make(p, "builtin", title, [coerce(p, args[0], floats(s))], "void")
+    case "sincos": return make(p, "builtin", title, [coerce(p, args[0], floats(s)), args[1], args[2]], "void")
+    case "modf", "frexp": return make(p, "builtin", title, [coerce(p, args[0], floats(s)), args[1]], floats(s))
+    case "mul": return product(p, args[0], args[1])
+  }
+  wrong(p, `no function is named ${title}`)
+  return 0
+}
+
+function product(mut p: Parser, left: int, right: int): int fails hlslTokens.Wrong {
+  const a = shape(typeOf(p, left)) ?? { base: "", rows: 0, columns: 0 }
+  const b = shape(typeOf(p, right)) ?? { base: "", rows: 0, columns: 0 }
+  if (a.rows == 0 || b.rows == 0) { wrong(p, `mul cannot join ${typeOf(p, left)} and ${typeOf(p, right)}`) }
+  if (size(a) == 1 || size(b) == 1) { return binary(p, "*", left, right) }
+  if (a.columns == 0 && b.columns == 0) { return builtin(p, "dot", [left, right]) }
+  const inner = a.columns == 0 ? Math.min(a.rows, b.rows) : b.columns == 0 ? Math.min(a.columns, b.rows) : Math.min(a.columns, b.rows)
+  const x = coerce(p, left, a.columns == 0 ? spelled("float", inner, 0) : spelled("float", a.rows, inner))
+  const y = coerce(p, right, b.columns == 0 ? spelled("float", inner, 0) : spelled("float", inner, b.columns))
+  const type = a.columns == 0 ? spelled("float", b.columns, 0) : b.columns == 0 ? spelled("float", a.rows, 0) : spelled("float", a.rows, b.columns)
+  return make(p, "builtin", "mul", [x, y], type)
+}
+
+function gather(mut p: Parser, mut leaves: int[]) fails hlslTokens.Wrong {
+  if (!accept(p, "{")) {
+    leaves.push(assignment(p))
+    return
+  }
+  while (!accept(p, "}")) {
+    gather(p, leaves)
+    if (!accept(p, ",") && token(p).text != "}") { wrong(p, `expected , or }, found ${token(p).text}`) }
+  }
+}
+
+function take(mut p: Parser, mut s: Stream, base: string): int fails hlslTokens.Wrong {
+  if (s.at >= s.leaves.length) { wrong(p, "too few values between the braces") }
+  const leaf = s.leaves[s.at]
+  const wide = shape(typeOf(p, leaf))
+  if (wide == null || wide.columns > 0) { wrong(p, "this value cannot stand between the braces") }
+  const rows = wide?.rows ?? 1
+  if (rows == 1) {
+    s.at += 1
+    return coerce(p, leaf, base)
+  }
+  const one = make(p, "swizzle", "xyzw".slice(s.part, s.part + 1), [leaf], wide?.base ?? "float")
+  s.part += 1
+  if (s.part == rows) {
+    s.part = 0
+    s.at += 1
+  }
+  return coerce(p, one, base)
+}
+
+function fit(mut p: Parser, mut s: Stream, type: string): int fails hlslTokens.Wrong {
+  if (s.part == 0 && s.at < s.leaves.length && typeOf(p, s.leaves[s.at]) == type) {
+    s.at += 1
+    return s.leaves[s.at - 1]
+  }
+  const flat = shape(type)
+  let kids: int[] = []
+  if (flat != null) {
+    const whole = s.part == 0 && s.at < s.leaves.length ? shape(typeOf(p, s.leaves[s.at])) : null
+    if (whole != null && whole.rows == flat.rows && whole.columns == flat.columns) {
+      s.at += 1
+      return coerce(p, s.leaves[s.at - 1], type)
+    }
+    for (let i = 0; i < size(flat); i += 1) { kids.push(take(p, s, flat.base)) }
+    return kids.length == 1 ? kids[0] : make(p, "build", "", kids, type)
+  }
+  if (type.includes("[")) {
+    const inner = item(type)
+    for (let i = 0; i < count(type); i += 1) { kids.push(fit(p, s, inner)) }
+    return make(p, "list", "", kids, type)
+  }
+  const at = p.structs.get(type)
+  if (at == null) { wrong(p, `${type} cannot be made from braces`) }
+  for (const field of p.made.structs[at ?? 0].fields) { kids.push(fit(p, s, field.type)) }
+  return make(p, "list", "", kids, type)
+}
+
+function started(mut p: Parser, type: string): int fails hlslTokens.Wrong {
+  if (token(p).text != "{") {
+    const value = assignment(p)
+    return typeOf(p, value) == type ? value : coerce(p, value, type)
+  }
+  let leaves: int[] = []
+  gather(p, leaves)
+  let s: Stream = { leaves, at: 0, part: 0 }
+  return fit(p, s, type)
+}
+
+function sized(p: Parser, type: string): string {
+  if (!type.includes("[0]") || token(p).text != "=") { return type }
+  let deep = 0
+  let parts = 1
+  for (let i = p.at + 1; i < p.tokens.length; i += 1) {
+    const text = p.tokens[i].kind == "mark" ? p.tokens[i].text : ""
+    if (text == "{" || text == "(") { deep += 1 }
+    if (text == "}" || text == ")") { deep -= 1 }
+    if (deep == 0) { break }
+    if (text == "," && deep == 1 && p.tokens[i + 1].text != "}") { parts += 1 }
+  }
+  return type.split("[0]").join(`[${parts}]`)
+}
+
+function declare(mut p: Parser): int fails hlslTokens.Wrong {
+  const still = token(p).text == "static" || ahead(p, 1) == "static"
+  const t = traits(p)
+  const type = readType(p)
+  let all: int[] = []
+  do {
+    const label = name(p)
+    const full = sized(p, dims(p, type))
+    semantic(p)
+    const first = accept(p, "=") ? started(p, full) : -1
+    if (still && t.fixed && full.includes("[") && first >= 0) {
+      const unique = `${label}_${p.made.globals.length}`
+      p.made.globals.push({ name: unique, type: full, kind: "constant", slot: -1, first })
+      p.globals.set(unique, p.made.globals.length - 1)
+      p.hoisted.set(label, unique)
+      p.scopes[p.scopes.length - 1].set(label, `^${full}`)
+    } else {
+      p.scopes[p.scopes.length - 1].set(label, full)
+      all.push(make(p, "declare", label, first >= 0 ? [first] : [], full))
+    }
+  } while (accept(p, ","))
+  expect(p, ";")
+  return all.length == 1 ? all[0] : make(p, "many", "", all, "")
+}
+
+function attributes(mut p: Parser) fails hlslTokens.Wrong {
+  while (token(p).text == "[") {
+    p.at += 1
+    const label = name(p)
+    if (accept(p, "(")) {
+      if (label == "numthreads") {
+        p.group = [whole(p)]
+        expect(p, ",")
+        p.group.push(whole(p))
+        expect(p, ",")
+        p.group.push(whole(p))
+      } else {
+        while (token(p).text != ")" && token(p).kind != "end") { p.at += 1 }
+      }
+      expect(p, ")")
+    }
+    if (label == "earlydepthstencil") { p.early = true }
+    expect(p, "]")
+  }
+}
+
+function truth(mut p: Parser): int fails hlslTokens.Wrong {
+  expect(p, "(")
+  const test = comma(p)
+  expect(p, ")")
+  return coerce(p, test, "bool")
+}
+
+function within(mut p: Parser): int fails hlslTokens.Wrong {
+  p.scopes.push(new Map())
+  const body = statement(p)
+  p.scopes.pop()
+  return body
+}
+
+function statement(mut p: Parser): int fails hlslTokens.Wrong {
+  attributes(p)
+  const t = token(p)
+  if (accept(p, ";")) { return make(p, "many", "", [], "") }
+  if (accept(p, "{")) {
+    p.scopes.push(new Map())
+    let all: int[] = []
+    while (!accept(p, "}")) { all.push(statement(p)) }
+    p.scopes.pop()
+    return make(p, "scope", "", all, "")
+  }
+  switch (t.text) {
+    case "if":
+      p.at += 1
+      const test = truth(p)
+      const yes = within(p)
+      return accept(p, "else") ? make(p, "if", "", [test, yes, within(p)], "") : make(p, "if", "", [test, yes], "")
+    case "for":
+      p.at += 1
+      expect(p, "(")
+      p.scopes.push(new Map())
+      const first = token(p).text == ";" ? statement(p) : isType(p, p.at) || MODIFIERS.includes(token(p).text) ? declare(p) : effect(p)
+      const goes = token(p).text == ";" ? make(p, "truth", "true", [], "bool") : coerce(p, comma(p), "bool")
+      expect(p, ";")
+      const step = token(p).text == ")" ? make(p, "none", "", [], "") : comma(p)
+      expect(p, ")")
+      const body = within(p)
+      p.scopes.pop()
+      return make(p, "for", "", [first, goes, step, body], "")
+    case "while":
+      p.at += 1
+      const again = truth(p)
+      return make(p, "while", "", [again, within(p)], "")
+    case "do":
+      p.at += 1
+      const inside = within(p)
+      expect(p, "while")
+      const more = truth(p)
+      expect(p, ";")
+      return make(p, "do", "", [inside, more], "")
+    case "switch":
+      p.at += 1
+      expect(p, "(")
+      const picked = comma(p)
+      expect(p, ")")
+      return make(p, "switch", "", [picked, within(p)], "")
+    case "case":
+      p.at += 1
+      const label = choose(p)
+      expect(p, ":")
+      return make(p, "case", String(constant(p, label) ?? 0), [], "")
+    case "default":
+      p.at += 1
+      expect(p, ":")
+      return make(p, "default", "", [], "")
+    case "break", "continue", "discard":
+      p.at += 1
+      expect(p, ";")
+      return make(p, t.text == "break" ? "break" : t.text == "continue" ? "continue" : "discard", "", [], "")
+    case "return":
+      p.at += 1
+      if (accept(p, ";")) { return make(p, "return", "", [], "") }
+      const value = coerce(p, comma(p), p.result)
+      expect(p, ";")
+      return make(p, "return", "", [value], "")
+    case "struct":
+      p.at += 1
+      structure(p)
+      expect(p, ";")
+      return make(p, "many", "", [], "")
+  }
+  if (isType(p, p.at) && ahead(p, 1) != "(" && ahead(p, 1) != "." || MODIFIERS.includes(t.text) && seen(p, t.text) == "") { return declare(p) }
+  return effect(p)
+}
+
+function effect(mut p: Parser): int fails hlslTokens.Wrong {
+  const value = comma(p)
+  expect(p, ";")
+  return make(p, "run", "", [value], "")
+}
+
+function routine(mut p: Parser, type: string, title: string) fails hlslTokens.Wrong {
+  let params: Param[] = []
+  let scope: Map<string, string> = new Map()
+  if (token(p).text == "void" && ahead(p, 1) == ")") { p.at += 1 }
+  while (!accept(p, ")")) {
+    const t = traits(p)
+    const plain = readType(p)
+    const label = token(p).kind == "name" ? name(p) : `unnamed${params.length}`
+    const full = dims(p, plain)
+    const meaning = semantic(p)
+    if (accept(p, "=")) { wrong(p, "a parameter with a value of its own is not read yet") }
+    params.push({ name: label, type: full, semantic: meaning, blend: t.blend, way: t.way })
+    scope.set(label, full)
+    accept(p, ",")
+  }
+  const meaning = semantic(p)
+  let at = -1
+  for (let i = 0; i < p.made.functions.length; i += 1) {
+    const f = p.made.functions[i]
+    if (f.given == title && f.params.map(q => q.type).join() == params.map(q => q.type).join()) { at = i }
+  }
+  if (at < 0) {
+    p.made.functions.push({ name: title, given: title, type, semantic: meaning, params, body: -1, group: p.group, early: p.early })
+    at = p.made.functions.length - 1
+  } else {
+    p.made.functions[at].params = params
+    p.made.functions[at].group = p.group
+  }
+  p.group = []
+  p.early = false
+  if (accept(p, ";")) { return }
+  p.scopes = [scope]
+  p.result = type
+  p.hoisted = new Map()
+  const body = statement(p)
+  p.made.functions[at].body = body
+  p.scopes = []
+}
+
+function outside(mut p: Parser) fails hlslTokens.Wrong {
+  const t = traits(p)
+  const type = readType(p)
+  const title = name(p)
+  if (accept(p, "(")) {
+    routine(p, type, title)
+    return
+  }
+  let label = title
+  for (; ;) {
+    if (p.members.has(label) || p.globals.has(label)) { wrong(p, `${label} is declared twice`) }
+    const full = sized(p, dims(p, type))
+    const slot = slotOf(semantic(p))
+    if (family(type) == "ConstantBuffer") {
+      const at = p.structs.get(element(type))
+      if (at == null) { wrong(p, `${element(type)} is no struct`) }
+      addBlock(p, label, slot, laid(p, p.made.structs[at ?? 0].fields), false)
+    } else {
+      const first = accept(p, "=") ? started(p, full) : -1
+      const held = resource(full)
+      p.made.globals.push({ name: label, type: full, kind: held ? "resource" : t.shared ? "shared" : t.fixed ? "constant" : "state", slot, first })
+      p.globals.set(label, p.made.globals.length - 1)
+    }
+    if (!accept(p, ",")) { break }
+    label = name(p)
+  }
+  expect(p, ";")
+}
+
+function over(made: Program): Parser {
+  let structs: Map<string, int> = new Map()
+  for (let i = 0; i < made.structs.length; i += 1) { structs.set(made.structs[i].name, i) }
+  return { tokens: [], at: 0, made, structs, aliases: new Map(), globals: new Map(), members: new Map(), wholes: new Map(), scopes: [], hoisted: new Map(), result: "", group: [], early: false, rows: false }
+}
+
+function parse(tokens: hlslTokens.Token[], rows: bool): Program fails hlslTokens.Wrong {
+  let p: Parser = { ...over({ nodes: [], structs: [], functions: [], blocks: [], globals: [] }), tokens, rows }
+  while (p.at < p.tokens.length) {
+    if (accept(p, ";")) { continue }
+    if (token(p).text == "[") {
+      attributes(p)
+    } else if (accept(p, "cbuffer") || accept(p, "tbuffer")) {
+      block(p)
+    } else if (accept(p, "struct")) {
+      structure(p)
+      if (token(p).text != ";") { wrong(p, "write the variable of this struct on its own line") }
+    } else if (accept(p, "typedef")) {
+      accept(p, "const")
+      const type = readType(p)
+      const label = name(p)
+      p.aliases.set(label, dims(p, type))
+      expect(p, ";")
+    } else {
+      outside(p)
+    }
+  }
+  renamed(p)
+  return p.made
+}
+
+function renamed(mut p: Parser) {
+  let used: Map<string, int> = new Map()
+  for (let i = 0; i < p.made.functions.length; i += 1) {
+    const title = p.made.functions[i].given
+    const n = used.get(title) ?? 0
+    used.set(title, n + 1)
+    if (n > 0) { p.made.functions[i].name = `${title}_${n}` }
+  }
+}

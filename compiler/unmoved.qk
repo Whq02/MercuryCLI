@@ -1,0 +1,375 @@
+type Touch = { bad: bool, seen: Map<int, bool>, next: Map<int, bool> }
+
+type Index = { ready: bool, owner: Map<int, int>, place: Map<int, int>, calls: Map<int, int[]>, loose: Map<int, bool>, pointed: bool, words: Map<string, int>, spelled: string[], at: Map<int, int>, kept: Touch[] }
+
+type Look = { holders: int[], fields: Map<string, bool>, holding: Map<int, bool> }
+
+const PASSED = 0
+const READ = 1
+const FIELD = 2
+
+function blank(): Index {
+  return { ready: false, owner: new Map(), place: new Map(), calls: new Map(), loose: new Map(), pointed: false, words: new Map(), spelled: [], at: new Map(), kept: [] }
+}
+
+function nothing(): Touch {
+  return { bad: false, seen: new Map(), next: new Map() }
+}
+
+function parts(t: schema.Tree, b: schema.Table, mut index: Index, fn: int, args: int[], taken: int[]): bool {
+  if (t.target.own) { return false }
+  for (const i of taken) {
+    if (t.nodes[args[i]].tag != tag.INDEX && t.nodes[args[i]].tag != tag.MEMBER) { return false }
+  }
+  const params = t.nodes[t.nodes[fn].kids[0]].kids
+  let look: Look = { holders: [], fields: new Map(), holding: new Map() }
+  let lent: int[] = []
+  for (let i = 1; i < args.length && i <= params.length; i += 1) {
+    const arg = args[i]
+    if (arg < 0 || t.nodes[params[i - 1]].tag != tag.MUT_PARAM || t.nodes[arg].tag != tag.INDEX && t.nodes[arg].tag != tag.MEMBER) { continue }
+    const holder = typekey.base(t, t.nodes[t.nodes[arg].kids[0]].ty)
+    if (!plain(t, b, holder)) { return false }
+    look.holders.push(holder)
+    if (t.nodes[arg].tag == tag.MEMBER) { look.fields.set(t.nodes[arg].text, true) }
+    lent.push(i)
+  }
+  for (let i = 1; i <= params.length; i += 1) {
+    if (t.nodes[params[i - 1]].tag != tag.MUT_PARAM) { continue }
+    for (let k = 0; k < lent.length; k += 1) {
+      let seen: Map<int, bool> = new Map()
+      if (lent[k] != i && flat.reaches(t, b, t.nodes[params[i - 1]].ty, look.holders[k], seen)) { return false }
+    }
+  }
+  if (!index.ready) { build(t, index) }
+  let here = nothing()
+  here.next.set(fn, true)
+  let mine: Map<int, bool> = new Map()
+  for (let i = 1; i < args.length; i += 1) {
+    const arg = args[i]
+    if (arg < 0) { continue }
+    if (called(t, arg)) { value(t, here, mine, arg) }
+    if (lent.indexOf(i) >= 0) {
+      for (let k = 0; k < t.nodes[arg].kids.length; k += 1) {
+        clear(t, b, index, here, mine, t.nodes[arg].kids[k], k == 0)
+      }
+    } else {
+      clear(t, b, index, here, mine, arg, i <= params.length && t.nodes[params[i - 1]].tag == tag.MUT_PARAM)
+    }
+  }
+  if (!allows(t, b, index, look, here)) { return false }
+  for (const id of here.next.keys()) {
+    if (!index.at.has(id)) { walk(t, b, index, id) }
+    if (!allows(t, b, index, look, index.kept[index.at[id]])) { return false }
+  }
+  return true
+}
+
+function allows(t: schema.Tree, b: schema.Table, index: Index, mut look: Look, what: Touch): bool {
+  if (what.bad) { return false }
+  for (const token of what.seen.keys()) {
+    const kind = token & 3
+    const about = token >> 2
+    if (kind == FIELD ? look.fields.has(index.spelled[about]) : kind == READ ? holding(t, b, look, about) : look.holders.indexOf(about) >= 0) { return false }
+  }
+  return true
+}
+
+function walk(t: schema.Tree, b: schema.Table, mut index: Index, root: int) {
+  let found = [root]
+  let spot: Map<int, int> = new Map()
+  spot.set(root, 0)
+  let sums: Touch[] = []
+  for (let k = 0; k < found.length; k += 1) {
+    const sum = direct(t, b, index, found[k])
+    for (const id of sum.next.keys()) {
+      if (index.at.has(id) || spot.has(id)) { continue }
+      spot.set(id, found.length)
+      found.push(id)
+    }
+    sums.push(sum)
+  }
+  let more = true
+  while (more) {
+    more = false
+    for (let k = found.length - 1; k >= 0; k -= 1) {
+      let into = sums[k]
+      for (const id of into.next.keys()) {
+        const from = spot.has(id) ? sums[spot[id]] : index.kept[index.at[id]]
+        if (merge(into, from)) { more = true }
+      }
+      sums[k] = into
+    }
+  }
+  for (let k = 0; k < found.length; k += 1) {
+    index.at.set(found[k], index.kept.length)
+    index.kept.push(sums[k])
+  }
+}
+
+function merge(mut into: Touch, from: Touch): bool {
+  let grew = from.bad && !into.bad
+  if (grew) { into.bad = true }
+  for (const token of from.seen.keys()) {
+    if (into.seen.has(token)) { continue }
+    into.seen.set(token, true)
+    grew = true
+  }
+  return grew
+}
+
+function direct(t: schema.Tree, b: schema.Table, mut index: Index, id: int): Touch {
+  let what = nothing()
+  const kind = t.nodes[id].tag
+  if (kind == tag.FN && t.nodes[id].kids[3] < 0) {
+    what.bad = true
+  } else if (kind == tag.FN || kind == tag.ARROW) {
+    let mine: Map<int, bool> = new Map()
+    clear(t, b, index, what, mine, id, false)
+  } else {
+    handed(t, index, what, id)
+  }
+  return what
+}
+
+function plain(t: schema.Tree, b: schema.Table, ty: int): bool {
+  return t.forms[ty] != typekey.NAMED || records.only(t, b, ty) >= 0
+}
+
+function passes(t: schema.Tree, b: schema.Table, mut what: Touch, id: int) {
+  let at = id
+  while (t.nodes[at].tag == tag.MEMBER || t.nodes[at].tag == tag.OPTIONAL_MEMBER || t.nodes[at].tag == tag.INDEX || t.nodes[at].tag == tag.LIFT || t.nodes[at].tag == tag.UNARY && t.nodes[at].text == casts.AS) {
+    at = t.nodes[at].kids[0]
+    const ty = t.nodes[at].ty
+    if (ty <= 0) { continue }
+    const own = typekey.base(t, ty)
+    if (plain(t, b, own)) {
+      what.seen.set(own * 4 + PASSED, true)
+    } else {
+      what.bad = true
+    }
+  }
+}
+
+function entered(t: schema.Tree, mut what: Touch, ty: int) {
+  if (ty <= 0) { return }
+  const list = typekey.base(t, ty)
+  if (t.forms[list] == typekey.LIST || t.forms[list] == typekey.MAP) { what.seen.set(list * 4 + PASSED, true) }
+}
+
+function read(t: schema.Tree, mut what: Touch, ty: int) {
+  if (ty > 0) { what.seen.set(typekey.base(t, ty) * 4 + READ, true) }
+}
+
+function field(mut index: Index, mut what: Touch, name: string) {
+  if (!index.words.has(name)) {
+    index.words.set(name, index.spelled.length)
+    index.spelled.push(name)
+  }
+  what.seen.set(index.words[name] * 4 + FIELD, true)
+}
+
+function handsFunction(t: schema.Tree, kids: int[]): bool {
+  for (let i = 1; i < kids.length; i += 1) {
+    const kid = kids[i]
+    if (kid < 0) { continue }
+    if (t.nodes[kid].tag == tag.ARROW) {
+      for (const param of t.nodes[t.nodes[kid].kids[0]].kids) {
+        if (called(t, param)) { return true }
+      }
+    } else if (called(t, kid)) {
+      for (const param of syntax.signature(t.types[typekey.base(t, t.nodes[kid].ty)]).params) {
+        if (param.startsWith("((")) { return true }
+      }
+    }
+  }
+  return false
+}
+
+function called(t: schema.Tree, id: int): bool {
+  const ty = t.nodes[id].ty
+  return ty > 0 && t.nodes[id].tag != tag.ARROW && t.forms[typekey.base(t, ty)] == typekey.FUNCTION
+}
+
+function holding(t: schema.Tree, b: schema.Table, mut look: Look, ty: int): bool {
+  const known = look.holding.get(ty)
+  if (known != null) { return known }
+  let found = false
+  for (const holder of look.holders) {
+    let seen: Map<int, bool> = new Map()
+    if (flat.reaches(t, b, ty, holder, seen)) { found = true }
+  }
+  look.holding.set(ty, found)
+  return found
+}
+
+function clear(t: schema.Tree, b: schema.Table, mut index: Index, mut what: Touch, mut mine: Map<int, bool>, id: int, held: bool) {
+  if (id < 0 || what.bad) { return }
+  const node = t.nodes[id]
+  const kind = node.tag
+  if (kind == tag.UNARY && (node.text == "await" || node.text == "spawn" || node.text == "arena") || kind == tag.FOR_OF && node.ref >= 0) {
+    what.bad = true
+    return
+  }
+  if (kind == tag.LET_DECL || kind == tag.CONST_DECL || kind == tag.PARAM || kind == tag.MUT_PARAM || kind == tag.FOR_OF) {
+    mine.set(id, true)
+    if (kind == tag.FOR_OF && ast.forOfSecond(t, id) >= 0) { mine.set(ast.forOfSecond(t, id), true) }
+  }
+  if ((kind == tag.NAME || kind == tag.MEMBER) && node.ref >= 0 && t.nodes[node.ref].tag == tag.FN) { what.next.set(node.ref, true) }
+  if (kind == tag.INDEX && !local(t, mine, id)) { entered(t, what, t.nodes[node.kids[0]].ty) }
+  if ((kind == tag.MEMBER || kind == tag.OPTIONAL_MEMBER) && !local(t, mine, id)) { field(index, what, node.text) }
+  if (!held && (kind == tag.NAME || kind == tag.MEMBER || kind == tag.OPTIONAL_MEMBER || kind == tag.INDEX || kind == tag.HOLE)) { read(t, what, node.ty) }
+  if (kind == tag.CALL) {
+    run(t, b, index, what, mine, id)
+    return
+  }
+  if (kind == tag.ARROW) {
+    let own: Map<int, bool> = new Map()
+    for (const kid of node.kids) { clear(t, b, index, what, own, kid, false) }
+    return
+  }
+  if (kind == tag.ASSIGN) { written(t, b, what, mine, node.kids[0]) }
+  const cast = kind == tag.UNARY && node.text == casts.AS
+  for (let i = 0; i < node.kids.length; i += 1) {
+    const reached = i == 0 && (kind == tag.MEMBER || kind == tag.OPTIONAL_MEMBER || kind == tag.INDEX || kind == tag.ASSIGN)
+    const tested = kind == tag.BINARY && (node.text == "==" || node.text == "!=") && t.nodes[node.kids[1 - i]].tag == tag.NONE_LIT
+    clear(t, b, index, what, mine, node.kids[i], reached || tested || held && (cast || kind == tag.LIFT))
+  }
+}
+
+function run(t: schema.Tree, b: schema.Table, mut index: Index, mut what: Touch, mut mine: Map<int, bool>, id: int) {
+  const node = t.nodes[id]
+  const target = node.target
+  const door = doortable.called(t.doors, target)
+  if (target == builtin.INVOKE || target == builtin.STORE || target == builtin.STORE8 || target == builtin.STORE32 || target == builtin.SYSCALL || t.spawning && doortable.pauses(door) || door.name.startsWith("system.") && index.pointed) {
+    what.bad = true
+    return
+  }
+  let params: int[] = []
+  if (node.ref >= 0 && t.nodes[node.ref].tag == tag.FN) {
+    what.next.set(node.ref, true)
+    params = t.nodes[t.nodes[node.ref].kids[0]].kids
+  } else if (target == closures.ARROW) {
+    if (t.nodes[node.kids[0]].tag != tag.ARROW) { value(t, what, mine, node.kids[0]) }
+  } else if (handsFunction(t, node.kids)) {
+    what.bad = true
+    return
+  } else if (builtin.changes(target)) {
+    const receiver = t.nodes[node.kids[0]].kids[0]
+    if (!local(t, mine, receiver)) {
+      passes(t, b, what, receiver)
+      read(t, what, t.nodes[receiver].ty)
+    }
+  } else {
+    read(t, what, node.ty)
+    if (target != builtin.HAS && node.kids.length > 0 && t.nodes[node.kids[0]].tag == tag.MEMBER) {
+      const receiver = t.nodes[node.kids[0]].kids[0]
+      if (!local(t, mine, receiver)) { entered(t, what, t.nodes[receiver].ty) }
+    }
+  }
+  for (let i = 0; i < node.kids.length; i += 1) {
+    const kid = node.kids[i]
+    if (kid < 0) { continue }
+    const lent = i > 0 && i <= params.length && t.nodes[params[i - 1]].tag == tag.MUT_PARAM
+    if (lent) { written(t, b, what, mine, kid) }
+    if (i > 0 && called(t, kid)) { value(t, what, mine, kid) }
+    clear(t, b, index, what, mine, kid, i == 0 || lent)
+  }
+}
+
+function local(t: schema.Tree, mine: Map<int, bool>, id: int): bool {
+  let at = id
+  while (t.nodes[at].tag == tag.MEMBER || t.nodes[at].tag == tag.OPTIONAL_MEMBER || t.nodes[at].tag == tag.INDEX || t.nodes[at].tag == tag.UNARY && t.nodes[at].text == casts.AS) { at = t.nodes[at].kids[0] }
+  const decl = t.nodes[at].tag == tag.NAME ? t.nodes[at].ref : -1
+  return decl >= 0 && (t.nodes[decl].tag == tag.GLOBAL || mine.has(decl) && !closures.shared(t, decl))
+}
+
+function written(t: schema.Tree, b: schema.Table, mut what: Touch, mine: Map<int, bool>, id: int) {
+  if (local(t, mine, id)) { return }
+  const node = t.nodes[id]
+  passes(t, b, what, id)
+  read(t, what, node.ty)
+  if (node.tag != tag.MEMBER) { return }
+  const owner = typekey.base(t, t.nodes[node.kids[0]].ty)
+  if (t.forms[owner] == typekey.LIST || t.forms[owner] == typekey.MAP) { read(t, what, owner) }
+}
+
+function value(t: schema.Tree, mut what: Touch, mine: Map<int, bool>, id: int) {
+  const node = t.nodes[id]
+  if (node.tag == tag.ARROW) {
+    what.next.set(id, true)
+    return
+  }
+  if ((node.tag == tag.NAME || node.tag == tag.MEMBER) && node.ref >= 0 && t.nodes[node.ref].tag == tag.FN) {
+    what.next.set(node.ref, true)
+    return
+  }
+  if (node.tag == tag.TERNARY || node.tag == tag.BINARY && node.text == "??") {
+    value(t, what, mine, node.kids[node.kids.length - 2])
+    value(t, what, mine, node.kids[node.kids.length - 1])
+    return
+  }
+  if (node.tag != tag.NAME || node.ref < 0) {
+    what.bad = true
+    return
+  }
+  const decl = node.ref
+  const kind = t.nodes[decl].tag
+  if (kind == tag.PARAM) {
+    if (!mine.has(decl)) { what.next.set(decl, true) }
+  } else if ((kind == tag.CONST_DECL || kind == tag.LET_DECL && !t.written.has(closures.origin(t, decl))) && t.nodes[decl].kids.length == 2 && t.nodes[decl].kids[1] >= 0) {
+    value(t, what, mine, t.nodes[decl].kids[1])
+  } else {
+    what.bad = true
+  }
+}
+
+function handed(t: schema.Tree, index: Index, mut what: Touch, decl: int) {
+  const fn = index.owner.get(decl)
+  if (fn == null || index.loose.has(fn)) {
+    what.bad = true
+    return
+  }
+  const at = index.place[decl]
+  if (!index.calls.has(fn)) { return }
+  for (const id of index.calls[fn]) {
+    const node = t.nodes[id]
+    if (at + 1 >= node.kids.length || node.kids[at + 1] < 0) {
+      what.bad = true
+      return
+    }
+    let outer: Map<int, bool> = new Map()
+    value(t, what, outer, node.kids[at + 1])
+  }
+}
+
+function build(t: schema.Tree, mut index: Index) {
+  index.ready = true
+  let callees: Map<int, bool> = new Map()
+  let named: int[] = []
+  for (let id = 0; id < t.nodes.length; id += 1) {
+    const node = t.nodes[id]
+    if (node.tag == tag.FN && !ast.isDoor(t, id)) {
+      const params = t.nodes[node.kids[0]].kids
+      for (let k = 0; k < params.length; k += 1) {
+        if (index.owner.has(params[k])) { continue }
+        index.owner.set(params[k], id)
+        index.place.set(params[k], k)
+      }
+    } else if (node.tag == tag.CALL) {
+      if (node.target == "#system.callback") { index.pointed = true }
+      if (node.ref < 0 || t.nodes[node.ref].tag != tag.FN) { continue }
+      callees.set(node.kids[0], true)
+      if (index.calls.has(node.ref)) {
+        index.calls[node.ref].push(id)
+      } else {
+        index.calls.set(node.ref, [id])
+      }
+    } else if ((node.tag == tag.NAME || node.tag == tag.MEMBER) && node.ref >= 0 && t.nodes[node.ref].tag == tag.FN) {
+      named.push(id)
+    }
+  }
+  for (const id of named) {
+    if (callees.has(id)) { continue }
+    index.loose.set(t.nodes[id].ref, true)
+  }
+}

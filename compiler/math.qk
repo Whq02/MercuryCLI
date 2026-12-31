@@ -123,6 +123,25 @@ function hypot(a: float, b: float): float {
   return sqrt(1.0 + ratio * ratio) * dominant
 }
 
+function hypot3(a: float, b: float, c: float): float {
+  const sum = a * a + b * b + c * c
+  if (sum >= float.of(0x03f0000000000000) && sum < infinity()) {
+    return sqrt(sum)
+  }
+  if (abs(a) == infinity() || abs(b) == infinity() || abs(c) == infinity()) {
+    return infinity()
+  }
+  if (sum != sum) {
+    return nan()
+  }
+  const small = sum < 1.0
+  const by = float.of(small ? 0x6570000000000000 : 0x1a70000000000000)
+  const x = a * by
+  const y = b * by
+  const z = c * by
+  return sqrt(x * x + y * y + z * z) * float.of(small ? 0x1a70000000000000 : 0x6570000000000000)
+}
+
 function exp(x: float): float {
   if (x != x) {
     return x

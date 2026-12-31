@@ -2,6 +2,12 @@ function needed(g: graph.Graph, mut slots: int[], id: int) {
   if (id >= 0 && g.op[id] == graph.SLOT) { slots[g.n[id]] = 1 }
 }
 
+function own(g: graph.Graph, id: int): bool {
+  if (g.op[id] != graph.CALL || (g.f[id] & graph.CALM) == 0) { return false }
+  const frame = apart.current(g, g.pool[g.x[id] + 1])
+  return g.op[frame] == graph.SLOT && g.n[frame] == g.frame
+}
+
 function shrink(mut g: graph.Graph): bool {
   if (g.held.length == 0) { return false }
   let slots = moduleEdges.filled(0, g.slots)
@@ -31,7 +37,7 @@ function shrink(mut g: graph.Graph): bool {
       if (simplify.kept(g, id)) {
         const slot = g.n[g.a[id]]
         if (slot >= g.argc && slots[slot] == 0) { graph.remove(g, id) }
-      } else if (remaining.length == 0 && g.op[id] == graph.CALL && (g.f[id] & graph.CALM) != 0) {
+      } else if (remaining.length == 0 && own(g, id)) {
         graph.remove(g, id)
       }
       id = next

@@ -381,6 +381,12 @@ function ownedBy(h: block, fd: handle, owner: block): bool {
   return read == 0 && at != 0 && same(sd + at, owner)
 }
 
+function claimable(h: block, fd: handle, owner: block): bool {
+  const info = rt_heap.scratch(h, 128)
+  const made = (syscall(QUERY_TOKEN, -4, 4, info, 120, info + 120, 0) & 0xffffffff) == 0 ? load(info) : 0
+  return made != 0 && !same(made, owner) && ownedBy(h, fd, made)
+}
+
 function user(h: block): int {
   const info = rt_heap.scratch(h, 128)
   return (syscall(QUERY_TOKEN, -4, 1, info, 120, info + 120, 0) & 0xffffffff) == 0 ? load(info) : 0

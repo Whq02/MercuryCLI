@@ -1,5 +1,6 @@
 const KEEP = "rt_own.keep"
 const SAME = "rt_own.same"
+const SNAPSHOT = "rt_own.snapshot"
 const MARK = "rt_share.mark"
 
 const LEAVES = -1
@@ -77,7 +78,7 @@ function carrier(t: schema.Tree, decl: int): bool {
   return form == typekey.FUNCTION || form == typekey.NAMED || form == typekey.LIST || form == typekey.MAP
 }
 
-function trace(t: schema.Tree, mut flow: Flow, fn: int, id: int, to: int, region: int, block: int, statement: int, spawned: bool) {
+function trace(t: schema.Tree, mut flow: Flow, fn: int, id: int, to: int, region: int, block: int, statement: int, spawned: bool, call: int) {
   if (id < 0) {
     return
   }
@@ -116,6 +117,7 @@ function trace(t: schema.Tree, mut flow: Flow, fn: int, id: int, to: int, region
     }
   }
   const launch = kind == tag.UNARY && t.nodes[id].text == "spawn"
+  const outer = call < 0 && kind == tag.CALL ? id : call
   for (let i = 0; i < t.nodes[id].kids.length; i += 1) {
     const kid = t.nodes[id].kids[i]
     if (kid < 0) {
@@ -125,7 +127,7 @@ function trace(t: schema.Tree, mut flow: Flow, fn: int, id: int, to: int, region
     if (kind == tag.CALL && !spawned) {
       target = sent(t, flow, id, i)
       if (target >= 0 && t.nodes[kid].tag == tag.ARROW) {
-        flow.arguments.set(kid, id)
+        flow.arguments.set(kid, outer)
       }
     } else if (bound && i == 1) {
       target = id
@@ -141,7 +143,7 @@ function trace(t: schema.Tree, mut flow: Flow, fn: int, id: int, to: int, region
       target = carrier(t, id) ? to : CALLED
     }
     const repeats = kind == tag.FOR_OF || kind == tag.WHILE_STMT || (kind == tag.FOR_STMT && i != 0)
-    trace(t, flow, kind == tag.ARROW ? id : fn, kid, target, kind == tag.ARROW || repeats ? id : region, kind == tag.BLOCK ? id : block, kind == tag.BLOCK ? kid : statement, launch)
+    trace(t, flow, kind == tag.ARROW ? id : fn, kid, target, kind == tag.ARROW || repeats ? id : region, kind == tag.BLOCK ? id : block, kind == tag.BLOCK ? kid : statement, launch, kind == tag.BLOCK ? -1 : outer)
   }
 }
 
@@ -344,13 +346,18 @@ function encloses(t: schema.Tree, b: schema.Table, held: Map<int, int[]>, decl: 
   return false
 }
 
+function peeks(t: schema.Tree, b: schema.Table, call: int): bool {
+  const target = t.nodes[call].target
+  return (target == builtin.HAS || target == builtin.INCLUDES || target == builtin.INDEX || target == builtin.JOIN || target == builtin.SAME_UNTIL) && comparisons.direct(t, b, call, comparisons.OBSERVE)
+}
+
 function deepen(mut t: schema.Tree, b: schema.Table, held: Map<int, int[]>, proof: wholeLoans.Proof, id: int, read: bool, parent: int) {
   const kind = t.nodes[id].tag
   const fn = t.nodes[id].ref
   const kids = t.nodes[id].kids
   let from = 0
   if (kind == tag.CALL && fn < 0 && kids.length > 0 && t.nodes[kids[0]].tag == tag.MEMBER) {
-    deepen(t, b, held, proof, t.nodes[kids[0]].kids[0], !builtin.changes(t.nodes[id].target), id)
+    deepen(t, b, held, proof, t.nodes[kids[0]].kids[0], !builtin.changes(t.nodes[id].target) && !peeks(t, b, id), id)
     from = 1
   }
   for (let i = from; i < kids.length; i += 1) {
@@ -374,7 +381,7 @@ function separate(t: schema.Tree, mut p: schema.Piece, id: int) {
   if (t.snapshotShares[id]) {
     holds.held(t, p, t.nodes[id].ty)
   } else {
-    ilist.call(p, KEEP, 1)
+    ilist.call(p, SNAPSHOT, 1)
     holds.made(p)
   }
 }
@@ -414,7 +421,7 @@ function frames(mut t: schema.Tree, b: schema.Table) {
   }
   let flow: Flow = { sources: new Map(), incoming: [], out: [], owners: new Map(), terminal: new Map(), region: new Map(), used: new Map(), madeAt: new Map(), blocks: new Map(), carriers: new Map(), arguments: new Map(), lent: new Map(), lends: [] }
   for (const root of b.functions) {
-    trace(t, flow, root, t.nodes[root].kids[3], LEAVES, root, root, root, false)
+    trace(t, flow, root, t.nodes[root].kids[3], LEAVES, root, root, root, false, -1)
   }
   let users: Map<int, int[]> = new Map()
   let kept: int[] = []

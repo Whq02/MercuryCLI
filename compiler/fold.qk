@@ -87,4 +87,5 @@ function emit(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   chains.again(p, w, top)
   ilist.here(p, done)
   ilist.load(p, total)
+  if (typekey.scalar(t.nodes[id].ty)) { holds.spent(p, list) }
 }

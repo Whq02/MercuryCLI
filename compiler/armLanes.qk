@@ -109,13 +109,15 @@ function draw(mut f: Fit): int {
   return r
 }
 
-function split(p: lanes.Pack, last: int[], i: int): bool {
-  const s = p.steps[i]
-  return last[i] >= 0 && s.op == graph.MUL && still(p.steps[s.b].op)
+function upper(s: lanes.Step): bool {
+  return s.op == graph.CONST && (s.n & 0xffffffff) == 0
 }
 
-function still(op: int): bool {
-  return op == graph.CONST || op == graph.PARAM
+function split(p: lanes.Pack, last: int[], i: int): bool {
+  const s = p.steps[i]
+  if (last[i] < 0 || s.op != graph.MUL) { return false }
+  const factor = p.steps[s.b]
+  return !upper(factor) && (factor.op == graph.CONST || factor.op == graph.PARAM)
 }
 
 function fitted(p: lanes.Pack, last: int[], free: int[], ways: int): Fit {
@@ -233,6 +235,11 @@ function lay(mut a: schema.Code, mut e: armCode.Emit, t: Frame, f: Fit, i: int, 
   const r = f.regs[i]
   const x = s.a < 0 ? -1 : f.regs[s.a]
   const y = s.b < 0 ? -1 : f.regs[s.b]
+  if (s.op == graph.MUL && upper(p.steps[s.b])) {
+    two(a, 0x4f605400, X, x)
+    three(a, 0x4ea09c00, r, X, y)
+    return
+  }
   switch (s.op) {
     case graph.LOAD:
       if (p.bytes || p.refs[s.n].size == 3 || p.refs[s.n].real) {
@@ -255,7 +262,8 @@ function lay(mut a: schema.Code, mut e: armCode.Emit, t: Frame, f: Fit, i: int, 
     case graph.NOT:
       two(a, 0x6e205800, r, x)
     case graph.MUL:
-      product(a, r, x, y, f.halves[2 * i], f.halves[2 * i + 1])
+      const factor = p.steps[s.b]
+      product(a, r, x, y, f.halves[2 * i], f.halves[2 * i + 1], factor.op == graph.CONST && factor.n >> 32 == 0)
     case graph.FSQRT:
       two(a, 0x6ee1f800, r, x)
     case graph.FLOAT:
@@ -284,14 +292,21 @@ function lay(mut a: schema.Code, mut e: armCode.Emit, t: Frame, f: Fit, i: int, 
   }
 }
 
-function product(mut a: schema.Code, to: int, x: int, y: int, turned: int, low: int) {
+function product(mut a: schema.Code, to: int, x: int, y: int, turned: int, low: int, narrow: bool) {
   const known = turned >= 0
   const out = known ? to : Y
   two(a, 0x0ea12800, X, x)
   if (!known) { two(a, 0x4ea00800, Y, y) }
   three(a, 0x4ea09c00, out, known ? turned : Y, x)
-  two(a, 0x6ea02800, out, out)
-  two(a, 0x4f605400, out, out)
+  if (x == y) {
+    two(a, 0x4f615400, to, out)
+    three(a, 0x2ea08000, to, X, X)
+    return
+  }
+  if (!narrow) {
+    two(a, 0x6ea02800, out, out)
+    two(a, 0x4f605400, out, out)
+  }
   if (!known) { two(a, 0x0ea12800, to, y) }
   three(a, 0x2ea08000, out, X, known ? low : to)
   copy(a, to, out)

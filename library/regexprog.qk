@@ -335,6 +335,37 @@ function nullable(node: regexparse.Node): bool {
   }
 }
 
+function settles(node: regexparse.Node): bool {
+  switch (node.kind) {
+    case "empty", "text", "class":
+      return true
+    case "group":
+      return settles(node.inner)
+    case "atomic":
+      return settles(node.inner)
+    case "repeat":
+      return node.greedy && settles(node.inner)
+    case "concat": {
+      for (const item of node.items) {
+        if (!settles(item)) {
+          return false
+        }
+      }
+      return true
+    }
+    case "either": {
+      for (let i = 0; i < node.items.length; i += 1) {
+        if (!settles(node.items[i]) || i + 1 < node.items.length && nullable(node.items[i])) {
+          return false
+        }
+      }
+      return true
+    }
+    default:
+      return false
+  }
+}
+
 function scalars(mut b: Build, ranges: int[]): Frag fails TooBig {
   const end = state(b, EMPTY, -1, 0)
   let cache: Map<string, int> = new Map()

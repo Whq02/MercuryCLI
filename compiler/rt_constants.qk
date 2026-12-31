@@ -18,9 +18,9 @@ function fix(h: block, value: int): int {
   rt_list.push(h, pending, value)
   while (load(pending + layout.LENGTH) > 0) {
     const at = rt_list.pop(h, pending, 0)
-    const shape = at == 0 ? forms() : forms() + load32(at + layout.SHAPE)
-    if (shape != forms() && load32(at + layout.SHARED) >= 0) {
+    if (at != 0 && load32(at + layout.SHARED) >= 0) {
       store32(at + layout.SHARED, layout.PINNED)
+      const shape = forms() + load32(at + layout.SHAPE)
       const kind = load(shape)
       if (kind > 0) {
         for (let i = 0; i < kind; i += 1) {

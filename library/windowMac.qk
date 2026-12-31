@@ -5,6 +5,11 @@ const CORE = "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation
 const GRAPHICS = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics"
 const TEXT = "/System/Library/Frameworks/CoreText.framework/CoreText"
 
+const SIDES = [[0x2, 60, 0x4, 0x20000], [0x1, 62, 0x2000, 0x40000], [0x20, 61, 0x40, 0x80000], [0x8, 54, 0x10, 0x100000]]
+const HELD = [56, 60, 59, 62, 58, 61, 55, 54, 57]
+const CAPS_LOCK = 1 << 8
+
+growing with panes let clicked: Map<int, bool> = new Map()
 cache(256) let selectors: Map<string, int> = new Map()
 cache(256) let classes: Map<string, int> = new Map()
 
@@ -134,6 +139,28 @@ door function field(item: int, key: string): int uses shell fails system.Missing
   return system.call(send(), "ppp>p", [item, sel("objectForKey:"), system.word(cg(key), 8)])
 }
 
+door function takes(panel: int): int { return clicked.get(panel) == true ? 1 : 0 }
+
+door function unclicked(panel: int) { clicked.set(panel, false) }
+
+door function chosen(panel: int): bool {
+  if (!clicked.has(panel)) { return false }
+  clicked.set(panel, true)
+  return true
+}
+
+door function typing(): int uses shell fails system.Missing {
+  const name = windowNative.bytes("QuicksilverPanel")
+  const known = system.call(objc("objc_getClass"), "p>p", [name])
+  const form = known != 0 ? known : system.call(objc("objc_allocateClassPair"), "ppp>p", [cls("NSPanel"), name, 0])
+  system.release(name)
+  if (known != 0) { return form }
+  const types = windowNative.bytes("c@:")
+  system.call(objc("class_addMethod"), "pppp>b", [form, sel("canBecomeKeyWindow"), system.callback(takes), types])
+  system.call(objc("objc_registerClassPair"), "p>v", [form])
+  return form
+}
+
 door function open(options: window.Options): window.Mac uses files, shell fails system.Missing {
   windowNative.load(KIT)
   windowNative.load(QUARTZ)
@@ -144,8 +171,9 @@ door function open(options: window.Options): window.Mac uses files, shell fails 
     drain(token)
     fail system.Missing { name: "nonactivating window" }
   }
+  const input = options.input == true || options.keys == true
   const display = screenAt(options.work ?? null)
-  const panel = system.call(send(), "pp4ppp>p", [get(cls("NSPanel"), "alloc"), sel("initWithContentRect:styleMask:backing:defer:"), 128, 2, 0], [0.0, 0.0, 1.0, 1.0])
+  const panel = system.call(send(), "pp4ppp>p", [get(options.keys == true ? typing() : cls("NSPanel"), "alloc"), sel("initWithContentRect:styleMask:backing:defer:"), 128, 2, 0], [0.0, 0.0, 1.0, 1.0])
   const view = get(cls("NSImageView"), "new")
   const space = colourSpace()
   if (panel == 0 || view == 0 || space == 0) {
@@ -155,16 +183,17 @@ door function open(options: window.Options): window.Mac uses files, shell fails 
     drain(token)
     fail system.Missing { name: "window" }
   }
+  if (options.keys == true) { unclicked(panel) }
   set(panel, "setContentView:", view)
   set(panel, "setReleasedWhenClosed:", 0)
   set(panel, "setHidesOnDeactivate:", 0)
-  set(panel, "setBecomesKeyOnlyIfNeeded:", options.input == true ? 0 : 1)
-  set(panel, "setAcceptsMouseMovedEvents:", options.input == true ? 1 : 0)
+  set(panel, "setBecomesKeyOnlyIfNeeded:", input ? 0 : 1)
+  set(panel, "setAcceptsMouseMovedEvents:", input ? 1 : 0)
   set(panel, "setAnimationBehavior:", 2)
   set(panel, "setOpaque:", 0)
   set(panel, "setHasShadow:", 0)
   set(panel, "setBackgroundColor:", get(cls("NSColor"), "clearColor"))
-  if (options.input != true) { set(panel, "setIgnoresMouseEvents:", 1) }
+  if (!input) { set(panel, "setIgnoresMouseEvents:", 1) }
   set(panel, "setExcludedFromWindowsMenu:", 1)
   set(panel, "setAccessibilityElement:", 0)
   set(panel, "setLevel:", options.above == false ? 0 : 3)
@@ -213,6 +242,7 @@ door function wait(ms: int) uses shell fails system.Missing {
 
 door function close(pane: window.Mac) uses shell fails system.Missing {
   const token = pool()
+  clicked.delete(pane.handle)
   act(pane.handle, "close")
   act(pane.view, "release")
   act(pane.handle, "release")
@@ -220,10 +250,52 @@ door function close(pane: window.Mac) uses shell fails system.Missing {
   drain(token)
 }
 
-door function poll(pane: window.Mac): window.Event | null uses files, shell fails system.Missing {
+function pressed(flags: int, code: int, was: int): int {
+  let now = (flags & 0x10000) != 0 ? CAPS_LOCK : 0
+  for (let i = 0; i < SIDES.length; i += 1) {
+    const [left, rightCode, right, either] = SIDES[i]
+    if ((flags & either) == 0) { continue }
+    const told = ((flags & left) != 0 ? 1 : 0) | ((flags & right) != 0 ? 2 : 0)
+    const before = was >> 2 * i & 3
+    now |= (told != 0 ? told : before != 0 ? before : code == rightCode ? 2 : 1) << 2 * i
+  }
+  return now
+}
+
+function bits(down: int[]): int {
+  let all = 0
+  for (let i = 0; i < HELD.length; i += 1) { if (down.includes(HELD[i])) { all |= 1 << i } }
+  return all
+}
+
+function first(changes: int): int {
+  let at = 0
+  while ((changes >> at & 1) == 0) { at += 1 }
+  return at
+}
+
+door function waiting(app: int, taken: bool): int uses shell fails system.Missing {
+  return system.call(send(), "pppppp>p", [app, sel("nextEventMatchingMask:untilDate:inMode:dequeue:"), -1, 0, system.word(cf("kCFRunLoopDefaultMode"), 8), taken ? 1 : 0])
+}
+
+door function front(pane: window.Mac): bool uses shell fails system.Missing {
+  return system.call(send(), "pp>b", [pane.handle, sel("isKeyWindow")]) != 0
+}
+
+door function poll(pane: window.Mac, down: int[]): window.Event | null uses files, shell fails system.Missing {
   const app = get(cls("NSApplication"), "sharedApplication")
-  const mode = system.word(cf("kCFRunLoopDefaultMode"), 8)
-  const event = system.call(send(), "pppppp>p", [app, sel("nextEventMatchingMask:untilDate:inMode:dequeue:"), -1, 0, mode, 1])
+  const seen = waiting(app, false)
+  if (seen == 0) { return null }
+  const look = get(seen, "type")
+  if (get(seen, "window") == pane.handle && look >= 10 && look <= 12) {
+    const was = bits(down)
+    const changes = was ^ pressed(get(seen, "modifierFlags"), look == 12 ? get(seen, "keyCode") & 0xffff : 0, was)
+    if (changes != 0) {
+      if (look == 12 && (changes & changes - 1) == 0) { waiting(app, true) }
+      return { kind: "key", code: HELD[first(changes)], down: (was >> first(changes) & 1) == 0 }
+    }
+  }
+  const event = waiting(app, true)
   if (event == 0) { return null }
   const kind = get(event, "type")
   if (get(event, "window") == pane.handle) {
@@ -232,6 +304,7 @@ door function poll(pane: window.Mac): window.Event | null uses files, shell fail
     }
     if (kind >= 1 && kind <= 7 || kind >= 25 && kind <= 27) {
       const point = system.reals(send(), "pp>2", [event, sel("locationInWindow")], [])
+      if ((kind == 1 || kind == 3 || kind == 25) && !front(pane) && chosen(pane.handle)) { act(pane.handle, "makeKeyWindow") }
       const height = rect(pane.view, "bounds")[3]
       const button = kind == 5 ? 0 : get(event, "buttonNumber") + 1
       return { kind: "pointer", action: kind == 1 || kind == 3 || kind == 25 ? "down" : kind == 2 || kind == 4 || kind == 26 ? "up" : "move", x: point[0], y: height - point[1], button }
@@ -241,9 +314,9 @@ door function poll(pane: window.Mac): window.Event | null uses files, shell fail
   return { kind: "redraw" }
 }
 
-door function next(pane: window.Mac): window.Event | null uses files, shell fails system.Missing {
+door function next(pane: window.Mac, down: int[]): window.Event | null uses files, shell fails system.Missing {
   const token = pool()
-  const event = poll(pane)
+  const event = poll(pane, down)
   drain(token)
   return event
 }

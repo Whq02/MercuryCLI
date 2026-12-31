@@ -1349,7 +1349,10 @@ function climb(runtime: string, host: schema.Target, quick: string): int uses fi
   const hybrid = `${place}/h1${end}`
   const first = `${place}/g1${end}`
   const second = `${place}/g2${end}`
-  if (renumbered(files.read("compiler/layout.qk"), units(runtime).get("layout") ?? "")) {
+  const other = renumbered(files.read("compiler/layout.qk"), units(runtime).get("layout") ?? "")
+  const image = other ? null : bridge(runtime, host, fresh)
+  if (!other && image == null) { return 1 }
+  if (image == null || image.error.includes("'s operations, ")) {
     screen.error("the build makes the compiler")
     const made = said(shell.run(host.system == "windows" ? "seed\\build.cmd" : "sh seed/build", { env: shell.environ() }))
     if (made != 0) { return made }
@@ -1357,8 +1360,6 @@ function climb(runtime: string, host: schema.Target, quick: string): int uses fi
     folders(place)
     files.copy(`.mercury/seed/quick${end}`, hybrid)
   } else {
-    const image = bridge(runtime, host, fresh)
-    if (image == null) { return 1 }
     clear(place)
     folders(place)
     if (image.error != "") {
@@ -1369,8 +1370,8 @@ function climb(runtime: string, host: schema.Target, quick: string): int uses fi
     files.image(hybrid, image.words, image.size)
   }
   const list = mercurySources.compiler().join(" ")
-  const one = said(shell.run(`${local(host, hybrid)} ${first} ${list}`, { env: shell.environ() }))
-  const two = one != 0 ? one : said(shell.run(`${local(host, first)} ${second} ${list}`, { env: shell.environ() }))
+  const one = said(shell.run(`${local(host, hybrid)} --fresh ${first} ${list}`, { env: shell.environ() }))
+  const two = one != 0 ? one : said(shell.run(`${local(host, first)} --fresh ${second} ${list}`, { env: shell.environ() }))
   if (two != 0) {
     clear(place)
     return two

@@ -42,6 +42,7 @@ type Pack = {
   touched: int[],
   busy: int[],
   budget: int,
+  why: int,
   fold: int,
   gate: int,
   traps: int[],
@@ -75,6 +76,20 @@ const ENDLESS = 0x7ff0000000000000
 const ORDERS = [0x8080808080800800, 0x8080808009080100]
 const LEAST = 1 << 63
 const BOUNDS = "rt_fail.bounds"
+const WIDE = 0
+const COUNT = 1
+const LEAVES = 2
+const CALLS = 3
+const DIVIDES = 4
+const CARRIES = 5
+const WRITES = 6
+const OVERLAPS = 7
+const NARROW = 8
+const LARGE = 9
+const MANY = 10
+const ROOT = 11
+const UNSURE = 12
+const EMPTY = 13
 const OWNED = ["rt_share.own", "rt_share.unique"]
 
 function step(mut p: Pack, s: Step): int {
@@ -332,7 +347,7 @@ function arithmetic(mut p: Pack, op: int, x: int, y: int): int {
     if (op == graph.MUL && simplify.power(t.n) > 0) { return moved(p, graph.SHL, x, simplify.power(t.n)) }
     if (op == graph.AND && t.n == 1 && s.op == graph.AND && flag(p, x) >= 0) { return x }
     if (op == graph.XOR && t.n == 1 && flag(p, x) >= 0) { return valued(p, negate(p, flag(p, x))) }
-  } else if (s.op == graph.CONST && op != graph.SUB) {
+  } else if (s.op == graph.CONST && op != graph.SUB || p.arm && op == graph.MUL && s.op == graph.PARAM && t.op != graph.PARAM) {
     return arithmetic(p, op, y, x)
   }
   if (!p.bytes) { return result(p, op, x, y, -1, 0, 0, 0) }
@@ -691,7 +706,8 @@ function part(g: graph.Graph, mut p: Pack, id: int): int {
   const width = g.n[id] >> 8
   const x = value(g, p, g.a[id])
   if ((g.f[id] & graph.FLIP) != 0) { return moved(p, graph.SHR, moved(p, graph.SHL, x, 64 - low - width), 64 - width) }
-  return arithmetic(p, graph.AND, moved(p, graph.USHR, x, low), constant(p, (1 << width) - 1))
+  const field = arithmetic(p, graph.AND, moved(p, graph.USHR, x, low), constant(p, (1 << width) - 1))
+  return moved(p, graph.SHL, field, g.f[id] >> graph.BEND & 63)
 }
 
 function fresh(g: graph.Graph, mut p: Pack, id: int): int {
@@ -729,6 +745,7 @@ function fresh(g: graph.Graph, mut p: Pack, id: int): int {
     return right < 0 ? NONE : result(p, op, left, right, -1, 0, 0, 0)
   }
   if (op == graph.FSQRT) { return result(p, op, value(g, p, g.a[id]), -1, -1, 0, 0, 0) }
+  if (op == graph.FNEG) { return arithmetic(p, graph.XOR, value(g, p, g.a[id]), constant(p, 0x8000000000000000)) }
   if (op == graph.FLOAT) { return widened(p, value(g, p, g.a[id])) }
   if (op == graph.TRUNC) { return leveled(p, value(g, p, g.a[id]), g.n[id]) }
   return NONE
@@ -1082,13 +1099,18 @@ function paired(mut p: Pack, out: int, other: int, strict: bool): bool {
   return true
 }
 
+function no(mut p: Pack, why: int): bool {
+  p.why = why
+  return false
+}
+
 function fill(g: graph.Graph, mut p: Pack): bool {
   for (const id of p.stores) {
-    if (g.op[id] == graph.PUSH && !grown(g, p, id)) { return false }
+    if (g.op[id] == graph.PUSH && !grown(g, p, id)) { return no(p, WRITES) }
   }
   for (const b of p.blocks) {
     for (let id = g.first[b]; id >= 0; id = g.next[id]) {
-      if (g.op[id] == graph.COLD && !growing(g, p, id) && !trapped(g, p, id)) { return false }
+      if (g.op[id] == graph.COLD && !growing(g, p, id) && !trapped(g, p, id)) { return no(p, g.names[g.n[id]] == "math.sqrt" ? ROOT : CALLS) }
     }
   }
   let gate = always(p, false)
@@ -1096,7 +1118,7 @@ function fill(g: graph.Graph, mut p: Pack): bool {
     const test = condition(g, p, g.last[b], g.f[g.last[b]] & 255)
     gate = either(p, gate, both(p, taken(g, p, b), within(g, p, g.s0[b]) ? negate(p, test) : test))
   }
-  if (gate < 0) { return false }
+  if (gate < 0) { return no(p, LEAVES) }
   p.gate = p.exits.length == 0 ? -1 : gate
   for (let id = g.first[p.head]; g.op[id] == graph.PHI; id = g.next[id]) {
     const next = coming(g, p, id)
@@ -1106,31 +1128,32 @@ function fill(g: graph.Graph, mut p: Pack): bool {
       continue
     }
     if (owning(g, next) && g.c[next] == id || carrying(p, id)) { continue }
-    if ((g.ty[id] != graph.INT || !reduced(g, p, id)) && value(g, p, id) < 0) { return false }
+    if ((g.ty[id] != graph.INT || !reduced(g, p, id)) && value(g, p, id) < 0) { return no(p, CARRIES) }
   }
   for (const id of p.stores) {
     const mask = taken(g, p, g.home[id])
     if (g.op[id] == graph.PUSH) {
       const v = value(g, p, g.b[id])
-      if (v < 0 || !fixedStep(p, mask, -1)) { return false }
+      if (v < 0 || !fixedStep(p, mask, -1)) { return no(p, v < 0 ? NARROW : LEAVES) }
       p.puts.push({ ref: p.grows[0].ref, value: v, order: -1 })
       continue
     }
     const ref = reference(g, p, id)
     let v = g.c[id] < 0 ? constant(p, g.m[id]) : value(g, p, g.c[id])
-    if (ref < 0 || mask < 0 || v < 0 || g.b[id] < 0) { return false }
+    if (ref < 0 || mask < 0 || v < 0 || g.b[id] < 0) { return no(p, ref < 0 ? UNSURE : g.b[id] < 0 ? WRITES : mask < 0 ? LEAVES : NARROW) }
     if (!fixedStep(p, mask, -1)) { v = p.refs[ref].native >= 0 ? NONE : pick(p, mask, v, fetched(p, ref)) }
-    if (v < 0) { return false }
+    if (v < 0) { return no(p, NARROW) }
     const r = p.refs[ref]
     const small = r.native >= 0 && r.size < 3 && !r.real
     if (small) { p.broad = true }
     const order = small && r.size < 2 && !p.arm ? constant(p, ORDERS[r.size]) : -1
-    if (small && r.size < 2 && !p.arm && order < 0) { return false }
+    if (small && r.size < 2 && !p.arm && order < 0) { return no(p, NARROW) }
     p.puts.push({ ref: ref, value: v, order: order })
   }
   for (const mask of p.traps) { p.gate = p.gate < 0 ? mask : either(p, p.gate, mask) }
-  if (p.traps.length > 0 && p.gate < 0) { return false }
-  return p.refs.length > 0 && p.refs.length <= 5 && apart(g, p)
+  if (p.traps.length > 0 && p.gate < 0) { return no(p, LEAVES) }
+  if (p.refs.length == 0 || p.refs.length > 5) { return no(p, p.refs.length == 0 ? EMPTY : MANY) }
+  return apart(g, p) || no(p, OVERLAPS)
 }
 
 function carrying(p: Pack, phi: int): bool {
@@ -1174,7 +1197,7 @@ function counted(g: graph.Graph, mut p: Pack, b: int): bool {
 }
 
 function shaped(g: graph.Graph, h: int, blocks: int[], stores: int[], bytes: bool, arm: bool): Pack {
-  let p: Pack = { arm: arm, head: h, back: 0, index: -1, start: -1, by: 0, limit: -1, most: 0, extra: 0, rest: 0, test: -1, bytes: bytes, blocks: blocks, masks: [], stores: stores, exits: [], steps: [], seen: [], made: [], memory: [], touched: [], busy: [], budget: 160, fold: -1, gate: -1, traps: [], broad: false, checks: [], refs: [], folds: [], carries: [], puts: [], pairs: [], owners: [], solid: [], small: [], turns: [], grows: [] }
+  let p: Pack = { arm: arm, head: h, back: 0, index: -1, start: -1, by: 0, limit: -1, most: 0, extra: 0, rest: 0, test: -1, bytes: bytes, blocks: blocks, masks: [], stores: stores, exits: [], steps: [], seen: [], made: [], memory: [], touched: [], busy: [], budget: 160, why: 0, fold: -1, gate: -1, traps: [], broad: false, checks: [], refs: [], folds: [], carries: [], puts: [], pairs: [], owners: [], solid: [], small: [], turns: [], grows: [] }
   p.back = within(g, p, g.preds[h][0]) ? 0 : 1
   let last = g.preds[h][p.back]
   if (!counted(g, p, h)) {
@@ -1182,30 +1205,38 @@ function shaped(g: graph.Graph, h: int, blocks: int[], stores: int[], bytes: boo
     while (last != h && g.first[last] == g.last[last] && g.preds[last].length == 1) { last = g.preds[last][0] }
     if (!graph.above(g, last, g.preds[h][p.back]) || !counted(g, p, last)) {
       p.index = -1
+      p.why = COUNT
       return p
     }
   }
   for (const b of blocks) {
     p.masks.push(-1)
     if (b != p.test && g.s1[b] >= 0 && within(g, p, g.s0[b]) != within(g, p, g.s1[b])) { p.exits.push(b) }
-    if (g.s0[b] < 0 || !within(g, p, g.s0[b]) && (g.s1[b] < 0 || !within(g, p, g.s1[b]))) { p.index = -1 }
+    if (g.s0[b] < 0 || !within(g, p, g.s0[b]) && (g.s1[b] < 0 || !within(g, p, g.s1[b]))) {
+      p.index = -1
+      p.why = LEAVES
+    }
   }
-  if (p.limit >= 0 && !late(g, p, p.limit)) { p.index = -1 }
+  if (p.limit >= 0 && !late(g, p, p.limit)) {
+    p.index = -1
+    p.why = COUNT
+  }
   return p
 }
 
-function loop(mut g: graph.Graph, h: int, blocks: int[], stores: int[], bytes: bool, whole: bool, arm: bool) {
-  if (g.preds[h].length != 2) { return }
+function loop(mut g: graph.Graph, h: int, blocks: int[], stores: int[], bytes: bool, whole: bool, arm: bool): int {
+  if (g.preds[h].length != 2) { return LEAVES }
   let p = shaped(g, h, blocks, stores, bytes, arm)
-  if (p.index < 0) { return }
+  if (p.index < 0) { return p.why }
   const entry = g.preds[h][1 - p.back]
-  if (g.op[g.last[entry]] != graph.JUMP) { return }
+  if (g.op[g.last[entry]] != graph.JUMP) { return COUNT }
   let fine = (!bytes || !whole && stores.length == 0) && fill(g, p)
   if (!fine && bytes) {
     p = shaped(g, h, blocks, stores, false, arm)
+    if (p.index < 0) { return p.why }
     fine = fill(g, p)
   }
-  if (!fine) { return }
+  if (!fine) { return p.budget <= 0 ? LARGE : p.why }
   const made = graph.node(g, graph.LANES, graph.VOID, -1, -1, g.packs.length, g.at[g.last[p.test]])
   const from = g.pool.length
   for (const id of read(p)) {
@@ -1215,6 +1246,7 @@ function loop(mut g: graph.Graph, h: int, blocks: int[], stores: int[], bytes: b
   g.k[made] = g.pool.length - from
   graph.before(g, g.last[entry], made)
   g.packs.push(p)
+  return WIDE
 }
 
 function read(p: Pack): int[] {
@@ -1248,9 +1280,28 @@ function run(mut g: graph.Graph, arm: bool) {
   for (const h of heads) {
     if (g.over[h] >= 0) { outer.push(g.over[h]) }
   }
+  let holds: int[] = []
   for (const h of heads) {
-    if (outer.indexOf(h) < 0) { candidate(g, h, arm) }
+    if (g.foreign.indexOf(h) >= 0) { continue }
+    for (let over = g.over[h]; over >= 0; over = g.over[over]) { holds.push(over) }
   }
+  for (const h of heads) {
+    const nest = outer.indexOf(h) >= 0
+    if (nest && (holds.indexOf(h) >= 0 || g.foreign.indexOf(h) >= 0)) { continue }
+    let first = g.first[h]
+    while (first >= 0 && (g.op[first] == graph.PHI || g.op[first] == graph.CONST || g.rows[g.at[first]] == 0)) { first = g.next[first] }
+    const at = first >= 0 ? g.at[first] : 0
+    const why = nest ? CALLS : candidate(g, h, arm)
+    if (g.foreign.indexOf(h) >= 0) { continue }
+    g.told.push(at)
+    g.told.push(why)
+    g.told.push(g.cold[h] ? 1 : 0)
+  }
+}
+
+function said(why: int): string {
+  const words = ["wide", "one at a time: it does not count up one by one to an end set before it starts", "one at a time: it can leave from inside", "one at a time: it calls a function or may stop with a Fault", "one at a time: it divides whole numbers", "one at a time: a value goes from one turn to the next", "one at a time: it writes something the compiler does not write wide, such as a record field or a new list", "one at a time: an item it writes may be one that another turn reads", "one at a time: an operation in it has no wide form on this chip", "one at a time: it is too large", "one at a time: it reads and writes more than five lists or blocks of memory", "one at a time: it takes Math.sqrt of a number that may be below zero", "one at a time: the compiler cannot show that its items may be written side by side", "one at a time: it reads and writes no list or memory block"]
+  return words[why]
 }
 
 function settable(g: graph.Graph, id: int): bool {
@@ -1260,9 +1311,10 @@ function settable(g: graph.Graph, id: int): bool {
   return (g.f[id] >> graph.CLASS & 255) == graph.ITEM && size == 3
 }
 
-function candidate(mut g: graph.Graph, h: int, arm: bool) {
+function candidate(mut g: graph.Graph, h: int, arm: bool): int {
   let blocks: int[] = []
   let stores: int[] = []
+  let fields = false
   let bytes = false
   let whole = false
   let work: int[] = [h]
@@ -1271,17 +1323,20 @@ function candidate(mut g: graph.Graph, h: int, arm: bool) {
     const b = work[work.length - 1]
     work.pop()
     if (ranks.indexOf(g.rank[b]) >= 0) { continue }
-    if (ranks.length >= 24) { return }
+    if (ranks.length >= 24) { return LARGE }
     ranks.push(g.rank[b])
     for (let id = g.first[b]; id >= 0; id = g.next[id]) {
       const op = g.op[id]
+      if ((op == graph.LOAD || op == graph.STORE) && (g.f[id] & graph.EXACT) != 0) { return NARROW }
       if (op == graph.STORE) {
-        if (!settable(g, id)) { return }
+        if (!settable(g, id)) { return (g.f[id] >> graph.CLASS & 255) == graph.ITEM && (g.f[id] & 15) == 0 ? NARROW : WRITES }
       } else if (op == graph.LOAD) {
         if ((g.f[id] & 15) == 0 && !simplify.outside(g, id)) { bytes = true } else if (g.b[id] >= 0) { whole = true }
       } else if (op == graph.PUSH) {
-        if (g.n[id] != 0) { return }
-      } else if (op > graph.STORE && op < graph.JUMP && op != graph.COLD || op == graph.DIV || op == graph.REM || op == graph.HIGH || op == graph.SHIGH || op > graph.BRANCH) { return }
+        if (g.n[id] != 0) { return WRITES }
+      } else if (op > graph.STORE && op < graph.JUMP && op != graph.COLD || op == graph.DIV || op == graph.REM || op == graph.HIGH || op == graph.SHIGH || op > graph.BRANCH) {
+        return op == graph.DIV || op == graph.REM || op == graph.HIGH || op == graph.SHIGH ? DIVIDES : CALLS
+      }
     }
     for (const to of [g.s0[b], g.s1[b]]) {
       if (to >= 0 && g.head[to] == h) { work.push(to) }
@@ -1293,9 +1348,15 @@ function candidate(mut g: graph.Graph, h: int, arm: bool) {
     blocks.push(b)
     for (let id = g.first[b]; id >= 0; id = g.next[id]) {
       if (g.op[id] == graph.STORE || g.op[id] == graph.PUSH) { stores.push(id) }
+      if (arm && g.op[id] == graph.AND && g.f[id] == graph.FIXED && g.op[g.a[id]] == graph.SHL) { fields = true }
     }
   }
-  loop(g, h, blocks, stores, bytes, whole, arm)
+  const before = g.packs.length
+  const why = loop(g, h, blocks, stores, bytes, whole, arm)
+  if (fields && g.packs.length == before && armSelect.packFields(g, blocks)) {
+    return loop(g, h, blocks, stores, bytes, whole, arm)
+  }
+  return why
 }
 
 type Fit = {
@@ -1327,6 +1388,7 @@ const MEET = 0x11db
 const EXCEPT = 0x11df
 const PLUS = 0x11d4
 const MINUS = 0x11fb
+const TIMES = 0x11f4
 const SHUFFLE = 0x1170
 const LEVEL = 3
 const SHORT = 8
@@ -1426,16 +1488,22 @@ function picked(mut a: schema.Code, f: Fit, to: int, mask: int, x: int, y: int) 
   }
 }
 
+function wordFactor(g: graph.Graph, p: Pack, s: Step): bool {
+  if (s.op == graph.CONST) { return s.n >= 0 && s.n <= select.WORD }
+  if (s.op == graph.PARAM) { return select.octet(g, s.n) }
+  return s.op == graph.LOAD && p.refs[s.n].size == 0
+}
+
 function product(mut a: schema.Code, f: Fit, to: int, x: int, y: int, small: bool) {
   shifted(a, f, 2, f.x, x, 32)
-  three(a, f, 0x11f4, f.x, f.x, y)
+  three(a, f, TIMES, f.x, f.x, y)
   if (!small) {
     shifted(a, f, 2, f.y, y, 32)
-    three(a, f, 0x11f4, f.y, f.y, x)
+    three(a, f, TIMES, f.y, f.y, x)
     three(a, f, PLUS, f.x, f.x, f.y)
   }
   shifted(a, f, 6, f.x, f.x, 32)
-  if (!f.wide && to == y) { three(a, f, 0x11f4, to, y, x) } else { three(a, f, 0x11f4, to, x, y) }
+  if (!f.wide && to == y) { three(a, f, TIMES, to, y, x) } else { three(a, f, TIMES, to, x, y) }
   three(a, f, PLUS, to, to, f.x)
 }
 
@@ -1750,8 +1818,15 @@ function lay(mut a: schema.Code, mut e: intelCode.Emit, t: Frame, f: Fit, i: int
         octets(a, e, t, f, r, s.n, turn)
       }
     case graph.MUL:
-      const n = p.steps[s.b].n
-      product(a, f, r, x, y, p.steps[s.b].op == graph.CONST && n >= 0 && n <= 0xffffffff)
+      const left = wordFactor(e.g, p, p.steps[s.a])
+      const right = wordFactor(e.g, p, p.steps[s.b])
+      if (left && right) {
+        three(a, f, TIMES, r, x, y)
+      } else if (left) {
+        product(a, f, r, y, x, true)
+      } else {
+        product(a, f, r, x, y, right)
+      }
     case graph.SHL:
       shifted(a, f, 6, r, x, s.n)
     case graph.USHR:

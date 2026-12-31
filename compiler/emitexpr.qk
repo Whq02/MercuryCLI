@@ -6,7 +6,10 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   if (arm >= 0) {
     wrap(t, p, arm)
   }
+  const mark = p.passing.length
+  const mades = p.mades
   produce(t, b, p, id)
+  if (!typekey.heap(t.nodes[id].ty)) { holds.passed(p, mark) }
   if (convert == builtin.TESTED && found(t, id) >= 0) {
     return
   }
@@ -21,6 +24,14 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   if (t.snapshotShares.has(id)) {
     owns.separate(t, p, id)
   }
+  if (p.mades > mades && typekey.scalar(t.nodes[id].ty) && (convert == 0 && !boxed(t, id) || convert == builtin.UNBOX || convert == builtin.UNBOX_WIDE)) {
+    holds.plain(p)
+  }
+}
+
+function boxed(t: schema.Tree, id: int): bool {
+  const node = t.nodes[id]
+  return (node.tag == tag.NAME || node.tag == tag.MEMBER) && node.ref >= 0 && !typekey.scalar(t.nodes[node.ref].ty)
 }
 
 function early(kind: int): bool {
@@ -79,6 +90,7 @@ function produce(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
     case tag.UNARY:
       const text = t.nodes[id].text
       if (text == "spawn" || text == "await") {
+        if (t.target.system == "efi") { efiImage.missed(p, text) }
         jobemit.value(t, b, p, id)
       } else if (text == "arena") {
         arenas.value(t, b, p, id)
@@ -419,6 +431,13 @@ function field(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, ab
     ilist.pick(p, ast.home(t, ref))
     return
   }
+  const light = rowviews.framed(t, receiver)
+  const loose = light && target == "" && typekey.heap(t.nodes[ref].ty) && rowviews.borrowed(t, receiver)
+  if (light && absent < 0 && target == "") {
+    rowviews.get(p, rowviews.reach(t, b, p, receiver), ast.home(t, ref))
+    if (loose) { holds.held(t, p, t.nodes[ref].ty) }
+    return
+  }
   if (target == builtin.LENGTH && absent < 0 && (splitLength(t, b, p, receiver) || chains.count(t, b, p, receiver))) { return }
   if (target == builtin.LENGTH && absent < 0 && emitbuiltin.spanSlot(t, p, receiver) >= 0) {
     const slot = emitbuiltin.spanSlot(t, p, receiver)
@@ -432,12 +451,8 @@ function field(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, ab
     ilist.call(p, "rt_text.sliceLength", 3)
     return
   }
-  if (rowviews.sought(t, receiver)) {
-    rowviews.light(t, b, p, receiver)
-  } else {
-    value(t, b, p, receiver)
-  }
-  if (absent >= 0 && fresh.bare(t, receiver)) {
+  rowviews.light(t, b, p, receiver)
+  if (absent >= 0 && !light && fresh.bare(t, receiver)) {
     const slot = ilist.temp(p)
     ilist.save(p, slot)
     ilist.load(p, slot)
@@ -459,6 +474,7 @@ function field(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, ab
     const at = lifted ? -1 : narrowed != null ? narrowed : t.unions[ty] ? union(t, b, t.types[ty], ast.key(t, id)) : ast.home(t, ref)
     if (at >= 0 && !typekey.absent(t, ty)) {
       raw(p, layout.FIELDS + at * 8)
+      if (loose) { holds.held(t, p, t.nodes[ref].ty) }
     } else {
       if (lifted) {
         ilist.heap(p)
@@ -650,6 +666,8 @@ function index(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, ve
       character(p)
     } else if (lookup || t.forms[ty] == typekey.MAP) {
       ilist.call(p, lookup ? "rt_lookup.get" : "rt_lookup.at", lookup ? 4 : 2)
+    } else if (scaledWords.packed(t, receiver)) {
+      ilist.call(p, "rt_flags.get", 2)
     } else {
       flat.call(t, p, ty, verb, 2)
     }

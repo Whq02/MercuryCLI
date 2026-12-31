@@ -6,6 +6,8 @@ const GELU = [
 ]
 
 function arity(name: string): int {
+  if (foldSpans.kernel(name)) { return 6 }
+  if (scaledWords.kernel(name)) { return 4 }
   if (name == "rt_vector.norm") {
     return 8
   }
@@ -19,7 +21,11 @@ function arity(name: string): int {
 }
 
 function intel(mut a: schema.Code, name: string): bool {
-  if (name == "rt_vector.norm") {
+  if (foldSpans.kernel(name)) {
+    foldSpans.intel(a, name == foldSpans.SUBTRACT)
+  } else if (scaledWords.kernel(name)) {
+    scaledWords.intel(a, name)
+  } else if (name == "rt_vector.norm") {
     intelNorm(a)
   } else if (name == "rt_vector.add") {
     intelEach(a, 0x58)
@@ -45,7 +51,11 @@ function intel(mut a: schema.Code, name: string): bool {
 }
 
 function arm(mut a: schema.Code, name: string): bool {
-  if (name == "rt_vector.norm") {
+  if (foldSpans.kernel(name)) {
+    foldSpans.arm(a, name == foldSpans.SUBTRACT)
+  } else if (scaledWords.kernel(name)) {
+    scaledWords.arm(a, name)
+  } else if (name == "rt_vector.norm") {
     armNorm(a)
   } else if (name == "rt_vector.add") {
     armEach(a, 0x4e21d400, 0x1e212800)

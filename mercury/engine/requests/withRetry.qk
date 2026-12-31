@@ -694,7 +694,7 @@ function smallQuestion(model: string, seat: string): dialog.Request {
 
 function getRetryDelay(attempt: int, asked: int, most: int, rungs: int[]): int uses random {
   if (asked > 0) {
-    return min(asked + 1 + Math.floor(min(250, asked / 10) * spread() * 4.0), MAX_RETRY_AFTER_MS)
+    return min(asked + 1 + Math.floor(min(250, asked * 1.0 / 10) * spread() * 4.0), MAX_RETRY_AFTER_MS)
   }
   let base = rungs[min(attempt, rungs.length) - 1]
   for (let i = rungs.length; i < attempt && base < most; i += 1) {

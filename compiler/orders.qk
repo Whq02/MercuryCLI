@@ -1,7 +1,8 @@
 const MARK = "@"
 const TEXT = "text"
 const NUMBER = "number"
-const FAMILY = ["rt_ranks.sort", "rt_ranks.ranked", "rt_ranks.few", "rt_ranks.many", "rt_ranks.line", "rt_sequence.sort", "rt_sequence.guarded", "rt_sequence.order", "rt_sequence.runs", "rt_sequence.insert", "rt_sequence.merge", "rt_flags.sort", "rt_rows.sort", "rt_rows.arrange", "rt_rows.order", "rt_rows.runs", "rt_rows.insert", "rt_rows.merge"]
+const SKIPPED = "skipped"
+const FAMILY = ["rt_ranks.sort", "rt_ranks.skipped", "rt_ranks.ranked", "rt_ranks.few", "rt_ranks.many", "rt_ranks.line", "rt_sequence.sort", "rt_sequence.guarded", "rt_sequence.order", "rt_sequence.runs", "rt_sequence.insert", "rt_sequence.merge", "rt_flags.sort", "rt_rows.sort", "rt_rows.arrange", "rt_rows.order", "rt_rows.runs", "rt_rows.insert", "rt_rows.merge"]
 
 function base(name: string): string {
   const at = name.indexOf(MARK)
@@ -30,6 +31,24 @@ function made(p: schema.Piece, name: string): schema.Piece {
     const called = (word & 127) == opcode.CALL ? ilist.text(p, word) : ""
     if (called == "rt_rows.step" || called == "rt_ranks.step") {
       ilist.number(q, wide == 0 ? 8 : wide)
+    } else if (called == "rt_ranks.natural") {
+      ilist.number(q, parts[0] == NUMBER ? 1 : 0)
+    } else if (called == "rt_ranks.plain") {
+      ilist.number(q, parts[0] == TEXT ? 1 : 0)
+    } else if (called == "rt_ranks.shared" && parts[0] != TEXT) {
+      ilist.drop(q)
+      ilist.drop(q)
+      ilist.number(q, 0)
+    } else if (called == "rt_ranks.skipped" && parts[0] != TEXT) {
+      for (let i = 0; i < 5; i += 1) { ilist.drop(q) }
+      ilist.number(q, 0)
+    } else if (called == "rt_ranks.deep") {
+      if (parts[0] == TEXT) {
+        ilist.call(q, "rt_ranks.ranked" + MARK + SKIPPED + name.slice(name.indexOf(":"), name.length), word >> 32)
+      } else {
+        for (let i = 0; i < 5; i += 1) { ilist.drop(q) }
+        ilist.number(q, 0)
+      }
     } else if (called == "rt_ranks.kinds") {
       ilist.number(q, part(parts, 2))
     } else if (called == "rt_ranks.count") {
@@ -54,6 +73,17 @@ function made(p: schema.Piece, name: string): schema.Piece {
 }
 
 function keyed(mut q: schema.Piece, order: string) {
+  if (order == SKIPPED) {
+    const item = ilist.temp(q)
+    const skip = ilist.temp(q)
+    ilist.drop(q)
+    ilist.save(q, item)
+    ilist.save(q, skip)
+    ilist.load(q, item)
+    ilist.load(q, skip)
+    ilist.call(q, "rt_ranks.beyond", 2)
+    return
+  }
   if (order != TEXT && order != NUMBER) {
     ilist.call(q, closures.ARROW + order + sortkeys.MARK, 3)
     return

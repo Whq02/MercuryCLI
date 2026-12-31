@@ -340,8 +340,8 @@ function scored(rows: int[], paths: string[], stems: string[]): Spot[] uses file
   if (filesRead == 0) {
     return []
   }
-  const usual: float = words / max(1, pieces) + 5.0
-  const usualFile: float = words / filesRead + 5.0
+  const usual: float = words * 1.0 / max(1, pieces) + 5.0
+  const usualFile: float = words * 1.0 / filesRead + 5.0
   const rare = holding.map(count => rarity(pieces, count))
   let fileScores: Map<int, float> = new Map()
   let aside: Map<int, float> = new Map()

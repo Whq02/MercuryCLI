@@ -503,6 +503,9 @@
  @f osclose #0
 ;
 :rtcatalog #0 #0 rtstring ;
+:rtcarried !t !p rtcatalog ;
+:rtkept !p rtcatalog ;
+:rtkeep !n !w !p #0 ;
 :rttarget
  #10 rtalloc !p @p @p osname rtstring
 ;

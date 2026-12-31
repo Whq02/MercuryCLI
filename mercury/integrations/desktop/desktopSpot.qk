@@ -163,7 +163,7 @@ function groundOf(old: Gray, now: Gray, x: int, y: int): Ground {
         continue
       }
       const wide = Math.abs(cx + CELL_WIDE / 2 - x)
-      const away = (wide + 2 * Math.abs(cy + CELL_HIGH / 2 - y)) / REACH
+      const away = (wide + 2 * Math.abs(cy + CELL_HIGH * 1.0 / 2 - y)) / REACH
       const near = 1.0 / (1.0 + away * away)
       cells.push({ x: cx, y: cy, side, near, was, counts: cx < old.width - SCROLLER && (sized || wide <= PART_NEAR) })
       all += near

@@ -16,9 +16,14 @@ const BROKEN = -1
 const WHOLE = 0
 const PARTS = 1
 const TEXTS = 2
+const PLACED = 4
 
 function key(_f: int, item: int, _k: number): number {
   return item
+}
+
+function natural(): bool {
+  return false
 }
 
 function kinds(): number {
@@ -41,6 +46,37 @@ function row(data: block, i: number, wide: number): int {
   return data + i * wide
 }
 
+function plain(): bool {
+  return false
+}
+
+function agreed(a: int, b: int, limit: number): number {
+  const length = load(b + layout.LENGTH)
+  const end = length < limit ? length : limit
+  let at = 0
+  while (at + 8 <= end && load(a + layout.TEXT + at) == load(b + layout.TEXT + at)) { at += 8 }
+  while (at < end && load8(a + layout.TEXT + at) == load8(b + layout.TEXT + at)) { at += 1 }
+  return at
+}
+
+function shared(items: block, size: number): number {
+  const first = load(items)
+  let common = agreed(first, load(items + (size >> 1) * 8), load(first + layout.LENGTH))
+  common = agreed(first, load(items + size * 8 - 8), common)
+  for (let i = 1; i < size && common > 1; i += 1) { common = agreed(first, load(items + i * 8), common) }
+  return common > 1 ? common : 0
+}
+
+function beyond(a: int, skip: number): number {
+  const size = load(a + layout.LENGTH) - skip
+  if (size <= 0) { return LEAST }
+  let word = size < 8 ? load(a + layout.LENGTH + skip + size) : load(a + layout.TEXT + skip)
+  word = word >> 8 & 0xff00ff00ff00ff | (word & 0xff00ff00ff00ff) << 8
+  word = word >> 16 & 0xffff0000ffff | (word & 0xffff0000ffff) << 16
+  word = word >> 32 & 0xffffffff | word << 32
+  return ((size < 8 ? word << 64 - 8 * size : word) & -256 | (size < 8 ? size : 128)) ^ 1 << 63
+}
+
 function real(bits: number): number {
   const word = bits == LEAST ? 0 : bits
   return word ^ word >> 63 & MOST
@@ -52,11 +88,16 @@ function sort(h: block, ptr: list, f: int, owned: int): int {
   let i = 1
   while (i < size && !rt_sequence.after(f, 0, item(data, i - 1), item(data, i))) { i += 1 }
   if (i >= size) { return owned == 1 ? ptr : rt_share.gain(ptr) }
+  if (plain() && load8(load(data) + layout.TEXT) == load8(load(data + 8) + layout.TEXT)) {
+    const mark = shared(data, size)
+    if (mark > 0) { return skipped(h, ptr, f, owned, mark) }
+  }
   const out = owned == 1 ? ptr : rt_share.part(h, ptr, 0, size)
   const items = load(out + layout.DATA)
   const words = rt_heap.spare(h, size * (8 + (step() < 16 ? 16 : step())))
   const other = words + size * 8
   const state = ranked(f, items, words, other, size)
+  if (natural() && state == PLACED) { return rt_heap.freed(h, words, out) }
   if (state != BROKEN) {
     for (let k = 0; k < size; k += 1) { rt_rows.moved(other + k * step(), items + (load(words + k * 8) & PLACE) * step(), step() / 8) }
     rt_bytes.copy(items, other, size * step())
@@ -81,6 +122,29 @@ function next(words: block, low: number, size: number): number {
   return high
 }
 
+function skipped(h: block, ptr: list, f: int, owned: int, mark: number): int {
+  const size = load(ptr + layout.LENGTH)
+  const out = owned == 1 ? ptr : rt_share.part(h, ptr, 0, size)
+  const items = load(out + layout.DATA)
+  const words = rt_heap.spare(h, size * 24)
+  const other = words + size * 8
+  const state = deep(mark, items, words, other, size)
+  for (let k = 0; k < size; k += 1) { store(other + k * 8, load(items + (load(words + k * 8) & PLACE) * 8)) }
+  rt_bytes.copy(items, other, size * 8)
+  let low = state == WHOLE ? size : 0
+  while (low < size) {
+    const high = next(words, low, size)
+    if (high > low + 1 && (load(words + low * 8) & TIED) != 0) { rest(h, items + low * 8, high - low, f, mark + 7) }
+    low = high
+  }
+  rt_heap.free(h, words)
+  return out
+}
+
+function deep(f: int, items: block, words: block, other: block, size: number): number {
+  return ranked(f, items, words, other, size)
+}
+
 function ranked(f: int, items: block, words: block, other: block, size: number): number {
   for (let i = 0; i < size; i += 1) { store(words + i * 8, i) }
   let found = WHOLE
@@ -95,7 +159,7 @@ function ranked(f: int, items: block, words: block, other: block, size: number):
         if (high > low + 1 && (load(words + low * 8) & TIED) == 0) {
           const from = words + low * 8
           const state = high - low <= FEW ? few(f, items, from, other, high - low, k) : many(f, items, from, other, other + size * 8, high - low, k, high - low == size)
-          if (state == BROKEN) { return BROKEN }
+          if (state == BROKEN || natural() && state == PLACED) { return state }
           left = left || (state & PARTS) != 0
           found = found | state & TEXTS
         }
@@ -142,13 +206,15 @@ function many(f: int, items: block, words: block, other: block, room: block, siz
   const kind = kinds() >> 4 * k & 15
   const turn = (kind & DOWN) != 0 ? -1 : 0
   const text = (kind & 7) >= TEXT
+  const direct = natural() && entire && size >= (1 << DIGIT)
+  const keys = direct ? items : other
   let least = MOST
   let most = LEAST
   let any = 0
   let all = -1
   for (let i = 0; i < size; i += 1) {
     const word = key(f, item(items, load(words + i * 8) & PLACE), k) ^ turn
-    store(other + i * 8, word)
+    if (!direct) { store(other + i * 8, word) }
     least = word < least ? word : least
     most = word > most ? word : most
     any = any | word
@@ -166,9 +232,14 @@ function many(f: int, items: block, words: block, other: block, room: block, siz
   const drop = top - bottom <= BITS ? bottom : top - BITS
   const mask = (1 << top - drop) - 1
   for (let i = 0; i < size; i += 1) {
-    store(words + i * 8, (load(other + i * 8) - least >> drop & mask) << 32 | load(words + i * 8) & PLACE)
+    store(words + i * 8, (load(keys + i * 8) - least >> drop & mask) << 32 | load(words + i * 8) & PLACE)
   }
-  line(words, other, room, size, top - drop)
+  const recover = direct && top <= BITS
+  line(words, recover ? items : other, room, size, top - drop)
+  if (recover) {
+    for (let i = 0; i < size; i += 1) { store(items + i * 8, least + ((load(words + i * 8) >> 32) << drop)) }
+    return PLACED
+  }
   if (entire && drop == bottom && !text && k + 1 == count()) { return WHOLE }
   let found = drop == bottom ? WHOLE : PARTS
   let prior = -1

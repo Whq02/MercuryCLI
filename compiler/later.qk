@@ -1,7 +1,7 @@
 const COPIES = 8
 
 function question(g: graph.Graph, id: int): bool {
-  return g.op[id] == graph.COLD && (g.names[g.n[id]] == "rt_share.own" || g.names[g.n[id]] == "rt_share.unique")
+  return g.op[id] == graph.COLD && apart.within(g.names[g.n[id]])
 }
 
 function known(g: graph.Graph, loop: ranges.Region, same: int[], id: int): bool {
@@ -35,7 +35,7 @@ function settles(g: graph.Graph, loop: ranges.Region, same: int[], id: int): boo
 
 function asks(g: graph.Graph, loop: ranges.Region, id: int): bool {
   if (!graph.above(g, g.home[id], loop.latch)) { return false }
-  if (g.names[g.n[id]] == "rt_share.own") { return true }
+  if (g.names[g.n[id]] == "rt_share.own" || g.names[g.n[id]] == "rt_share.ownWatched") { return true }
   const phi = g.c[id]
   return g.op[phi] == graph.PHI && g.home[phi] == loop.head && g.pool[g.x[phi] + loop.back] == id
 }
@@ -48,7 +48,7 @@ function shared(g: graph.Graph, list: int, gained: int[]): bool {
 }
 
 function answered(g: graph.Graph, loop: ranges.Region, same: int[], id: int): bool {
-  return g.names[g.n[id]] == "rt_share.unique" || known(g, loop, same, g.c[id]) && known(g, loop, same, g.pool[g.x[id] + 1]) && !spoiled(g, loop, same, id)
+  return g.names[g.n[id]] == "rt_share.unique" || g.names[g.n[id]] == "rt_share.uniqueWatched" || known(g, loop, same, g.c[id]) && known(g, loop, same, g.pool[g.x[id] + 1]) && !spoiled(g, loop, same, id)
 }
 
 function settled(g: graph.Graph, loop: ranges.Region): int[] {
@@ -142,7 +142,7 @@ function divide(mut g: graph.Graph, loop: ranges.Region, same: int[], moves: ran
         continue
       }
       c.old.push(id)
-      c.made.push(g.op[id] == graph.PHI ? g.pool[g.x[id] + back] : g.names[g.n[id]] == "rt_share.own" ? ranges.copied(c, g.c[id]) : id)
+      c.made.push(g.op[id] == graph.PHI ? g.pool[g.x[id] + back] : apart.answer(g, id) ? ranges.copied(c, g.c[id]) : id)
     }
     if (b != head) {
       for (const p of g.preds[b]) { g.preds[copy].push(ranges.copied(to, p)) }

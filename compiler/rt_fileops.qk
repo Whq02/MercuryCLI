@@ -17,11 +17,11 @@ const SHOWS = 16
 const RESTS = 10000000000
 
 function list(h: block, path: text, prefixes: list): int {
-  return !plain(path) ? -2 : !rt_ospath.abroad(h, path, true) ? rt_files.REFUSED : found(h, path + layout.TEXT, rt_heap.scratch(h, STATE), true, prefixes)
+  return !plain(path) ? -2 : rt_ospath.children(h, path, true, prefixes)
 }
 
 function listUnsorted(h: block, path: text): int {
-  return !plain(path) ? -2 : !rt_ospath.abroad(h, path, true) ? rt_files.REFUSED : found(h, path + layout.TEXT, rt_heap.scratch(h, STATE), false, 0)
+  return !plain(path) ? -2 : rt_ospath.children(h, path, false, 0)
 }
 
 function gather(h: block, path: block, state: block): int {
@@ -152,7 +152,7 @@ function unwatch(h: block, id: handle): int {
 }
 
 function stat(h: block, path: text): int {
-  return !plain(path) ? -2 : !rt_ospath.abroad(h, path, false) ? rt_files.REFUSED : rt_os.stat(h, path + layout.TEXT)
+  return !plain(path) ? -2 : rt_ospath.stat(h, path, true)
 }
 
 function known(h: block, kind: number, size: number, modified: int): text {
@@ -409,7 +409,7 @@ function unlock(h: block, fd: handle): int {
 const CHUNK = 65536
 
 function lstat(h: block, path: text): int {
-  return !plain(path) ? -2 : !rt_ospath.abroad(h, path, false) ? rt_files.REFUSED : rt_os.lstat(h, path + layout.TEXT)
+  return !plain(path) ? -2 : rt_ospath.stat(h, path, false)
 }
 
 function chmod(h: block, path: text, bits: number): int {

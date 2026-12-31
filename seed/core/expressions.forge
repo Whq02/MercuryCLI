@@ -71,10 +71,14 @@
   #676f6c61746163 take [ &rtcatalog R ]
   #746567726174 take [ &rttarget R ]
   #6567616d69 take [ &rtimage R ]
+  #646c697562 take [ &rtcatalog R ]
+  #7470656b take [ &rtkept R ]
+  #7065656b take [ &rtkeep R ]
   name q #6f72506574697277 = #0 = [ #23 fail ] &rtprogram R
  ]
  @k #6e6565726373 = [ #2e expect #746e697270 take [ &rtprint R ] #726f727265 expect &rterror R ]
  @k #6b636f6c63 = [ #2e expect #736b636974 take [ &rtticks R ] name q #657461636f6c6c61 = #0 = [ #23 fail ] &rtallocated R ]
+ @k #64656972726163 = [ &rtcarried R ]
  #23 fail
 ;
 

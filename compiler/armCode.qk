@@ -19,7 +19,9 @@ type Emit = {
   bare: bool,
   passed: int[],
   homes: int[],
-  twins: int[]
+  twins: int[],
+  merged: int[],
+  uses: int[]
 }
 
 type Move = { to: int, from: int, id: int }
@@ -34,6 +36,7 @@ const REALS = 32
 const F0 = 62
 const F1 = 63
 const STACK = 64
+const FAR = 0x10000000000
 const LOADS = 0xf9400000
 const STORES = 0xf9000000
 const REACH = 28000
@@ -105,10 +108,24 @@ function shelf(e: Emit, k: int): int {
   return e.size + 16 * (e.g.argc + 1 + k)
 }
 
+function homes(g: graph.Graph, user: bool): int {
+  if (!g.framed) { return 0 }
+  if (g.argc > 8) { return g.slots - g.argc }
+  if (!user) { return g.slots }
+  let first = g.argc
+  for (const slot of g.held) {
+    if (slot < first) { first = slot }
+  }
+  for (let id = 0; first > 0 && id < g.op.length; id += 1) {
+    if (g.op[id] == graph.SLOT && g.n[id] < first) { first = g.n[id] }
+  }
+  return g.slots - first
+}
+
 function placeOf(e: Emit, n: int): int {
   const above = e.g.argc > 8 ? e.g.argc : 0
   if (n < above) { return e.size + 16 * (above - 1 - n) }
-  return 16 * ((e.saves.length + e.plan.slots + 1 >> 1) + n - above)
+  return e.size + 16 * (n - (e.g.framed ? e.g.slots : above))
 }
 
 function made(e: Emit, id: int): bool {
@@ -346,7 +363,8 @@ function field(mut a: schema.Code, e: Emit, id: int) {
   const x = register(a, e, g.a[id], S0)
   const from = g.n[id] & 63
   const width = g.n[id] >> 8
-  arm64.word(a, ((g.f[id] & graph.FLIP) != 0 ? 0x93400000 : 0xd3400000) | from << 16 | from + width - 1 << 10 | x << 5 | r)
+  const by = g.f[id] >> graph.BEND & 63
+  arm64.word(a, ((g.f[id] & graph.FLIP) != 0 ? 0x93400000 : 0xd3400000) | (from - by & 63) << 16 | from + width - 1 << 10 | x << 5 | r)
   finish(a, e, id, r)
 }
 
@@ -404,8 +422,186 @@ function access(mut a: schema.Code, op: int, r: int, at: Spot, spare: int) {
   }
 }
 
+type Half = { load: int, factor: int, mul: int, left: int, right: int, sum: int, store: int }
+
+function following(e: Emit, id: int): int {
+  const g = e.g
+  let next = g.next[id]
+  while (next >= 0 && (g.op[next] == graph.HEAP || select.cheap(g.op[next]) && bare(e, next))) { next = g.next[next] }
+  return next
+}
+
+function wideLoad(g: graph.Graph, id: int): bool {
+  return id >= 0 && g.op[id] == graph.LOAD && g.ty[id] == graph.REALS && (g.f[id] & 15) == 3 && (g.f[id] >> graph.SCALE & 3) == 0 && !simplify.outside(g, id)
+}
+
+function half(e: Emit, id: int): Half | null {
+  const g = e.g
+  if (!wideLoad(g, id)) { return null }
+  let at = following(e, id)
+  let factor = -1
+  if (wideLoad(g, at)) {
+    factor = at
+    at = following(e, at)
+  }
+  let mul = -1
+  if (at >= 0 && g.op[at] == graph.FMUL) {
+    mul = at
+    at = following(e, at)
+  }
+  if (at < 0 || g.op[at] != graph.FADD && g.op[at] != graph.FSUB) { return null }
+  let term = g.b[at]
+  if (g.a[at] != id) {
+    if (g.op[at] != graph.FADD || g.b[at] != id) { return null }
+    term = g.a[at]
+  }
+  if (mul >= 0 ? term != mul : factor >= 0 && term != factor) { return null }
+  let left = mul >= 0 ? g.a[mul] : term
+  let right = mul >= 0 ? g.b[mul] : -1
+  if (mul >= 0 && factor >= 0) {
+    if (left == factor) {
+      left = right
+      right = factor
+    } else if (right != factor) { return null }
+  }
+  const store = following(e, at)
+  if (store < 0 || g.op[store] != graph.STORE || g.c[store] != at || (g.f[store] & 15) != 3 || (g.f[store] >> graph.SCALE & 3) != 0 || simplify.outside(g, store)) { return null }
+  return { load: id, factor: factor, mul: mul, left: left, right: right, sum: at, store: store }
+}
+
+function summed(g: graph.Graph, id: int): bool {
+  return g.b[id] < 0 && g.op[g.a[id]] == graph.ADD && g.b[g.a[id]] >= 0 && g.f[g.a[id]] == 0
+}
+
+function gap(g: graph.Graph, from: int, to: int): int {
+  const first = summed(g, from) ? g.a[g.a[from]] : g.a[from]
+  const step = summed(g, from) ? g.b[g.a[from]] : g.b[from]
+  if (first != (summed(g, to) ? g.a[g.a[to]] : g.a[to]) || step != (summed(g, to) ? g.b[g.a[to]] : g.b[to])) { return FAR }
+  return g.n[to] - g.n[from]
+}
+
+function vreg(e: Emit, id: int): int {
+  const at = place(e, id)
+  return at >= REALS && at < STACK ? at - REALS : -1
+}
+
+function tally(mut e: Emit) {
+  const g = e.g
+  e.uses = graph.zeros(g, g.op.length)
+  for (const b of g.order) {
+    for (let id = g.first[b]; id >= 0; id = g.next[id]) {
+      if (g.a[id] >= 0) { e.uses[g.a[id]] += 1 }
+      if (g.b[id] >= 0) { e.uses[g.b[id]] += 1 }
+      if (g.c[id] >= 0) { e.uses[g.c[id]] += 1 }
+      for (let j = g.x[id]; j < g.x[id] + g.k[id]; j += 1) {
+        if (g.pool[j] >= 0) { e.uses[g.pool[j]] += 1 }
+      }
+    }
+  }
+}
+
+function quad(mut a: schema.Code, stored: bool, r: int, at: Spot) {
+  if (at.index >= 0) {
+    arm64.word(a, (stored ? 0x3ca06800 : 0x3ce06800) | at.index << 16 | at.base << 5 | r)
+  } else if (at.disp >= 0 && (at.disp & 15) == 0 && at.disp < 65536) {
+    arm64.word(a, (stored ? 0x3d800000 : 0x3dc00000) | at.disp >> 4 << 10 | at.base << 5 | r)
+  } else if (at.disp >= -256 && at.disp < 256) {
+    arm64.word(a, (stored ? 0x3c800000 : 0x3cc00000) | (at.disp & 511) << 12 | at.base << 5 | r)
+  } else {
+    added(a, S1, at.base, at.disp)
+    arm64.word(a, (stored ? 0x3d800000 : 0x3dc00000) | S1 << 5 | r)
+  }
+}
+
+function doubled(mut a: schema.Code, mut e: Emit, id: int): bool {
+  const g = e.g
+  const x = half(e, id)
+  if (x == null) { return false }
+  const y = half(e, following(e, x.store))
+  if (y == null) { return false }
+  if (g.op[x.sum] != g.op[y.sum] || (x.mul < 0) != (y.mul < 0)) { return false }
+  if (gap(g, x.load, y.load) != 8 || gap(g, x.load, x.store) != 0 || gap(g, y.load, y.store) != 0) { return false }
+  if (x.factor >= 0 && gap(g, x.load, x.factor) == FAR) { return false }
+  if (y.factor >= 0 && (gap(g, x.load, y.factor) == FAR || gap(g, x.load, y.factor) == 0)) { return false }
+  let k = -1
+  let first = x.factor >= 0 ? x.factor : x.left
+  let second = y.factor >= 0 ? y.factor : y.left
+  if (x.mul >= 0) {
+    k = x.factor >= 0 ? x.left : y.factor >= 0 ? y.left : x.left == y.left || x.left == y.right ? x.left : x.right
+    if (x.factor < 0) {
+      if (x.left != k && x.right != k) { return false }
+      first = x.left == k ? x.right : x.left
+    }
+    if (y.factor >= 0) {
+      if (y.left != k) { return false }
+    } else {
+      if (y.left != k && y.right != k) { return false }
+      second = y.left == k ? y.right : y.left
+    }
+  }
+  const swapped = g.a[x.sum] != x.load
+  const turned = x.mul >= 0 && g.a[x.mul] == k
+  if (swapped != (g.a[y.sum] != y.load) || turned != (y.mul >= 0 && g.a[y.mul] == k)) { return false }
+  const parts = [x.load, x.factor, x.mul, x.sum, y.load, y.factor, y.mul, y.sum]
+  if (k >= 0 && (parts.indexOf(k) >= 0 || vreg(e, k) < 0)) { return false }
+  if (x.factor < 0 && (parts.indexOf(first) >= 0 || vreg(e, first) < 0)) { return false }
+  if (y.factor < 0 && (parts.indexOf(second) >= 0 || vreg(e, second) < 0)) { return false }
+  if (e.uses.length == 0) { tally(e) }
+  if (e.uses[x.load] != 1 || e.uses[y.load] != 1 || x.mul >= 0 && (e.uses[x.mul] != 1 || e.uses[y.mul] != 1)) { return false }
+  const low = e.uses[x.sum] > 1 ? place(e, x.sum) : -1
+  const high = e.uses[y.sum] > 1 ? place(e, y.sum) : -1
+  for (const factor of [x.factor, y.factor]) {
+    if (factor < 0 || e.uses[factor] == 1) { continue }
+    const away = gap(g, x.load, factor)
+    if (away > -8 && away < 16) { return false }
+    for (const part of [g.a[factor], g.b[factor]]) {
+      if (part >= 0 && place(e, part) >= 0 && (place(e, part) == low || place(e, part) == high)) { return false }
+    }
+  }
+  if (e.merged.length == 0) { e.merged = graph.zeros(g, g.op.length) }
+  for (const part of [x.mul, x.sum, x.store, y.load, y.mul, y.sum, y.store]) {
+    if (part >= 0) { e.merged[part] = 1 }
+  }
+  for (const factor of [x.factor, y.factor]) {
+    if (factor >= 0 && e.uses[factor] == 1) { e.merged[factor] = 1 }
+  }
+  const zero = F0 - REALS
+  const one = F1 - REALS
+  if (x.factor >= 0 && y.factor >= 0 && gap(g, x.factor, y.factor) == 8) {
+    quad(a, false, one, spot(a, e, x.factor))
+  } else {
+    if (x.factor >= 0) {
+      access(a, 0xfd400000, one, spot(a, e, x.factor), S1)
+    } else {
+      arm64.word(a, 0x1e604000 | vreg(e, first) << 5 | one)
+    }
+    if (y.factor >= 0) { access(a, 0xfd400000, zero, spot(a, e, y.factor), S1) }
+    arm64.word(a, 0x6e180400 | (y.factor >= 0 ? zero : vreg(e, second)) << 5 | one)
+  }
+  if (turned) {
+    arm64.word(a, 0x4e080400 | vreg(e, k) << 5 | zero)
+    arm64.word(a, 0x6e60dc00 | one << 16 | zero << 5 | one)
+  } else if (x.mul >= 0) {
+    arm64.word(a, 0x4fc09000 | vreg(e, k) << 16 | one << 5 | one)
+  }
+  const at = spot(a, e, x.load)
+  quad(a, false, zero, at)
+  const sum = g.op[x.sum] == graph.FADD ? 0x4e60d400 : 0x4ee0d400
+  arm64.word(a, sum | (swapped ? zero : one) << 16 | (swapped ? one : zero) << 5 | zero)
+  quad(a, true, zero, at)
+  if (low >= 0) { carry(a, low, F0) }
+  if (high >= REALS && high < STACK) {
+    arm64.word(a, 0x5e180400 | zero << 5 | high - REALS)
+  } else if (high >= 0) {
+    arm64.word(a, 0x5e180400 | zero << 5 | one)
+    carry(a, high, F1)
+  }
+  return true
+}
+
 function load(mut a: schema.Code, mut e: Emit, id: int) {
   if (e.g.at[id] != 0 && simplify.outside(e.g, id)) { line(a, e, id, 0, 0) }
+  if (wideLoad(e.g, id) && doubled(a, e, id)) { return }
   const at = spot(a, e, id)
   if (e.g.ty[id] == graph.REALS) {
     const x = realTarget(e, id)
@@ -1232,7 +1428,7 @@ function split(mut a: schema.Code, mut e: Emit, id: int) {
 function node(mut a: schema.Code, mut e: Emit, id: int) {
   const g = e.g
   const op = g.op[id]
-  if (id == e.done) { return }
+  if (id == e.done || e.merged.length > 0 && e.merged[id] != 0) { return }
   if (op == graph.HEAP || op == graph.PHI || op == graph.LANES || op == graph.NOP) { return }
   if (select.cheap(op)) {
     if (bare(e, id)) { return }
@@ -1405,15 +1601,15 @@ function run(mut a: schema.Code, g: graph.Graph, plan: registers.Plan, p: schema
   let saves: int[] = []
   if (facts.calls >= (spare ? registers.FULL / 4 : registers.FULL)) { saves.push(LINK) }
   for (const r of kept) { saves.push(r) }
-  let e: Emit = { g: g, plan: plan, saves: saves, size: 0, row: rows, lined: dwarf.lines(p), clears: a.checked.has("") || a.checked.has(p.name), near: facts.size < REACH, stubs: [], labels: [], codes: [], most: 0, done: -1, next: 0, waits: p.name.endsWith("#"), lean: [], starts: [], bare: false, passed: [], homes: [], twins: [] }
-  e.size = 16 * ((e.saves.length + plan.slots + 1 >> 1) + (g.framed ? p.slots - (p.argc > 8 ? p.argc : 0) : 0))
+  let e: Emit = { g: g, plan: plan, saves: saves, size: 0, row: rows, lined: dwarf.lines(p), clears: a.checked.has("") || a.checked.has(p.name), near: facts.size < REACH, stubs: [], labels: [], codes: [], most: 0, done: -1, next: 0, waits: p.name.endsWith("#"), lean: [], starts: [], bare: false, passed: [], homes: [], twins: [], merged: [], uses: [] }
+  const user = !p.name.startsWith("rt_")
+  e.size = 16 * ((e.saves.length + plan.slots + 1 >> 1) + homes(g, user))
   if (a.rare.from >= 0 && a.size - a.rare.from + a.rare.size - assembly.RARE + facts.size > assembly.FAR) { assembly.gather(a) }
   assembly.enter(a, p.name, g.first.length)
   a.far = facts.size > assembly.FAR
   a.frame = e.lined ? -1 : e.size
   a.depth = 0
   const over = assembly.fresh(a, 1)
-  const user = !p.name.startsWith("rt_")
   const wide = e.size + facts.most > NEAR
   const guarded = user && (facts.outer || wide)
   const probe = target.system == "windows" && e.size + facts.most >= 4096

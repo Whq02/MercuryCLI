@@ -75,10 +75,13 @@ function unsure(t: schema.Tree, s: schema.Scope, given: int, ty: int, step: stri
 }
 
 function lends(t: schema.Tree, s: schema.Scope, arg: int, given: int, wanted: int): bool {
-  if (given != t.nulls[wanted] || typekey.scalar(wanted) || s.narrow.size == 0) {
-    return false
-  }
-  const narrowed = s.narrow.get(t.nodes[arg].tag == tag.NAME ? t.nodes[arg].ref : key(t, s, arg))
+  if (s.narrow.size == 0) { return false }
+  return preserves(t, s, t.nodes[arg].tag == tag.NAME ? t.nodes[arg].ref : key(t, s, arg), given, wanted)
+}
+
+function preserves(t: schema.Tree, s: schema.Scope, place: int, given: int, wanted: int): bool {
+  if (wanted <= 0 || typekey.absent(t, wanted) || typekey.scalar(wanted) || given != t.nulls[wanted]) { return false }
+  const narrowed = s.narrow.get(place)
   return narrowed != null && narrowed == wanted
 }
 
@@ -105,6 +108,10 @@ function forget(mut s: schema.Scope, decl: int) {
 }
 
 function loosen(t: schema.Tree, mut s: schema.Scope, destination: int) {
+  changing(t, s, destination, 0)
+}
+
+function changing(t: schema.Tree, mut s: schema.Scope, destination: int, wanted: int) {
   if (s.narrow.size == 0) {
     return
   }
@@ -117,12 +124,15 @@ function loosen(t: schema.Tree, mut s: schema.Scope, destination: int) {
     return
   }
   if (step == destination) {
+    const keep = preserves(t, s, decl, t.nodes[decl].ty, wanted)
     forget(s, decl)
+    if (keep) { s.narrow.set(decl, wanted) }
     return
   }
   for (const each of s.narrow.keys()) {
     const node = (-1 - each) / SPAN - 1
     if (each < -SPAN && (-1 - each) % SPAN == decl && under(t, node >= MASKS ? node - MASKS : node, destination)) {
+      if (wanted > 0 && node < MASKS && spelled(t, node, destination) && preserves(t, s, each, declared(t, node), wanted)) { continue }
       s.narrow.delete(each)
     }
   }
