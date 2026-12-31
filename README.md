@@ -58,7 +58,7 @@ curl -fsSL https://mercury-cli.ai/install | sh     # macOS and Linux (x64 and ar
 irm https://mercury-cli.ai/install.ps1 | iex        # Windows (x64 and arm64), in PowerShell 7 or Windows PowerShell 5.1
 brew install Whq02/mercury/mercury                 # Homebrew: macOS and Linux (x64 and arm64)
 npm install -g mercury-tech-cli                    # npm; `bun install -g --trust mercury-tech-cli` is the same package
-mise use -g github:Whq02/MercuryCLI@2.0.5          # mise, from the GitHub release
+mise use -g github:Whq02/MercuryCLI@2.0.6          # mise, from the GitHub release
 ```
 
 `npm`, `bun`, `mise` and Homebrew install Mercury 2.0.
